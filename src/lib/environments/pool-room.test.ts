@@ -19,7 +19,7 @@ vi.mock("../store/bound/products", () => ({
   listProducts: async () => [],
 }));
 const declared = vi.hoisted(() => ({ value: null as unknown }));
-vi.mock("./declared", () => ({ declaredEnvironment: () => declared.value }));
+vi.mock("./declared", () => ({ declaredEnvironment: async () => declared.value }));
 vi.mock("./place", () => ({ placeOfClientNow: async () => ({ kind: "none", why: "" }) }));
 
 /**
@@ -55,8 +55,8 @@ function world(opts: { most?: number | null; perNode?: number | null; foreign?: 
       await new Promise((r) => setImmediate(r));
     },
     now: () => clock,
-    throwawayRoom: () => null,
-    sessionsRequest: () => ({ cpuMillis: 0, memoryBytes: 0, diskBytes: 0 }),
+    throwawayRoom: async () => null,
+    sessionsRequest: async () => ({ cpuMillis: 0, memoryBytes: 0, diskBytes: 0 }),
     replayNeed: async () => null,
   };
   const start = (name: string, holder: string) => async () => {
@@ -87,14 +87,14 @@ describe("the room on a cell's environments pool (AFK-4379)", () => {
     expect(readEnvRoom({ perNode: 12, most: 2, nodes: 1, foreign: 0, namespaces }).namespaces).toHaveLength(600);
   });
 
-  it("reserves every session the chart's cell.sessionBudget gives, past the 50 it once capped at (AFK-8997)", () => {
+  it("reserves every session the chart's cell.sessionBudget gives, past the 50 it once capped at (AFK-8997)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-reserve-"));
     try {
       mkdirSync(path.join(dir, "chart"));
       writeFileSync(path.join(dir, "chart/values.yaml"), "cell:\n  sessionBudget: 80\n");
       const repo = { name: "app", localPath: dir, cloned: true };
       declared.value = { repo, spec: { kind: "cluster", deploy: { kind: "chart", path: "chart", values: [], set: {} }, overrides: {} } };
-      expect(sessionReserveOf({ repos: [repo] } as unknown as Pick<Product, "repos">, "integration")).toBe(80);
+      expect(await sessionReserveOf({ repos: [repo] } as unknown as Pick<Product, "repos">, "integration")).toBe(80);
     } finally {
       declared.value = null;
       rmSync(dir, { recursive: true, force: true });
@@ -277,8 +277,8 @@ describe("the room by request, where a copy holds no disk (AFK-8179)", () => {
       cellName: async () => "Dev Squad's cell",
       sleep: async () => {},
       now: () => 0,
-      throwawayRoom: () => copy,
-      sessionsRequest: (_p, env) => (env === "integration" ? sessions : { cpuMillis: 0, memoryBytes: 0, diskBytes: 0 }),
+      throwawayRoom: async () => copy,
+      sessionsRequest: async (_p, env) => (env === "integration" ? sessions : { cpuMillis: 0, memoryBytes: 0, diskBytes: 0 }),
       replayNeed: async () => replay,
     };
     const start = (name: `do-${string}`) => async () => {

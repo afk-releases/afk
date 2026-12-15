@@ -436,7 +436,7 @@ export interface MainBuilds {
 const mainBuilds: MainBuilds = {
   head: mainOf,
   build: async (product, repo, wanted, sha) => {
-    const spec = declaredEnvironment(product)?.spec;
+    const spec = (await declaredEnvironment(product))?.spec;
     if (spec?.kind !== "cluster") throw new Error(`${product.name} declares no environment in the cluster`);
     const place = await placeOfClientNow(product.clientId);
     if (place.kind !== "cell") throw new Error(`its environments' images build nowhere: ${place.why}`);
@@ -571,9 +571,9 @@ async function runsMainAt(product: Product, repo: ProductRepo, builds: MainBuild
  * delivered image is scanned already, or where the product declares no
  * images in the cluster.
  */
-export function mainBuildSources(product: Product, delivered: ScanSource[], builds: MainBuilds = mainBuilds): ScanSource[] {
+export async function mainBuildSources(product: Product, delivered: ScanSource[], builds: MainBuilds = mainBuilds): Promise<ScanSource[]> {
   if (!onHub() || delivered.length > 0) return [];
-  const declared = declaredEnvironment(product);
+  const declared = await declaredEnvironment(product);
   const spec = declared?.spec;
   if (!declared || spec?.kind !== "cluster" || spec.images.length === 0) return [];
   const names = spec.images.map((i) => i.name);
@@ -1001,7 +1001,7 @@ export async function productSources(product: Product): Promise<ScanSource[]> {
     // An unmanaged product's repos are mirrors, scanned from afk's remote as any repo's main is (AFK-2651).
     ...product.repos.filter((r) => r.cloned || (product.managed === false && mirrorFetched(product, r.name))).map((r) => repoSource(product, r)),
     ...delivered,
-    ...mainBuildSources(product, delivered),
+    ...(await mainBuildSources(product, delivered)),
     ...(await cellSources(product)),
     ...(isPlatformProduct(product) ? await platformSources(product) : []),
   ];

@@ -202,7 +202,7 @@ async function deployOnce(product: Product, env: EnvironmentName, rec: ProductEn
   const superseded = (how: string) =>
     serverLog.info("environments", `${product.slug} ${env} ${how} ${onlyAt.slice(0, 7)}, but a later request had re-aimed it, so its row is left to the deploy queued behind it`);
   try {
-    const declared = declaredEnvironment(product);
+    const declared = await declaredEnvironment(product);
     if (!declared) throw new DeployError(`${product.name} declares no environment (.afk/environment.yaml)`);
     if (!declared.spec) throw new DeployError(`.afk/environment.yaml in ${declared.repo.name}: ${declared.error}`);
     const spec = declared.spec;
@@ -357,7 +357,7 @@ export async function deployEnvironment(
   opts: { sha?: string | null; requestedBy: string; holder?: string; follows?: string; again?: boolean },
 ): Promise<{ queued: ProductEnvironment; done: Promise<ProductEnvironment> }> {
   refuseUnmanaged(product, "deploys an environment of it");
-  const declared = declaredEnvironment(product);
+  const declared = await declaredEnvironment(product);
   if (!declared?.spec) throw new Error(declared ? `.afk/environment.yaml in ${declared.repo.name}: ${declared.error}` : `${product.name} declares no environment`);
   if (declared.spec.kind !== "cluster") throw new Error(`${product.name}'s environment is a process on the Mac`);
   if (!environmentsEnabled()) throw new Error("this instance of afk doesn't deploy environments (AFK_ENVIRONMENTS)");
@@ -407,7 +407,7 @@ async function inCell(product: Product, env: EnvironmentName): Promise<{ names: 
   const place = await placeOfClientNow(product.clientId);
   const names = environmentNames(product, env);
   if (!names) throw new Error(`${product.name}'s environments run nowhere: ${place.kind === "none" ? place.why : ""}`);
-  const d = declaredEnvironment(product);
+  const d = await declaredEnvironment(product);
   return { names, virtual: d?.spec?.kind === "cluster" && d.spec.virtual };
 }
 

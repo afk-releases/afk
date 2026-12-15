@@ -49,10 +49,10 @@ export interface PutInCopyInput {
 export type EnvSecretPut = (product: Product, env: EnvironmentName, put: Omit<EnvSecretArgs, "clientId" | "product" | "env" | "virtual">) => Promise<EnvSecretResult>;
 
 /** What main's declaration lets a copy be given, swappable in a test. */
-export type CopySecretsOf = (product: Product) => Record<string, CopySecret>;
+export type CopySecretsOf = (product: Product) => Promise<Record<string, CopySecret>>;
 
-function mainsCopySecrets(product: Product): Record<string, CopySecret> {
-  const d = declaredEnvironment(product);
+async function mainsCopySecrets(product: Product): Promise<Record<string, CopySecret>> {
+  const d = await declaredEnvironment(product);
   return d?.spec?.kind === "cluster" ? d.spec.copySecrets : {};
 }
 
@@ -105,7 +105,7 @@ export async function putInCopy(
 ): Promise<PutInCopyOutcome> {
   const { job } = await callerOf(caller.sessionId);
   const keys = input.values.map((v) => v.key);
-  const declared = copySecretsOf(product);
+  const declared = await copySecretsOf(product);
   const restart = declared[input.secret]?.restart ?? [];
   const base = {
     productId: product.id,

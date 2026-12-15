@@ -17,8 +17,8 @@ const exec = promisify(execFile);
  * it (AFK-1661), and each repo's last landing for its line on Repos.
  */
 
-export function environmentDeclaration(product: Product): EnvironmentDeclaration | null {
-  const d = declaredEnvironment(product);
+export async function environmentDeclaration(product: Product): Promise<EnvironmentDeclaration | null> {
+  const d = await declaredEnvironment(product);
   if (!d) return null;
   return {
     repo: d.repo.name,

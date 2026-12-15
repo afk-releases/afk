@@ -171,7 +171,7 @@ describe("the daily by-eye sweep", () => {
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo.localPath });
     writeFileSync(path.join(repo.localPath, ".afk/environment.yaml"), "manifests: deploy/\nby_eye: stg\n");
     const fresh = (await storeProducts.getProduct(product.id))!;
-    expect(byEyeEnvironment(fresh)).toBe("stg");
+    expect(await byEyeEnvironment(fresh)).toBe("stg");
 
     await landed(product.id);
     const later = new Date(Date.now() + 60_000);
@@ -196,7 +196,7 @@ describe("the daily by-eye sweep", () => {
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo.localPath });
     writeFileSync(path.join(repo.localPath, ".afk/environment.yaml"), "manifests: deploy/\n");
     const fresh = (await storeProducts.getProduct(product.id))!;
-    expect(byEyeEnvironment(fresh)).toBeNull();
+    expect(await byEyeEnvironment(fresh)).toBeNull();
     await landed(product.id);
     expect((await byEyeReachedAt([fresh])).has(product.id)).toBe(false);
     const { w, woken } = sweepWorld();

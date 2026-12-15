@@ -122,8 +122,8 @@ export interface PinnedCopy {
   next?: string;
 }
 
-function report(product: Product, row: ProductEnvironment): PinnedCopy {
-  const url = row.namespace === null ? "" : environmentUrl(product, row.name as EnvironmentName);
+async function report(product: Product, row: ProductEnvironment): Promise<PinnedCopy> {
+  const url = row.namespace === null ? "" : await environmentUrl(product, row.name as EnvironmentName);
   const state = row.state === "deployed" || row.state === "deploying" ? row.state : "failed";
   const peak = buildPeakOf(row.output);
   const base: PinnedCopy = { name: row.name, state, url, sha: row.sha ?? "", holder: row.holder ?? "", namespace: row.namespace, ...(row.follows ? { follows: row.follows } : {}), ...(peak ? { buildPeak: peak } : {}) };
@@ -204,7 +204,7 @@ export async function startCopy(
   // A call through afk-tool holds no longer than a shell call may (AFK-7504): called again, it carries on waiting.
   const waitMs = commandHold(opts.waitMs ?? 20 * 60_000);
   const roomWaitMs = commandHold(opts.roomWaitMs ?? 60 * 60_000);
-  const d = declaredEnvironment(product);
+  const d = await declaredEnvironment(product);
   if (!d?.spec) throw new Error(`${product.name} has no copy to give: ${d?.error ?? "it declares no environment (.afk/environment.yaml)"}`);
   const sha = await resolveSha(product, d.repo, commit);
   // A following copy is never handed back for a pinned one, even at the same commit.
@@ -285,7 +285,7 @@ export function followedBranch(ref: string, branch: string): string {
 
 /** The commit at the head of a branch on afk's remote, or null where it isn't there. */
 async function headOf(product: Product, branch: string): Promise<string | null> {
-  const d = declaredEnvironment(product);
+  const d = await declaredEnvironment(product);
   if (!d) return null;
   try {
     return (await exec("git", ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { cwd: gitDirOf(product, d.repo) })).stdout.trim() || null;
@@ -313,7 +313,7 @@ export async function startFollowingCopy(
   // A call through afk-tool holds no longer than a shell call may (AFK-7504): called again, it carries on waiting.
   const waitMs = commandHold(opts.waitMs ?? 20 * 60_000);
   const roomWaitMs = commandHold(opts.roomWaitMs ?? 60 * 60_000);
-  const d = declaredEnvironment(product);
+  const d = await declaredEnvironment(product);
   if (!d?.spec) throw new Error(`${product.name} has no copy that follows a branch: ${d?.error ?? "it declares no environment (.afk/environment.yaml)"}`);
   const follows = followedBranch(ref, branch);
   const sha = await headOf(product, follows);

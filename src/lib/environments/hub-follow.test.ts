@@ -12,7 +12,7 @@ vi.mock("../store/bound/products", () => ({
   listProducts: async () => world.products,
   listProductsForClient: async () => [],
 }));
-vi.mock("./declared", () => ({ declaredEnvironment: () => ({ repo: { name: "app" }, spec: { kind: "cluster" } }) }));
+vi.mock("./declared", () => ({ declaredEnvironment: async () => ({ repo: { name: "app" }, spec: { kind: "cluster" } }) }));
 vi.mock("./place", () => ({ refreshPlaces: async () => {} }));
 vi.mock("./deploy", () => ({
   deployEnvironment: async (p: Product, env: string) => (world.deployed.push(`${p.id}/${env}`), {}),

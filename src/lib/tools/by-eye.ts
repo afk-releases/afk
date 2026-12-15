@@ -65,7 +65,7 @@ export function byEyeTools(productId: string, sessionId: string): HarnessTool[] 
         const reached = (await byEyeReachedAt([product])).get(product.id);
         const checks = await byEyeChecksOf(productId);
         return JSON.stringify({
-          environment: reached?.environment ?? byEyeEnvironment(product),
+          environment: reached?.environment ?? (await byEyeEnvironment(product)),
           reachedAt: reached?.at ?? null,
           waiting: checks.filter((c) => !c.outcome).map(short),
           settled: checks.filter((c) => c.outcome).map(short),
@@ -88,7 +88,7 @@ export function byEyeTools(productId: string, sessionId: string): HarnessTool[] 
       },
       async ({ item, title, question, bring, steps, picture, surface, line, set_up }) => {
         const product = await requireProduct(productId);
-        const environment = byEyeEnvironment(product);
+        const environment = await byEyeEnvironment(product);
         if (environment === null) throw new Error(nowhereToLook(product));
         const already = await waitingByEyeCheck(productId, item);
         if (already) throw new Error(`a check for ${JSON.stringify(item)} is already open in the Inbox (id ${already.id}), put ${already.createdAt}: nothing is put twice`);

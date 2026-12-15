@@ -47,8 +47,8 @@ vi.mock("../store/bound/cells", async (importOriginal) => ({
 vi.mock("../gateway/copy-driver", () => ({ driveCopy: async () => {} }));
 vi.mock("../cells/sessions", () => ({ reportedHere: () => false }));
 vi.mock("./declared", () => ({
-  declaredEnvironment: () => ({ spec: { kind: "cluster" }, repo: { name: "app" }, error: null }),
-  environmentUrl: () => "https://do.example.test/",
+  declaredEnvironment: async () => ({ spec: { kind: "cluster" }, repo: { name: "app" }, error: null }),
+  environmentUrl: async () => "https://do.example.test/",
 }));
 vi.mock("./deploy", () => ({
   environmentsEnabled: () => true,

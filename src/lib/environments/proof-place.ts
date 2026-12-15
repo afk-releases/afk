@@ -9,6 +9,6 @@ import { declaredEnvironment } from "./declared";
  * parse. A Mac's afk sent a Do to a tier of its own clone instead, since its
  * copy ran as afk's own process, until AFK-2282.
  */
-export function proofPlaceOf(product: Product): "branch-copy" | "dev-server" {
-  return declaredEnvironment(product)?.spec ? "branch-copy" : "dev-server";
+export async function proofPlaceOf(product: Product): Promise<"branch-copy" | "dev-server"> {
+  return (await declaredEnvironment(product))?.spec ? "branch-copy" : "dev-server";
 }

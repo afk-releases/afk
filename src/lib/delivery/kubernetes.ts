@@ -273,7 +273,7 @@ async function prepare(ctx: DeliveryContext, spec: Spec, pins?: Record<string, s
   if (spec.images) {
     await prepareCrossRepo(ctx, spec, b, pins);
   } else {
-    const declared = declaredEnvironment(ctx.product);
+    const declared = await declaredEnvironment(ctx.product);
     const cluster = declared?.spec?.kind === "cluster" && declared.repo.name === repo.name ? declared.spec : null;
     b.spec = cluster;
     if (cluster && cluster.images.length > 0) {

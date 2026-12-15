@@ -394,7 +394,7 @@ export async function assembleProductContext(
         `Docs: ${EXPORT_DIR}/ is a copy of this product's documents about the code, which the lander re-exports from the store and lands by itself within about ten minutes of a change. Change a document with edit_doc, never there; there is no export_docs to run, and your landing leaves ${EXPORT_DIR}/ alone.`,
       );
     }
-    const declared = declaredEnvironment(product);
+    const declared = await declaredEnvironment(product);
     if (declared?.repo.name === repo.name) {
       if (!declared.spec) {
         lines.push(`Environments: .afk/environment.yaml here can't be read — ${declared.error}`);

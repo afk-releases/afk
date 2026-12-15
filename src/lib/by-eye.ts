@@ -40,8 +40,8 @@ export const BY_EYE_LABEL = "Device check";
  * always been read under; and null for one that declares an environment and
  * names no `by_eye`, which has nowhere to look (AFK-10070).
  */
-export function byEyeEnvironment(product: Pick<Product, "repos">): string | null {
-  const d = declaredEnvironment(product);
+export async function byEyeEnvironment(product: Pick<Product, "repos">): Promise<string | null> {
+  const d = await declaredEnvironment(product);
   if (d?.spec?.byEye) return d.spec.byEye;
   return d?.spec?.kind === "cluster" ? null : "integration";
 }
@@ -62,7 +62,7 @@ export async function byEyeReachedAt(products: Product[]): Promise<Map<string, {
   const out = new Map<string, { environment: string; at: string | null }>();
   const byLanding: string[] = [];
   for (const p of products) {
-    const environment = byEyeEnvironment(p);
+    const environment = await byEyeEnvironment(p);
     if (environment === null) continue;
     if (environment !== "integration") {
       out.set(p.id, { environment, at: (await lastDelivered(p.id, environment))?.finishedAt ?? null });

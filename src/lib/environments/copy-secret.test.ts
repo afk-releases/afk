@@ -27,7 +27,7 @@ const KEY = "sk_" + "test_FAKEfixtureKey0000000000";
 const SIGNING = "whsec_FAKEfixtureSigningSecret";
 
 const DECLARED: Record<string, CopySecret> = { "shop-stripe": { keys: ["secretKey", "webhookSecret"], restart: ["deployment/shop-back-office"] } };
-const declared = () => DECLARED;
+const declared = async () => DECLARED;
 
 async function world() {
   const p = await db.createProduct(`copy secret ${Math.random().toString(36).slice(2)}`);
@@ -101,9 +101,9 @@ describe("put_in_copy's reach (AFK-7610)", () => {
     const w = await world();
     const env = await w.copy("0006", `session:${w.mine}`);
     const c = cell(ready);
-    const put = (secret: string, values: { key: string; bytes: Buffer }[], d: () => Record<string, CopySecret> = declared) => putInCopy(w.product, { env, secret, values }, { sessionId: w.mine, ref: w.ref }, c.put, d);
+    const put = (secret: string, values: { key: string; bytes: Buffer }[], d: () => Promise<Record<string, CopySecret>> = declared) => putInCopy(w.product, { env, secret, values }, { sessionId: w.mine, ref: w.ref }, c.put, d);
     expect((await put("afk-egress", both)).call.reason).toBe("main's .afk/environment.yaml names no copy_secrets.afk-egress: it names shop-stripe");
-    expect((await put("shop-stripe", both, () => ({}))).call.reason).toBe("main's .afk/environment.yaml names no copy_secrets.shop-stripe, nor any Secret a copy may be given");
+    expect((await put("shop-stripe", both, async () => ({}))).call.reason).toBe("main's .afk/environment.yaml names no copy_secrets.shop-stripe, nor any Secret a copy may be given");
     expect((await put("shop-stripe", [{ key: "databaseUrl", bytes: Buffer.from("x") }])).call.reason).toBe("copy_secrets.shop-stripe names no key databaseUrl: it takes secretKey, webhookSecret");
     expect((await put("shop-stripe", [both[0], both[0]])).call.reason).toBe("secretKey is given twice");
     expect((await put("shop-stripe", [{ key: "secretKey", bytes: Buffer.alloc(0) }])).call.reason).toBe("the file for secretKey is empty");

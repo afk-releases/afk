@@ -85,9 +85,9 @@ vi.mock("../mac-service/env-agent", () => ({
   closeEnvironmentAgents: async (_p: Product, env: string) => (world.agentsClosed.push(env), 0),
 }));
 vi.mock("./declared", () => ({
-  declaredEnvironment: () => ({ spec: { kind: "cluster", deploy: {}, images: [] }, repo: { name: "app", localPath: world.gitDir }, error: null }),
+  declaredEnvironment: async () => ({ spec: { kind: "cluster", deploy: {}, images: [] }, repo: { name: "app", localPath: world.gitDir }, error: null }),
   environmentNames: (_p: Product, env: string) => ({ namespace: `ns-${env}`, host: `${env}.example.test` }),
-  environmentUrl: (_p: Product, env: string) => `https://${env}.example.test/`,
+  environmentUrl: async (_p: Product, env: string) => `https://${env}.example.test/`,
 }));
 vi.mock("./deploy", () => ({
   environmentsEnabled: () => true,

@@ -152,8 +152,8 @@ describe("the sweeps over a copy (AFK-1851)", () => {
 describe("where a Do proves its branch (AFK-1860)", () => {
   it("reads the gate: a cluster copy takes the branch, nothing declared is a dev server", async () => {
     const { proofPlaceOf } = await import("./proof-place");
-    expect(proofPlaceOf(await product(CLUSTER))).toBe("branch-copy");
+    expect(await proofPlaceOf(await product(CLUSTER))).toBe("branch-copy");
     const bare = await db.createProduct(`copies ${Math.random().toString(36).slice(2)}`);
-    expect(proofPlaceOf(bare)).toBe("dev-server");
+    expect(await proofPlaceOf(bare)).toBe("dev-server");
   });
 });

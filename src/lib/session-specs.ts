@@ -736,7 +736,7 @@ async function verifySpec(productId: string, sessionId: string): Promise<Session
     // Only a change's brief quotes the parts that apply (AFK-8819); a plan or range Verify works them out from the globs.
     // A Verify isn't served the wiki tools, so its context names no wiki (AFK-9816).
     context: await assembleProductContext(productId, { epics: false, counts: false, policiesQuoted: of?.kind === "change", wikis: servesWikiTools("verify") }),
-    proofPlace: proofPlaceOf(product),
+    proofPlace: await proofPlaceOf(product),
     setup: sessionsInCells() ? await (await import("./cells/toolchains")).cellSetupOf(product) : null,
   };
   return {
@@ -906,7 +906,7 @@ async function todoSpec(todoId: string, sessionId: string): Promise<SessionSpec>
       // mid-session reaches this session's next revival, not its current turn.
       onRoleProduct: product.rolesOn.length > 0,
       // Where its branch can be copied to prove on (AFK-1860), off the declaration at spawn.
-      proofPlace: proofPlaceOf(product),
+      proofPlace: await proofPlaceOf(product),
       draftsOn: !product.rolesOn.includes("product_manager"),
       clickOps: await clickOpsFacts(todo.productId),
       // As the route wires it, from the same product (AFK-10942).

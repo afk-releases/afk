@@ -39,6 +39,7 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
     unpushed,
     todoPrefix,
     notLanded,
+    environment,
   ] = await Promise.all([
     spendCeilingFor(product.id),
     getClient(product.clientId),
@@ -46,6 +47,7 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
     keptUnpushed(product),
     todoPrefixFor(product.id),
     notLandedOf(product),
+    environmentDeclaration(product),
   ]);
   const spendCeiling: ProductSpendCeiling = {
     capUsd: ceiling?.capUsd ?? null,
@@ -58,7 +60,7 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
     commitsSinceArchPass: commitsSince,
     unpushed,
     ...(Object.keys(notLanded).length > 0 ? { notLanded } : {}),
-    environment: environmentDeclaration(product),
+    environment,
     todoPrefix,
     spendCeiling,
   };

@@ -1112,24 +1112,24 @@ describe("main's images, where no target has delivered an image (AFK-10394)", ()
     const image = (name: string, c: string) => ({ repository: `zot.cell.example.com/release/${name}`, digest: DIGEST(c), tag: HEAD.slice(0, 12) });
     const release = { sha: HEAD, state: "built", images: { hub: image("hub", "a"), runner: image("runner", "b") } } as unknown as ReleaseBuild;
     const { b, asked, scanned } = builds({ release });
-    const sources = mainBuildSources(afk, [], b);
+    const sources = await mainBuildSources(afk, [], b);
     expect(sources.map((s) => s.source)).toEqual(["main-release:hub", "main-release:runner"]);
     for (const s of sources) expect(await s.scan()).toMatchObject({ readings: [{ severity: "CRITICAL" }] });
     expect(scanned).toEqual([`release/hub@${DIGEST("a")}`, `release/runner@${DIGEST("b")}`]);
     expect(asked).toEqual([]);
     const none = builds({ release: null });
-    expect(await mainBuildSources(afk, [], none.b)[0].scan()).toEqual({ error: "no release of afk has built in the cell serving it" });
+    expect(await (await mainBuildSources(afk, [], none.b))[0].scan()).toEqual({ error: "no release of afk has built in the cell serving it" });
   });
 
   it("builds nothing where a delivered image stands for main, no images are declared, or off a hub", async () => {
     const p = await declaring(ENVIRONMENT);
     const { b, asked } = builds();
-    expect(mainBuildSources(p, [], b)).toEqual([]);
+    expect(await mainBuildSources(p, [], b)).toEqual([]);
     onHub();
     const delivered: ScanSource = { source: "image:stg/web", scan: async () => ({ readings: [] }) };
-    expect(mainBuildSources(p, [delivered], b)).toEqual([]);
-    expect(mainBuildSources(await declaring(null), [], b)).toEqual([]);
-    expect(mainBuildSources(await declaring("manifests: deploy/\n"), [], b)).toEqual([]);
+    expect(await mainBuildSources(p, [delivered], b)).toEqual([]);
+    expect(await mainBuildSources(await declaring(null), [], b)).toEqual([]);
+    expect(await mainBuildSources(await declaring("manifests: deploy/\n"), [], b)).toEqual([]);
     expect(asked).toEqual([]);
   });
 

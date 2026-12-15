@@ -38,7 +38,7 @@ const PROBES_SHOWN_MS = 60 * 60_000;
  * read it. No health read, so the answer never waits on a cell.
  */
 async function environmentsOf(product: Product) {
-  const repo = declaredEnvironment(product)?.repo.localPath ?? null;
+  const repo = (await declaredEnvironment(product))?.repo.localPath ?? null;
   return Promise.all(
     (await listEnvironments(product.id)).map(async (e) => {
       const commit = e.sha && repo ? await commitOf(repo, e.sha) : null;

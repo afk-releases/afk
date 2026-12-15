@@ -37,7 +37,7 @@ const FOLLOW_MS = 5 * 60_000;
 /** Every environment of a client's products, deployed again where its client's cell now is, even where a deploy in flight at the same commit ends in the old cell (AFK-9213). */
 async function redeployMoved(clientId: string): Promise<void> {
   for (const product of await listProductsForClient(clientId)) {
-    if (declaredEnvironment(product)?.spec?.kind !== "cluster") continue;
+    if ((await declaredEnvironment(product))?.spec?.kind !== "cluster") continue;
     for (const row of await listEnvironments(product.id)) {
       if (!row.sha) continue;
       await deployEnvironment(product, row.name, { sha: row.sha, requestedBy: "cell move", again: true }).catch((e) =>

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Product, ProductRepo } from "../domain/products";
 import { instanceScope } from "../session-name";
@@ -9,7 +9,10 @@ import { ENVIRONMENT_PATH, ENVIRONMENTS_PORT, EnvironmentSpecError, fill, parseE
  * What a product declares about its environments (AFK-637), read from the
  * shared checkout of the repo that carries `.afk/environment.yaml`. The
  * checkout is main, as the lander keeps it, so this is main's declaration.
- * Cached by the file's mtime: product views read it on every request.
+ * Cached by the file's mtime: product views read it on every request. The
+ * stat and the read are awaited (AFK-14206), since a cold volume held a new
+ * leader's thread 5.5 s on a synchronous read, and concurrent misses on one
+ * file share one read, so they hold one of libuv's pool threads, not many.
  */
 
 export interface Declared {
@@ -19,30 +22,46 @@ export interface Declared {
   error: string | null;
 }
 
-const g = globalThis as unknown as { __afkEnvSpecs?: Map<string, { mtimeMs: number; declared: Omit<Declared, "repo"> }> };
+type Read = Omit<Declared, "repo">;
+const g = globalThis as unknown as {
+  __afkEnvSpecs?: Map<string, { mtimeMs: number; declared: Read }>;
+  __afkEnvSpecReads?: Map<string, Promise<Read | null>>;
+};
 const cache = (g.__afkEnvSpecs ??= new Map());
+const reading = (g.__afkEnvSpecReads ??= new Map());
 
-/** The product's declaration, or null where no repo carries one. */
-export function declaredEnvironment(product: Pick<Product, "repos">): Declared | null {
-  for (const repo of product.repos) {
-    if (!repo.cloned) continue;
-    const file = path.join(/*turbopackIgnore: true*/ repo.localPath, ENVIRONMENT_PATH);
+/** The declaration in `file`, from the cache where its mtime is unchanged; null where there is no file. */
+function readDeclared(file: string): Promise<Read | null> {
+  const pending = reading.get(file);
+  if (pending) return pending;
+  const read = (async (): Promise<Read | null> => {
     let mtimeMs: number;
     try {
-      mtimeMs = statSync(/*turbopackIgnore: true*/ file).mtimeMs;
+      mtimeMs = (await stat(/*turbopackIgnore: true*/ file)).mtimeMs;
     } catch {
-      continue;
+      return null;
     }
     const hit = cache.get(file);
-    if (hit && hit.mtimeMs === mtimeMs) return { repo, ...hit.declared };
-    let declared: Omit<Declared, "repo">;
+    if (hit && hit.mtimeMs === mtimeMs) return hit.declared;
+    let declared: Read;
     try {
-      declared = { spec: parseEnvironmentSpec(readFileSync(/*turbopackIgnore: true*/ file, "utf8")), error: null };
+      declared = { spec: parseEnvironmentSpec(await readFile(/*turbopackIgnore: true*/ file, "utf8")), error: null };
     } catch (e) {
       declared = { spec: null, error: e instanceof EnvironmentSpecError ? e.message : `could not read it: ${(e as Error).message}` };
     }
     cache.set(file, { mtimeMs, declared });
-    return { repo, ...declared };
+    return declared;
+  })().finally(() => reading.delete(file));
+  reading.set(file, read);
+  return read;
+}
+
+/** The product's declaration, or null where no repo carries one. */
+export async function declaredEnvironment(product: Pick<Product, "repos">): Promise<Declared | null> {
+  for (const repo of product.repos) {
+    if (!repo.cloned) continue;
+    const declared = await readDeclared(path.join(/*turbopackIgnore: true*/ repo.localPath, ENVIRONMENT_PATH));
+    if (declared) return { repo, ...declared };
   }
   return null;
 }
@@ -97,8 +116,8 @@ export function namesFill(names: EnvironmentNames, env: string): Partial<Fill> {
 }
 
 /** Where an environment is opened: the file's `open`, filled. */
-export function environmentUrl(product: Product, env: EnvironmentName): string {
-  const d = declaredEnvironment(product);
+export async function environmentUrl(product: Product, env: EnvironmentName): Promise<string> {
+  const d = await declaredEnvironment(product);
   const names = environmentNames(product, env);
   if (!names) return "";
   const fallback = `${names.scheme}://${names.host}${names.port === 443 ? "" : `:${names.port}`}/`;

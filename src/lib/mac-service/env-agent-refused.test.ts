@@ -17,7 +17,7 @@ import type { EnvAgentSpec, MacReport } from "./types";
 
 vi.mock("../store/bound/environments", async (real) => ({ ...(await real<object>()), getEnvironment: async () => ({ state: "deployed" }) }));
 vi.mock("../environments/deploy", async (real) => ({ ...(await real<object>()), environmentReport: async () => ({ [DOOR_KEY]: "https://afk-machines.x.svc:8443", [DOOR_CA_KEY]: "-" }) }));
-vi.mock("../environments/declared", async (real) => ({ ...(await real<object>()), environmentUrl: (_p: unknown, env: string) => `https://${env}-afk.cell.example.org/` }));
+vi.mock("../environments/declared", async (real) => ({ ...(await real<object>()), environmentUrl: async (_p: unknown, env: string) => `https://${env}-afk.cell.example.org/` }));
 
 const report: MacReport = {
   name: "VM host",

@@ -116,7 +116,7 @@ export async function openEnvironmentAgent(product: Product, env: EnvironmentNam
   const ca = report?.[DOOR_CA_KEY];
   if (!door || !ca) throw new Error(`${env} reports no machines door yet: it writes one within a minute of booting at a commit that carries AFK-1683, so call own_environment again shortly`);
   const spec: EnvAgentSpec = {
-    environment: { product: product.slug, name: env, host: new URL(environmentUrl(product, env)).hostname, door, ca },
+    environment: { product: product.slug, name: env, host: new URL(await environmentUrl(product, env)).hostname, door, ca },
     roles: ENV_AGENT_ROLES,
     port: ptyPort(),
   };

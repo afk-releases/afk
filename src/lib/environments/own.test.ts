@@ -19,7 +19,7 @@ vi.mock("../store/bound/products", () => ({
   listProducts: async () => world.products,
   getTodo: async () => (world.todo ? world.todo() : null),
 }));
-vi.mock("./declared", () => ({ environmentUrl: () => "" }));
+vi.mock("./declared", () => ({ environmentUrl: async () => "" }));
 vi.mock("./deploy", () => ({
   deployEnvironment: vi.fn(),
   environmentsEnabled: () => true,

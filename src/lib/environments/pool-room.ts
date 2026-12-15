@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { getCell } from "../store/bound/cells";
@@ -118,8 +118,8 @@ export const DISK_MARGIN_BYTES = 15e9;
 
 
 /** The sessions an environment's own slim cell may start, each a disk: `cell.sessionBudget` in its chart's values, as it deploys them. */
-export function sessionReserveOf(product: Pick<Product, "repos">, env: string): number {
-  const d = declaredEnvironment(product);
+export async function sessionReserveOf(product: Pick<Product, "repos">, env: string): Promise<number> {
+  const d = await declaredEnvironment(product);
   if (d?.spec?.kind !== "cluster") return 0;
   const spec = d.spec;
   const deploy = spec.deploy;
@@ -130,7 +130,7 @@ export function sessionReserveOf(product: Pick<Product, "repos">, env: string): 
   let budget: unknown;
   for (const file of [path.join(/*turbopackIgnore: true*/ deploy.path, "values.yaml"), ...deploy.values, ...(over?.values ?? [])]) {
     try {
-      const v = (parseYaml(readFileSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, file), "utf8")) as { cell?: { sessionBudget?: unknown } } | null)?.cell?.sessionBudget;
+      const v = (parseYaml(await readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, file), "utf8")) as { cell?: { sessionBudget?: unknown } } | null)?.cell?.sessionBudget;
       if (v !== undefined) budget = v;
     } catch {
       // A values file it can't read says nothing.
@@ -143,8 +143,8 @@ export function sessionReserveOf(product: Pick<Product, "repos">, env: string): 
 }
 
 /** The merged value at `at` in a cluster environment's chart values, as it deploys them for `env`, or undefined. */
-function chartValue(product: Pick<Product, "repos">, env: string, at: string[]): unknown {
-  const d = declaredEnvironment(product);
+async function chartValue(product: Pick<Product, "repos">, env: string, at: string[]): Promise<unknown> {
+  const d = await declaredEnvironment(product);
   if (d?.spec?.kind !== "cluster") return undefined;
   const spec = d.spec;
   const deploy = spec.deploy;
@@ -155,7 +155,7 @@ function chartValue(product: Pick<Product, "repos">, env: string, at: string[]):
   let found: unknown;
   for (const file of [path.join(/*turbopackIgnore: true*/ deploy.path, "values.yaml"), ...deploy.values, ...(over?.values ?? [])]) {
     try {
-      let v: unknown = parseYaml(readFileSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, file), "utf8"));
+      let v: unknown = parseYaml(await readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, file), "utf8"));
       for (const k of at) v = v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined;
       if (v !== undefined) found = v;
     } catch {
@@ -182,8 +182,8 @@ const bytesOfQ = (q: unknown) => {
  * its chart's values, `{ cpu, memory, disk }`. Null where the chart names
  * none, when its copies are judged by their disks alone, as before.
  */
-export function throwawayRoomOf(product: Pick<Product, "repos">): RoomResources | null {
-  const v = chartValue(product, "integration", ["throwaway", "room"]) as { cpu?: unknown; memory?: unknown; disk?: unknown } | undefined;
+export async function throwawayRoomOf(product: Pick<Product, "repos">): Promise<RoomResources | null> {
+  const v = (await chartValue(product, "integration", ["throwaway", "room"])) as { cpu?: unknown; memory?: unknown; disk?: unknown } | undefined;
   const cpuMillis = cpuOf(v?.cpu);
   const memoryBytes = bytesOfQ(v?.memory);
   const diskBytes = bytesOfQ(v?.disk);
@@ -191,8 +191,8 @@ export function throwawayRoomOf(product: Pick<Product, "repos">): RoomResources 
 }
 
 /** What one session of an environment's own slim cell asks (AFK-8179): the largest Do in `cell.sessionSizes`, for a reserved environment's sessions. */
-export function sessionRequestOf(product: Pick<Product, "repos">, env: string): RoomResources {
-  const sizes = chartValue(product, env, ["cell", "sessionSizes"]);
+export async function sessionRequestOf(product: Pick<Product, "repos">, env: string): Promise<RoomResources> {
+  const sizes = await chartValue(product, env, ["cell", "sessionSizes"]);
   let out = NO_RESOURCES;
   for (const s of Object.values(sizes && typeof sizes === "object" ? (sizes as Record<string, { do?: { cpuRequestMillis?: unknown; memoryBytes?: unknown } }>) : {})) {
     const cpu = Number(s?.do?.cpuRequestMillis);
@@ -384,9 +384,9 @@ export interface RoomReach {
   sleep: (ms: number) => Promise<void>;
   now: () => number;
   /** What one of the product's throwaway environments asks by request, from its chart (AFK-8179). */
-  throwawayRoom: (product: Product) => RoomResources | null;
+  throwawayRoom: (product: Product) => Promise<RoomResources | null>;
   /** What the sessions of the product's environment's own slim cell may ask together, from its chart (AFK-8179). */
-  sessionsRequest: (product: Product, env: string) => RoomResources;
+  sessionsRequest: (product: Product, env: string) => Promise<RoomResources>;
   /** What one of the product's journey replays asks where its replays run (AFK-8179, AFK-8390). */
   replayNeed: (product: Product) => Promise<RoomResources | null>;
 }
@@ -412,7 +412,7 @@ const realReach: RoomReach = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
   throwawayRoom: (product) => throwawayRoomOf(product),
-  sessionsRequest: (product, env) => scaleResources(sessionRequestOf(product, env), sessionReserveOf(product, env)),
+  sessionsRequest: async (product, env) => scaleResources(await sessionRequestOf(product, env), await sessionReserveOf(product, env)),
   replayNeed: async (product) => {
     const { replayNeedOf, replayPlacesOf } = await import("./replay-room");
     const [chains, targets] = await Promise.all([listDeliveryChains(product.id), listDeliveryTargets(product.id)]);
@@ -438,24 +438,26 @@ async function readRoom(
   if (most === null) return { unchecked: "the cell names no most nodes for its environments pool (environments.most)" };
   const products = await reach.products(cellId);
   const needOf = (slug: string) => answer.namespaces.find((n) => n.product === slug && n.env === "integration")?.claims ?? 0;
-  const reserveOf = (slug: string, e: string) => {
-    const p = products.find((x) => x.slug === slug);
-    return p ? sessionReserveOf(p, e) : 0;
-  };
+  // Each chart's values are read here, awaited (AFK-14206), so judgeRoom and judgeRequests stay pure and sync.
+  const reservedNamespaces = answer.namespaces.filter((n) => !n.env.startsWith("do-"));
+  const productOf = (slug: string) => products.find((x) => x.slug === slug);
+  const perNamespace = <T>(read: (p: Product, e: string) => Promise<T>, none: T) =>
+    Promise.all(reservedNamespaces.map(async (n) => {
+      const p = productOf(n.product);
+      return [`${n.product}/${n.env}`, p ? await read(p, n.env) : none] as const;
+    })).then((pairs) => new Map<string, T>(pairs));
+  const reserves = await perNamespace(sessionReserveOf, 0);
+  const reserveOf = (slug: string, e: string) => reserves.get(`${slug}/${e}`) ?? 0;
   const rows = (await reach.rows(cellId)).filter((r) => !(r.product.slug === product.slug && r.row.name === env));
   // A throwaway environment its chart sizes by request holds no disk, where the cell reads requests (AFK-8179).
-  const throwaway = answer.requests?.node ? reach.throwawayRoom(product) : null;
+  const throwaway = answer.requests?.node ? await reach.throwawayRoom(product) : null;
+  const throwaways = throwaway ? new Map(await Promise.all(products.map(async (p) => [p.slug, await reach.throwawayRoom(p)] as const))) : null;
+  const sessions = throwaway ? await perNamespace(reach.sessionsRequest, NO_RESOURCES) : null;
   const byRequest: RequestsInput | null = throwaway
     ? {
         need: throwaway,
-        needOf: (slug) => {
-          const p = products.find((x) => x.slug === slug);
-          return p ? reach.throwawayRoom(p) : null;
-        },
-        sessionsOf: (slug, e) => {
-          const p = products.find((x) => x.slug === slug);
-          return p ? reach.sessionsRequest(p, e) : NO_RESOURCES;
-        },
+        needOf: (slug) => throwaways?.get(slug) ?? null,
+        sessionsOf: (slug, e) => sessions?.get(`${slug}/${e}`) ?? NO_RESOURCES,
         replay: (await Promise.all(products.map((p) => reach.replayNeed(p)))).reduce<RoomResources | null>((most, r) => (r && (!most || r.cpuMillis > most.cpuMillis) ? r : most), null),
       }
     : null;

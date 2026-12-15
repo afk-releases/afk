@@ -239,15 +239,15 @@ export async function readReleases(productId: string, opts: ReadReleasesOpts = {
   const product = await productOf(productId);
   if (!product) return null;
   const world = opts.world ?? platformReleasesWorld;
-  const [policy, targets, chains, open, verdicts] = await Promise.all([
+  const [policy, targets, chains, open, verdicts, declared] = await Promise.all([
     policyOf(product.id, opts.ops).catch(() => null),
     targetsOf(product.id),
     chainsOf(product.id),
     questionsOf(product.id),
     verdictsOf(product.id).catch(() => [] as VerdictSeen[]),
+    declaredEnvironment(product),
   ]);
   const cards = deliveryCards(open);
-  const declared = declaredEnvironment(product);
   const heads = opts.heads ?? null;
   const held = readHeld(product, world, heads, chains);
   const ctx: Ctx = {
@@ -442,8 +442,8 @@ function releasesStamps(productId: string): Record<string, () => Promise<string>
 }
 
 /** afk's own release group as a look reads it, from memory, with each repo's main it holds. */
-function releaseGroupNow(product: Product, heads: Record<string, string | null>, waitMs: number): Promise<ReleaseGroup | null> {
-  const declared = declaredEnvironment(product);
+async function releaseGroupNow(product: Product, heads: Record<string, string | null>, waitMs: number): Promise<ReleaseGroup | null> {
+  const declared = await declaredEnvironment(product);
   const held = readHeld(product, platformReleasesWorld, heads);
   return afkReleaseGroup(
     {

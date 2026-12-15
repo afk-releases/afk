@@ -230,7 +230,7 @@ case "$*" in
   *server-statefulset.yaml*)
     mem=256Mi; size=2Gi
     for a in "$@"; do case "$a" in server.resources.limits.memory=*) mem=\${a#*=} ;; server.dataStorage.size=*) size=\${a#*=} ;; esac; done
-    printf 'kind: StatefulSet\\nspec:\\n  template:\\n    spec:\\n      containers:\\n        - name: openbao\\n          image: "quay.io/openbao/openbao:2.7.1"\\n          resources:\\n            limits:\\n              memory: %s\\n  volumeClaimTemplates:\\n    - metadata:\\n        name: data\\n      spec:\\n        resources:\\n          requests:\\n            storage: %s\\n' "$mem" "$size" ;;
+    printf 'kind: StatefulSet\\nspec:\\n  template:\\n    spec:\\n      containers:\\n        - name: openbao\\n          image: "quay.io/openbao/openbao:2.7.1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"\\n          resources:\\n            limits:\\n              memory: %s\\n  volumeClaimTemplates:\\n    - metadata:\\n        name: data\\n      spec:\\n        resources:\\n          requests:\\n            storage: %s\\n' "$mem" "$size" ;;
   template*) printf 'apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  name: %s\\n' "$2" ;;
 esac
 exit 0
@@ -274,7 +274,7 @@ exit 0
     const text = JSON.stringify(got);
     expect(text).not.toMatch(/__[A-Z_]+__/);
     const pod = got.find((d) => d.kind === "CronJob")!.spec.jobTemplate.spec.template.spec;
-    expect(pod.initContainers[1].image).toBe("quay.io/openbao/openbao:2.7.1");
+    expect(pod.initContainers[1].image).toBe("quay.io/openbao/openbao:2.7.1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     expect(pod.containers[0].env.slice(0, 3).map((e: { value: string }) => e.value)).toEqual(["fixtureacct", "backups", "openbao-fixture/"]);
     const fqdns = got.find((d) => d.kind === "CiliumNetworkPolicy")!.spec.egress[1].toFQDNs.map((f: { matchName: string }) => f.matchName);
     expect(fqdns).toContain("fixture-kv.vault.azure.net");

@@ -36,7 +36,7 @@ function rendered(env: string): Doc[] {
     };
     stand("kubectl", "exit 0\n");
     stand("helm", "exit 0\n");
-    stand("curl", "echo '# agent-sandbox'\n");
+    stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
     const inst = path.join(dir, "hub");
     mkdirSync(inst);
     writeFileSync(path.join(inst, "issuers.yaml"), "# the installation's own issuers\n");

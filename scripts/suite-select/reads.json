@@ -844,6 +844,7 @@
   "src/lib/delivery/chain.test.ts",
   "src/lib/delivery/change-patterns.test.ts",
   "src/lib/delivery/checkout-room.test.ts",
+  "src/lib/delivery/cluster-base-digests.test.ts",
   "src/lib/delivery/cluster-base-example-env.test.ts",
   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
   "src/lib/delivery/cluster-base-image-mirror.test.ts",
@@ -2960,6 +2961,7 @@
   "src/lib/delivery/change-patterns.test.ts",
   "src/lib/delivery/chart-tools.test.ts",
   "src/lib/delivery/checkout-room.test.ts",
+  "src/lib/delivery/cluster-base-digests.test.ts",
   "src/lib/delivery/cluster-base-example-env.test.ts",
   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
   "src/lib/delivery/cluster-base-image-mirror.test.ts",
@@ -3461,6 +3463,8 @@
   "src/lib/load-spec.test.ts",
   "src/lib/log.test.ts",
   "src/lib/loose-end-drafts.test.ts",
+  "src/lib/lost-call-tells.test.ts",
+  "src/lib/lost-calls.global.test.ts",
   "src/lib/lost-tells-sweep.test.ts",
   "src/lib/lost-tells.test.ts",
   "src/lib/mac-service/appium.test.ts",
@@ -5339,6 +5343,13 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts"
   ],
+  "cell-agent/kube-api-prepare.fixture.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "cell-agent/kube-api-prepare.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "cell-agent/kube-api.fixture.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts"
@@ -6317,6 +6328,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base": [
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -6330,6 +6342,7 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cluster-base/**": [
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/cert-manager-values-aws.yaml": [
@@ -6381,6 +6394,83 @@
    "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/cluster-base/digests": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
+  "deploy/cluster-base/digests/*": [
+   "deploy/local/up.test.ts",
+   "scripts/check-reach.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/cluster-base/digests/agent-sandbox.sh": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/aws-load-balancer-controller.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/cert-manager.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/cloudnative-pg.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/cluster-autoscaler.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/external-secrets.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/gateway-helm.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
+  "deploy/cluster-base/digests/plugin-barman-cloud.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
   "deploy/cluster-base/gateway-class.yaml": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6411,6 +6501,7 @@
   ],
   "deploy/cluster-base/images.sh": [
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -6420,6 +6511,7 @@
    "deploy/cell/base.test.ts",
    "deploy/local/up.test.ts",
    "scripts/check-fetch.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -6428,20 +6520,32 @@
    "src/lib/vuln-monitor-sweep.test.ts"
   ],
   "deploy/cluster-base/node-upgrader-check.sh": [
-   "deploy/local/up.test.ts"
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/node-upgrader.yaml": [
-   "deploy/local/up.test.ts"
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/pg-backup-taker-check.sh": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
-   "src/lib/delivery/job-sources.test.ts"
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/pg-backup-taker.yaml": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
-   "src/lib/delivery/job-sources.test.ts"
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/pg-disk-reader.yaml": [
    "deploy/local/up.test.ts",
@@ -6558,6 +6662,10 @@
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/copy/environments.test.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
   "deploy/copy/hub": [
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
@@ -6574,6 +6682,7 @@
   ],
   "deploy/copy/hub/openbao-values.yaml": [
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6930,10 +7039,15 @@
    "src/lib/delivery/openbao-restore-check-job.test.ts"
   ],
   "deploy/hub/openbao/values-aws.yaml": [
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-openbao-memory.test.ts"
   ],
   "deploy/hub/openbao/values.yaml": [
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-openbao-memory.test.ts"
+  ],
+  "deploy/hub/pg-settled.test.ts": [
+   "src/test-shards.test.ts"
   ],
   "deploy/hub/publish-release.py": [
    "deploy/hub/release-pull.test.ts",
@@ -6965,6 +7079,9 @@
   ],
   "deploy/hub/release_pull.py": [
    "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/release-pull.test.ts": [
+   "src/test-shards.test.ts"
   ],
   "deploy/hub/volume_detach.py": [
    "deploy/hub/release-pull.test.ts"
@@ -7281,6 +7398,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/hub/openbao-values.yaml": [
+   "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -7343,7 +7461,9 @@
    "deploy/local/up-inotify.test.ts",
    "deploy/local/up-network.test.ts",
    "deploy/local/up-sizing.test.ts",
-   "deploy/local/up.test.ts"
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/README.md": [
    "src/lib/delivery/hub-switch-gap.test.ts",
@@ -7385,6 +7505,30 @@
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/local/up-board.test.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/local/up-inotify.test.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/local/up-network.test.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/local/up-sizing.test.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/local/up.fixture.ts": [
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts"
+  ],
   "deploy/local/up.sh": [
    "deploy/local/up-board.test.ts",
    "deploy/local/up-inotify.test.ts",
@@ -7404,7 +7548,9 @@
    "deploy/local/up-inotify.test.ts",
    "deploy/local/up-network.test.ts",
    "deploy/local/up-sizing.test.ts",
-   "deploy/local/up.test.ts"
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/terraform": [
    "src/lib/delivery/hub-switch-gap.test.ts"
@@ -7919,6 +8065,12 @@
   "e2e/playwright.config.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
+  "e2e/print-doc-seed.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "e2e/print-doc.still.spec.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
   "e2e/proposal-counted.still.spec.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
@@ -8161,6 +8313,9 @@
   ],
   "examples/vm/node/*": [
    "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "examples/vm/node/inotify.test.ts": [
    "src/test-shards.test.ts"
   ],
   "examples/vm/node/install.sh": [
@@ -9510,6 +9665,9 @@
   "scripts/test-moved-clock.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "scripts/todo-kind-cases.mts": [
+   "scripts/github-stand-in/no-image.test.ts"
   ],
   "scripts/typecheck.mjs": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -14349,6 +14507,9 @@
   "src/lib/delivery/__snapshots__/checkout-room.test.ts.snap": [
    "src/lib/delivery/checkout-room.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/cluster-base-digests.test.ts.snap": [
+   "src/lib/delivery/cluster-base-digests.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/cluster-base-example-env.test.ts.snap": [
    "src/lib/delivery/cluster-base-example-env.test.ts"
   ],
@@ -17748,6 +17909,14 @@
   ],
   "src/lib/delivery/chain.test.ts": [],
   "src/lib/delivery/checkout-room.test.ts": [],
+  "src/lib/delivery/cluster-base-digests.test.ts": [
+   "",
+   "deploy",
+   "deploy/cell",
+   "deploy/cluster-base",
+   "deploy/cluster-base/digests",
+   "deploy/hub"
+  ],
   "src/lib/delivery/cluster-base-example-env.test.ts": [
    "",
    "deploy",
@@ -17802,6 +17971,7 @@
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/context.global.test.ts": [],
@@ -17832,6 +18002,7 @@
    "docs/store/architecture",
    "examples/aws",
    "examples/azure",
+   "examples/vm",
    "scripts",
    "src/lib/delivery"
   ],
@@ -17950,6 +18121,7 @@
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub",
    "deploy/hub/chart",
    "deploy/hub/chart/templates",

@@ -23,8 +23,10 @@ csi:
 ui:
   enabled: false
 server:
+  # By digest beside its version (AFK-14146): the chart renders
+  # quay.io/openbao/openbao:<tag>, so the tag carries the index digest.
   image:
-    tag: "2.7.3"
+    tag: "2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
   # openbao/openbao, which the hub root's Pod Identity association names: EKS
   # gives each of its pods the agent's address and token, the snapshot job's
   # too, with no annotation here.

@@ -26,7 +26,7 @@ const stand = (name: string, body: string) => {
 };
 stand("kubectl", KUBECTL);
 stand("helm", "exit 0\n");
-stand("curl", "echo '# agent-sandbox'\n");
+stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 copyFileSync(EXAMPLE, path.join(dir, "hub.env"));
 writeFileSync(path.join(dir, "yes"), exactly(["afk-terraform", "afk-bootstrap"]));
 

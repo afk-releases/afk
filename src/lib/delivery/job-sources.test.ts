@@ -188,7 +188,7 @@ function reachesIn(file: string, text: string, exists = (p: string) => existsSyn
 /**
  * Stand-ins for kubectl, helm and curl. kubectl finds no internal CA issued
  * yet, helm renders one ConfigMap per release and openbao-0's image, memory
- * limit and data claim, and curl a comment. Each fails, as the real one
+ * limit and data claim, and curl agent-sandbox's controller image. Each fails, as the real one
  * does, on a file it is handed that isn't there (kubectl's `-f`,
  * `--filename` and `--from-file`, helm's absolute chart and `-f`/`--values`),
  * and logs every one under STAND_TREE.
@@ -236,7 +236,7 @@ esac
 exit 0
 `,
 );
-stand("curl", "echo '# agent-sandbox'\n");
+stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 /** The ids a hub on Azure names in hub.env, as fixtures. */
 const AZURE = {

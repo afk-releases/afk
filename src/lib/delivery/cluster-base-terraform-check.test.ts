@@ -28,7 +28,7 @@ const stand = (name: string, body: string) => {
 };
 stand("kubectl", KUBECTL);
 stand("helm", "exit 0\n");
-stand("curl", "echo '# agent-sandbox'\n");
+stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
 
 const env = (lines: Record<string, string>) =>

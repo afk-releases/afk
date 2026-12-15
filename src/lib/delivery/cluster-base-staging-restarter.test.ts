@@ -27,7 +27,7 @@ const stand = (at: string, name: string, body: string) => {
 };
 stand(dir, "kubectl", "exit 0\n");
 stand(dir, "helm", "exit 0\n");
-stand(dir, "curl", "echo '# agent-sandbox'\n");
+stand(dir, "curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 let runs = 0;
 function rendered(env: string) {

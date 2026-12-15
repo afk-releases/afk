@@ -20,7 +20,7 @@ const MIRROR = "444455556666.dkr.ecr.eu-west-2.amazonaws.com";
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-mirror-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", "exit 0\n"], ["curl", "echo '# agent-sandbox'\n"]]) {
+for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", "exit 0\n"], ["curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n"]]) {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
   chmodSync(path.join(dir, name), 0o755);
 }

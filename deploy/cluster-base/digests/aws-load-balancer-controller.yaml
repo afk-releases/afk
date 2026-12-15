@@ -1,0 +1,4 @@
+# The AWS Load Balancer Controller, on EKS alone, by digest beside its
+# version (AFK-14146).
+image:
+  tag: v3.6.2@sha256:fd51f0ec82f8d357837aa57fdfaa4fca7137b75f25a09b421d95c425c9dc2d94

@@ -673,7 +673,8 @@ describe("on a hub (AFK-1028)", () => {
   it("scans what the bundle runs on EKS alone only where the hub's cloud is aws (AFK-3005)", async () => {
     const p = await securityProduct();
     const eks = CLUSTER_BASE_EKS_IMAGES.map((ref) => `platform:${ref}`);
-    expect(eks).toEqual(expect.arrayContaining(["platform:public.ecr.aws/eks/aws-load-balancer-controller:v3.6.2", "platform:registry.k8s.io/autoscaling/cluster-autoscaler:v1.35.0"]));
+    // Each by digest beside its tag (AFK-14146).
+    expect(eks).toEqual([expect.stringMatching(/^platform:public\.ecr\.aws\/eks\/aws-load-balancer-controller:v3\.6\.2@sha256:[0-9a-f]{64}$/), expect.stringMatching(/^platform:registry\.k8s\.io\/autoscaling\/cluster-autoscaler:v1\.35\.0@sha256:[0-9a-f]{64}$/)]);
     const aws = hubPlatformSources(p, { AFK_HUB_CLOUD: "aws" }).map((s) => s.source);
     expect(aws).toEqual(expect.arrayContaining([...eks, ...CLUSTER_BASE_IMAGES.map((ref) => `platform:${ref}`)]));
     for (const env of [{ AFK_HUB_CLOUD: "azure" }, {}]) {

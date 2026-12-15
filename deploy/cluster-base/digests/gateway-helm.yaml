@@ -1,0 +1,9 @@
+# Envoy Gateway's controller, and the ratelimit service it starts, by digest
+# beside their version (AFK-14146). The proxy it starts for each Gateway is
+# named in its code, by digest already, which images.sh reads.
+global:
+  images:
+    envoyGateway:
+      image: docker.io/envoyproxy/gateway:v1.9.5@sha256:95b174bb15f9bcceb2e2f900fca64be3ff7bf8fc3cdf400df4e682bb42254f1f
+    ratelimit:
+      image: docker.io/envoyproxy/ratelimit:a7a61514@sha256:0277b070ac7c1856d7bf430cecc413d84d7cb2023443e8560aaa12d30aba6e55

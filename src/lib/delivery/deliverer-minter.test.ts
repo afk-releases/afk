@@ -27,7 +27,7 @@ const stand = (name: string, body: string) => {
 // kubectl answers that each deliverer's token Secret is still there.
 stand("kubectl", 'case "$*" in *"get secret "*"-token --ignore-not-found -o name"*) echo "secret/x-token" ;; esac\nexit 0\n');
 stand("helm", "exit 0\n");
-stand("curl", "echo '# agent-sandbox'\n");
+stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 let runs = 0;
 function bundle(env: string): { docs: any[]; removals: { namespace: string; what: string }[]; status: number | null; stderr: string } {

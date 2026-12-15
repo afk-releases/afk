@@ -154,6 +154,11 @@ k() { kubectl --context "$CTX" "$@"; }
 h() { helm --kube-context "$CTX" "$@"; }
 # shellcheck source=../delivery.sh
 . "$DIR/../delivery.sh"
+# Every image the bundle runs, by digest beside its version (AFK-14146):
+# digests/ holds a values file for each chart, and agent-sandbox's pin.
+# Rerun images.sh after changing one, as after a version.
+# shellcheck source=digests/agent-sandbox.sh
+. "$DIR/digests/agent-sandbox.sh"
 
 # The check mode (AFK-10839): afk's verify runs it once nothing is left to
 # change, after every delivery, one whose change set read empty and so
@@ -268,7 +273,7 @@ CERT_MANAGER_VALUES="$DIR/cert-manager-values.yaml"
 [ "$CLOUD" = aws ] && CERT_MANAGER_VALUES="$DIR/cert-manager-values-aws.yaml"
 chart jetstack/cert-manager "$CERT_MANAGER_VERSION" "cert-manager-$CERT_MANAGER_VERSION.tgz"
 release cert-manager cert-manager "${CHART[@]}" --server-side=false \
-  --create-namespace -f "$CERT_MANAGER_VALUES" --wait \
+  --create-namespace -f "$CERT_MANAGER_VALUES" -f "$DIR/digests/cert-manager.yaml" --wait \
   ${CLASS_CERT_MANAGER[@]+"${CLASS_CERT_MANAGER[@]}"}
 if [ -n "$ISSUERS" ]; then
   manifest < "$INST/$ISSUERS"
@@ -303,7 +308,8 @@ if [ "$CLOUD" = aws ]; then
     --version "$AWS_LB_CONTROLLER_CHART" --skip-crds --wait \
     --set clusterName="$EKS_CLUSTER" --set region="$AWS_REGION" --set vpcId="$VPC_ID" \
     --set serviceAccount.name=aws-load-balancer-controller \
-    --set keepTLSSecret=true --set createIngressClassResource=false
+    --set keepTLSSecret=true --set createIngressClassResource=false \
+    -f "$DIR/digests/aws-load-balancer-controller.yaml"
   echo "✓ the AWS Load Balancer Controller (chart $AWS_LB_CONTROLLER_CHART)"
 
   # The Cluster Autoscaler (AFK-2143): EKS's node groups don't scale
@@ -316,35 +322,39 @@ if [ "$CLOUD" = aws ]; then
   release cluster-autoscaler kube-system autoscaler/cluster-autoscaler --server-side=false \
     --version "$CLUSTER_AUTOSCALER_CHART" --wait \
     --set fullnameOverride=cluster-autoscaler --set rbac.serviceAccount.name=cluster-autoscaler \
-    --set autoDiscovery.clusterName="$EKS_CLUSTER" --set awsRegion="$AWS_REGION"
+    --set autoDiscovery.clusterName="$EKS_CLUSTER" --set awsRegion="$AWS_REGION" \
+    -f "$DIR/digests/cluster-autoscaler.yaml"
   echo "✓ the Cluster Autoscaler (chart $CLUSTER_AUTOSCALER_CHART)"
 fi
 
 chart cnpg/cloudnative-pg "$CNPG_CHART_VERSION" "cloudnative-pg-$CNPG_CHART_VERSION.tgz"
 release cnpg cnpg-system "${CHART[@]}" --server-side=false \
-  --create-namespace --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
+  --create-namespace -f "$DIR/digests/cloudnative-pg.yaml" --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
 chart cnpg/plugin-barman-cloud "$BARMAN_CLOUD_CHART_VERSION" "plugin-barman-cloud-$BARMAN_CLOUD_CHART_VERSION.tgz"
 release barman-cloud cnpg-system "${CHART[@]}" --server-side=false \
-  --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
+  -f "$DIR/digests/plugin-barman-cloud.yaml" --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
 echo "✓ CloudNativePG and its Barman Cloud plugin"
 
 # No --wait: its CRDs read InProgress to Helm long after they're served (seen
 # on the M5, 11 Oct), so wait on the deployment instead.
 chart external-secrets/external-secrets "$EXTERNAL_SECRETS_CHART_VERSION" "external-secrets-$EXTERNAL_SECRETS_CHART_VERSION.tgz"
 release external-secrets external-secrets "${CHART[@]}" --server-side=false \
-  --create-namespace --set installCRDs=true \
+  --create-namespace --set installCRDs=true -f "$DIR/digests/external-secrets.yaml" \
   ${CLASS_EXTERNAL_SECRETS[@]+"${CLASS_EXTERNAL_SECRETS[@]}"}
 applying && k -n external-secrets rollout status deployment/external-secrets-webhook --timeout=5m
 echo "✓ External Secrets $EXTERNAL_SECRETS_CHART_VERSION"
 
 # Server-side, as on the M5: a client-side apply over it would fight
 # server-side apply's field ownership.
+# Pinned whole before anything is applied, so a manifest its pin isn't for
+# stops the install with nothing of it applied (AFK-14146).
 if [ -n "${AFK_CHARTS_DIR:-}" ]; then
-  sandbox_class < "$AFK_CHARTS_DIR/sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml" | manifest --server-side
+  SANDBOX=$(sandbox_class < "$AFK_CHARTS_DIR/sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml" | sandbox_digest)
 else
-  curl -fsSL "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox-with-extensions.yaml" \
-    | sandbox_class | manifest --server-side
+  SANDBOX=$(curl -fsSL "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox-with-extensions.yaml" \
+    | sandbox_class | sandbox_digest)
 fi
+manifest --server-side <<<"$SANDBOX"
 # The label domains a SandboxClaim may put on its pod (AFK-962): a cell's
 # agent labels a claimed warm pod with afk.dev-squad.com/session, which the
 # controller's default list (sandbox.users.io alone) refuses as
@@ -382,7 +392,7 @@ h template eg-crds "${CHART[@]}" \
   | manifest --server-side --force-conflicts
 chart oci://docker.io/envoyproxy/gateway-helm "$ENVOY_GATEWAY_VERSION" "gateway-helm-$ENVOY_GATEWAY_VERSION.tgz"
 release envoy-gateway envoy-gateway-system "${CHART[@]}" --server-side=false \
-  --create-namespace --skip-crds --wait ${CLASS_ENVOY[@]+"${CLASS_ENVOY[@]}"}
+  --create-namespace --skip-crds -f "$DIR/digests/gateway-helm.yaml" --wait ${CLASS_ENVOY[@]+"${CLASS_ENVOY[@]}"}
 manifest < "$DIR/gateway-class.yaml"
 applying && k wait --for=condition=Accepted gatewayclass/envoy --timeout=2m
 echo "✓ Envoy Gateway $ENVOY_GATEWAY_VERSION, GatewayClass envoy"

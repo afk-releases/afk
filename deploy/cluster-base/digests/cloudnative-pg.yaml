@@ -1,0 +1,5 @@
+# The CloudNativePG operator by digest beside its version (AFK-14146). The
+# chart renders <repository>:<tag>, and hands the same image to the operator
+# for the instance manager it puts in afk-pg's pods.
+image:
+  tag: 1.30.2@sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913

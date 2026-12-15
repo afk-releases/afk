@@ -23,8 +23,10 @@ csi:
 ui:
   enabled: false
 server:
+  # By digest beside its version (AFK-14146): the chart renders
+  # quay.io/openbao/openbao:<tag>, so the tag carries the index digest.
   image:
-    tag: "2.7.3"
+    tag: "2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
   extraLabels:
     azure.workload.identity/use: "true"
   # The identity the bootstrap federated to openbao/openbao. The seal's plugin

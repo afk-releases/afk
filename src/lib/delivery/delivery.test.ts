@@ -520,6 +520,27 @@ describe("a delivery to a Terraform Cloud target", () => {
     expect(out.delivery.judgement).toMatch(/accepted this change set on its card/);
   });
 
+  it("hands a live card's No back at once, without waiting for its target's queue again (AFK-7403)", async () => {
+    const w = await world();
+    const world2 = policy("deliver: aws by ops_manager, ask");
+    const d = await evaluateDelivery(w.product, "aws", "main", OPS, world2);
+    const live = parkingCard();
+    const waiting = confirmDelivery(w.product, d.id, { changeSet: d.changeText, what: "the bucket" }, OPS, live.approve, { world: world2 });
+    await until(live.parked);
+    // Another delivery takes the target's queue while the card waits off it, and holds it past the No.
+    const queues = (globalThis as unknown as { __afkDeliveryQueues: Map<string, Promise<unknown>> }).__afkDeliveryQueues;
+    let letGo!: () => void;
+    queues.set(`${w.product.id}/aws`, new Promise<void>((r) => (letGo = r)));
+    try {
+      live.answer({ approved: false, reason: "not today" });
+      const out = await waiting;
+      expect(out.state).toBe("declined");
+      expect(out.delivery.judgement).toBe("the user declined: not today");
+    } finally {
+      letGo();
+    }
+  });
+
   it("tells the press's panel what its call waits behind in the target's queue (AFK-7403)", async () => {
     const w = await world();
     const world2 = policy("deliver: aws by do");

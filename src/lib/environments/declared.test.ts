@@ -9,10 +9,10 @@ vi.mock("node:fs/promises", async (actual) => {
   const real = await actual<typeof import("node:fs/promises")>();
   const held = async (call: "stat" | "readFile") => {
     const hold = slow.hold;
-    if (hold && (!hold.only || hold.only === call)) {
-      hold.entered();
-      await hold.release;
-    }
+    if (!hold) return;
+    if (hold.only && hold.only !== call) return;
+    hold.entered();
+    await hold.release;
   };
   const stat = (async (...args: Parameters<typeof real.stat>) => {
     slow.calls.stat++;

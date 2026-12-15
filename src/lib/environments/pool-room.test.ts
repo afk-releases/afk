@@ -141,6 +141,24 @@ describe("the room on a cell's environments pool (AFK-4379)", () => {
     info.mockRestore();
   });
 
+  it("reads integration's session reserve from its chart before judging, and counts it against the room (AFK-14206)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-reserve-"));
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    try {
+      mkdirSync(path.join(dir, "chart"));
+      writeFileSync(path.join(dir, "chart/values.yaml"), "cell:\n  sessionBudget: 12\n");
+      declared.value = { repo: { name: "app", localPath: dir, cloned: true }, spec: { kind: "cluster", deploy: { kind: "chart", path: "chart", values: [], set: {} }, overrides: {} } };
+      const w = world();
+      const asked = withPoolRoom("cell-1", afk, "do-copy-eeeeeee-0001", "session:e", 0, w.start("do-copy-eeeeeee-0001", "session:e"), w.reach);
+      await expect(asked).rejects.toThrow("this needs 6 disks and 5 of its 24 are free (12 a node, 2 nodes at most). Held by afk's integration 18, another cell's environments on the same pool 1.");
+      expect(w.started).toEqual([]);
+    } finally {
+      declared.value = null;
+      warn.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("admits a waiting ask once a copy has gone, and says how long it waited", async () => {
     const w = world({ most: 1, foreign: 0 });
     const info = vi.spyOn(log, "info").mockImplementation(() => {});

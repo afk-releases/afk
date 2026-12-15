@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -237,5 +238,74 @@ describe("install.sh runs the checks in its check mode, an empty delivery's incl
       expect(r.stderr).toMatch(/^AFK_TERRAFORM_STATE_NAMESPACES: /m);
       expect(r.calls.filter((c) => c.includes("afk-deliver-terraform"))).toEqual([]);
     }
+  });
+});
+
+describe("install.sh applies the sandbox mirror's list before the Deployment that fetches it (AFK-14198)", () => {
+  // A kubectl that renders the mirror's ConfigMap as kubectl does, writes each apply's documents to $FAKE_APPLIED
+  // one apply after another, and refuses the ConfigMap's apply where $FAKE_REFUSE_LIST is set.
+  const bin = mkdtempSync(path.join(dir, "applies-"));
+  writeFileSync(
+    path.join(bin, "kubectl"),
+    `#!/usr/bin/env bash
+case "$*" in
+  *" create configmap sandbox-mirror "*)
+    all="$*"; file="\${all#*--from-file=providers.json=}"; file="\${file%% *}"
+    printf 'apiVersion: v1\\ndata:\\n  providers.json: |\\n'; sed 's/^/    /' "$file"
+    printf 'kind: ConfigMap\\nmetadata:\\n  name: sandbox-mirror\\n  namespace: afk-sandbox-egress\\n'
+    exit 0 ;;
+  *" apply -f -")
+    doc=$(cat)
+    [ -n "$FAKE_REFUSE_LIST" ] && [[ "$doc" == *"kind: ConfigMap"*"name: sandbox-mirror"* ]] && { echo "error: refused" >&2; exit 1; }
+    printf '%s\\n### apply\\n' "$doc" >> "$FAKE_APPLIED"
+    exit 0 ;;
+esac
+exec "${dir}/kubectl" "$@"
+`,
+  );
+  chmodSync(path.join(bin, "kubectl"), 0o755);
+  const applyRun = (extra: Record<string, string> = {}) => {
+    const applied = path.join(bin, `applied-${runs + 1}`);
+    writeFileSync(applied, "");
+    const r = install("apply", EXACT, { PATH: `${bin}:${dir}:${process.env.PATH}`, FAKE_APPLIED: applied, ...extra });
+    return { ...r, applies: readFileSync(applied, "utf8").split("\n### apply\n").filter((a) => a.trim()) };
+  };
+  const which = (apply: string) =>
+    /kind: ConfigMap[\s\S]*name: sandbox-mirror\n/.test(apply) && !/kind: Deployment/.test(apply) ? "list"
+    : /kind: Deployment\nmetadata:\n {2}name: sandbox-mirror\n/.test(apply) ? "deployment"
+    : /kind: Namespace\nmetadata:\n {2}name: afk-sandbox-egress\n/.test(apply) ? "namespace" : "other";
+
+  it("applies the namespace, then the list, then the Deployment, each its own apply", () => {
+    const r = applyRun();
+    expect(r.status, r.stderr).toBe(0);
+    const order = r.applies.map(which).filter((w) => w !== "other");
+    expect(order).toEqual(["namespace", "list", "deployment"]);
+  });
+
+  it("names the rendered ConfigMap's hash on the Deployment, so a change to the list rolls a pod that reads it", () => {
+    const r = applyRun();
+    const list = r.applies.find((a) => which(a) === "list")!;
+    const hash = createHash("sha256").update(list + "\n").digest("hex").slice(0, 12);
+    const deployment = r.applies.find((a) => which(a) === "deployment")!;
+    expect(deployment).toContain(`afk.dev/providers: "${hash}"`);
+    expect(list).toContain(readFileSync(path.join(ROOT, "deploy/terraform/throwaway/providers.json"), "utf8").split("\n")[1]);
+  });
+
+  it("stops before the Deployment where the list's apply is refused", () => {
+    const r = applyRun({ FAKE_REFUSE_LIST: "1" });
+    expect(r.status).not.toBe(0);
+    expect(r.applies.map(which)).toContain("namespace");
+    expect(r.applies.map(which)).not.toContain("deployment");
+  });
+
+  it("splits sandbox-egress.yaml at the mirror's Deployment, and fails where it has none", () => {
+    const fn = readFileSync(INSTALL, "utf8").match(/^mirror_part\(\) \{[\s\S]*?^\}$/m)![0];
+    const docs = "kind: Namespace\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sandbox-mirror\n---\nkind: Service";
+    const part = (n: number, input: string) => spawnSync("bash", ["-c", `${fn}\nmirror_part ${n}`], { input, encoding: "utf8" });
+    expect(part(1, docs).stdout).toBe("kind: Namespace\n");
+    expect(part(2, docs).stdout).toBe("---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sandbox-mirror\n---\nkind: Service\n");
+    const none = part(2, "kind: Namespace\n---\nkind: Service");
+    expect(none.status).toBe(1);
+    expect(none.stderr).toBe("sandbox-egress.yaml has no Deployment sandbox-mirror\n");
   });
 });

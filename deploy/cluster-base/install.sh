@@ -480,8 +480,25 @@ echo "✓ the terraform deliverer, afk-deliver-terraform${AFK_TERRAFORM_JOB_NAME
 # also a job namespace above, reaches only its proxy and its mirror
 # (sandbox-egress.yaml). The hosts, the fixed IPs and the namespace are the
 # installation's, in hub.env; the providers are afk's list at this commit.
+# The mirror's ConfigMap is applied between the documents before its
+# Deployment and the Deployment itself, each its own apply, so a pod the
+# Deployment's change rolls mounts the list it rolled for, and a refused list
+# stops the run before the Deployment changes (AFK-14198).
 PROVIDERS="$DIR/../terraform/throwaway/providers.json"
 short_hash() { shasum -a 256 | cut -c1-12; }
+# mirror_part 1|2: the rendered sandbox-egress.yaml on stdin, before the
+# sandbox-mirror Deployment (1) or from it on (2), failing where it has none.
+mirror_part() {
+  awk -v part="$1" '
+    function flush() {
+      if (doc ~ /\nkind: Deployment\n/ && doc ~ /\n  name: sandbox-mirror\n/) found = 1
+      if ((part == 1) == !found) printf "%s", doc
+      doc = ""
+    }
+    /^---$/ { flush() }
+    { doc = doc $0 "\n" }
+    END { flush(); if (!found) { print "sandbox-egress.yaml has no Deployment sandbox-mirror" > "/dev/stderr"; exit 1 } }'
+}
 for ns in ${AFK_THROWAWAY_NAMESPACES:-}; do
   [[ "$ns" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "AFK_THROWAWAY_NAMESPACES: $ns isn't a namespace name" >&2; exit 2; }
   [[ " ${AFK_TERRAFORM_JOB_NAMESPACES:-} " == *" $ns "* ]] || { echo "AFK_THROWAWAY_NAMESPACES: $ns isn't in AFK_TERRAFORM_JOB_NAMESPACES, so afk's executor couldn't run there" >&2; exit 2; }
@@ -492,10 +509,17 @@ for ns in ${AFK_THROWAWAY_NAMESPACES:-}; do
     [[ "$h" =~ ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$ ]] || { echo "AFK_SANDBOX_EGRESS_HOSTS: $h isn't a host name" >&2; exit 2; }
     domains="${domains:+$domains, }\"$h:443\""
   done
-  sed -e "s/{{namespace}}/$ns/g" -e "s/{{proxy_ip}}/$AFK_SANDBOX_PROXY_IP/g" -e "s/{{mirror_ip}}/$AFK_SANDBOX_MIRROR_IP/g" \
+  mirror_list=$(k create configmap sandbox-mirror -n "$ns-egress" --from-file=providers.json="$PROVIDERS" --dry-run=client -o yaml)
+  # {{providers_hash}} is the hash of the ConfigMap as kubectl renders it, so
+  # a kubectl that renders it differently rolls the mirror once.
+  egress=$(sed -e "s/{{namespace}}/$ns/g" -e "s/{{proxy_ip}}/$AFK_SANDBOX_PROXY_IP/g" -e "s/{{mirror_ip}}/$AFK_SANDBOX_MIRROR_IP/g" \
     -e "s/{{domains}}/[$domains]/g" -e "s/{{proxy_config_hash}}/$(printf '%s' "$domains" | short_hash)/g" \
-    -e "s/{{providers_hash}}/$(short_hash < "$PROVIDERS")/g" "$DIR/sandbox-egress.yaml" | manifest
-  k create configmap sandbox-mirror -n "$ns-egress" --from-file=providers.json="$PROVIDERS" --dry-run=client -o yaml | manifest
+    -e "s/{{providers_hash}}/$(printf '%s\n' "$mirror_list" | short_hash)/g" "$DIR/sandbox-egress.yaml")
+  before=$(mirror_part 1 <<< "$egress")
+  mirror=$(mirror_part 2 <<< "$egress")
+  manifest <<< "$before"
+  manifest <<< "$mirror_list"
+  manifest <<< "$mirror"
   if applying; then
     k -n "$ns-egress" rollout status deployment/sandbox-proxy --timeout=5m
     k -n "$ns-egress" rollout status deployment/sandbox-mirror --timeout=5m

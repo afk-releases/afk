@@ -6514,6 +6514,7 @@
    "deploy/local/up.test.ts",
    "scripts/check-fetch.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -7801,6 +7802,7 @@
   "deploy/terraform/throwaway/providers.json": [
    "deploy/local/up.test.ts",
    "src/lib/afk-tools/throwaway.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -18001,6 +18003,7 @@
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-terraform-prune.test.ts": [

@@ -479,8 +479,8 @@ draws the stored card first and open and folds the live one to its line under
 it (AFK-1283), wherever the panel is opened: the Inbox pane, Activity,
 Explorations and the session page (AFK-1564); on a phone
 an item opens full screen with a back arrow. Install is not in
-it: Settings and the version pill show a release waiting. Its count, of what
-the reader's *For you* lists, is the only badge for what needs them. A todo is open
+it: Settings and the version pill show a release waiting. Its count, of what is
+addressed to the reader and assigned to nobody else, is the only badge for what needs them. A todo is open
 or closed. The
 one edge between todos is that one needs another done before it can be started
 ([ADR 0019](adr/0019-a-todo-can-need-another-and-start-is-held-back-until-it-is-done.md)). What the model deliberately does *not* contain is as

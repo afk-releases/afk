@@ -47,17 +47,21 @@ test("a click op approved, signed in and done", async ({ page }) => {
   let own = "";
   try {
     await test.step("The Admin approves the click op", async () => {
-      await page.goto("/inbox");
       const row = page.getByRole("link", { name: new RegExp(CLICK_OP_TITLE) });
       // The ask waits in Yours where the driver is its scope's only Admin, and in Unclaimed otherwise (AFK-13843): whichever tab holds it.
+      // Each tab is opened by its own URL, never a click on it: a click's tab draws in a transition, so a click on Yours can find Yours
+      // still drawn under a pending click on Unclaimed, count the row there and lose it when Unclaimed draws (AFK-14171).
       await expect(async () => {
-        for (const tab of [/^Yours/, /^Unclaimed/]) {
-          await page.getByRole("tab", { name: tab }).click();
-          if ((await row.count()) > 0) return;
+        for (const [url, name] of [["/inbox?tab=yours", /^Yours · \d+$/], ["/inbox?tab=unclaimed", /^Unclaimed · \d+$/]] as const) {
+          await page.goto(url);
+          // A tab counts its items once the Inbox's read is in, and the list draws in the same render: until then the row can't be counted.
+          await expect(page.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+          if ((await row.count()) === 0) continue;
+          own = (await row.getAttribute("href", { timeout: 5_000 })) ?? "";
+          return;
         }
         throw new Error("the click op's row is in neither Yours nor Unclaimed yet");
       }).toPass({ timeout: 60_000 });
-      own = (await row.getAttribute("href")) ?? "";
       expect(own).toMatch(/^\/todos\/COP-\d+$/);
       await row.click();
       await expect(pane(page).getByText("Click op · Stand-in")).toBeVisible();

@@ -147,7 +147,7 @@ export interface LoadBuild {
   state: LoadProofState;
   /** The memory limit of the cell agent it built under, in bytes; null where the place didn't say. */
   limitBytes: number | null;
-  /** The agent's highest working set across the build, in MiB; null where the place didn't say. */
+  /** The agent's highest own memory across the build (`peaks` in `CellAgentPod`), in MiB; null where the place didn't say. */
   peakMib: number | null;
   /** What kept an `unrun` build from a verdict, from its `build-cause` line; null or absent where the place said none. */
   cause?: SoakBuildCause | null;

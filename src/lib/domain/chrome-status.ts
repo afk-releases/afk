@@ -1123,7 +1123,7 @@ export interface SoakBuild {
   limitBytes: number | null;
   /** The same, as its pod said it once the try ended, on the same pod; null until then, or where it didn't say. */
   endLimitBytes: number | null;
-  /** The agent's highest working set across the try, in bytes, from its own per-minute peaks; null until read, or where it said none. */
+  /** The agent's highest own memory across the try (`peaks` in `CellAgentPod`), in bytes, from its own per-minute peaks; null until read, or where it said none. */
   peakBytes: number | null;
 }
 

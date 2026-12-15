@@ -175,7 +175,7 @@ export interface SoakFigureBuild {
   state: "passed" | "failed" | "running" | "unrun";
   /** The memory limit of the cell agent it built under, in bytes, the higher of its pod's at the build's start and end; null where either is unsaid. */
   limitBytes: number | null;
-  /** The agent's highest working set across the build, in MiB; null where it said none. */
+  /** The agent's highest own memory across the build (`peaks` in `CellAgentPod`), in MiB; null where it said none. */
   peakMib: number | null;
   /** What kept an `unrun` build from a verdict; null on any other, or where the board kept none. */
   cause: SoakBuildCause | null;

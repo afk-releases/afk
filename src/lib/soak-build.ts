@@ -59,7 +59,7 @@ import { afterTry, cleanBuildWhy, freshBuild, judgeTry, noCommitBuild, peakAcros
  *   never read as the candidate's.
  *
  * Beside the outcome it keeps the agent's memory limit at the try's start and
- * at its end, and the agent's highest working set across it, from the
+ * at its end, and the agent's highest own memory across it, from the
  * per-minute peaks the agent reads from its own cgroup, so the soak's
  * `soak:build` line holds where staging's agent had more room than the
  * train's, or came near it.

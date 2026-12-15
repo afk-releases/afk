@@ -1,6 +1,6 @@
 import { hostname } from "node:os";
 import { describe, expect, it } from "vitest";
-import { agentPodOf, OWN_MEMORY_MINUTES, OwnMemory, workingSetOf } from "./agent.mts";
+import { agentPodOf, OWN_MEMORY_MINUTES, OwnMemory, ownBytesOf, ownMemoryWords } from "./agent.mts";
 import { pooledAgent } from "./pooled-cell.fixture.ts";
 
 const STARTED = Date.parse("2026-11-05T16:15:40.000Z");
@@ -51,11 +51,29 @@ describe("the agent reads its own pod for the hub's restart alert (AFK-5351)", (
 });
 
 describe("the agent's own memory, read from its cgroup for a staging build's peak (AFK-12618)", () => {
-  it("reads its working set as memory.current less its inactive file pages, and nothing it can't read", () => {
-    expect(workingSetOf("1073741824\n", "anon 600000000\nfile 400000000\ninactive_file 300000000\nactive_file 100000000\n")).toBe(1073741824 - 300000000);
-    expect(workingSetOf("100\n", "inactive_file 300\n")).toBe(0);
-    expect(workingSetOf("max\n", "inactive_file 3\n")).toBeNull();
-    expect(workingSetOf("100\n", "anon 3\n")).toBeNull();
+  it("reads what it holds less its file pages but shmem, and nothing it can't read (AFK-14216)", () => {
+    const MiB = 2 ** 20;
+    // At rest, then after making a kept copy's image: the copy's 400 MiB read twice sits on the active list, and its own memory doesn't move.
+    const rest = ownBytesOf(`${400 * MiB}\n`, `anon ${150 * MiB}\nfile ${200 * MiB}\nshmem ${MiB}\ninactive_file ${180 * MiB}\nactive_file ${20 * MiB}\n`);
+    const made = ownBytesOf(`${800 * MiB}\n`, `anon ${150 * MiB}\nfile ${600 * MiB}\nshmem ${MiB}\ninactive_file ${180 * MiB}\nactive_file ${420 * MiB}\n`);
+    expect(rest).toBe(201 * MiB);
+    expect(made).toBe(rest);
+    // A push that gathers a tar in memory, as ccf4b9db6's did (AFK-12615): its anon rise is its own.
+    expect(ownBytesOf(`${900 * MiB}\n`, `anon ${650 * MiB}\nfile ${200 * MiB}\nshmem ${MiB}\ninactive_file ${180 * MiB}\nactive_file ${20 * MiB}\n`)! - rest!).toBe(500 * MiB);
+    // shmem is file pages nothing takes back, so it stays.
+    expect(ownBytesOf("1000\n", "file 600\nshmem 400\n")).toBe(800);
+    expect(ownBytesOf("100\n", "file 300\nshmem 0\n")).toBe(0);
+    expect(ownBytesOf("max\n", "file 3\nshmem 0\n")).toBeNull();
+    expect(ownBytesOf("100\n", "anon 3\nshmem 0\n")).toBeNull();
+    expect(ownBytesOf("100\n", "anon 3\nfile 3\n")).toBeNull();
+  });
+
+  it("says its own memory beside the file pages it leaves out, for its log (AFK-14216)", () => {
+    const MiB = 2 ** 20;
+    expect(ownMemoryWords(`${800 * MiB}\n`, `anon ${150 * MiB}\nfile ${600 * MiB}\nshmem ${MiB}\ninactive_file ${180 * MiB}\nactive_file ${420 * MiB}\n`)).toBe(
+      "its own memory 201 MiB (anon 150 MiB), beside 420 MiB of active and 180 MiB of inactive file pages it leaves out",
+    );
+    expect(ownMemoryWords("max\n", "file 3\nshmem 0\n")).toBeNull();
   });
 
   it("keeps each minute's highest reading, oldest first, for its newest minutes alone", () => {

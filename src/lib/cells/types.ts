@@ -2592,10 +2592,13 @@ export interface CellAgentPod {
   lastEnd: CellAgentEnd | null;
   limitBytes: number | null;
   /**
-   * Its own working set's highest each minute, oldest first, read from its
+   * Its own memory's highest each minute, oldest first, read from its
    * cgroup every 2 seconds (AFK-12618): a minute's start and its peak in
-   * bytes. Absent from an agent before AFK-12618, and empty where it can't
-   * read its cgroup.
+   * bytes. From an agent carrying AFK-14216, its own memory is
+   * memory.current less its file pages but shmem (`ownBytesOf`); an agent
+   * before it sends its working set, memory.current less inactive_file.
+   * Absent from an agent before AFK-12618, and empty where it can't read its
+   * cgroup.
    */
   peaks?: { at: string; bytes: number }[];
 }

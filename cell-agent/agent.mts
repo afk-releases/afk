@@ -7438,7 +7438,8 @@ const base=process.env.BAO;
         this.keeps!.setLayer(key, made);
         this.keeps!.dropLayerTry(key);
         this.keepLayerSeen.set(key, Date.now());
-        log(`made the kept copy ${key.slice(0, 12)}'s image ${made.image} in ${Math.round((Date.now() - started) / 1000)} s`);
+        const memory = ownMemoryNow();
+        log(`made the kept copy ${key.slice(0, 12)}'s image ${made.image} in ${Math.round((Date.now() - started) / 1000)} s${memory ? `, ${memory}` : ""}`);
       })
       .catch((e) => {
         const why = (e as Error).message.slice(0, 300);
@@ -11417,6 +11418,7 @@ const base=process.env.BAO;
 
   async loop(): Promise<never> {
     this.ownMemory.start();
+    sayOwnMemoryAtStart();
     await this.ensureIdentity();
     await this.recordChecks();
     this.forwarder("zot", 8081);
@@ -12381,22 +12383,56 @@ export const OWN_MEMORY_MS = 2_000;
 export const OWN_MEMORY_MINUTES = 180;
 
 /**
- * The agent's working set from its own cgroup's `memory.current` and
- * `memory.stat` (AFK-12618): what it holds less the inactive file pages the
- * kernel takes back before it kills for memory, as the kubelet counts a
- * working set. Null where either can't be read as a whole number.
+ * The agent's own memory from its cgroup's `memory.current` and
+ * `memory.stat` (AFK-12618, AFK-14216): what it holds less its file pages,
+ * active or not, which the kernel takes back before it kills for memory,
+ * though `shmem` among them stays, since nothing can take it back. Not the
+ * kubelet's working set, which keeps active file pages: a kept copy the
+ * agent reads twice to make its image, hashing then pushing it, leaves the
+ * copy's pages active long after the push. Null where any of the three can't be read as
+ * a whole number.
  */
-export function workingSetOf(current: string, stat: string): number | null {
+export function ownBytesOf(current: string, stat: string): number | null {
   const held = Number(current.trim());
-  const inactive = /^inactive_file (\d+)$/m.exec(stat);
-  if (!inactive) return null;
+  const file = /^file (\d+)$/m.exec(stat);
+  const shmem = /^shmem (\d+)$/m.exec(stat);
+  if (!file || !shmem) return null;
   if (!(Number.isSafeInteger(held) && held >= 0)) return null;
-  return Math.max(0, held - Number(inactive[1]));
+  return Math.max(0, held - Math.max(0, Number(file[1]) - Number(shmem[1])));
+}
+
+/**
+ * The agent's own memory and what its cgroup holds beside it, in MiB, as
+ * its log says them (AFK-14216): at its start, and once it has made a kept
+ * copy's image, where page cache from the copy rises. Null where
+ * {@link ownBytesOf} can't read them.
+ */
+export function ownMemoryWords(current: string, stat: string): string | null {
+  const own = ownBytesOf(current, stat);
+  if (own === null) return null;
+  const mib = (n: number) => Math.round(n / 2 ** 20);
+  const of = (k: string) => Number(new RegExp(`^${k} (\\d+)$`, "m").exec(stat)?.[1] ?? 0);
+  return `its own memory ${mib(own)} MiB (anon ${mib(of("anon"))} MiB), beside ${mib(of("active_file"))} MiB of active and ${mib(of("inactive_file"))} MiB of inactive file pages it leaves out`;
+}
+
+/** Log {@link ownMemoryNow} as the agent starts, where its cgroup can be read. */
+function sayOwnMemoryAtStart(): void {
+  const memory = ownMemoryNow();
+  if (memory) log(`started: ${memory}`);
+}
+
+/** {@link ownMemoryWords} read from the agent's own cgroup now, or null where it can't be. */
+function ownMemoryNow(): string | null {
+  try {
+    return ownMemoryWords(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The agent's own memory, read from its cgroup every {@link OWN_MEMORY_MS}
- * and kept as each minute's highest working set, the newest
+ * and kept as each minute's highest {@link ownBytesOf}, the newest
  * {@link OWN_MEMORY_MINUTES} (AFK-12618). Its hello says them, so a staging
  * hub reads the agent's peak across a build it ran from the agent's own
  * cgroup rather than the metrics API's minute. Where its cgroup can't be
@@ -12409,7 +12445,7 @@ export class OwnMemory {
   private readonly read: () => number | null;
 
   // A plain field, not a parameter property: the agent runs under Node's type stripping, which refuses one.
-  constructor(read: () => number | null = () => workingSetOf(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))) {
+  constructor(read: () => number | null = () => ownBytesOf(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))) {
     this.read = read;
   }
 

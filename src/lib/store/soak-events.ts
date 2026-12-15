@@ -18,7 +18,7 @@ export interface SoakBuildReport {
   state: "passed" | "failed" | "running" | "unrun";
   /** The memory limit of the cell agent it built under, in bytes; null where the run didn't say. */
   limitBytes: number | null;
-  /** The agent's highest working set across the build, in MiB; null where the run didn't say. */
+  /** The agent's highest own memory across the build (`peaks` in `CellAgentPod`), in MiB; null where the run didn't say. */
   peakMib: number | null;
 }
 

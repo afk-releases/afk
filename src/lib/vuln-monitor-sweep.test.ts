@@ -73,6 +73,7 @@ vi.mock("./check-place", async (original) => {
   return { ...actual, placeFor: (product: Parameters<typeof actual.placeFor>[0]) => (standIn.scan ? ({ scan: standIn.scan } as unknown as ReturnType<typeof actual.placeFor>) : actual.placeFor(product)) };
 });
 import { CLUSTER_BASE_EKS_IMAGES, CLUSTER_BASE_EKS_PINS, CLUSTER_BASE_IMAGES, CLUSTER_BASE_PINS } from "./cluster-base-images";
+import { OPENBAO_AWS_IMAGES, OPENBAO_AZURE_IMAGES, OPENBAO_IMAGES } from "./openbao-images";
 
 const reading = (over: Partial<VulnerabilityReading> = {}): VulnerabilityReading => ({
   advisory: "CVE-2026-0001",
@@ -656,7 +657,8 @@ describe("on a hub (AFK-1028)", () => {
     expect(() => cellZotPath("registry.example.com/x:1")).toThrow(/doesn't mirror/);
     // Each the bundle pins is one a cell can scan.
     expect(cellZotPath("public.ecr.aws/eks/aws-load-balancer-controller:v3.6.2")).toBe("mirror/public.ecr.aws/eks/aws-load-balancer-controller:v3.6.2");
-    for (const ref of [...CLUSTER_BASE_IMAGES, ...CLUSTER_BASE_EKS_IMAGES]) expect(() => cellImageSpec("image-scan", cellZotPath(ref))).not.toThrow();
+    // And each of OpenBao's (AFK-14159).
+    for (const ref of [...CLUSTER_BASE_IMAGES, ...CLUSTER_BASE_EKS_IMAGES, ...OPENBAO_IMAGES, ...OPENBAO_AZURE_IMAGES, ...OPENBAO_AWS_IMAGES]) expect(() => cellImageSpec("image-scan", cellZotPath(ref))).not.toThrow();
   });
 
   it("holds the bundle's image list to the versions install.sh pins (AFK-1196)", () => {
@@ -677,9 +679,14 @@ describe("on a hub (AFK-1028)", () => {
     expect(eks).toEqual([expect.stringMatching(/^platform:public\.ecr\.aws\/eks\/aws-load-balancer-controller:v3\.6\.2@sha256:[0-9a-f]{64}$/), expect.stringMatching(/^platform:registry\.k8s\.io\/autoscaling\/cluster-autoscaler:v1\.35\.0@sha256:[0-9a-f]{64}$/)]);
     const aws = hubPlatformSources(p, { AFK_HUB_CLOUD: "aws" }).map((s) => s.source);
     expect(aws).toEqual(expect.arrayContaining([...eks, ...CLUSTER_BASE_IMAGES.map((ref) => `platform:${ref}`)]));
+    // OpenBao's server and jobs' image on both, and the seal's plugin for the hub's own cloud (AFK-14159).
+    const openbao = (refs: string[]) => refs.map((ref) => `platform:${ref}`);
+    expect(aws).toEqual(expect.arrayContaining([...openbao(OPENBAO_IMAGES), ...openbao(OPENBAO_AWS_IMAGES)]));
+    for (const source of openbao(OPENBAO_AZURE_IMAGES)) expect(aws).not.toContain(source);
     for (const env of [{ AFK_HUB_CLOUD: "azure" }, {}]) {
       const azure = hubPlatformSources(p, env).map((s) => s.source);
-      for (const source of eks) expect(azure).not.toContain(source);
+      for (const source of [...eks, ...openbao(OPENBAO_AWS_IMAGES)]) expect(azure).not.toContain(source);
+      expect(azure).toEqual(expect.arrayContaining([...openbao(OPENBAO_IMAGES), ...openbao(OPENBAO_AZURE_IMAGES)]));
     }
   });
 

@@ -1330,6 +1330,7 @@
   "src/lib/one-turn-roles-anywhere.test.ts",
   "src/lib/one-turn.test.ts",
   "src/lib/openbao-hub.test.ts",
+  "src/lib/openbao-images.test.ts",
   "src/lib/openbao-watch.test.ts",
   "src/lib/openbao.test.ts",
   "src/lib/ops-hub-briefing.test.ts",
@@ -3538,6 +3539,7 @@
   "src/lib/one-turn-roles-anywhere.test.ts",
   "src/lib/one-turn.test.ts",
   "src/lib/openbao-hub.test.ts",
+  "src/lib/openbao-images.test.ts",
   "src/lib/openbao-watch.test.ts",
   "src/lib/openbao.test.ts",
   "src/lib/ops-home.test.ts",
@@ -7016,7 +7018,8 @@
   ],
   "deploy/hub/install.sh": [
    "src/lib/delivery/hub-lead-last.test.ts",
-   "src/lib/delivery/hub-promote-guard.test.ts"
+   "src/lib/delivery/hub-promote-guard.test.ts",
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/__pycache__/*": [
    "scripts/check-reach.test.ts",
@@ -7024,27 +7027,58 @@
   ],
   "deploy/hub/openbao/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/openbao-images.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/hub/openbao/board.py": [
-   "src/lib/delivery/openbao-init.test.ts"
+   "src/lib/delivery/openbao-init.test.ts",
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/cells.py": [
-   "src/lib/delivery/openbao-init.test.ts"
+   "src/lib/delivery/openbao-init.test.ts",
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/init.py": [
-   "src/lib/delivery/openbao-init.test.ts"
+   "src/lib/delivery/openbao-init.test.ts",
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/move.py": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/rekey.py": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/restore_check_job.py": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/restore-check.py": [
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/restore-check.yaml": [
-   "src/lib/delivery/openbao-restore-check-job.test.ts"
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/restore.py": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/snapshot-aws.yaml": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/snapshot.py": [
+   "src/lib/openbao-images.test.ts"
+  ],
+  "deploy/hub/openbao/snapshot.yaml": [
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/values-aws.yaml": [
    "src/lib/delivery/cluster-base-digests.test.ts",
-   "src/lib/delivery/hub-openbao-memory.test.ts"
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/openbao/values.yaml": [
    "src/lib/delivery/cluster-base-digests.test.ts",
-   "src/lib/delivery/hub-openbao-memory.test.ts"
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/openbao-images.test.ts"
   ],
   "deploy/hub/pg-settled.test.ts": [
    "src/test-shards.test.ts"
@@ -12517,6 +12551,9 @@
   ],
   "src/lib/__snapshots__/openbao-hub.test.ts.snap": [
    "src/lib/openbao-hub.test.ts"
+  ],
+  "src/lib/__snapshots__/openbao-images.test.ts.snap": [
+   "src/lib/openbao-images.test.ts"
   ],
   "src/lib/__snapshots__/openbao-watch.test.ts.snap": [
    "src/lib/openbao-watch.test.ts"

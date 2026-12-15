@@ -24,6 +24,7 @@ import { onHub } from "./hub";
 import { isPlatformProduct } from "./history/reach";
 import { kube } from "./cells/kube";
 import { CLUSTER_BASE_EKS_IMAGES, CLUSTER_BASE_IMAGES } from "./cluster-base-images";
+import { openbaoImages } from "./openbao-images";
 import { cellServing, isAfkOwn } from "./cells/release";
 import type { ClockSpec } from "./clock";
 import { log } from "./log";
@@ -706,7 +707,7 @@ function cliSources(): ScanSource[] {
  * afk's own parts on a hub: the runner, default toolchain and toolchain
  * builder its values name for its cells (the builder since AFK-4535), scanned in afk's client's cell, the CLI, the hub's cluster
  * by the API's `/version`, which any service account may read, and the
- * images the hub chart and the cluster-base bundle pin (`hubImageSources`).
+ * images the hub chart, the cluster-base bundle and OpenBao pin (`hubImageSources`).
  */
 export function hubPlatformSources(product: Product, env: Record<string, string | undefined> = process.env): ScanSource[] {
   const sources: ScanSource[] = [];
@@ -747,8 +748,9 @@ export function hubPlatformSources(product: Product, env: Record<string, string 
  * name them in `AFK_HUB_IMAGES` (`hub` and `shell` afk's own, the rest
  * public), and the cluster-base bundle's at the versions its install.sh pins,
  * with those it runs on EKS alone where the chart names the hub's cloud aws
- * in `AFK_HUB_CLOUD` (AFK-3005). Each is scanned in afk's client's cell, from
- * that cell's Zot.
+ * in `AFK_HUB_CLOUD` (AFK-3005), and OpenBao's, which install.sh runs outside
+ * both: its server, its jobs' image and the seal's plugin for that cloud
+ * (AFK-14159). Each is scanned in afk's client's cell, from that cell's Zot.
  */
 function hubImageSources(product: Product, env: Record<string, string | undefined>): ScanSource[] {
   let named: Record<string, string> = {};
@@ -763,7 +765,7 @@ function hubImageSources(product: Product, env: Record<string, string | undefine
     images.set(ref.startsWith("afk/") ? `platform:${name}-image` : `platform:${ref.trim()}`, ref.trim());
   }
   const bundle = env.AFK_HUB_CLOUD === "aws" ? [...CLUSTER_BASE_IMAGES, ...CLUSTER_BASE_EKS_IMAGES] : CLUSTER_BASE_IMAGES;
-  for (const ref of bundle) if (!images.has(`platform:${ref}`)) images.set(`platform:${ref}`, ref);
+  for (const ref of [...bundle, ...openbaoImages(env.AFK_HUB_CLOUD)]) if (!images.has(`platform:${ref}`)) images.set(`platform:${ref}`, ref);
   return [...images].map(([source, ref]) => ({
     source,
     scan: async () => {

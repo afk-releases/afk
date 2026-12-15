@@ -5,7 +5,7 @@ import { createProduct, listProducts, setProductRole, setProductStatus } from ".
 import type { AlertSourceRow } from "./store/alert-poll";
 import { forgetHubWideSources, HUB_WIDE_KINDS, holdsHubWide, opsHomeFor, type HubWideKind } from "./ops-home";
 import { ensureHubServerSource } from "./server-readings";
-import { ensureHubPgDiskSource, HUB_PG_DISK_SOURCE_LABEL } from "./hub-pg-disk";
+import { ensureHubPgDiskSource, HUB_PG_DISK_SOURCE_LABEL, HUB_PG_DISK_SOURCE_WAS } from "./hub-pg-disk";
 import { ensureHubBackupsSource } from "./hub-backups";
 import { ensureCellDiskSource } from "./cells/registry-disk";
 import { ensureBuildFailuresSource } from "./cells/build-failures";
@@ -100,13 +100,33 @@ describe("afk's hub-wide alert sources with no afk product (AFK-13422)", () => {
     expect(await placed()).toEqual(everyKindOn(afk.id));
   });
 
-  it("rename the afk-pg disks' source under its old label on the product that holds them, rather than make a second", async () => {
-    const afk = await product(await client("Platform"), true);
-    process.env.AFK_HISTORY_PLATFORM = afk.slug;
-    await upsertAlertSource({ productId: afk.id, kind: "hub_pg_disk", label: "The hub's afk-pg disks" });
+  /** One `hub_pg_disk` source under an earlier label, with a group read, then ensured: renamed in place, so one line under the new label (AFK-14175). */
+  async function renamedFrom(productId: string, was: string, enabled: boolean) {
+    const old = await upsertAlertSource({ productId, kind: "hub_pg_disk", label: was, enabled, place: "hub" });
+    const group = await recordAlertReading(old.id, { groupKey: "hub-pg-disk:stream", label: "afk-pg's replicas stream", bad: true });
     await ensureHubPgDiskSource();
-    expect((await listAlertSources(afk.id)).filter((s) => s.kind === "hub_pg_disk").map((s) => s.label)).toEqual([HUB_PG_DISK_SOURCE_LABEL]);
+    const sources = (await listAlertSources(productId)).filter((s) => s.kind === "hub_pg_disk");
+    expect(sources).toEqual([expect.objectContaining({ id: old.id, label: HUB_PG_DISK_SOURCE_LABEL, enabled, place: "hub" })]);
+    expect((await listAlertGroupStates(productId)).filter((g) => g.sourceId === old.id)).toEqual([group]);
+  }
+
+  it("name all three things the afk-pg disks' source reads", () => {
+    expect(HUB_PG_DISK_SOURCE_LABEL).toBe("The hub's afk-pg and OpenBao disks, and afk-pg's replicas");
   });
+
+  for (const was of HUB_PG_DISK_SOURCE_WAS) {
+    it(`rename the afk-pg disks' source under "${was}" in place on the product that holds them, rather than make a second`, async () => {
+      const afk = await product(await client("Platform"), true);
+      process.env.AFK_HISTORY_PLATFORM = afk.slug;
+      await renamedFrom(afk.id, was, true);
+    });
+
+    it(`rename a disabled source under "${was}" where one client's fallback leaves it standing, and leave it disabled`, async () => {
+      const acme = await client("Acme");
+      const p = await product(acme, true);
+      await renamedFrom(p.id, was, false);
+    });
+  }
 
   it("land only on the product the setting names, and nowhere where it names no active product", async () => {
     const acme = await client("Acme");

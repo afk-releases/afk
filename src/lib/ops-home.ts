@@ -81,7 +81,8 @@ const made = new Map<string, Promise<boolean>>();
  * Put a hub-wide kind's source on its product ({@link opsHomeFor}), once a
  * process; a source someone disabled stays disabled, since the upsert
  * leaves `enabled` as it was. `before` runs on the product first, for a
- * kind whose source was once stored under another label.
+ * kind whose source was once stored under another label, and where one
+ * already stands, on each active product holding one of that kind.
  */
 export function ensureHubWideSource(kind: HubWideKind, label: string, before?: (productId: string) => Promise<unknown>): Promise<boolean> {
   const key = `${kind}\n${opsHomeSetting() ?? ""}`;
@@ -89,11 +90,16 @@ export function ensureHubWideSource(kind: HubWideKind, label: string, before?: (
   if (!p) {
     p = (async () => {
       const [{ listAlertSources, upsertAlertSource }, { listProducts }] = await Promise.all([import("./store/bound/alert-poll"), import("./store/bound/products")]);
-      const home = opsHomeFor(kind, await listProducts("active"), await listAlertSources());
+      const [active, sources] = await Promise.all([listProducts("active"), listAlertSources()]);
+      const home = opsHomeFor(kind, active, sources);
       if ("none" in home) return false;
       if ("place" in home) {
         await before?.(home.place.id);
         await upsertAlertSource({ productId: home.place.id, kind, label });
+      } else if ("stands" in home && before) {
+        // One left alone still takes `before` on each product it stands on, so a rename reaches it (AFK-14175).
+        const ids = new Set(active.map((p) => p.id));
+        for (const productId of new Set(sources.filter((s) => s.kind === kind && ids.has(s.productId)).map((s) => s.productId))) await before(productId);
       }
       return true;
     })();

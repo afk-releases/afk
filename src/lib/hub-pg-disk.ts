@@ -41,10 +41,10 @@ export const HUB_PG_DISK_ALERT_PCT = 80;
 export const HUB_PG_DISK_SWEEP_MS = 5 * 60_000;
 /** How long the reader may say nothing before its silence reads bad: the bound the slots' read shares (AFK-14059). */
 export const HUB_PG_DISK_SILENT_MS = HUB_PG_SILENT_MS;
-/** The `hub_pg_disk` source's label on its product, naming the disks it reads (AFK-9854); it reads whether afk-pg's replicas stream too (AFK-14059). */
-export const HUB_PG_DISK_SOURCE_LABEL = "The hub's afk-pg and OpenBao disks";
-/** Its label before it read OpenBao's disk too: a source made under it is renamed in place, keeping its settings and groups. */
-const HUB_PG_DISK_SOURCE_WAS = "The hub's afk-pg disks";
+/** The `hub_pg_disk` source's label on its product, naming the disks it reads (AFK-9854) and afk-pg's replicas, whose streaming it reads too (AFK-14059, AFK-14175). */
+export const HUB_PG_DISK_SOURCE_LABEL = "The hub's afk-pg and OpenBao disks, and afk-pg's replicas";
+/** Its labels before, oldest first: before it read OpenBao's disk, and before it read the replicas. A source made under either is renamed in place, keeping its settings and groups. */
+export const HUB_PG_DISK_SOURCE_WAS = ["The hub's afk-pg disks", "The hub's afk-pg and OpenBao disks"] as const;
 
 export type PgVolumeKind = "data" | "wal";
 export const PG_VOLUME_KINDS: readonly PgVolumeKind[] = ["data", "wal"];
@@ -290,7 +290,7 @@ export function hubPgReadings(now: Date = new Date(), state: HubPgDiskState | nu
 export function ensureHubPgDiskSource(): Promise<boolean> {
   return ensureHubWideSource("hub_pg_disk", HUB_PG_DISK_SOURCE_LABEL, async (productId) => {
     const { renameAlertSource } = await import("./store/bound/alert-poll");
-    await renameAlertSource(productId, "hub_pg_disk", HUB_PG_DISK_SOURCE_WAS, HUB_PG_DISK_SOURCE_LABEL);
+    for (const was of HUB_PG_DISK_SOURCE_WAS) await renameAlertSource(productId, "hub_pg_disk", was, HUB_PG_DISK_SOURCE_LABEL);
   });
 }
 

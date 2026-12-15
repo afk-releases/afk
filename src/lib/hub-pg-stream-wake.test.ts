@@ -5,7 +5,7 @@ import { createProduct, listProducts, setProductRole } from "@/lib/store/bound/p
 import { replicaSlots } from "@/lib/store/bound/replication-slots";
 import { makeReplicationSlots, type ReplicationSlot } from "@/lib/store/replication-slots";
 import { collectFromCredentials, sweepAlertPoll, type AlertPollWorld } from "./alert-poll-sweep";
-import { hubPgDiskClock } from "./hub-pg-disk";
+import { HUB_PG_DISK_SOURCE_LABEL, hubPgDiskClock } from "./hub-pg-disk";
 import { HUB_PG_STREAM_GROUP_KEY, hubPgStream, readHubPgStream } from "./hub-pg-stream";
 
 /** The store's half of whether afk-pg's replicas stream (AFK-14059): the slots read on the store, and the wake through the alert poll. The readings' own cases are in hub-pg-stream.test.ts. */
@@ -65,7 +65,7 @@ describe("whether afk-pg's replicas stream, on the store (AFK-14059)", () => {
   it("wakes the ops manager within the hour of a replica stopping, on the hub_pg_disk source", async () => {
     const product = await createProduct(`pg stream ${Math.random()}`);
     await setProductRole(product.id, "ops_manager", true);
-    const source = await upsertAlertSource({ productId: product.id, kind: "hub_pg_disk", label: "The hub's afk-pg and OpenBao disks" });
+    const source = await upsertAlertSource({ productId: product.id, kind: "hub_pg_disk", label: HUB_PG_DISK_SOURCE_LABEL });
     const woken: string[] = [];
     const w: AlertPollWorld = {
       listActiveProducts: async () => (await listProducts("active")).filter((p) => p.id === product.id),

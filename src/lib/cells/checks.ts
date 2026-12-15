@@ -16,7 +16,7 @@ import { plainTar } from "./plain-tar";
 import { killedWords, sized } from "../memory-peak";
 import { BOUND_CLOCK_SH, CARRY_KILL_GRACE_S, pastBoundSh } from "../check-readings";
 import { shWord } from "./pod-checks";
-import type { CheckAdopted, CheckArgs, CheckBeside, CheckClamp, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, PodEndReason, RunGateway, ScaleWordReason } from "./types";
+import type { CheckAdopted, CheckArchive, CheckArgs, CheckBeside, CheckClamp, CheckFetch, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, PodEndReason, RunGateway, ScaleWordReason } from "./types";
 export { runGateway, runGatewayLifeMs } from "../gateway/token";
 
 /**
@@ -141,6 +141,9 @@ type Archive = {
   waiters: Set<() => void>;
   /** How git packs it. */
   packing: TreePacking;
+  /** When git was started on it, and when it was done (AFK-14220), as epoch milliseconds on the hub's clock. */
+  startedAt: number;
+  endedAt: number | null;
 };
 
 // On globalThis, beside the offers, since the tree route and the lander load
@@ -152,6 +155,32 @@ const treeOf = (gitDir: string, sha: string) => `${gitDir}\0${sha}`;
 const keyOf = (gitDir: string, sha: string, packing: TreePacking) => `${treeOf(gitDir, sha)}\0${packing}`;
 /** The tree an archive's key names, whatever its packing. */
 const treeOfKey = (key: string) => key.slice(0, key.lastIndexOf("\0"));
+
+/**
+ * A check's times with the hub's archives of the git trees its run was
+ * offered (AFK-14220): its tree and each repo it mounts, by their tokens,
+ * each in every packing git made of it. Read while the run's offers still
+ * name them, since an archive goes with its last offer; a tree no cell has
+ * asked for has none, and times with none are left as they were.
+ */
+export function withArchives(times: CheckTimes, cellId: string, tree: string, repos: { name: string; tree: string }[]): CheckTimes {
+  const built = [{ of: "tree", token: tree }, ...repos.map((r) => ({ of: `repos/${r.name}`, token: r.tree }))].flatMap((t) => archivesOf(cellId, t.of, t.token));
+  return built.length > 0 ? { ...times, archives: built } : times;
+}
+
+/** The archives of the git tree a token offers a cell, in each packing git made of it. */
+function archivesOf(cellId: string, of: string, token: string): CheckArchive[] {
+  const o = offeredTree(cellId, token);
+  if (!o || !("gitDir" in o)) return [];
+  const out: CheckArchive[] = [];
+  for (const packing of ["gzip", "tar"] as const) {
+    const a = archives.get(keyOf(o.gitDir, o.sha, packing));
+    if (a) out.push({ of, packing, startedAt: stamp(a.startedAt), endedAt: a.endedAt === null ? null : stamp(a.endedAt), bytes: a.written });
+  }
+  return out;
+}
+
+const stamp = (ms: number) => new Date(ms).toISOString();
 
 /** How a tree's archive is packed: a plain tar, or that tar gzipped at level 1 (AFK-13362), which a cell carries in a third of the bytes. */
 export type TreePacking = "tar" | "gzip";
@@ -219,7 +248,7 @@ function dropUnoffered(now: number): void {
 function startArchive(gitDir: string, sha: string, packing: TreePacking, key: string): Archive {
   const file = path.join(/*turbopackIgnore: true*/ archiveDir(), `${randomBytes(8).toString("hex")}.${packing === "gzip" ? "tar.gz" : "tar"}`);
   const fd = openSync(/*turbopackIgnore: true*/ file, "w");
-  const a: Archive = { file, written: 0, done: false, failure: null, child: null, waiters: new Set(), packing };
+  const a: Archive = { file, written: 0, done: false, failure: null, child: null, waiters: new Set(), packing, startedAt: Date.now(), endedAt: null };
   archives.set(key, a);
   void outsideRequest(() => runArchive(a, key, gitDir, sha, fd)).catch((e: unknown) => log.warn("cells", `the tree of ${sha.slice(0, 12)} could not be archived: ${e instanceof Error ? e.message : String(e)}`));
   return a;
@@ -292,6 +321,7 @@ function runArchive(a: Archive, key: string, gitDir: string, sha: string, fd: nu
           if (failure) stop(failure);
           else if (!a.failure) {
             a.done = true;
+            a.endedAt = Date.now();
             wake(a);
           }
         })
@@ -716,6 +746,13 @@ function keepBackRead(v: unknown): CheckKeepBack | undefined {
 /** The most containers a check pod's times carry: more is no pod a cell makes. */
 const TIMES_MAX_STEPS = 32;
 
+/**
+ * The most tree fetches a check's times keep (AFK-14220): a pod fetches its
+ * tree, its kit, its changed paths and each repo it mounts, and its agent
+ * reads no more than 16 of them, so past that the answer isn't an agent's.
+ */
+const TIMES_MAX_FETCHES = 16;
+
 /** The cluster autoscaler's events a fallen-back check's times may name (AFK-5383). */
 const SCALE_WORD_REASONS = new Set<ScaleWordReason>(["TriggeredScaleUp", "Nominated", "NotTriggerScaleUp", "FailedScaleUp"]);
 
@@ -776,7 +813,26 @@ function timesRead(v: unknown): CheckTimes | undefined {
     ...(runtime !== undefined ? { runtime } : {}),
     ...(pressure ? { pressure } : {}),
     ...(beside ? { beside } : {}),
+    ...fetchesRead(o.fetches),
   };
+}
+
+/** What a fetch may be named (AFK-14220): the tree, the kit, the changed paths, or a repo the check mounts. */
+const FETCH_OF = /^(tree|kit|changed|repos\/[A-Za-z0-9._-]{1,100})$/;
+
+/** A pod's tree fetches as its agent says them (AFK-14220), each dropped where it doesn't read; none at all where none does. */
+function fetchesRead(v: unknown): { fetches?: CheckFetch[] } {
+  if (!Array.isArray(v)) return {};
+  const fetches = v.slice(0, TIMES_MAX_FETCHES).map(fetchRead).filter((f) => f !== null);
+  return fetches.length > 0 ? { fetches } : {};
+}
+
+/** One tree fetch as its agent says it (AFK-14220), or null where any of it doesn't read. */
+function fetchRead(v: unknown): CheckFetch | null {
+  const e = objectOf(v);
+  const of = typeof e?.of === "string" && FETCH_OF.test(e.of) ? e.of : null;
+  const read = { of, startedAt: instant(e?.startedAt), fetchedAt: instant(e?.fetchedAt), endedAt: instant(e?.endedAt), bytes: whole(e?.bytes) };
+  return Object.values(read).every((x) => x !== null && x !== undefined) ? (read as CheckFetch) : null;
 }
 
 /** A node's or a RuntimeClass's name, as Kubernetes allows one: a DNS subdomain. */

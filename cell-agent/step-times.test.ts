@@ -8,7 +8,7 @@ import { beforeCommandMs, checkResultOf } from "../src/lib/cells/checks.ts";
  * the check container's start.
  */
 
-const { timesOf } = await import("./agent.mts");
+const { fetchesOf, timesOf } = await import("./agent.mts");
 
 /** A check pod as Kubernetes answers it once it has ended: tree, keep-fetch and setup as init containers, then the check. */
 const pod = {
@@ -76,6 +76,33 @@ describe("a check pod's times, from the agent to the hub (AFK-4131)", () => {
     expect(timesOf({ status: pod.status })).toBeNull();
     expect(acrossTheWire({ podAt: "not a time", steps: [] }).times).toBeUndefined();
     expect(acrossTheWire({ podAt: "2026-11-01T10:00:00Z", steps: "tree" }).times).toBeUndefined();
+  });
+
+  it("reads what the tree container stamped of each fetch, and carries it to the hub (AFK-14220)", () => {
+    const message = ["tree 1793527220123456 1793527222400000 1793527222900999 29000000", "repos/afk-deploy 1793527222901000 1793527223000000 1793527223010000 1200", ""].join("\n");
+    const stamped = { ...pod, status: { ...pod.status, initContainerStatuses: [{ name: "tree", state: { terminated: { exitCode: 0, message, startedAt: "2026-11-01T10:00:20Z", finishedAt: "2026-11-01T10:00:24Z" } } }, ...pod.status.initContainerStatuses.slice(1)] } };
+    const fetches = [
+      { of: "tree", startedAt: "2026-11-01T10:00:20.123Z", fetchedAt: "2026-11-01T10:00:22.400Z", endedAt: "2026-11-01T10:00:22.900Z", bytes: 29_000_000 },
+      { of: "repos/afk-deploy", startedAt: "2026-11-01T10:00:22.901Z", fetchedAt: "2026-11-01T10:00:23.000Z", endedAt: "2026-11-01T10:00:23.010Z", bytes: 1200 },
+    ];
+    expect(timesOf(stamped)?.fetches).toEqual(fetches);
+    expect(acrossTheWire(timesOf(stamped)).times?.fetches).toEqual(fetches);
+    // The pod without a message, as one an agent from before made: none.
+    expect(timesOf(pod)).not.toHaveProperty("fetches");
+  });
+
+  it("reads no fetches from a tree container that failed, and only whole lines from one that wrote others (AFK-14220)", () => {
+    const tree = (terminated: Record<string, unknown>) => ({ status: { initContainerStatuses: [{ name: "tree", state: { terminated } }] } });
+    const line = "tree 1793527220123456 1793527222400000 1793527222900999 29000000";
+    expect(fetchesOf(tree({ exitCode: 1, message: line }))).toEqual({});
+    expect(fetchesOf(tree({ exitCode: 0 }))).toEqual({});
+    expect(fetchesOf(tree({ exitCode: 0, message: "" }))).toEqual({});
+    // Stamps in seconds rather than microseconds, a name the script never writes, stamps out of order, extra words: each dropped.
+    const bad = ["tree 1793527220 1793527222 1793527222 29", "etc/passwd 1793527220123456 1793527222400000 1793527222900999 1", "tree 1793527222400000 1793527220123456 1793527222900999 1", `${line} more`];
+    expect(fetchesOf(tree({ exitCode: 0, message: bad.join("\n") }))).toEqual({});
+    expect(fetchesOf(tree({ exitCode: 0, message: [...bad, line].join("\n") })).fetches).toHaveLength(1);
+    // No more lines than the most a pod fetches are read.
+    expect(fetchesOf(tree({ exitCode: 0, message: Array(40).fill(line).join("\n") })).fetches).toHaveLength(16);
   });
 
   it("never reads a check that started before its pod as a time", () => {

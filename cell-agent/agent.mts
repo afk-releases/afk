@@ -465,6 +465,7 @@ import {
   buildResult,
   pushForwardable,
   pushLocation,
+  fetchesOf,
   filesConfigMap,
   miseClaimName,
   DEPLOYER,
@@ -3570,7 +3571,8 @@ export function timesOf(pod: Record<string, any>): CheckTimes | null {
   }
   // The node it ran on and the runtime it ran under (AFK-4595): null under the cluster's default.
   const node = typeof pod.spec?.nodeName === "string" && pod.spec.nodeName ? { node: pod.spec.nodeName as string } : {};
-  return { podAt, steps, ...node, runtime: typeof pod.spec?.runtimeClassName === "string" && pod.spec.runtimeClassName ? pod.spec.runtimeClassName : null };
+  // With what its tree container stamped of each fetch (AFK-14220).
+  return { podAt, steps, ...node, runtime: typeof pod.spec?.runtimeClassName === "string" && pod.spec.runtimeClassName ? pod.spec.runtimeClassName : null, ...fetchesOf(pod) };
 }
 
 /**

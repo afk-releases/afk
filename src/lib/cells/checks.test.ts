@@ -189,6 +189,20 @@ describe("a check pod's times, off the wire (AFK-4739)", () => {
     expect(read({ declaredMillis: "4", askedMillis: 3 })).toBeUndefined();
   });
 
+  it("keeps the tree fetches its agent stamped, drops each that doesn't read, and leaves them unknown from an agent from before (AFK-14220)", () => {
+    const fetch = { of: "tree", startedAt: "2026-11-04T23:05:01.120Z", fetchedAt: "2026-11-04T23:05:03.400Z", endedAt: "2026-11-04T23:05:03.900Z", bytes: 29_000_000 };
+    const repo = { ...fetch, of: "repos/afk-deploy", bytes: 1_200 };
+    const read = (fetches: unknown) => checkResultOf(JSON.parse(JSON.stringify({ setup: null, check: null, error: null, times: { podAt: "2026-11-04T23:00:00Z", steps, fetches } }))).times;
+    expect(read([fetch, repo])).toEqual({ podAt: "2026-11-04T23:00:00Z", steps, fetches: [fetch, repo] });
+    // A name the pod never gives, a stamp or a count that doesn't read: that fetch alone is dropped.
+    expect(read([{ ...fetch, of: "../etc" }, { ...fetch, endedAt: "later" }, { ...fetch, bytes: -1 }, repo])?.fetches).toEqual([repo]);
+    // None that reads, or none sent: unknown, never zero.
+    expect(read([{ ...fetch, bytes: "29" }])).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });
+    expect(read(undefined)).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });
+    // No more than the most a pod fetches.
+    expect(read(Array(40).fill(fetch))?.fetches).toHaveLength(16);
+  });
+
   it("drops a pool it doesn't know, and reads an agent's times from before as they were", () => {
     expect(checkResultOf({ setup: null, check: null, error: null, times: { podAt: "2026-11-04T23:00:00Z", steps, pool: "gpu", fellBackAt: "soon" } }).times).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });
     expect(checkResultOf({ setup: null, check: null, error: null, times: { podAt: "2026-11-04T23:00:00Z", steps } }).times).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });

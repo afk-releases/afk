@@ -19,7 +19,7 @@ import type { CheckContext } from "./shared";
  * handing back its bundle as the pod's report; the store is stubbed.
  */
 
-const cell = vi.hoisted(() => ({ asked: [] as CheckArgs[], root: "", hold: false, stops: [] as string[] }));
+const cell = vi.hoisted(() => ({ asked: [] as CheckArgs[], root: "", hold: false, stops: [] as string[], fetches: false }));
 const rows = vi.hoisted(() => ({
   n: 0,
   names: new Map<string, string>(),
@@ -48,12 +48,20 @@ vi.mock("../store/bound/landings", async (importOriginal) => ({
 }));
 vi.mock("../gateway/token", () => ({ runGateway: (o: { runId: string }) => ({ id: o.runId, token: "afkgw1.t" }) }));
 vi.mock("../cells/coordinator", () => {
+  // Its tree fetched gzipped from the hub, as its `tree` container asks for it (AFK-14220).
+  const fetchTree = async (cellId: string, token: string) => {
+    if (!cell.fetches) return;
+    const { offeredTree, treeArchive } = await import("../cells/checks");
+    const o = offeredTree(cellId, token) as { gitDir: string; sha: string };
+    await new Response(treeArchive(o.gitDir, o.sha, "gzip")).arrayBuffer();
+  };
   const ran = async (_cell: string, args: CheckArgs) => {
     // The pod's command, run as its check container would, its checkout here rather than at /work.
     let output = "";
     let code = 0;
     // The paths its landing changes (AFK-3257), unpacked as its `tree` container would, and named to its check alone.
     const { changedPathsTar, offeredTree } = await import("../cells/checks");
+    await fetchTree(_cell, args.tree);
     const listed = args.changed ? offeredTree(_cell, args.changed) : null;
     const changed = path.join(cell.root, "..", `${path.basename(cell.root)}-changed`);
     if (listed && "paths" in listed) {
@@ -156,6 +164,36 @@ checks:
     expect(rows.steps.get("pool")!.beforeMs).toBe(40_000);
     expect(rows.steps.get("guards")!.beforeMs).toBeNull();
     expect(rows.steps.get("guards")!.steps.steps.find((s) => s.name === "check")!.startedAt).toBe(rows.clock.get("guards"));
+  });
+
+  it("keep on each check's row the hub's archive of the tree their pod fetched, read before its offer ended (AFK-14220)", async () => {
+    reset();
+    const repo = mkdtempSync(path.join(tmpdir(), "afk-cell-pod-tree-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one");
+    const sha = git("rev-parse", "main");
+    const file = parseChecks(`image: node:24
+checks:
+  types:
+    run: "echo tsc ok"
+    pod: quick
+  guards:
+    run: "echo guarded"
+    pod: quick
+`);
+    cell.fetches = true;
+    try {
+      await cellPlace.run({ ...ctx, clone: repo, sha }, file, file.checks);
+    } finally {
+      cell.fetches = false;
+      rmSync(repo, { recursive: true, force: true });
+    }
+    for (const name of ["types", "guards"]) {
+      const { archives } = rows.steps.get(name)!.steps as unknown as { archives: { of: string; packing: string; endedAt: string | null; bytes: number }[] };
+      expect(archives).toMatchObject([{ of: "tree", packing: "gzip", endedAt: expect.any(String) }]);
+      expect(archives[0].bytes).toBeGreaterThan(0);
+    }
   });
 
   it("flag each check's own failure, and stop the pod's later checks and the landing's others", async () => {

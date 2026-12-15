@@ -23,6 +23,7 @@ import type {
   CellClusterNode,
   CellTasks,
   CheckArgs,
+  CheckFetch,
   CheckHandBack,
   CheckKeep,
   CheckOutputs,
@@ -2987,19 +2988,78 @@ function keepUrl(p: CheckParts, token: string): string {
   return `http://${p.cfg.serviceHost}:${TREE_PORT}/keeps/${token}`;
 }
 
+/** Where a check pod's `tree` container gathers its stamps before they become its termination message (AFK-14220). */
+const TREE_FETCHES = "/scratch/fetches";
+
+/**
+ * The time on the node's clock in microseconds since the epoch, for a
+ * check pod's stamps (AFK-14220): busybox's `date` in the node image has no
+ * `%N`, so it is read from `adjtimex`, and where that can't be read, from
+ * `date` in whole seconds.
+ */
+const TREE_NOW_FN = `t() { adjtimex 2>/dev/null | awk '/time.tv_sec/ { s = $2 } /time.tv_usec/ { u = $2 } END { if (s) printf "%d%06d\\n", s, u }' | grep . || echo "$(date +%s)000000"; }`;
+
+/**
+ * A check pod's fetch of one archive (AFK-14220): its URL, where it is
+ * unpacked and what it is. It writes a line of what it is, its start, its
+ * download's end and its unpack's end, by `t`, and the bytes it
+ * downloaded, which `fetchesOf` reads.
+ */
+const TREE_FETCH_FN = `f() { a=$(t); wget -qO /scratch/t.tar "$1"; b=$(t); n=$(wc -c </scratch/t.tar); tar -xf /scratch/t.tar -C "$2"; echo "$3 $a $b $(t) $n" >>${TREE_FETCHES}; }`;
+
+/** The most fetches a tree container's message is read for: the tree, the kit, the changed paths and the repos a check mounts, with room. */
+const FETCHES_MAX = 16;
+
+/** One stamped fetch's line: what it was, three stamps in microseconds and its bytes. */
+const FETCH_LINE = /^(tree|kit|changed|repos\/[A-Za-z0-9._-]{1,100}) (\d{16}) (\d{16}) (\d{16}) (\d{1,13})$/;
+
+/**
+ * The fetches a check pod's `tree` container stamped (AFK-14220), read from
+ * its termination message, which anything in the container could write, so
+ * only lines of a known name, whole stamps in order and a byte count are
+ * kept. None where the container failed, wrote none, or none reads.
+ */
+export function fetchesOf(pod: Record<string, any>): { fetches?: CheckFetch[] } {
+  const fetches = treeMessage(pod).split("\n").slice(0, FETCHES_MAX).map(fetchLine).filter((f) => f !== null);
+  return fetches.length > 0 ? { fetches } : {};
+}
+
+/** What a check pod's `tree` container left as its termination message, where it ended well; empty otherwise. */
+function treeMessage(pod: Record<string, any>): string {
+  const t = (pod.status?.initContainerStatuses ?? []).find((c: any) => c?.name === "tree")?.state?.terminated;
+  if (t?.exitCode !== 0) return "";
+  return typeof t.message === "string" ? t.message : "";
+}
+
+/** One stamped fetch's line as a fetch, or null where it isn't one or its stamps run backwards. */
+function fetchLine(line: string): CheckFetch | null {
+  const m = FETCH_LINE.exec(line.trim());
+  if (!m) return null;
+  const [, of, started, fetched, ended, bytes] = m;
+  // Sixteen digits each, so they order as text.
+  if (started > fetched || fetched > ended) return null;
+  const at = (us: string) => new Date(Number(us.slice(0, -3))).toISOString();
+  return { of, startedAt: at(started), fetchedAt: at(fetched), endedAt: at(ended), bytes: Number(bytes) };
+}
+
 function treeContainer(p: CheckParts): Record<string, any> {
   const { cfg, args } = p;
   const forwarder = `http://${cfg.serviceHost}:${TREE_PORT}/trees`;
   // Each asked gzipped (AFK-13362): a hub older than that sends a plain tar,
   // and busybox's tar reads either from a file.
-  const fetchOf = (token: string, dir: string) => [`wget -qO /scratch/t.tar "${forwarder}/${token}?packed=gzip"`, `tar -xf /scratch/t.tar -C ${dir}`];
+  const fetchOf = (token: string, dir: string, of: string) => `f "${forwarder}/${token}?packed=gzip" ${dir} ${of}`;
   const fetch = [
     "set -e",
-    ...fetchOf(args.tree, "/work"),
-    ...args.repos.flatMap((r) => fetchOf(r.tree, `/repos/${r.name}`)),
-    ...(p.kit ? fetchOf(args.kit!, KIT_DIR) : []),
-    ...(p.changed ? fetchOf(args.changed!, CHANGED_DIR) : []),
+    TREE_NOW_FN,
+    TREE_FETCH_FN,
+    fetchOf(args.tree, "/work", "tree"),
+    ...args.repos.map((r) => fetchOf(r.tree, `/repos/${r.name}`, `repos/${r.name}`)),
+    ...(p.kit ? [fetchOf(args.kit!, KIT_DIR, "kit")] : []),
+    ...(p.changed ? [fetchOf(args.changed!, CHANGED_DIR, "changed")] : []),
     "rm -f /scratch/t.tar",
+    // The stamps go out as the container's termination message, which the agent reads into the check's times.
+    `cat ${TREE_FETCHES} >/dev/termination-log 2>/dev/null || true`,
+    `rm -f ${TREE_FETCHES}`,
   ].join("\n");
   return {
     name: "tree",

@@ -24,7 +24,7 @@ vi.mock("@/lib/cells/http", async (importOriginal) => ({ ...(await importOrigina
 
 const { offerTree, withdrawTree } = await import("../src/lib/cells/checks");
 const { GET } = await import("../src/app/api/cells/agent/tree/[token]/route");
-const { Agent, checkPod, readConfig } = await import("./agent.mts");
+const { Agent, checkPod, fetchesOf, readConfig } = await import("./agent.mts");
 
 const dir = mkdtempSync(path.join(tmpdir(), "afk-tree-gzip-"));
 const repo = path.join(dir, "repo");
@@ -91,17 +91,17 @@ function treeScript(): string {
 }
 
 /** Runs the rendered script on this machine: its forwarder at `port`, its /work and /scratch under a new directory, and `wget -qO <file> <url>` done by node. `older` drops the script's ask for a gzip, as a pod an older agent rendered. */
-async function runPod(port: number, older = false): Promise<{ work: string; fetched: Buffer }> {
+async function runPod(port: number, older = false): Promise<{ work: string; fetched: Buffer; message: string }> {
   const root = mkdtempSync(path.join(dir, "pod-"));
   mkdirSync(path.join(root, "work"));
   mkdirSync(path.join(root, "scratch"));
-  let local = treeScript().replaceAll("http://afk-cell-agent.afk-cell-fixture.svc:8082/", `http://127.0.0.1:${port}/`).replaceAll("/scratch/", `${root}/scratch/`).replaceAll("-C /work", `-C ${root}/work`);
+  let local = treeScript().replaceAll("http://afk-cell-agent.afk-cell-fixture.svc:8082/", `http://127.0.0.1:${port}/`).replaceAll("/scratch/", `${root}/scratch/`).replaceAll(" /work tree", ` ${root}/work tree`).replaceAll("/dev/termination-log", `${root}/termination-log`);
   if (older) local = local.replaceAll("?packed=gzip", "");
   // What came is kept, before the script's own rm.
   local = local.replace("\nrm -f", `\ncp ${root}/scratch/t.tar ${root}/fetched\nrm -f`);
   const wget = `wget() { node -e 'fetch(process.argv[2]).then(async (r) => { if (!r.ok) process.exit(1); require("fs").writeFileSync(process.argv[1], Buffer.from(await r.arrayBuffer())); })' "$2" "$3"; }`;
   await promisify(execFile)("sh", ["-c", `${wget}\n${local}`], { cwd: root });
-  return { work: path.join(root, "work"), fetched: readFileSync(path.join(root, "fetched")) };
+  return { work: path.join(root, "work"), fetched: readFileSync(path.join(root, "fetched")), message: readFileSync(path.join(root, "termination-log"), "utf8") };
 }
 
 /** A pod's fetch through a new agent's forwarder. */
@@ -132,7 +132,20 @@ describe("a check pod's tree, gzipped where both ends can (AFK-13362)", () => {
   });
 
   it("is asked for gzipped by the pod's tree container", () => {
-    expect(treeScript()).toBe(`set -e\nwget -qO /scratch/t.tar "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${token}?packed=gzip"\ntar -xf /scratch/t.tar -C /work\nrm -f /scratch/t.tar`);
+    expect(treeScript()).toContain(`\nf "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${token}?packed=gzip" /work tree\n`);
+  });
+
+  it("stamps the fetch in the container's termination message, which the agent reads into the check's times (AFK-14220)", async () => {
+    const { fetched, message } = await throughForwarder();
+    expect(message).toMatch(/^tree \d{16} \d{16} \d{16} \d+\n$/);
+    const pod = { status: { initContainerStatuses: [{ name: "tree", state: { terminated: { exitCode: 0, message } } }] } };
+    const [f, ...rest] = fetchesOf(pod).fetches!;
+    expect(rest).toEqual([]);
+    expect(f).toMatchObject({ of: "tree", bytes: fetched.length });
+    const at = [f.startedAt, f.fetchedAt, f.endedAt].map(Date.parse);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // Stamped by the script's own `date`, on the machine's clock, so read as a span rather than against this process's.
+    expect(at[2] - at[0]).toBeLessThan(60_000);
   });
 
   it("comes gzipped from a new hub through a new agent, and unpacks whole", async () => {

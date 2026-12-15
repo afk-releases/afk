@@ -36,7 +36,7 @@ describe("a landing's changed paths in its check's pod (AFK-3257)", () => {
   it("unpacks them read-only at /afk-changed and names the file to the check's container alone", () => {
     const pod = checkPod(cfg, client, { ...args, changed: "c".repeat(32) });
     const { tree, setup, check } = containers(pod);
-    expect(tree.command[2]).toContain(`wget -qO /scratch/t.tar "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"c".repeat(32)}?packed=gzip"\ntar -xf /scratch/t.tar -C /afk-changed`);
+    expect(tree.command[2]).toContain(`\nf "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"c".repeat(32)}?packed=gzip" /afk-changed changed\n`);
     expect(tree.volumeMounts).toContainEqual({ name: "changed", mountPath: "/afk-changed" });
     expect(pod.spec.volumes).toContainEqual({ name: "changed", emptyDir: {} });
     expect(check.volumeMounts).toContainEqual({ name: "changed", mountPath: "/afk-changed", readOnly: true });
@@ -54,7 +54,13 @@ describe("a landing's changed paths in its check's pod (AFK-3257)", () => {
   it("makes the pod it made before from args without the token", () => {
     const pod = checkPod(cfg, client, args);
     const { tree, check } = containers(pod);
-    expect(tree.command[2]).toBe(`set -e\nwget -qO /scratch/t.tar "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"t".repeat(32)}?packed=gzip"\ntar -xf /scratch/t.tar -C /work\nrm -f /scratch/t.tar`);
+    expect(tree.command[2].split("\n").filter((l: string) => !/^[ft]\(\) /.test(l))).toEqual([
+      "set -e",
+      `f "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"t".repeat(32)}?packed=gzip" /work tree`,
+      "rm -f /scratch/t.tar",
+      "cat /scratch/fetches >/dev/termination-log 2>/dev/null || true",
+      "rm -f /scratch/fetches",
+    ]);
     expect(pod.spec.volumes.map((v: any) => v.name)).toEqual(["work", "cache", "scratch"]);
     expect(check.volumeMounts.map((m: any) => m.name)).toEqual(["work", "cache"]);
     expect(check.env.map((e: any) => e.name)).toEqual(["CI", "AFK_CHECK", "AFK_CELL_ZOT"]);

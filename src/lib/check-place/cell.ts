@@ -10,7 +10,7 @@ import { holdKept, podNames, stopPods, takeAdoptable, takeEnded, takeKept, type 
 import type { Product } from "../domain/products";
 import { CHECK_ARCHES, inLanes, shardsOf, type Check, type CheckArch, type ChecksFile, type ImageBuild } from "../checks";
 import { withNeeds } from "../landing-checks";
-import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withdrawTree, type CheckAnswer } from "../cells/checks";
+import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withArchives, withdrawTree, type CheckAnswer } from "../cells/checks";
 import { carriedCheck, fromCarry } from "../check-readings";
 import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
@@ -1446,7 +1446,8 @@ async function runPodCheck(
           stopped,
         ]);
         if (ended !== "stopped") {
-          times = ended.times ? { ...ended.times, ...(askedAt ? { askedAt } : {}) } : times;
+          // With the hub's archives of its trees (AFK-14220), read while its offers still keep them.
+          times = ended.times ? withArchives({ ...ended.times, ...(askedAt ? { askedAt } : {}) }, cellId, tree, repos) : times;
           // Nothing runs a record run again, so its lost tree or pull stays its error.
           const lost = record ? null : (treeLost(ended) ?? pullLost(ended, ownImage));
           if (lost) throw lost;

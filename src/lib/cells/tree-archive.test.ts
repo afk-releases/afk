@@ -23,7 +23,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { offerTree, treeArchive, withdrawTree } = await import("./checks");
+const { offerTree, treeArchive, withArchives, withdrawTree } = await import("./checks");
 const { gitChildren } = await import("../git-children");
 const { log } = await import("../log");
 
@@ -195,6 +195,33 @@ describe("a tree archive", () => {
     expect((await whole(treeArchive(repo, sha))).equals(tar)).toBe(true);
     expect(children).toHaveLength(2);
     expect(readdirSync(dir()).map((f) => f.replace(/^[0-9a-f]+/, "")).sort()).toEqual([".tar", ".tar.gz"]);
+  });
+
+  it("says when git started and ended each archive of a run's trees, and its bytes, only while an offer keeps it (AFK-14220)", async () => {
+    const t = offer();
+    const times = { podAt: "2026-11-01T10:00:00Z", steps: [] };
+    const read = () => withArchives(times, "cell-1", t, [{ name: "other", tree: "not-offered" }]);
+    // Nothing asked yet: no archive, so the times as they were.
+    expect(read()).toBe(times);
+    const before = Date.now();
+    const reading = treeArchive(repo, sha, "gzip");
+    const running = read().archives!;
+    expect(running).toEqual([{ of: "tree", packing: "gzip", startedAt: expect.any(String), endedAt: null, bytes: expect.any(Number) }]);
+    const gz = await whole(reading);
+    const after = Date.now();
+    const [done] = read().archives!;
+    expect(done).toEqual({ of: "tree", packing: "gzip", startedAt: running[0].startedAt, endedAt: expect.any(String), bytes: gz.length });
+    expect(Date.parse(done.startedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(done.startedAt)).toBeLessThanOrEqual(Date.parse(done.endedAt!));
+    expect(Date.parse(done.endedAt!)).toBeLessThanOrEqual(after);
+    // The plain tar beside it, once asked, is its own; a repo mounted from the same tree is named for its mount.
+    const tar = await whole(treeArchive(repo, sha));
+    expect(read().archives!.map((a) => [a.of, a.packing, a.bytes])).toEqual([["tree", "gzip", gz.length], ["tree", "tar", tar.length]]);
+    expect(withArchives(times, "cell-1", t, [{ name: "same", tree: t }]).archives!.map((a) => a.of)).toEqual(["tree", "tree", "repos/same", "repos/same"]);
+    // Another cell is offered none of it, and once its offer goes, its archives go with it.
+    expect(withArchives(times, "cell-2", t, [])).toBe(times);
+    withdrawTree(t);
+    expect(read()).toBe(times);
   });
 
   it("failed by git while gzipping, errors only the gzip's readers, and only the last withdraw removes both archives", async () => {

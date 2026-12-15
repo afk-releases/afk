@@ -1427,7 +1427,7 @@ describe("a check's pod (AFK-812)", () => {
     const init = pod.spec.initContainers;
     expect(init.map((c: any) => c.name)).toEqual(["tree", "setup", "svc-web"]);
     expect(init[0].command[2]).toContain(`http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${args.tree}`);
-    expect(init[0].command[2]).toContain("tar -xf /scratch/t.tar -C /repos/fixture");
+    expect(init[0].command[2]).toContain("?packed=gzip\" /repos/fixture repos/fixture\n");
     expect(init[2]).toMatchObject({ restartPolicy: "Always", args: ["httpd", "-f", "-p", "8080"], image: "zot.fixture.example.test/mirror/docker.io/library/busybox:1.36" });
     expect(init[2].volumeMounts).toEqual([{ name: "work", mountPath: "/www/extra.txt", subPath: "web/extra.txt", readOnly: true }]);
     expect(init[2].startupProbe.exec.command).toEqual(["sh", "-c", "wget -qO- http://127.0.0.1:8080/"]);

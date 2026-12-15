@@ -2230,6 +2230,47 @@ export interface CheckTimes {
    * pods. No other client's pods are read. Each absent where it wasn't read.
    */
   beside?: { start?: CheckBeside; end?: CheckBeside };
+  /**
+   * Each fetch its `tree` container made, in order (AFK-14220): the tree,
+   * each repo it mounts, the kit and the changed paths, on the node's clock,
+   * as that container stamped them. Absent where the container failed or
+   * wrote none, as from an agent from before.
+   */
+  fetches?: CheckFetch[];
+  /**
+   * Each git tree the hub offered its run, as the hub archived it
+   * (AFK-14220), on the hub's clock: the candidate and each repo it mounts.
+   * Absent on an adopted run, after the hub restarted, or from a hub from
+   * before.
+   */
+  archives?: CheckArchive[];
+}
+
+/**
+ * One fetch of a check pod's `tree` container (AFK-14220): what it fetched
+ * (`tree`, `repos/<name>`, `kit` or `changed`), when it asked, when the
+ * download ended and when its unpack did, and the bytes it downloaded.
+ */
+export interface CheckFetch {
+  of: string;
+  startedAt: string;
+  fetchedAt: string;
+  endedAt: string;
+  bytes: number;
+}
+
+/**
+ * The hub's archive of a tree a check's run was offered (AFK-14220): what it
+ * was (`tree` or `repos/<name>`), its packing, when git started it, when it
+ * ended (null where it hadn't), and the bytes written by then. An archive
+ * started for an earlier run of the same tree starts before this one asked.
+ */
+export interface CheckArchive {
+  of: string;
+  packing: "tar" | "gzip";
+  startedAt: string;
+  endedAt: string | null;
+  bytes: number;
 }
 
 /** One client's other pods on a check's node at a moment (AFK-4595). */

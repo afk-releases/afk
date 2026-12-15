@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parseChecks } from "../checks";
 import type { CheckContext } from "./shared";
@@ -10,7 +14,7 @@ import type { CheckContext } from "./shared";
  * never zero. The cell and the store are stubbed.
  */
 
-const cell = vi.hoisted(() => ({ times: undefined as unknown }));
+const cell = vi.hoisted(() => ({ times: undefined as unknown, fetches: false }));
 const rows = vi.hoisted(() => ({ steps: [] as { id: string; steps: unknown; beforeMs: number | null }[] }));
 
 vi.mock("../store/bound/clients", async (importOriginal) => ({
@@ -27,7 +31,15 @@ vi.mock("../store/bound/landings", async (importOriginal) => ({
 }));
 vi.mock("../gateway/token", () => ({ runGateway: (o: { runId: string }) => ({ id: o.runId, token: "afkgw1.t" }) }));
 vi.mock("../cells/coordinator", () => ({
-  checkInCell: async () => ({ setup: null, check: { code: 0, reason: "Completed", output: "12 passed" }, error: null, ...(cell.times ? { times: cell.times } : {}) }),
+  checkInCell: async (cellId: string, args: { tree: string }) => {
+    // Its pod's tree fetched gzipped from the hub, as its `tree` container asks for it (AFK-14220).
+    if (cell.fetches) {
+      const { offeredTree, treeArchive } = await import("../cells/checks");
+      const o = offeredTree(cellId, args.tree) as { gitDir: string; sha: string };
+      await new Response(treeArchive(o.gitDir, o.sha, "gzip")).arrayBuffer();
+    }
+    return { setup: null, check: { code: 0, reason: "Completed", output: "12 passed" }, error: null, ...(cell.times ? { times: cell.times } : {}) };
+  },
   askCell: async () => ({}),
 }));
 vi.stubEnv("AFK_CELL_RUNNER_IMAGE", "afk/runner:abc123");
@@ -80,6 +92,39 @@ describe("a check's pod times on its run (AFK-4131)", () => {
     cell.times = { podAt: "2026-11-01T10:00:09Z", takenAt: "2026-11-01T10:00:01Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }] };
     await cellPlace.run(ctx, file, file.checks);
     expect(rows.steps[0].steps).toMatchObject({ podAt: "2026-11-01T10:00:09Z", takenAt: "2026-11-01T10:00:01Z", askedAt: expect.any(String) });
+  });
+
+  it("records the hub's archive of the tree its pod fetched beside the pod's own fetches, while the offer keeps it (AFK-14220)", async () => {
+    rows.steps.length = 0;
+    const repo = mkdtempSync(path.join(tmpdir(), "afk-cell-steps-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo, "a.txt"), "a tree\n");
+    git("add", ".");
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one");
+    const sha = git("rev-parse", "main");
+    const fetches = [{ of: "tree", startedAt: "2026-11-01T10:00:20.100Z", fetchedAt: "2026-11-01T10:00:22.400Z", endedAt: "2026-11-01T10:00:22.900Z", bytes: 120 }];
+    cell.times = { podAt: "2026-11-01T10:00:09Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }], fetches };
+    cell.fetches = true;
+    const before = new Date().toISOString();
+    try {
+      await cellPlace.run({ ...ctx, clone: repo, sha }, file, file.checks);
+    } finally {
+      cell.fetches = false;
+      rmSync(repo, { recursive: true, force: true });
+    }
+    const steps = rows.steps[0].steps as { fetches: unknown; archives: { of: string; packing: string; startedAt: string; endedAt: string; bytes: number }[] };
+    expect(steps.fetches).toEqual(fetches);
+    expect(steps.archives).toEqual([{ of: "tree", packing: "gzip", startedAt: expect.any(String), endedAt: expect.any(String), bytes: expect.any(Number) }]);
+    expect(steps.archives[0].startedAt >= before && steps.archives[0].startedAt <= steps.archives[0].endedAt).toBe(true);
+    expect(steps.archives[0].bytes).toBeGreaterThan(0);
+  });
+
+  it("records no archives where the hub holds none of its trees, as after a restart", async () => {
+    rows.steps.length = 0;
+    cell.times = { podAt: "2026-11-01T10:00:09Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }] };
+    await cellPlace.run(ctx, file, file.checks);
+    expect(rows.steps[0].steps).not.toHaveProperty("archives");
   });
 
   it("records nothing from an agent that sends no times, so the run's time is unknown", async () => {

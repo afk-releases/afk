@@ -5,7 +5,7 @@
 When a session comes to rest on a human, afk pushes a notification to the
 devices of the people it waits on, and tapping it lands you in that session.
 Each device records the person who turned pushes on in it (AFK-1040).
-A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned; from the `hub` delivery that carries AFK-13842's change, a stored question that names a person goes to that person alone. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. From the `hub` delivery that carries AFK-13841's change, an approval or an ask someone assigns to another person pushes that person once, at the assign, whatever they have seen of it (`pushAssigned` in `inbox-assign.ts`, titled "Sam Okafor assigned you this", opening the item's row); an assign to oneself pushes nobody, and the assignee is already among the item's addressees. From the `hub` delivery that carries AFK-13843's change, the same holds for every kind an assign only marks (a kick-off, a device check, an alert, a proposal and the rest, `MARKED_KINDS`), whose assignee must be someone the item already waits on. A device from before is a Mac's one person's.
+A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned; from the `hub` delivery that carried AFK-13842's change at 19:41 UTC on 15 Dec 2026, a stored question that names a person goes to that person alone. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. From the `hub` delivery that carried AFK-13841's change at 19:41 UTC on 15 Dec 2026, an approval or an ask someone assigns to another person pushes that person once, at the assign, whatever they have seen of it (`pushAssigned` in `inbox-assign.ts`, titled "Sam Okafor assigned you this", opening the item's row); an assign to oneself pushes nobody, and the assignee is already among the item's addressees. From the `hub` delivery that carried AFK-13843's change at 19:41 UTC on 15 Dec 2026, the same holds for every kind an assign only marks (a kick-off, a device check, an alert, a proposal and the rest, `MARKED_KINDS`), whose assignee must be someone the item already waits on. A device from before is a Mac's one person's.
 
 The Inbox only helps while you are looking at it, which is the wrong half of
 the problem: a session that needs an answer is precisely the moment you are
@@ -45,11 +45,11 @@ and when a window closes.
   is led by *Click op · *, and a gathered push names it *a click op: <title>
   (<ref>)* (`itemPush` and `itemPhrase`, AFK-10219).
   It is tagged `inbox:<item key>` and opens `/inbox?item=<key>`. From the
-  `hub` delivery that carries AFK-13836's change, the Inbox opens such a link
+  `hub` delivery that carried AFK-13836's change at 19:41 UTC on 15 Dec 2026, the Inbox opens such a link
   on the tab that holds the item, For you or Your groups, with the item
   selected: `InboxView` moves there once, by a replace, the first time the
   linked key is found open, never from History and never again while it
-  stays open. From the `hub` delivery that carries AFK-13843's change, those
+  stays open. From the `hub` delivery that carried AFK-13843's change at 19:41 UTC on 15 Dec 2026, those
   tabs are Yours, Unclaimed and Others' ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)),
   and an item an addressee finds in Others', since it is assigned to someone
   else, opens there. Showing others' items in Others' widens what a person
@@ -64,10 +64,10 @@ and when a window closes.
   that arrived in it: *"3 new in your Inbox"* / *"Make the Stripe key
   (ACME-9), an Ops policy amendment on acme, and ACME-280's Do has
   stalled."*, tagged `inbox:batch:<first key>`, opening `/inbox`; from the
-  `hub` delivery that carries AFK-13836's change, a person's batch whose
+  `hub` delivery that carried AFK-13836's change at 19:41 UTC on 15 Dec 2026, a person's batch whose
   items all sit in their Your groups (`placeFor`) opens `/inbox?tab=groups`
   (`pushFor`), and one sent to every device still opens `/inbox`; from the
-  `hub` delivery that carries AFK-13843's change, a batch whose items all sit
+  `hub` delivery that carried AFK-13843's change at 19:41 UTC on 15 Dec 2026, a batch whose items all sit
   in their Unclaimed opens `/inbox?tab=unclaimed`, and one whose items all sit
   in their Others' `/inbox?tab=others` (`placeOf`). So every
   Inbox push lands up to a minute after its item (AFK-675: "a minute late
@@ -462,7 +462,7 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
   they had seen its current appearance, `viewer` where they had its session
   on screen. The claim already set the item pushed, so its leaving keeps
   nothing more. A Mac's board writes no such row. From the `hub` delivery
-  that carries AFK-13836's change, a sent Inbox push to one person names
+  that carried AFK-13836's change at 19:41 UTC on 15 Dec 2026, a sent Inbox push to one person names
   them in `person_id` too, whether or not a device of theirs took it
   (`notifyInbox`), as `notifyAddressees` sends each addressee their own.
   `person_id` is null on every other row, a sent row to several people or
@@ -533,7 +533,7 @@ stopping does not send: it *schedules*. Twenty seconds later
    tool in the meantime can never emit a push worded for the first one. Waiting
    asks that the status is still `idle` — a reply at your desk puts the session
    back to `running` and the buzz is never sent.
-2. **Nobody it waits on has it on screen** (`LiveSession.addresseeWatching`, AFK-1040). That means its owner, or anyone while it is unowned; from the `hub` delivery that carries AFK-13842's change, for a question the person it names, or anyone in the turn where it names nobody (`askeeWatching`). Someone else watching doesn't stop the owner's push.
+2. **Nobody it waits on has it on screen** (`LiveSession.addresseeWatching`, AFK-1040). That means its owner, or anyone while it is unowned; from the `hub` delivery that carried AFK-13842's change at 19:41 UTC on 15 Dec 2026, for a question the person it names, or anyone in the turn where it names nobody (`askeeWatching`). Someone else watching doesn't stop the owner's push.
 
 One mechanism covers both "I'm here, I'll answer in three seconds" and "the
 tab is visible but I walked off" — the second is why this is a deferred check

@@ -23,7 +23,7 @@ On a hub, each product and client briefing defines "the user" once and names
 who's who (`whosWhoClause`): the people with a role at the scope, who had the
 session open as it was briefed, and the rule to ask the people who disagree
 rather than follow the last speaker. It names the work's owner too (AFK-1040), who settles a
-disagreement, as the people who disagree do while nobody owns the work. From the `hub` delivery that carries AFK-13842's change, it
+disagreement, as the people who disagree do while nobody owns the work. From the `hub` delivery that carried AFK-13842's change at 19:41 UTC on 15 Dec 2026, it
 also tells the agent to name the person a question is for in its `to`, who
 gets it live in the turn or in their Inbox, and that anyone in the turn may
 answer one naming nobody, while the owner can always answer. Since the briefing is recorded once (adr/0008), anyone who

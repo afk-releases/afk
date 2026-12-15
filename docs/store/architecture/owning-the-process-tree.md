@@ -172,8 +172,8 @@ outlives the report that its call was killed:
   and forks a new relay after 1 s, doubling to 60 s while forks fail. Until
   one answers, `execFile` forks from the server as it did before. A ping
   timer that fires more than a second late starts the wait again, since the
-  server's own thread was held. From the `hub` delivery that carries
-  AFK-14072's change, a timer that finds the deadline passed also looks
+  server's own thread was held. From the `hub` delivery that carried
+  AFK-14072's change at 19:41 UTC on 15 Dec 2026, a timer that finds the deadline passed also looks
   again a turn later, after the poll that reads the relay's channel, and
   counts the relay dead only if no pong has come by then: a turn's timers
   run ahead of its poll, so a pong that came while the thread was held is

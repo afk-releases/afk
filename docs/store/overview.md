@@ -452,13 +452,13 @@ each row From · Subject · Time, with one row per asker (a Do's questions are
 one row with a count), bold with a dot until opened. Since AFK-1040 it addresses people
 ([ADR 0078](adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)).
 
-- Each item names who it waits on: its work's owner, everyone who steers at its scope while the work is unowned, the scope's Admins for an ask, or an approver group. From the `hub` delivery that carries AFK-13838's change, an ask owned by an Admin there goes to them alone, and a product's default owner owns its agents' work. An approver group nobody at the scope holds reaches the scope's Admins instead, flagged "No ⟨group⟩ at ⟨scope⟩ · add one on People", who see it but may not answer it (AFK-2912).
+- Each item names who it waits on: its work's owner, everyone who steers at its scope while the work is unowned, the scope's Admins for an ask, or an approver group. Since 19:41 UTC on 15 Dec 2026 (AFK-13838), an ask owned by an Admin there goes to them alone, and a product's default owner owns its agents' work. An approver group nobody at the scope holds reaches the scope's Admins instead, flagged "No ⟨group⟩ at ⟨scope⟩ · add one on People", who see it but may not answer it (AFK-2912).
 - An approval is its approver group's alone, checked when pressed, and goes ahead once its *Approvals needed* different people have approved; one Decline settles it. Lowering a number, and *Roles from ⟨provider⟩ only*, are held settings: Inbox items for the Guardrail approvers but the asker. **Audit**, a page at every scope beside Spend and Metrics, lists every decision a person made, as what and from where, with CSV and JSON Export ([ADR 0079](adr/0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)).
-- Each person sees only what is addressed to them, in three tabs:
-  - *For you*, the default and the only one counted, is what is theirs alone.
-  - *Your groups* is what they share with others.
-  - Each row of both says why it's theirs.
-  - From the `hub` delivery carrying AFK-13843's change: Yours, Unclaimed, Others' (ADR 0078).
+- Since 19:41 UTC on 15 Dec 2026 (AFK-13843), three tabs and History (ADR 0078):
+  - *Yours*, the default, is what is assigned to them, theirs to own or theirs alone.
+  - *Unclaimed* is what they share, with nobody assigned.
+  - *Others'* is someone else's, or not addressed to them, read-only.
+  - Each row says who it waits on.
 - An item leaves when it stops waiting on them, whoever settled it, but never while it is open in the pane. A session you opened from the Inbox stays there while it waits on you, whoever started the turn, and Explorations' count leaves it out.
 - *History* keeps every stay an item made for good, newest first by when it left. It says how it settled and names who acted ("Answered by Sam Okafor (Sans)", "by you" to them, "Closed by afk ops manager"), and opens its pane read-only.
 - On the dev server its one person is every item's only addressee, so everything is Yours. A *History* row is two lines at every width, not

@@ -81,3 +81,18 @@ jo@example.com
 1.1.1.1
 auth.docker.io
 6dae42f8-4368-4678-94ff-3960e28e3630
+
+# Generic values afk's tests, examples and charts name that afk-deploy names
+# too (AFK-14142): the nil GUID, a placeholder client id; a fixture host under
+# the reserved .example TLD; a fixture pod address; and Azure Storage's and
+# Node.js's public hosts.
+00000000-0000-0000-0000-000000000000
+elsewhere.example
+10.244.0.9
+storage.azure.com
+nodejs.org
+# The first hosts of afk's own hub-vm module's default subnet, 10.30.0.0/24
+# (deploy/terraform/modules/hub-vm/variables.tf), which afk's examples and
+# tests name and an installation keeping afk's defaults names too (AFK-14142).
+10.30.0.4
+10.30.0.5

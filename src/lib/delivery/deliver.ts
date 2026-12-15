@@ -18,7 +18,7 @@ import { bareRepoPath } from "../git-remote";
 import { nudgeClock } from "../clock";
 import { nudge } from "../live";
 import type { OpsSchedule } from "../ops-schedule-types";
-import { ACCEPT_REUSE_MS, deliveryGate, heldByMateCard, judgeDelivery, keptLine, migrationRefusal, onJudgedPath, personsReasons, provable, proveOnStaging, reviewedMainRefusal, rollbackFactsOf, shownLine, stagingSoaked, stepPatterns, storeCardReasons, storeLines, type DeliveryAsker, type DeliveryRule, type PassedCall, type RollbackFacts, type StagingProof } from "./gate";
+import { ACCEPT_REUSE_MS, deliveryGate, heldByMateCard, judgeDelivery, keptLine, migrationRefusal, onJudgedPath, personsReasons, provable, proveOnStaging, reviewedMainRefusal, rollbackFactsOf, shownLine, stagingSoaked, stepPatterns, storeCardReasons, storeLines, type DeliveryAsker, type DeliveryCard, type DeliveryGo, type DeliveryMoved, type DeliveryRecord, type DeliveryRefusal, type DeliveryRule, type DeliveryVerdictWait, type PassedCall, type RollbackFacts, type StagingProof } from "./gate";
 import { platformOpsWorld, readOpsPolicy, type OpsWorld } from "../ops-wakes";
 import type { OpsPolicyReading } from "../ops-wakes-types";
 import { IMAGES_ROOT } from "../repo-path";
@@ -874,7 +874,7 @@ export async function confirmDelivery(
 ): Promise<ConfirmOutcome> {
   const mark = beginConfirming(deliveryId);
   try {
-    return await confirmMarked(product, deliveryId, carried, who, approve, opts, mark);
+    return await confirmMarked({ product, deliveryId, carried, who, approve, opts, mark });
   } finally {
     mark.end();
   }
@@ -936,36 +936,99 @@ function beginConfirming(deliveryId: string) {
 /** Who made a confirming call, as its row records it: afk's own call on a stored item's Accept (AFK-11872) names the item and no session, any other call the session that made it. */
 const makerOf = (item: string | undefined, who: Requester) => (item ? { confirmedBy: null, madeOnItem: item } : { confirmedBy: who.sessionId });
 
-async function confirmMarked(
-  product: Product,
-  deliveryId: string,
-  carried: { changeSet: string; what: string },
-  who: Requester,
-  approve: ApproveDelivery | undefined,
-  opts: ConfirmOptions,
-  mark: ReturnType<typeof beginConfirming>,
-): Promise<ConfirmOutcome> {
-  // Which judging the call is on (AFK-4610), for a panel that shows the press's step before the delivery runs.
-  const said = (step: string) => {
-    mark.step(step);
-    opts.onStep?.(step);
-  };
-  const d = await getDelivery(deliveryId);
-  if (!d || d.productId !== product.id) throw new Error(`${product.name} has no delivery ${deliveryId}`);
-  // A session's call that outlived the leader serving it, such as a hub install's, is posted again to the next (AFK-9185): one carrying the
-  // delivery's own change set reads what its first post started. afk's own callers carry it every time, so theirs keep the error.
-  if (d.state !== "evaluated" && who.sessionId && sameChangeSet(carried.changeSet, d.changeText)) return asItStands(d);
-  if (d.state !== "evaluated") throw new Error(`delivery ${deliveryId} is ${d.state}, not waiting on a confirming call; deliver again to evaluate afresh`);
-  // A person's own press is their sign-off, recorded as who accepted it whether or not a card was put (AFK-9669).
-  const pressed = who.person && who.personId ? { id: who.personId, name: who.person } : null;
-  const refuse = async (why: string): Promise<ConfirmOutcome> => {
-    const refused = await updateDelivery(d.id, { state: "refused", judgement: why, what: carried.what, finishedAt: new Date().toISOString() }, { from: "evaluated" });
-    if (!refused) return asItStands((await getDelivery(d.id))!);
-    dropLiveItems(d.id);
-    const freed = await letGo(product, target, refused);
-    nudge();
-    return { state: "refused", delivery: freed };
-  };
+/** A confirming call as `confirmDelivery` takes it, with its mark (AFK-8753). */
+interface ConfirmCall {
+  product: Product;
+  deliveryId: string;
+  carried: { changeSet: string; what: string };
+  who: Requester;
+  approve: ApproveDelivery | undefined;
+  opts: ConfirmOptions;
+  mark: ReturnType<typeof beginConfirming>;
+}
+
+/** The delivery a confirming call read, and its target read once, which a refusal lets go of. */
+interface ConfirmRead {
+  d: Delivery;
+  target: () => Promise<DeliveryTarget>;
+}
+
+/**
+ * A confirming call's verdict (AFK-8753), from reading the delivery: refuse,
+ * held, or go on the rule, the target and the hold scope it went on. `stands`
+ * is a delivery another call already took on, handed back as it stands.
+ */
+type ConfirmVerdict =
+  | { verdict: "stands" | "held"; outcome: ConfirmOutcome }
+  | ({ verdict: "refuse"; why: string } & ConfirmRead)
+  | ({ verdict: "go"; rule: DeliveryRule; t: DeliveryTarget; schedule: OpsSchedule; standing: Hold[]; key: string; world: Pick<OpsWorld, "opsPolicyFor" | "getDoc"> } & ConfirmRead);
+
+/** A confirming call its verdict let through, as its queued run reads it: the turn sets `ctx`, `parked` and `joined` as it goes. */
+interface ConfirmRun extends ConfirmCall, Omit<Extract<ConfirmVerdict, { verdict: "go" }>, "verdict"> {
+  pressed: { id: string; name: string } | null;
+  log: string[];
+  inLine: string;
+  via: ReturnType<typeof currentCall>;
+  item: LiveItem;
+  ctx: DeliveryContext | null;
+  parked: { asked: Promise<CardVerdict>; went: (verdict: CardVerdict) => Promise<ConfirmOutcome> } | null;
+  joined: LiveItem | null;
+}
+
+/** The target as the turn read it, and the change set it judged. */
+interface TurnRead {
+  c: DeliveryContext;
+  judged: Evaluation;
+  moved: () => Promise<boolean>;
+}
+
+/** A turn that put the user's card. */
+type CardTurn = TurnRead & { turn: DeliveryCard };
+
+/** Which judging the call is on (AFK-4610), for a panel that shows the press's step before the delivery runs. */
+function sayStep(call: Pick<ConfirmCall, "mark" | "opts">, step: string): void {
+  call.mark.step(step);
+  call.opts.onStep?.(step);
+}
+
+/** A person's own press is their sign-off, recorded as who accepted it whether or not a card was put (AFK-9669). */
+const pressedBy = (who: Requester) => (who.person && who.personId ? { id: who.personId, name: who.person } : null);
+
+async function confirmMarked(call: ConfirmCall): Promise<ConfirmOutcome> {
+  const v = await confirmVerdict(call);
+  if (v.verdict === "refuse") return refuseDelivery(call, v, v.why);
+  if (v.verdict !== "go") return v.outcome;
+  const { mark, opts } = call;
+  const { d, t } = v;
+  // What its evaluation did on the target, such as a run it discarded (AFK-9317), stays at the head of its output.
+  const log: string[] = d.output ? [d.output] : [];
+  const inLine = lineBehind(t, v.standing);
+  // The press's panel shows it too (AFK-7403).
+  sayStep(call, inLine);
+  // The queued work is the target's, never the call's (AFK-7504): a call
+  // through afk-tool takes only its card back into the call, as its own step.
+  const via = currentCall();
+  const item: LiveItem = { stop: new AbortController(), done: Promise.resolve() };
+  const run: ConfirmRun = { ...call, ...v, pressed: pressedBy(call.who), log, inLine, via, item, ctx: null, parked: null, joined: null };
+  const work: Promise<ConfirmOutcome> = outsideCall(() => confirmWork(run)).catch(async (e: unknown) => {
+    // Kept on its row while the delivery is still evaluated (AFK-5422), whichever turn, or the wait between them, failed.
+    throw await keepConfirmFailure(d.id, log, e);
+  });
+  item.done = work;
+  mark.queued(work);
+  // A call through afk-tool holds no longer than a shell call may (AFK-7504): its work goes on, and it hands back `running`.
+  const waited = await Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), commandHold(opts.waitMs ?? CONFIRM_WAIT_MS)).unref?.())]);
+  if (waited) return waited;
+  return { state: "running", delivery: (await getDelivery(d.id))! };
+}
+
+/** The confirming call's verdict (AFK-8753): everything it reads and judges before its target's queue. */
+async function confirmVerdict(call: ConfirmCall): Promise<ConfirmVerdict> {
+  const { product, carried, who, opts } = call;
+  const said = (step: string) => sayStep(call, step);
+  const read = await readConfirmed(call);
+  if ("stands" in read) return { verdict: "stands", outcome: read.stands };
+  const { d } = read;
   if (!carried.what.trim()) throw new Error("say in `what` what the delivery is");
   const world = opts.world ?? platformOpsWorld;
   const target = once(() => targetOf(product, d.target));
@@ -982,252 +1045,360 @@ async function confirmMarked(
     reviewedMain: async () => reviewedMainRefusal(product, await target(), d.version),
     chains: () => listDeliveryChains(product.id),
   });
-  if (confirmed.verdict === "refuse") return refuse(confirmed.why);
-  // Only lines a wait lifts unmet, such as a range review reading (AFK-6580): held, where the turn would refuse it and spend its card's Accept.
-  if (opts.holdOnWaits) {
-    said("reading the evidence as it stands");
-    const now = await unmetNow(product, d, world);
-    if (typeof now !== "string" && now.stuck.length === 0 && now.waiting.length > 0) {
-      // Recorded, so the ops manager is woken once more for the identical call once they read met (AFK-8400).
-      const marked = await markDeliveryHeld(d.id);
-      return {
-        state: "held",
-        delivery: marked ?? d,
-        note: `Nothing ran, and delivery ${d.id} stays evaluated: ${d.target}'s evidence waits on ${now.waiting.join("; ")}. Confirm it again, with the same change set, once that is met; an Accept on its card stays for that call.`,
-      };
-    }
-  }
+  if (confirmed.verdict === "refuse") return { verdict: "refuse", why: confirmed.why, d, target };
+  const waits = opts.holdOnWaits ? await heldOnWaits(call, d, world) : null;
+  if (waits) return { verdict: "held", outcome: waits };
   const rule = confirmed.rule;
   const t = await target();
   const schedule = (await policy()).schedule!;
-  // Left evaluated, not refused, so the identical call goes once the card is answered (AFK-2419).
-  const held = async (h: Hold): Promise<ConfirmOutcome> => ({
+  const standing = await holds(product, t.name);
+  const mate = heldByMateCard(standing, who, t.name, d.id);
+  if (mate) return { verdict: "held", outcome: await heldOn(d, mate) };
+
+  const key = holdScope(product.id, t);
+  return { verdict: "go", rule, t, schedule, standing, key, world, d, target };
+}
+
+/** The delivery a confirming call is on, still evaluated, or what became of it where the call is a session's posted again. */
+async function readConfirmed(call: ConfirmCall): Promise<{ d: Delivery } | { stands: ConfirmOutcome }> {
+  const { product, deliveryId, carried, who } = call;
+  const d = await getDelivery(deliveryId);
+  if (!d || d.productId !== product.id) throw new Error(`${product.name} has no delivery ${deliveryId}`);
+  // A session's call that outlived the leader serving it, such as a hub install's, is posted again to the next (AFK-9185): one carrying the
+  // delivery's own change set reads what its first post started. afk's own callers carry it every time, so theirs keep the error.
+  const postedAgain = !!who.sessionId && sameChangeSet(carried.changeSet, d.changeText);
+  if (d.state !== "evaluated" && postedAgain) return { stands: asItStands(d) };
+  if (d.state !== "evaluated") throw new Error(`delivery ${deliveryId} is ${d.state}, not waiting on a confirming call; deliver again to evaluate afresh`);
+  return { d };
+}
+
+/** Only lines a wait lifts unmet, such as a range review reading (AFK-6580): held, where the turn would refuse it and spend its card's Accept. */
+async function heldOnWaits(call: ConfirmCall, d: Delivery, world: Pick<OpsWorld, "opsPolicyFor" | "getDoc">): Promise<ConfirmOutcome | null> {
+  sayStep(call, "reading the evidence as it stands");
+  const now = await unmetNow(call.product, d, world);
+  if (typeof now === "string") return null;
+  if (now.stuck.length === 0 && now.waiting.length > 0) {
+    // Recorded, so the ops manager is woken once more for the identical call once they read met (AFK-8400).
+    const marked = await markDeliveryHeld(d.id);
+    return {
+      state: "held",
+      delivery: marked ?? d,
+      note: `Nothing ran, and delivery ${d.id} stays evaluated: ${d.target}'s evidence waits on ${now.waiting.join("; ")}. Confirm it again, with the same change set, once that is met; an Accept on its card stays for that call.`,
+    };
+  }
+  return null;
+}
+
+/** Left evaluated, not refused, so the identical call goes once the card is answered (AFK-2419). */
+async function heldOn(d: Delivery, h: Hold): Promise<ConfirmOutcome> {
+  return {
     state: "held",
     delivery: (await getDelivery(d.id))!,
     note: `Nothing ran, and delivery ${d.id} stays evaluated: ${h.says}. Confirm it again, with the same change set, once that card is answered.`,
-  });
-  const standing = await holds(product, t.name);
-  const mate = heldByMateCard(standing, who, t.name, d.id);
-  if (mate) return held(mate);
+  };
+}
 
-  const key = holdScope(product.id, t);
-  // What its evaluation did on the target, such as a run it discarded (AFK-9317), stays at the head of its output.
-  const log: string[] = d.output ? [d.output] : [];
+/** Refuse the delivery on `why`, at the call or at its turn, letting go of what its evaluation holds on the target. */
+async function refuseDelivery(call: ConfirmCall, read: ConfirmRead, why: string): Promise<ConfirmOutcome> {
+  const { product, carried } = call;
+  const { d, target } = read;
+  const refused = await updateDelivery(d.id, { state: "refused", judgement: why, what: carried.what, finishedAt: new Date().toISOString() }, { from: "evaluated" });
+  if (!refused) return asItStands((await getDelivery(d.id))!);
+  dropLiveItems(d.id);
+  const freed = await letGo(product, target, refused);
+  nudge();
+  return { state: "refused", delivery: freed };
+}
+
+/** What a call waits behind in its target's queue, as the press's panel says it. */
+function lineBehind(t: DeliveryTarget, standing: Hold[]): string {
   const cluster = clusterOf(t);
   const ahead = standing.find((h) => h.why === "delivery");
   const behind = ahead ? `the delivery to ${ahead.target} at ${ahead.version?.slice(0, 7)}` : `any other delivery${cluster ? "" : ` to ${t.name}`}`;
-  const inLine = `in line behind ${behind}${cluster ? ` in cluster ${cluster}` : ""}`;
-  // The press's panel shows it too (AFK-7403).
-  said(inLine);
-  /** Work at this call's turn in its target's queue, holding the queue until it ends. */
-  const atTurn = <T>(fn: () => Promise<T>): Promise<T> => {
-    const turn = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(fn);
-    queues.set(key, turn.catch(() => {}));
-    return turn;
-  };
-  // The queued work is the target's, never the call's (AFK-7504): a call
-  // through afk-tool takes only its card back into the call, as its own step.
-  const via = currentCall();
-  const item: LiveItem = { stop: new AbortController(), done: Promise.resolve() };
-  /** Move the delivery on from `evaluated`, and drop any live card another call has open on it (AFK-7403); null where something moved it first. */
-  const leave = async (patch: Parameters<typeof updateDelivery>[1]) => {
-    const moved = await updateDelivery(d.id, patch, { from: "evaluated" });
-    if (moved) dropLiveItems(d.id, item);
-    return moved;
-  };
-  let ctx = null as DeliveryContext | null;
-  const work: Promise<ConfirmOutcome> = outsideCall(async () => {
-    try {
-      // A card parked on a person is waited on off the queue (AFK-7403): its turn hands back what it waits on.
-      let parked = null as { asked: Promise<CardVerdict>; went: (verdict: CardVerdict) => Promise<ConfirmOutcome> } | null;
-      // A session's second call on a delivery whose card is live joins it rather than raising another (AFK-7403): a session has one slot, and a second card would strand the first call.
-      let joined = null as LiveItem | null;
-      const first = await atTurn(async (): Promise<ConfirmOutcome | null> => {
-        // A call queued behind another on this target may find this delivery
-        // already confirmed by it (AFK-2452): the same confirming call twice,
-        // or one a restart cut off and the CLI sent again. That outcome is this
-        // call's too, with no card and nothing run again.
-        const now = (await getDelivery(d.id))!;
-        if (now.state !== "evaluated") return asItStands(now);
-        joined = who.sessionId ? liveItemOn(d.id) : null;
-        if (joined) {
-          mark.step("waiting on the user's card");
-          return null;
-        }
-        // The delivery ahead of it in the cluster may have stored a card at its own turn (AFK-2419).
-        const mateAtTurn = heldByMateCard(await holds(product, t.name), who, t.name, d.id);
-        if (mateAtTurn) return held(mateAtTurn);
-        said(`reading ${t.name} as it stands`);
-        const c = (ctx = await contextFor(product, t, d.version, log, d.id));
-        const adapter = ADAPTERS[t.spec.kind];
-        // The target as it reads now, with nothing new started: drift is a change set that reads differently.
-        const moved = async () => !sameChangeSet(changeText((await adapter.evaluate(c, d.pins)).items), d.changeText);
-        const drifted = async (judgement: string): Promise<ConfirmOutcome> => {
-          if (!(await leave({ state: "superseded", what: carried.what, judgement, finishedAt: new Date().toISOString() }))) return asItStands((await getDelivery(d.id))!);
-          const fresh = await evaluateDelivery(product, t.name, d.version, who, opts.world);
-          return { state: "drifted", delivery: (await getDelivery(d.id))!, fresh };
-        };
-        /** Anything that moved the delivery on before this call could: handed back as it stands. */
-        const stood = async () => asItStands((await getDelivery(d.id))!);
-        const judged: Evaluation = { items: d.changes, pins: d.pins };
-        const execute = async (): Promise<ConfirmOutcome> => {
-          nudge();
-          const out = await executeJudged(product, t, d.id, d.version, c, adapter, judged, judged, log);
-          if (out.state !== "superseded") return { state: out.state, delivery: out.delivery };
-          // A step ahead of the version ran (AFK-9174): the version itself is evaluated afresh, for a confirming call of its own.
-          const fresh = await evaluateDelivery(product, t.name, d.version, who, opts.world);
-          return { state: "drifted", delivery: out.delivery, fresh };
-        };
-        const turn = await judgeDelivery({
-          phase: "turn",
-          product,
-          who,
-          rule,
-          target: t,
-          schedule,
-          items: judged.items,
-          cardSurface: !!approve,
-          version: d.version,
-          earlier: () => acceptedRetries(product.id, t.name, d, new Date()),
-          killSwitch: killSwitchRefusal,
-          moved,
-          toolCalls: toolCallsOf(product),
-          rollback: () => rollbackFacts(product, t, d.version),
-          verdicts: (asks) => verdictStandings(product.id, d, asks),
-          // afk's promotion stays afk's act when the ops manager confirms it held (AFK-9440, AFK-9443).
-          ...(d.job === AFK_PROMOTION_JOB && !who.person ? { asker: { job: AFK_PROMOTION_JOB } } : {}),
-          step: async () => {
-            said("judging the chain step");
-            const step = await judgeStep(product, c, judged, world, who.sessionId);
-            if (step.evidence.length) await updateDelivery(d.id, { evidence: step.evidence });
-            return step;
-          },
-        });
-        if (turn.verdict === "refuse") return refuse(turn.why);
-        if (turn.verdict === "moved") return drifted(turn.judgement);
-        if (turn.verdict === "record") {
-          // Nothing changes (AFK-3125): recorded as delivered, with nothing executed, so it needs nobody's yes.
-          const at = new Date().toISOString();
-          const recorded = await leave({ state: "delivered", what: carried.what, judgement: turn.judgement, output: `${t.name} already runs ${d.version.slice(0, 7)}: nothing changes, so nothing was executed`, confirmedAt: at, ...makerOf(opts.item, who), ...(pressed ? { acceptedBy: pressed } : {}), finishedAt: at });
-          if (!recorded) return stood();
-          // An empty change set over a plan that still waits for confirmation, such as one changing only outputs.
-          const freed = await letGo(product, target, recorded);
-          meetDeliveryWaits();
-          nudge();
-          return { state: "delivered", delivery: freed };
-        }
-        // A role's verdict first (AFK-9443): asked for now, and the delivery stays evaluated until each approves.
-        if (turn.verdict === "verdict") {
-          const note = await askVerdicts(product, d, turn.asks, who);
-          // On the evaluation too, so Releases names whose verdict it waits on (row W5).
-          await updateDelivery(d.id, { judgement: note }, { from: "evaluated" });
-          nudge();
-          return { state: "held", delivery: (await getDelivery(d.id))!, note };
-        }
-        const run = () => ({ state: "running" as const, what: carried.what, confirmedAt: new Date().toISOString(), ...makerOf(opts.item, who), ...(pressed ? { acceptedBy: pressed } : {}) });
-        if (turn.verdict !== "card") {
-          if (!(await leave({ ...run(), judgement: turn.judgement }))) return stood();
-          return await execute();
-        }
-        mark.step("waiting on the user's card");
-        const waiting = (await waitersMetBy(product, t, d.version).catch(() => [])).map((w) => ({ ref: w.ref, title: w.title }));
-        // What watches the place, where the policy says it serves people (AFK-2879): a card that can't read it says nothing rather than "nothing watches".
-        const watched = schedule.serves.includes(t.name) ? await listAlertSources(product.id).then((sources) => watchedBy(schedule, t.name, sources)).catch(() => null) : null;
-        // The pinned list the saved plan matched, where the target names one (AFK-7276).
-        const pinned = d.pins.expected ? { file: d.pins.expected, lines: Number(d.pins.expectedLines ?? 0) } : null;
-        let onSlot!: () => void;
-        const parks = new Promise<"parked">((r) => (onSlot = () => r("parked")));
-        const asked = inCall(via, () =>
-          approve!(
-            { kind: "delivery", product: product.name, target: t.name, version: d.version, changeSet: d.changeText, what: carried.what, ...(waiting.length ? { waiting } : {}), ...(watched ? { watched } : {}), ...(pinned ? { pinned } : {}), ...(turn.dangers.length ? { dangers: turn.dangers } : {}), ...(turn.rollback.length ? { rollback: turn.rollback } : {}), ...(turn.destructive.length ? { destructive: turn.destructive } : {}), ...(turn.restarts.length ? { restarts: turn.restarts } : {}), ...(turn.deletes.length ? { deletes: turn.deletes } : {}), ...(turn.requests.length ? { requests: turn.requests } : {}), ...(turn.kept.length ? { kept: turn.kept } : {}) },
-            { signal: item.stop.signal, parked: onSlot },
-          ),
-        );
-        /** The person's answer, read once the card ends: run at this call's turn, or hand back what became of the delivery. */
-        const went = async (verdict: CardVerdict): Promise<ConfirmOutcome> => {
-          // When the person said yes (AFK-3125): a stored card's answer time, or now for a live card's.
-          const acceptedAt = verdict.acceptedAt ?? new Date().toISOString();
-          // Who said it (AFK-9669): the stored card's answerer, the live card's, or Install now's presser.
-          const acceptedBy = verdict.by ?? pressed;
-          if (verdict.stored) return { state: "stored", delivery: (await getDelivery(d.id))!, note: verdict.stored };
-          // A card dropped from the slot is not a Decline (AFK-7403): another call took the delivery on, or it left `evaluated` meanwhile.
-          if (item.stop.signal.aborted) {
-            await verdict.held?.release();
-            return stood();
-          }
-          if (!verdict.approved) {
-            const declined = await leave({ state: "declined", what: carried.what, judgement: `the user declined${verdict.reason ? `: ${verdict.reason}` : ""}`, finishedAt: new Date().toISOString() });
-            if (!declined) return stood();
-            const freed = await letGo(product, target, declined);
-            nudge();
-            return { state: "declined", delivery: freed };
-          }
-          // A stored card's Accept is spent only as the delivery goes running
-          // (AFK-2452); anything before that puts it back for the identical call.
-          const out = await withHeld(verdict, async (spend): Promise<ConfirmOutcome | string | null> => {
-            if ((await getDelivery(d.id))!.state !== "evaluated") return stood();
-            said(`checking ${t.name} hasn't moved since it was judged`);
-            const carded = await judgeDelivery({ phase: "carded", rule, items: judged.items, judgement: turn.judgement, moved });
-            if (carded.verdict === "moved") {
-              // The fresh evaluation has another change set, and its own card.
-              await verdict.held?.void();
-              return carded.judgement;
-            }
-            // afk's own call on the person's Accept (AFK-11137) says so, naming the item and the person (AFK-11872), beside the session it was judged as.
-            const judgement = opts.item ? `${carded.judgement}; afk made the confirming call on ${acceptedBy?.name || "a person"}'s Accept of stored Delivery item ${opts.item}, judged as the session that stored it` : carded.judgement;
-            // Withdrawn or taken on meanwhile (AFK-12493): nothing runs, and the call hands back what it became.
-            if (!(await spend(() => leave({ ...run(), judgement, acceptedAt, acceptedBy })))) return stood();
-            return null;
-          });
-          if (typeof out === "string") return drifted(out);
-          if (out) return out;
-          return await execute();
-        };
-        // A yes given at once (Install now's own, or an Accept taken from a stored card) keeps this call's place in the queue (AFK-7403).
-        const answered = await Promise.race([asked.then((verdict) => ({ verdict })), parks]);
-        if (answered !== "parked") return went(answered.verdict);
-        parked = { asked, went };
-        return null;
-      });
-      if (first) return first;
-      // Joined the card another call has open on this delivery: its outcome is this call's.
-      if (joined) return (await joined.done) as ConfirmOutcome;
-      if (!parked) throw new Error(`delivery ${d.id}'s confirming call ended its turn with nothing to wait on`);
-      const { asked, went } = parked;
-      const close = openLiveItem(d.id, item);
-      // Anything else that moves the delivery on (a re-prepare, a refusal, a rollback) drops the card too.
-      const watch = setInterval(() => {
-        void getDelivery(d.id)
-          .then((now) => {
-            if (now && now.state !== "evaluated") item.stop.abort();
-          })
-          .catch(() => {});
-      }, LIVE_ITEM_WATCH_MS);
-      watch.unref?.();
-      let verdict: CardVerdict;
-      try {
-        verdict = await asked;
-      } finally {
-        clearInterval(watch);
-        close();
-      }
-      if (verdict.stored || item.stop.signal.aborted || !verdict.approved) return went(verdict);
-      said(inLine);
-      return await atTurn(() => went(verdict));
-    } finally {
-      // At the end of the queued work, not of the call: a call that hands back `running` leaves its work going.
-      if (ctx) await endContext(ctx);
-    }
-  }).catch(async (e: unknown) => {
-    // Kept on its row while the delivery is still evaluated (AFK-5422), whichever turn, or the wait between them, failed.
-    throw await keepConfirmFailure(d.id, log, e);
+  return `in line behind ${behind}${cluster ? ` in cluster ${cluster}` : ""}`;
+}
+
+/** Work at this call's turn in its target's queue, holding the queue until it ends. */
+function atTurn<T>(call: Pick<ConfirmRun, "key">, fn: () => Promise<T>): Promise<T> {
+  const { key } = call;
+  const turn = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(fn);
+  queues.set(key, turn.catch(() => {}));
+  return turn;
+}
+
+/** Move the delivery on from `evaluated`, and drop any live card another call has open on it (AFK-7403); null where something moved it first. */
+async function leave(call: ConfirmRun, patch: Parameters<typeof updateDelivery>[1]) {
+  const { d, item } = call;
+  const moved = await updateDelivery(d.id, patch, { from: "evaluated" });
+  if (moved) dropLiveItems(d.id, item);
+  return moved;
+}
+
+/** Anything that moved the delivery on before this call could: handed back as it stands. */
+const stood = async (d: Delivery) => asItStands((await getDelivery(d.id))!);
+
+/** The patch a delivery goes running with. */
+function running(call: ConfirmRun) {
+  const { carried, opts, who, pressed } = call;
+  return { state: "running" as const, what: carried.what, confirmedAt: new Date().toISOString(), ...makerOf(opts.item, who), ...(pressed ? { acceptedBy: pressed } : {}) };
+}
+
+/** The call's queued work: its turn, and any card it then waits on off the queue (AFK-7403). */
+async function confirmWork(call: ConfirmRun): Promise<ConfirmOutcome> {
+  try {
+    const first = await atTurn(call, () => firstTurn(call));
+    if (first) return first;
+    // Joined the card another call has open on this delivery: its outcome is this call's.
+    if (call.joined) return (await call.joined.done) as ConfirmOutcome;
+    if (!call.parked) throw new Error(`delivery ${call.d.id}'s confirming call ended its turn with nothing to wait on`);
+    return await waitOnCard(call, call.parked);
+  } finally {
+    // At the end of the queued work, not of the call: a call that hands back `running` leaves its work going.
+    if (call.ctx) await endContext(call.ctx);
+  }
+}
+
+/** The call's turn in its target's queue: null where it joined another call's card, or parked its own off the queue. */
+async function firstTurn(call: ConfirmRun): Promise<ConfirmOutcome | null> {
+  const { product, d, t, who, mark } = call;
+  const said = (step: string) => sayStep(call, step);
+  // A call queued behind another on this target may find this delivery
+  // already confirmed by it (AFK-2452): the same confirming call twice,
+  // or one a restart cut off and the CLI sent again. That outcome is this
+  // call's too, with no card and nothing run again.
+  const now = (await getDelivery(d.id))!;
+  if (now.state !== "evaluated") return asItStands(now);
+  // A session's second call on a delivery whose card is live joins it rather than raising another (AFK-7403): a session has one slot, and a second card would strand the first call.
+  call.joined = who.sessionId ? liveItemOn(d.id) : null;
+  if (call.joined) {
+    mark.step("waiting on the user's card");
+    return null;
+  }
+  // The delivery ahead of it in the cluster may have stored a card at its own turn (AFK-2419).
+  const mateAtTurn = heldByMateCard(await holds(product, t.name), who, t.name, d.id);
+  if (mateAtTurn) return heldOn(d, mateAtTurn);
+  said(`reading ${t.name} as it stands`);
+  const read = await readTurn(call);
+  const turn = await judgeTurn(call, read);
+  if (turn.verdict === "card") return askCard(call, { ...read, turn });
+  return settleTurn(call, read, turn);
+}
+
+/** Read the target as it stands at the turn, opening the context the queued work ends. */
+async function readTurn(call: ConfirmRun): Promise<TurnRead> {
+  const { product, d, t, log } = call;
+  const c = (call.ctx = await contextFor(product, t, d.version, log, d.id));
+  const adapter = ADAPTERS[t.spec.kind];
+  // The target as it reads now, with nothing new started: drift is a change set that reads differently.
+  const moved = async () => !sameChangeSet(changeText((await adapter.evaluate(c, d.pins)).items), d.changeText);
+  const judged: Evaluation = { items: d.changes, pins: d.pins };
+  return { c, judged, moved };
+}
+
+/** The turn's verdict on the call, judged afresh at its place in the queue. */
+async function judgeTurn(call: ConfirmRun, read: TurnRead) {
+  const { product, d, t, who, rule, schedule, approve, world } = call;
+  const said = (step: string) => sayStep(call, step);
+  const { c, judged, moved } = read;
+  return judgeDelivery({
+    phase: "turn",
+    product,
+    who,
+    rule,
+    target: t,
+    schedule,
+    items: judged.items,
+    cardSurface: !!approve,
+    version: d.version,
+    earlier: () => acceptedRetries(product.id, t.name, d, new Date()),
+    killSwitch: killSwitchRefusal,
+    moved,
+    toolCalls: toolCallsOf(product),
+    rollback: () => rollbackFacts(product, t, d.version),
+    verdicts: (asks) => verdictStandings(product.id, d, asks),
+    // afk's promotion stays afk's act when the ops manager confirms it held (AFK-9440, AFK-9443).
+    ...(d.job === AFK_PROMOTION_JOB && !who.person ? { asker: { job: AFK_PROMOTION_JOB } } : {}),
+    step: async () => {
+      said("judging the chain step");
+      const step = await judgeStep(product, c, judged, world, who.sessionId);
+      if (step.evidence.length) await updateDelivery(d.id, { evidence: step.evidence });
+      return step;
+    },
   });
-  item.done = work;
-  mark.queued(work);
-  // A call through afk-tool holds no longer than a shell call may (AFK-7504): its work goes on, and it hands back `running`.
-  const waited = await Promise.race([work, new Promise<null>((r) => setTimeout(() => r(null), commandHold(opts.waitMs ?? CONFIRM_WAIT_MS)).unref?.())]);
-  if (waited) return waited;
-  return { state: "running", delivery: (await getDelivery(d.id))! };
+}
+
+/** Carry out a turn's verdict that needs no card. */
+async function settleTurn(call: ConfirmRun, read: TurnRead, turn: DeliveryRefusal | DeliveryMoved | DeliveryVerdictWait | DeliveryRecord | DeliveryGo): Promise<ConfirmOutcome> {
+  if (turn.verdict === "refuse") return refuseDelivery(call, call, turn.why);
+  if (turn.verdict === "moved") return drifted(call, turn.judgement);
+  if (turn.verdict === "record") return recordUnchanged(call, turn);
+  if (turn.verdict === "verdict") return heldOnVerdicts(call, turn);
+  return goNow(call, read, turn.judgement);
+}
+
+/** A go needing nobody's yes: running on the turn's judgement, then executed. */
+async function goNow(call: ConfirmRun, read: TurnRead, judgement: string): Promise<ConfirmOutcome> {
+  if (!(await leave(call, { ...running(call), judgement }))) return stood(call.d);
+  return await execute(call, read);
+}
+
+/** The target moved since it was judged: superseded, and the version evaluated afresh. */
+async function drifted(call: ConfirmRun, judgement: string): Promise<ConfirmOutcome> {
+  const { product, d, t, who, carried, opts } = call;
+  if (!(await leave(call, { state: "superseded", what: carried.what, judgement, finishedAt: new Date().toISOString() }))) return asItStands((await getDelivery(d.id))!);
+  const fresh = await evaluateDelivery(product, t.name, d.version, who, opts.world);
+  return { state: "drifted", delivery: (await getDelivery(d.id))!, fresh };
+}
+
+/** Execute exactly what was judged, once the delivery is running. */
+async function execute(call: ConfirmRun, read: TurnRead): Promise<ConfirmOutcome> {
+  const { product, d, t, who, opts, log } = call;
+  const { c, judged } = read;
+  const adapter = ADAPTERS[t.spec.kind];
+  nudge();
+  const out = await executeJudged(product, t, d.id, d.version, c, adapter, judged, judged, log);
+  if (out.state !== "superseded") return { state: out.state, delivery: out.delivery };
+  // A step ahead of the version ran (AFK-9174): the version itself is evaluated afresh, for a confirming call of its own.
+  const fresh = await evaluateDelivery(product, t.name, d.version, who, opts.world);
+  return { state: "drifted", delivery: out.delivery, fresh };
+}
+
+/** Nothing changes (AFK-3125): recorded as delivered, with nothing executed, so it needs nobody's yes. */
+async function recordUnchanged(call: ConfirmRun, turn: DeliveryRecord): Promise<ConfirmOutcome> {
+  const { product, d, t, who, carried, opts, pressed, target } = call;
+  const at = new Date().toISOString();
+  const recorded = await leave(call, { state: "delivered", what: carried.what, judgement: turn.judgement, output: `${t.name} already runs ${d.version.slice(0, 7)}: nothing changes, so nothing was executed`, confirmedAt: at, ...makerOf(opts.item, who), ...(pressed ? { acceptedBy: pressed } : {}), finishedAt: at });
+  if (!recorded) return stood(d);
+  // An empty change set over a plan that still waits for confirmation, such as one changing only outputs.
+  const freed = await letGo(product, target, recorded);
+  meetDeliveryWaits();
+  nudge();
+  return { state: "delivered", delivery: freed };
+}
+
+/** A role's verdict first (AFK-9443): asked for now, and the delivery stays evaluated until each approves. */
+async function heldOnVerdicts(call: ConfirmRun, turn: DeliveryVerdictWait): Promise<ConfirmOutcome> {
+  const { product, d, who } = call;
+  const note = await askVerdicts(product, d, turn.asks, who);
+  // On the evaluation too, so Releases names whose verdict it waits on (row W5).
+  await updateDelivery(d.id, { judgement: note }, { from: "evaluated" });
+  nudge();
+  return { state: "held", delivery: (await getDelivery(d.id))!, note };
+}
+
+/** The lists a card shows from its turn's verdict, each only where it holds something. */
+const CARD_LISTS = ["dangers", "rollback", "destructive", "restarts", "deletes", "requests", "kept"] as const;
+function cardLists(turn: DeliveryCard): Partial<Pick<DeliveryApproval, (typeof CARD_LISTS)[number]>> {
+  return Object.fromEntries(CARD_LISTS.filter((k) => turn[k].length).map((k) => [k, turn[k]]));
+}
+
+/** Put the user's card: a yes given at once runs at this turn; otherwise the call parks it, to wait off the queue. */
+async function askCard(call: ConfirmRun, card: CardTurn): Promise<ConfirmOutcome | null> {
+  const { product, d, t, carried, approve, schedule, via, item, mark } = call;
+  const { turn } = card;
+  mark.step("waiting on the user's card");
+  const waiting = (await waitersMetBy(product, t, d.version).catch(() => [])).map((w) => ({ ref: w.ref, title: w.title }));
+  // What watches the place, where the policy says it serves people (AFK-2879): a card that can't read it says nothing rather than "nothing watches".
+  const watched = schedule.serves.includes(t.name) ? await listAlertSources(product.id).then((sources) => watchedBy(schedule, t.name, sources)).catch(() => null) : null;
+  // The pinned list the saved plan matched, where the target names one (AFK-7276).
+  const pinned = d.pins.expected ? { file: d.pins.expected, lines: Number(d.pins.expectedLines ?? 0) } : null;
+  let onSlot!: () => void;
+  const parks = new Promise<"parked">((r) => (onSlot = () => r("parked")));
+  const asked = inCall(via, () =>
+    approve!(
+      { kind: "delivery", product: product.name, target: t.name, version: d.version, changeSet: d.changeText, what: carried.what, ...(waiting.length ? { waiting } : {}), ...(watched ? { watched } : {}), ...(pinned ? { pinned } : {}), ...cardLists(turn) },
+      { signal: item.stop.signal, parked: onSlot },
+    ),
+  );
+  /** The person's answer, read once the card ends: run at this call's turn, or hand back what became of the delivery. */
+  const went = (verdict: CardVerdict) => cardWent(call, card, verdict);
+  // A yes given at once (Install now's own, or an Accept taken from a stored card) keeps this call's place in the queue (AFK-7403).
+  const answered = await Promise.race([asked.then((verdict) => ({ verdict })), parks]);
+  if (answered !== "parked") return went(answered.verdict);
+  call.parked = { asked, went };
+  return null;
+}
+
+/** Wait off the queue on the card the turn parked, then take the person's answer at a turn of its own. */
+async function waitOnCard(call: ConfirmRun, parked: NonNullable<ConfirmRun["parked"]>): Promise<ConfirmOutcome> {
+  const { d, item, inLine } = call;
+  const { asked, went } = parked;
+  const close = openLiveItem(d.id, item);
+  // Anything else that moves the delivery on (a re-prepare, a refusal, a rollback) drops the card too.
+  const watch = setInterval(() => {
+    void getDelivery(d.id)
+      .then((now) => {
+        if (now && now.state !== "evaluated") item.stop.abort();
+      })
+      .catch(() => {});
+  }, LIVE_ITEM_WATCH_MS);
+  watch.unref?.();
+  let verdict: CardVerdict;
+  try {
+    verdict = await asked;
+  } finally {
+    clearInterval(watch);
+    close();
+  }
+  const settled = !!verdict.stored || !verdict.approved;
+  if (settled || item.stop.signal.aborted) return went(verdict);
+  sayStep(call, inLine);
+  return await atTurn(call, () => went(verdict));
+}
+
+/** The person's answer to the card: run at this call's turn, or hand back what became of the delivery. */
+async function cardWent(call: ConfirmRun, card: CardTurn, verdict: CardVerdict): Promise<ConfirmOutcome> {
+  const unrun = await cardUnrun(call, verdict);
+  if (unrun) return unrun;
+  // A stored card's Accept is spent only as the delivery goes running
+  // (AFK-2452); anything before that puts it back for the identical call.
+  const out = await withHeld(verdict, (spend) => spendAccept(call, card, verdict, spend));
+  if (typeof out === "string") return drifted(call, out);
+  if (out) return out;
+  return await execute(call, card);
+}
+
+/** A card that runs nothing: stored for later, dropped from the slot, or declined. */
+async function cardUnrun(call: ConfirmRun, verdict: CardVerdict): Promise<ConfirmOutcome | null> {
+  const { product, d, carried, item, target } = call;
+  if (verdict.stored) return { state: "stored", delivery: (await getDelivery(d.id))!, note: verdict.stored };
+  // A card dropped from the slot is not a Decline (AFK-7403): another call took the delivery on, or it left `evaluated` meanwhile.
+  if (item.stop.signal.aborted) {
+    await verdict.held?.release();
+    return stood(d);
+  }
+  if (!verdict.approved) {
+    const declined = await leave(call, { state: "declined", what: carried.what, judgement: `the user declined${verdict.reason ? `: ${verdict.reason}` : ""}`, finishedAt: new Date().toISOString() });
+    if (!declined) return stood(d);
+    const freed = await letGo(product, target, declined);
+    nudge();
+    return { state: "declined", delivery: freed };
+  }
+  return null;
+}
+
+/** Spend the person's Accept as the delivery goes running: the fresh judgement where the target moved, an outcome where nothing runs, null to execute. */
+async function spendAccept(call: ConfirmRun, card: CardTurn, verdict: CardVerdict, spend: <W>(write: () => Promise<W>) => Promise<W>): Promise<ConfirmOutcome | string | null> {
+  const { d, t, rule, opts, pressed } = call;
+  const said = (step: string) => sayStep(call, step);
+  const { judged, turn, moved } = card;
+  // When the person said yes (AFK-3125): a stored card's answer time, or now for a live card's.
+  const acceptedAt = verdict.acceptedAt ?? new Date().toISOString();
+  // Who said it (AFK-9669): the stored card's answerer, the live card's, or Install now's presser.
+  const acceptedBy = verdict.by ?? pressed;
+  if ((await getDelivery(d.id))!.state !== "evaluated") return stood(d);
+  said(`checking ${t.name} hasn't moved since it was judged`);
+  const carded = await judgeDelivery({ phase: "carded", rule, items: judged.items, judgement: turn.judgement, moved });
+  if (carded.verdict === "moved") {
+    // The fresh evaluation has another change set, and its own card.
+    await verdict.held?.void();
+    return carded.judgement;
+  }
+  // afk's own call on the person's Accept (AFK-11137) says so, naming the item and the person (AFK-11872), beside the session it was judged as.
+  const judgement = opts.item ? `${carded.judgement}; afk made the confirming call on ${acceptedBy?.name || "a person"}'s Accept of stored Delivery item ${opts.item}, judged as the session that stored it` : carded.judgement;
+  // Withdrawn or taken on meanwhile (AFK-12493): nothing runs, and the call hands back what it became.
+  if (!(await spend(() => leave(call, { ...running(call), judgement, acceptedAt, acceptedBy })))) return stood(d);
+  return null;
 }
 
 /** The states a confirming call hands back as it stands, once another call or a withdrawal (AFK-12493) moved the delivery there. */

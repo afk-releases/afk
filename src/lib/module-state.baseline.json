@@ -105,7 +105,6 @@
   "src/lib/drafts.ts person": "browser-only state: draftsFor returns at once on the server, so no server bundle ever sets it",
   "src/lib/drafts.ts shelf": "browser-only state: set by tests (setFileShelf) or lazily to IndexedDB in the browser; on the server it is only ever null",
   "src/lib/environments/copies.ts __afkFollowRefused": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
-  "src/lib/environments/declared.ts __afkEnvSpecs": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/environments/hub.ts placesRead": "only the hub environments clock, started from instrumentation, writes and reads it",
   "src/lib/environments/place.ts __afkCellPlaces": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/environments/pool-room.ts __afkPoolRoomLocks": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",

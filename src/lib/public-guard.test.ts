@@ -10,7 +10,7 @@ import { readChange } from "./landing-change";
  * what it finds in a change and in a tree, against real git.
  */
 const db = { ...(await import("./store/bound/clients")), ...(await import("./store/bound/products")), ...(await import("./store/clients")) };
-const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, heldReads, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
+const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, GITLEAKS_PUBLIC_LANDING, foundByPublicationReading, PUBLICATION_READING_FOUND, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, heldReads, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
   await import("./public-guard");
 const { exportDocs, exportedIdOf } = await import("./docs-export");
 const { pathMatcher } = await import("./path-match");
@@ -375,6 +375,25 @@ describe("a public repo's product's private identifiers (AFK-1197)", () => {
     expect(next.join(" ")).not.toMatch(/line 1|subject/);
   });
 
+  it("reads a public repo's additions twice, the second time as the publication reads main, and says which found it (AFK-14153)", () => {
+    const [first, second] = GITLEAKS_PUBLIC_LANDING.command.split(" && mkdir -p /tmp/publication && ");
+    // The first step is the landing's scan as it is: main's config, every marker ignored. The second reads a copy
+    // without any config, ignore file or message, honours each marker, and keeps its own exit code.
+    expect({ first, memory: GITLEAKS_PUBLIC_LANDING.memoryBytes, second }).toEqual({
+      first: GITLEAKS_LANDING.command,
+      memory: GITLEAKS_LANDING.memoryBytes,
+      second: expect.stringMatching(
+        new RegExp(
+          [`--exclude=\\.gitleaksignore --exclude=\\.gitleaks\\.toml`, `rm -f /tmp/publication/${MAIN_GITLEAKS_CONFIG.replaceAll(".", "\\.")} /tmp/publication/\\*\\.message`, `then echo "${PUBLICATION_READING_FOUND}"; fi; exit \\$s`].join("[^]*"),
+        ),
+      ),
+    });
+    expect(second).not.toMatch(/--ignore-gitleaks-allow|--config/);
+    const found = { state: "failed", exitCode: GITLEAKS_FOUND_EXIT };
+    const said = [`RuleID: aws-access-token\n${PUBLICATION_READING_FOUND}`, "RuleID: aws-access-token"].map((output) => foundByPublicationReading({ ...found, output }));
+    expect([...said, foundByPublicationReading({ state: "failed", exitCode: 1, output: PUBLICATION_READING_FOUND })]).toEqual([true, false, false]);
+  });
+
   it("reads a found secret only on gitleaks' finding code, and words every other end as a scan that didn't finish (AFK-2586)", () => {
     expect(GITLEAKS.command).toMatch(new RegExp(`--exit-code ${GITLEAKS_FOUND_EXIT}(?: |$)`));
     expect(GITLEAKS_LANDING.command).toMatch(new RegExp(`--exit-code ${GITLEAKS_FOUND_EXIT}(?: |$)`));
@@ -499,7 +518,7 @@ describe("a private repo's copy of the documents the public repo exports (AFK-46
 
 describe("files past a guard's old size bound (AFK-8985)", () => {
   it("gitleaks reads every file, whatever its size, in the whole-tree and the landing's scan", () => {
-    for (const c of [GITLEAKS.command, GITLEAKS_LANDING.command]) {
+    for (const c of [GITLEAKS.command, GITLEAKS_LANDING.command, GITLEAKS_PUBLIC_LANDING.command]) {
       expect(c).toMatch(/gitleaks dir /);
       expect(c).not.toMatch(/--max-target-megabytes/);
     }

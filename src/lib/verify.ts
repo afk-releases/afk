@@ -15,7 +15,7 @@ import { installedVersion } from "./installs";
 import { accountAtLevel } from "./session-pick";
 import { recordClassifierSpend } from "./store/bound/spend";
 import { readChange } from "./landing-change";
-import { guardBranch, gitleaksFound, gitleaksStopped } from "./public-guard";
+import { foundByPublicationReading, guardBranch, gitleaksFound, gitleaksStopped, meetingsWords, privateChangeMeets } from "./public-guard";
 import { placeFor, tail, type CheckOutcome } from "./check-place";
 import { bareOf } from "./delivery/verdicts";
 import { verifyRulesBlock } from "./policies";
@@ -267,7 +267,9 @@ async function beforeTheRound(
  * the todo's numbered criteria (AFK-10641); the subject cap (AFK-2218);
  * where main's `.afk/commits.yaml` declares it, each subject ending with the
  * todo's ref, and each written as a statement, never a command (AFK-4572);
- * on a public repo, the guard's names and identifiers (AFK-3174); on afk's
+ * on a public repo, the guard's names and identifiers (AFK-3174), and on a
+ * private one, a value it adds that a public repo of its product already
+ * holds (AFK-14153); on afk's
  * own repo on a hub, the document lines the todo's sessions added that run
  * ahead of the hub (AFK-10308); a rise in the calls a file on the Test shape
  * files list asserts that no commit message explains (AFK-11532); and, where
@@ -286,7 +288,7 @@ async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRep
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });
   why.push(...(await subjectRefusals(product, ref, at)));
-  const leaked = repo.public ? await guardBranch(product, repo, git, main, await readChange(git, base, head)) : null;
+  const leaked = repo.public ? await guardBranch(product, repo, git, main, await readChange(git, base, head)) : await meetsBranch(at);
   if (leaked) why.push({ gate: "public_guard", words: leaked });
   const found = await ahead;
   if (found.length > 0) why.push({ gate: "documents_ahead", words: docHubAheadRefusal(found) });
@@ -294,6 +296,18 @@ async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRep
   if ("refused" in shape) why.push({ gate: "test_shape", words: shape.refused });
   if ("refused" in anchored) why.push({ gate: "doc_anchors", words: anchored.refused });
   return { why, shape, anchored };
+}
+
+/**
+ * Why a branch of private `repo` is refused before its round where what it
+ * adds meets a public repo of its product (AFK-14153), as the lander would
+ * refuse its landing, or null. Read only where the product has a public repo.
+ */
+async function meetsBranch(at: { product: Product; repo: ProductRepo; git: string; base: string; head: string }): Promise<string | null> {
+  const { product, repo, git, base, head } = at;
+  if (!product.repos.some((r) => r.public && r.name !== repo.name)) return null;
+  const words = meetingsWords(repo, await privateChangeMeets(product, repo, git, await readChange(git, base, head)));
+  return words ? `${words} No Verify was asked for. Push again and ask for your Verify again.` : null;
 }
 
 /** The subjects' refusals: past the cap, and where main's `.afk/commits.yaml` declares them, without the todo's ref or written as a command. */
@@ -389,7 +403,10 @@ export type BranchScan = (product: Product, repo: ProductRepo, head: string, sto
  * protects the Do's `wait_for` call, which holds for the scan, from a cell
  * with no room or a scan that hangs. The scan's median was 11 s and its p90
  * 19 s over the week to 22 Nov 2026; past the bound the round opens with a
- * notice, since the lander scans the landing all the same.
+ * notice, since the lander scans the landing all the same. A public repo's
+ * scan reads its additions twice (AFK-14153), which took the pinned
+ * gitleaks from 0.26 to 0.53 s at 0.3 MB and from 0.65 to 1.33 s at 51 MB
+ * on 15 Dec 2026, so the bound still holds it many times over.
  */
 export const SCAN_BEFORE_ROUND_MS = 2 * 60_000;
 
@@ -405,11 +422,7 @@ async function scanBefore(product: Product, repo: ProductRepo, head: string, sca
   if (placeFor(product).where === "none") return {};
   const outcome = await stoppedPastBound((stop) => scan(product, repo, head, stop));
   if (outcome === null || (!(outcome instanceof Error) && outcome !== "bound" && outcome.state === "passed")) return {};
-  if (outcome !== "bound" && !(outcome instanceof Error) && gitleaksFound(outcome)) {
-    return {
-      refused: `gitleaks found a secret in a file one of this branch's commits adds or changes (each path is under the first 12 hex digits of its commit), or in a commit's message (\`<sha12>.message\`), as the lander's scan would at landing. No Verify was asked for. Every commit lands on main and in the git of record, so removing it in a later commit isn't enough: rewrite the branch so no commit carries it, and rotate the secret if it is real. A deliberate fake is allowed only by main's \`.gitleaks.toml\` (paths match as \`<sha12>/<path>\`), never by a \`gitleaks:allow\` the branch adds. Push again and ask for your Verify again. gitleaks said:\n${tail(outcome.output, 4_000)}`,
-    };
-  }
+  if (outcome !== "bound" && !(outcome instanceof Error) && gitleaksFound(outcome)) return { refused: secretFound(repo, outcome) };
   const how =
     outcome === "bound"
       ? `gave no answer within ${SCAN_BEFORE_ROUND_MS / 60_000} minutes`
@@ -421,6 +434,18 @@ async function scanBefore(product: Product, repo: ProductRepo, head: string, sca
             ? `couldn't run: ${tail(outcome.output, 500)}`
             : gitleaksStopped(outcome);
   return { notice: `gitleaks over your branch ${how}, so this round opened unscanned. The lander scans your landing all the same, and a secret it finds there needs a new round.` };
+}
+
+/**
+ * The scan's refusal of a branch it found a secret in, in the lander's words:
+ * where a public repo's second step, the publication's reading, found it,
+ * that a fake main's config allows needs `gitleaks:allow` too (AFK-14153).
+ */
+function secretFound(repo: ProductRepo, outcome: CheckOutcome): string {
+  if (foundByPublicationReading(outcome)) {
+    return `gitleaks, reading what this branch's commits add as the publication of main reads it (no \`.gitleaks.toml\`, each \`gitleaks:allow\` honoured), found a secret in a file one of them adds or changes (each path is under the first 12 hex digits of its commit) that main's \`.gitleaks.toml\` lets through, as the lander's scan of ${repo.name}, a public repo, would at landing. No Verify was asked for. A fake of a shape main's \`.gitleaks.toml\` allows still stops every publication of main unless its line also ends in \`gitleaks:allow\`, so add the marker to each line named below; a deliberate fake is allowed only by main's \`.gitleaks.toml\`, never by the marker alone. Where it is real, rewrite the branch so no commit carries it and rotate it. Push again and ask for your Verify again. gitleaks said:\n${tail(outcome.output, 4_000)}`;
+  }
+  return `gitleaks found a secret in a file one of this branch's commits adds or changes (each path is under the first 12 hex digits of its commit), or in a commit's message (\`<sha12>.message\`), as the lander's scan would at landing. No Verify was asked for. Every commit lands on main and in the git of record, so removing it in a later commit isn't enough: rewrite the branch so no commit carries it, and rotate the secret if it is real. A deliberate fake is allowed only by main's \`.gitleaks.toml\` (paths match as \`<sha12>/<path>\`), never by a \`gitleaks:allow\` the branch adds alone, and on a public repo its line carries the marker as well. Push again and ask for your Verify again. gitleaks said:\n${tail(outcome.output, 4_000)}`;
 }
 
 /** What `run` gave within the scan's bound, its pod stopped where it outlasted it (AFK-14079), so it holds no room after its notice. */

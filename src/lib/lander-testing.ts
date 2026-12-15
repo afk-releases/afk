@@ -24,6 +24,7 @@ import { bareRepoPath, prepareBare } from "./git-remote";
 import { recorded, type CheckContext, type CheckOutcome, type CheckPlace } from "./check-place";
 import { cellPlace } from "./check-place/cell";
 import { codeHealthOfBranch, holdClock, holdLanding, landingReport as fullReport, requestLanding, secretsOfBranch } from "./lander";
+import { MESSAGE_FILE, PUBLICATION_READING_FOUND } from "./public-guard";
 import { AFK_HOME } from "./repo-path";
 
 // Each file's sandbox sets AFK_HOME before anything reads it, so each file
@@ -170,6 +171,30 @@ function builtPlatform(b: Record<string, any>, opts: { olderAgent?: boolean }): 
 /** The line of `file` that first holds `mark`, from 1, as gitleaks names a finding's. */
 const lineOf = (file: string, mark: string) => readFileSync(/*turbopackIgnore: true*/ file, "utf8").split("\n").findIndex((l) => l.includes(mark)) + 1;
 
+/**
+ * How the fake cell's gitleaks pod ends over the tree `tar` holds, by the marks in its files: OOMKilled for OOMME,
+ * exit 1 for STOPME, the command's `--exit-code` for LEAKME, and, where the command is a public repo's, whose second
+ * step is the publication's reading (AFK-14153), that code with PUBLICATION_READING_FOUND for a line holding
+ * PUBLISHME without `gitleaks:allow` in a file but a commit's message.
+ */
+function scanAnswer(run: string, tar: Buffer, files: string[]): { code: number; reason: string; output: string } {
+  const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ sandbox.home, "scan-"));
+  if (tar.length > 0) execFileSync("tar", ["-x", "-C", dir], { cwd: tmpdir(), input: tar });
+  const at = (f: string) => path.join(/*turbopackIgnore: true*/ dir, f);
+  // tar -t escapes a name's control characters, so a name it lists may be no file's (AFK-3257).
+  const read = files.filter((f) => !f.endsWith("/") && existsSync(at(f)));
+  const holding = (mark: string) => read.find((f) => readFileSync(at(f), "utf8").includes(mark));
+  const found = Number(/--exit-code (\d+)/.exec(run)?.[1] ?? 1);
+  if (holding("OOMME")) return { code: 137, reason: "OOMKilled", output: "Killed" };
+  if (holding("STOPME")) return { code: 1, reason: "Error", output: "FTL Failed to load config" };
+  const leak = holding("LEAKME");
+  if (leak) return { code: found, reason: "Error", output: `Finding: key = REDACTED\nRuleID: generic-api-key\nFile: ${leak.replace(/^\.\//, "")}\nLine: ${lineOf(at(leak), "LEAKME")}` };
+  const unmarked = (f: string) => !f.endsWith(MESSAGE_FILE) && readFileSync(at(f), "utf8").split("\n").some((l) => l.includes("PUBLISHME") && !l.includes("gitleaks:allow"));
+  const published = run.includes(PUBLICATION_READING_FOUND) ? read.find(unmarked) : undefined;
+  if (!published) return { code: 0, reason: "Completed", output: "no leaks found" };
+  return { code: found, reason: "Error", output: `no leaks found\nFinding: key = REDACTED\nRuleID: aws-access-token\nFile: ${published.replace(/^\.\//, "")}\nLine: ${lineOf(at(published), "PUBLISHME")}\n${PUBLICATION_READING_FOUND}` };
+}
+
 /** A check's own command out of the wrapper ownBoundRun sends a lone check in (AFK-12211), or the run as it is. */
 export function ownCommandOf(run: string): string {
   const word = /timeout -k \d+ \d+ sh -c '((?:[^']|'\\'')*)'; c=\$\?/.exec(run)?.[1];
@@ -191,7 +216,10 @@ const ownArgsOf = (sent: Record<string, any>): Record<string, any> => ({ ...sent
  * - the lander's own gitleaks scan exits its command's `--exit-code`,
  *   naming the file and the line, where the tree holds LEAKME, is OOMKilled where it
  *   holds OOMME, and stops with exit 1 as a fatal error does where it holds
- *   STOPME (AFK-2586);
+ *   STOPME (AFK-2586); and a public repo's, whose second step is the
+ *   publication's reading (AFK-14153), exits it too, printing
+ *   PUBLICATION_READING_FOUND, where a file but a commit's message holds a
+ *   line with PUBLISHME and no `gitleaks:allow`: a fake main's config allows;
  * - `slow-…` runs until the hub asks the cell to stop it (AFK-2483), as the
  *   agent then answers, and `exit-1 after-slow` fails only once a `slow-…`
  *   pod has been asked for, so the stop always meets it running;
@@ -283,21 +311,7 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
         // The lander's own secrets scan (AFK-1146) runs on every landing, over the tree it was offered.
         if (args.run.includes("gitleaks")) {
           scans.push(args);
-          const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ sandbox.home, "scan-"));
-          if (tar.length > 0) execFileSync("tar", ["-x", "-C", dir], { cwd: tmpdir(), input: tar });
-          // tar -t escapes a name's control characters, so a name it lists may be no file's (AFK-3257).
-          const holding = (mark: string) => files.find((f) => !f.endsWith("/") && existsSync(path.join(/*turbopackIgnore: true*/ dir, f)) && readFileSync(path.join(/*turbopackIgnore: true*/ dir, f), "utf8").includes(mark));
-          const oom = holding("OOMME");
-          const stop = holding("STOPME");
-          const leak = holding("LEAKME");
-          const found = Number(/--exit-code (\d+)/.exec(args.run)?.[1] ?? 1);
-          const check = oom
-            ? { code: 137, reason: "OOMKilled", output: "Killed" }
-            : stop
-              ? { code: 1, reason: "Error", output: "FTL Failed to load config" }
-              : leak
-                ? { code: found, reason: "Error", output: `Finding: key = REDACTED\nRuleID: generic-api-key\nFile: ${leak.replace(/^\.\//, "")}\nLine: ${lineOf(path.join(/*turbopackIgnore: true*/ dir, leak), "LEAKME")}` }
-                : { code: 0, reason: "Completed", output: "no leaks found" };
+          const check = scanAnswer(args.run, tar, files);
           answer(cmd.taskId, { setup: null, check, error: null });
           continue;
         }

@@ -28,6 +28,7 @@ import { calledByCommand, commandHold, viaCommand } from "./call-via";
 import { answerCommand, toolSet } from "./mcp-rpc";
 import { landTools } from "./tools/land";
 import { withCheckout } from "./checkout-lock";
+import { PUBLICATION_READING_FOUND } from "./public-guard";
 import { fakePlace, checksAt, OWN_CHECKS, landingReport, git, commit, world, cellChecks, push, verifyRound, land, viaApp } from "./lander-testing";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
 // module load, so it is evaluated in vi.hoisted, ahead of every import.
@@ -559,6 +560,34 @@ describe("a public repo's guard (AFK-1050)", () => {
     expect((done.result?.public as { secrets: string }).secrets).toMatch(/File: [0-9a-f]{12}\/config\.env/);
   });
 
+  it("refuses a public landing whose fake main's config allows lacks gitleaks:allow, as the publication would, and lands it marked (AFK-14153)", async () => {
+    const w = await published();
+    commit(w.work, "src/key.test.ts", "export const key = 'PUBLISHME';\n", "A fake key");
+    push(w.bare, w.work, "AFK-14153", "unmarked");
+    const done = await land(w.product.id, "AFK-14153", "unmarked");
+    // Each path is under the commit that wrote it, as rebased onto main.
+    expect({ state: done.state, run: w.asked.scans.at(-1)!.run, error: done.result?.error, public: done.result?.public }).toMatchObject({
+      state: "failed",
+      run: expect.stringContaining(PUBLICATION_READING_FOUND),
+      error: expect.stringMatching(/gitleaks, reading what it adds as the publication of main reads it \(no `\.gitleaks\.toml`, each `gitleaks:allow` honoured\), found a secret.*unless its line also ends in `gitleaks:allow`, so add the marker/),
+      public: { secrets: expect.stringMatching(/File: [0-9a-f]{12}\/src\/key\.test\.ts/) },
+    });
+    expect(done.result?.error).not.toMatch(/gitleaks found a secret in a file it changes or a commit's message/);
+
+    git(w.work, "reset", "-q", "--hard", "HEAD~1");
+    commit(w.work, "src/key.test.ts", "export const key = 'PUBLISHME'; // gitleaks:allow\n", "A marked fake key");
+    push(w.bare, w.work, "AFK-14153", "marked");
+    expect((await land(w.product.id, "AFK-14153", "marked")).state).toBe("landed");
+  });
+
+  it("reads a private repo's additions with main's config alone, as nothing publishes them (AFK-14153)", async () => {
+    const w = await cellChecks();
+    commit(w.work, "src/key.test.ts", "export const key = 'PUBLISHME';\n", "A fake key");
+    push(w.bare, w.work, "AFK-14153", "private");
+    expect((await land(w.product.id, "AFK-14153", "private")).state).toBe("landed");
+    expect(w.asked.scans.at(-1)!.run).not.toContain(PUBLICATION_READING_FOUND);
+  });
+
   it("refuses a public landing whose scan couldn't finish as that, never as a secret found (AFK-2586)", async () => {
     const w = await published();
     commit(w.work, "big.txt", "OOMME\n", "Outgrows the scan");
@@ -705,6 +734,48 @@ describe("a public repo's guard on its product's private identifiers (AFK-1197)"
     const scan = JSON.parse((await tool.run({ repo: "app" } as never)) as string);
     expect(scan.unread).toEqual([`deploy's data/big.env: ${Buffer.byteLength(large)} bytes`]);
     expect(JSON.stringify(scan)).not.toContain("large.fixture");
+  });
+});
+
+describe("a private repo's landing that adds a value a public repo's main holds (AFK-14153)", () => {
+  // gitleaks and the checks run as pods in a cell, which the fake cell answers.
+  const world = cellChecks;
+  /** A private `app`, whose main holds a fixture GUID, beside a public `site` whose main holds a fixture host and the same GUID. */
+  async function beside() {
+    const w = await world({ "hub/old.env": "SUB=0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\n" });
+    git(w.work, "pull", "-q");
+    const site = await storeProducts.createProductRepo(w.product.id, "site");
+    await storeProducts.updateProductRepo(w.product.id, "site", { public: true });
+    mkdirSync(site.localPath, { recursive: true });
+    git(site.localPath, "init", "-q", "-b", "main");
+    commit(site.localPath, "src/door.ts", "export const a = 1;\nexport const door = 'https://door.fixture.test/';\n", "init");
+    commit(site.localPath, "notes.md", "sub 0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\n", "A note");
+    await prepareBare(bareRepoPath(w.product.slug, "site"), site.localPath);
+    return { ...w, product: (await storeProducts.getProduct(w.product.id))!, site };
+  }
+
+  it("refuses one, naming the public repo's file, line and kind, never the value; and lands it once the public main publishes the value", async () => {
+    const w = await beside();
+    commit(w.work, "hub/hub.env", "ZONE=door.fixture.test\n", "Name the zone");
+    push(w.bare, w.work, "AFK-14153", "zone");
+    const done = await land(w.product.id, "AFK-14153", "zone");
+    expect({ state: done.state, meets: done.result?.meets, error: done.result?.error, main: git(w.repo.localPath, "log", "-1", "--format=%s") }).toEqual({
+      state: "failed",
+      meets: ["site's src/door.ts:2: a hostname from app"],
+      error: expect.stringMatching(/^What this landing adds to app carries a value that site, a public repo of this product, already holds on main.*land it on site's main `\.afk\/published` first, in a landing of its own/),
+      main: expect.not.stringContaining("Name the zone"),
+    });
+    expect(JSON.stringify(done.result)).not.toContain("door.fixture");
+
+    commit(w.site.localPath, ".afk/published", "door.fixture.test\n", "Publish the door");
+    expect((await land(w.product.id, "AFK-14153", "zone")).state).toBe("landed");
+  });
+
+  it("lands a value the private main already holds, though the public main holds it too, and one no public main holds", async () => {
+    const w = await beside();
+    commit(w.work, "hub/new.env", "SUB=0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\nPOOL=https://pool.fixture.test/\n", "Name the subscription again, and a pool");
+    push(w.bare, w.work, "AFK-14153", "again");
+    expect((await land(w.product.id, "AFK-14153", "again")).state).toBe("landed");
   });
 });
 

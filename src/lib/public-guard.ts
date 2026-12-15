@@ -1055,6 +1055,12 @@ export function describeFindings(findings: GuardFinding[]): string[] {
  * The lander's guard and the ask for a Verify (AFK-3174) both read it here.
  */
 export async function publicGuard(product: Product, repo: ProductRepo, gitDir: string, mainSha: string): Promise<Guard> {
+  const [terms, identifiers] = await Promise.all([guardTerms(product, repo), guardIdentifiers(product, repo, gitDir, mainSha)]);
+  return { terms, identifiers };
+}
+
+/** The identifiers guarding public `repo`, as `publicGuard` reads them: the private repos' mains, but what `.afk/published` at `mainSha` lists. */
+async function guardIdentifiers(product: Product, repo: ProductRepo, gitDir: string, mainSha: string): Promise<PrivateIdentifiers> {
   const sources: PrivateSource[] = [];
   for (const r of product.repos) {
     if (r.name === repo.name || r.public) continue;
@@ -1064,11 +1070,93 @@ export async function publicGuard(product: Product, repo: ProductRepo, gitDir: s
     if (await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(() => true, () => false)) sources.push({ repo: r.name, gitDir: bare });
   }
   const list = await git(gitDir, ["show", `${mainSha}:${PUBLISHED_FILE}`]).catch(() => null);
-  // The content in the store now of each document the public repo's own export carries, as `syncDocsStore` selects them for a repo that isn't an installation's.
-  const carried = new Set(exportedSelection(await listDocsFor({ productId: product.id })).map((d) => d.id));
-  const exported = async (id: string) => (carried.has(id) ? ((await getDoc(id))?.content ?? "") : null);
-  const [terms, identifiers] = await Promise.all([guardTerms(product, repo), privateIdentifiers(sources, list, exported)]);
-  return { terms, identifiers };
+  return privateIdentifiers(sources, list, exportedOf(product));
+}
+
+/** The content in the store now of each document the public repo's own export carries, as `syncDocsStore` selects them for a repo that isn't an installation's. */
+function exportedOf(product: Product): (id: string) => Promise<string | null> {
+  let carried: Promise<Set<string>> | null = null;
+  return async (id) => {
+    carried ??= listDocsFor({ productId: product.id }).then((docs) => new Set(exportedSelection(docs).map((d) => d.id)));
+    return (await carried).has(id) ? ((await getDoc(id))?.content ?? "") : null;
+  };
+}
+
+/** Where a private repo's change adds a value a public repo's main already holds (AFK-14153): the public repo, and each place there, as a finding. */
+export interface PublicMeeting {
+  repo: string;
+  findings: GuardFinding[];
+}
+
+/**
+ * Where what a landing on private `repo` adds meets a public repo of its
+ * product (AFK-14153): the guard harvests the private repos' mains, so a
+ * value the landing adds that a public repo's main already holds would turn
+ * that line into a finding, refusing the public repo's next publication and
+ * every landing there that meets it. The added lines are read as `heldOf`
+ * reads a private file: text files up to MAX_PRIVATE_FILE at `change.head`,
+ * with AFK-4676's discount for a `docs/store/` copy of an exported document.
+ * Of what they hold, only the values neither the public repo's main
+ * `.afk/published` lists nor the private repos' mains already hold count, so
+ * a value already a finding on public main never holds up a landing that
+ * didn't add it. Each public main is grepped for those alone, at its head.
+ */
+export async function privateChangeMeets(product: Product, repo: ProductRepo, gitDir: string, change: LandingChange): Promise<PublicMeeting[]> {
+  const publics = product.repos.filter((r) => r.public && r.name !== repo.name);
+  if (repo.public || publics.length === 0) return [];
+  const files = await addedHeld(gitDir, change);
+  if (files.length === 0) return [];
+  const exported = exportedOf(product);
+  const out: PublicMeeting[] = [];
+  for (const pub of publics) {
+    const findings = await meetingsIn(product, pub, { repo: repo.name, files, unread: [] }, exported);
+    if (findings.length > 0) out.push({ repo: pub.name, findings });
+  }
+  return out;
+}
+
+/** What `change` adds, by file, as `heldOf` reads a private file: text files up to MAX_PRIVATE_FILE at its head, a `docs/store/` copy named by its header. */
+async function addedHeld(gitDir: string, change: LandingChange): Promise<HeldFile[]> {
+  const files: HeldFile[] = [];
+  // A binary's numstat counts no lines, and a file of no added lines adds no value.
+  for (const c of change.files.filter((f) => f.added !== null && f.patch.added.length > 0)) {
+    const bytes = Number((await git(gitDir, ["cat-file", "-s", `${change.head}:${c.path}`]).catch(() => "")).trim());
+    if (!(bytes > 0 && bytes <= MAX_PRIVATE_FILE)) continue;
+    const found = identifiersOfFile(c.path, c.patch.added.map((a) => a.text).join("\n"));
+    if (found.length === 0) continue;
+    const copyOf = c.path.startsWith(DOCS_STORE_PREFIX) ? exportedIdOf(await git(gitDir, ["show", `${change.head}:${c.path}`])) : null;
+    files.push({ path: c.path, copyOf, found });
+  }
+  return files;
+}
+
+/**
+ * Where public `pub`'s main holds a value of `added` that its `.afk/published`
+ * doesn't list and no private repo's main already holds, each as a finding.
+ */
+async function meetingsIn(product: Product, pub: ProductRepo, added: HeldSource, exported: (id: string) => Promise<string | null>): Promise<GuardFinding[]> {
+  const bare = bareRepoPath(product.slug, pub.name);
+  await prepareBare(bare, pub.localPath);
+  const sha = (await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
+  if (!sha) return [];
+  const list = await git(bare, ["show", `${sha}:${PUBLISHED_FILE}`]).catch(() => null);
+  const fresh = await identifiersHeld([added], list, async (id, path) => {
+    const content = await exported(id);
+    return content === null ? null : carriedKeys(id, path, content);
+  });
+  const held = await guardIdentifiers(product, pub, bare, sha);
+  for (const v of held.values.keys()) fresh.values.delete(v);
+  for (const w of held.bodies.keys()) fresh.bodies.delete(w);
+  fresh.size = fresh.values.size + fresh.bodies.size;
+  return await scanTree(bare, sha, { terms: [], identifiers: fresh });
+}
+
+/** Why a landing on private `repo` is refused, or null: each value it adds that a public repo's main already holds (`privateChangeMeets`), by kind and place, never the value. */
+export function meetingsWords(repo: ProductRepo, meetings: PublicMeeting[]): string | null {
+  if (meetings.length === 0) return null;
+  const places = meetings.flatMap((m) => describeFindings(m.findings).map((d) => `${m.repo}'s ${d}`));
+  const repos = meetings.map((m) => m.repo).join(" and ");
+  return `What this landing adds to ${repo.name} carries a value that ${repos}, a public repo of this product, already holds on main, and the public guard reads ${repo.name} as private, so once it lands every publication of ${repos}, and every landing there that meets the value, is refused: ${places.join("; ")}. Where it is a generic or third party's value published on purpose, land it on ${repos}'s main \`${PUBLISHED_FILE}\` first, in a landing of its own, and then this one; never the installation's own hosts, addresses or ids. Otherwise reword it here.`;
 }
 
 /** The fixtures a refusal recommends: none is a name or identifier the guard reads, whatever a private repo holds (AFK-6111). */
@@ -1146,6 +1234,43 @@ export const GITLEAKS_LANDING = {
 };
 
 /**
+ * What a public repo's landing scan prints where its second step, the
+ * publication's reading, found what its first step let through (AFK-14153).
+ */
+export const PUBLICATION_READING_FOUND = "afk: the publication's reading found it: no .gitleaks.toml, gitleaks:allow honoured";
+
+/**
+ * gitleaks over a public repo's landing's additions, in two steps in one pod
+ * (AFK-14153). The first is `GITLEAKS_LANDING`'s scan, whose finding keeps
+ * its own end. Where it passes, the second reads the additions as the
+ * publication's scan (`GITLEAKS`) reads main: a copy without main's config,
+ * any `.gitleaks.toml` or `.gitleaksignore`, and the commits' messages, which
+ * the publication never reads, with no config and every `gitleaks:allow`
+ * honoured. So a fake that main's `.gitleaks.toml` allows but whose line
+ * lacks the marker, which would stop the next publication of main, is a
+ * finding here, and `PUBLICATION_READING_FOUND` says which step found it. A
+ * second step that stops keeps its own exit code, as `gitleaksStopped` reads
+ * it. Only a public repo's landing and branch scans run it: an image's scan
+ * counts on main's config (AFK-12416), and a todo's text is never published.
+ */
+export const GITLEAKS_PUBLIC_LANDING = {
+  ...GITLEAKS_LANDING,
+  command: [
+    GITLEAKS_LANDING.command,
+    "mkdir -p /tmp/publication",
+    "tar -C /work --exclude=./.git --exclude=.gitleaksignore --exclude=.gitleaks.toml -cf - . | tar -C /tmp/publication -xf -",
+    `rm -f /tmp/publication/${MAIN_GITLEAKS_CONFIG} /tmp/publication/*${MESSAGE_FILE}`,
+    "cd /tmp/publication",
+    `{ gitleaks dir . --no-banner --no-color --redact --verbose --exit-code ${GITLEAKS_FOUND_EXIT} || { s=$?; if [ $s -eq ${GITLEAKS_FOUND_EXIT} ]; then echo "${PUBLICATION_READING_FOUND}"; fi; exit $s; }; }`,
+  ].join(" && "),
+};
+
+/** Whether a public repo's landing scan found its secret in its second step, the publication's reading (AFK-14153). */
+export function foundByPublicationReading(scan: { state: string; exitCode?: number; output: string }): boolean {
+  return gitleaksFound(scan) && scan.output.includes(PUBLICATION_READING_FOUND);
+}
+
+/**
  * The most a landing's additions may hold and still declare
  * `GITLEAKS_LANDING.memoryBytes` (AFK-2582). Measured in its image by the
  * container's `memory.peak`, page cache included: 26 MiB over a few KB, 34
@@ -1153,7 +1278,13 @@ export const GITLEAKS_LANDING = {
  * largest reading, and holds only up to what was measured. Past it the scan
  * declares the whole-tree scan's 1 GiB and waits for room as that does,
  * since a scan killed at its limit refuses the landing, and a retry meets
- * the same limit.
+ * the same limit. A public repo's scan (`GITLEAKS_PUBLIC_LANDING`, AFK-14153)
+ * runs gitleaks twice, one after the other, over the same additions and a
+ * copy of them: with the pinned 8.30.1 binary on 15 Dec 2026 each run's peak
+ * resident set was 59 to 67 MiB at 0.3, 20 and 51 MB, the same as one run's,
+ * so its peak adds about the copy's own size in page cache, at most 49 MiB
+ * here, to the readings above: about 176 MiB over 51 MB, inside 256 MiB.
+ * No cgroup was there to read `memory.peak` itself.
  */
 export const LANDING_SCAN_MEASURED_BYTES = 48 * 1024 * 1024;
 

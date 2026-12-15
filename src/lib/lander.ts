@@ -70,6 +70,12 @@ import type { NotLandedCommit } from "./domain/products";
 import {
   GITLEAKS,
   GITLEAKS_LANDING,
+  GITLEAKS_PUBLIC_LANDING,
+  foundByPublicationReading,
+  describeFindings,
+  meetingsWords,
+  privateChangeMeets,
+  type PublicMeeting,
   gitleaksFound,
   gitleaksStopped,
   landingScanMemory,
@@ -4898,7 +4904,10 @@ async function secretsOfChange(ctx: CheckContext): Promise<CheckOutcome | null> 
     mkdirSync(path.dirname(scratch), { recursive: true });
     const tree = await treeOfAdditions(ctx.clone, ctx.mainSha, ctx.sha, scratch, `${scratch}.index`);
     if (!tree) return null;
-    const { file, check } = landingSecretsCheck(await treeBytes(ctx.clone, tree));
+    const landing = landingSecretsCheck(await treeBytes(ctx.clone, tree));
+    // A public repo's scan reads its additions as the publication will too (AFK-14153).
+    const check = ctx.repo.public ? { ...landing.check, run: GITLEAKS_PUBLIC_LANDING.command } : landing.check;
+    const file = { ...landing.file, checks: [check] };
     const [outcome] = await placeFor(ctx.product).run({ ...ctx, tree: { sha: tree, dir: scratch } }, file, [check]);
     // A scan that ran to its verdict, a pass or gitleaks' finding: what a landing whose scan was lost waits on (AFK-4822, AFK-2586).
     if (outcome && (outcome.state === "passed" || gitleaksFound(outcome)) && !outcome.network) passed(queueKey(ctx.product.id, ctx.repo.name), "scan");
@@ -5049,18 +5058,20 @@ export function codeHealthOfBranch(product: Product, repo: ProductRepo, head: st
  * The lander's own checks on a landing (AFK-1146): `secrets` on a repo the
  * public guard doesn't already scan, and the `tests`, `dependencies`,
  * `long-files` (AFK-2360), `shape` (AFK-2430) and `code-health` (AFK-10365) findings. Why the landing is refused, or null where it may go on: only a
- * secret refuses, and the code-health reading never touches its outcome.
+ * secret, or on a private repo a value a public repo of its product already holds (AFK-14153), refuses, and the code-health reading never touches
+ * its outcome.
  */
 async function ownChecks(ctx: CheckContext, change: LandingChange): Promise<Record<string, unknown> | null> {
-  const [secrets] = await Promise.all([
+  const [secrets, meets] = await Promise.all([
     ctx.repo.public ? Promise.resolve(null) : secretsOfChange(ctx),
+    privateChangeMeets(ctx.product, ctx.repo, ctx.clone, change),
     codeHealthOfChange(ctx, ctx.mainSha, true),
     recordFinding(ctx, "tests", async () => testsOfChange(change)),
     recordFinding(ctx, "dependencies", () => dependenciesOfChange(ctx.clone, change)),
     recordFinding(ctx, "long-files", () => longFilesOfChange(ctx.clone, change)),
     recordFinding(ctx, "shape", async () => describeShapeFinding(await shapeOfChange(ctx.clone, ctx.repo.name, ctx.product, change))),
   ]);
-  if (!secrets || secrets.state === "passed") return null;
+  if (!secrets || secrets.state === "passed") return meetsRefusal(ctx.repo, meets);
   if (secrets.network) {
     return { infrastructure: "network", networkErrors: [`secrets: ${secrets.network}`], error: "gitleaks couldn't run, on the network, not on your change: nothing landed. Call land again with the same branch; there is nothing to fix." };
   }
@@ -5072,6 +5083,17 @@ async function ownChecks(ctx: CheckContext, change: LandingChange): Promise<Reco
     secrets: secrets.output,
     commits: await landedCommits(ctx),
   };
+}
+
+/**
+ * Why a landing on a private repo is refused where what it adds meets a
+ * public repo of its product (AFK-14153, `privateChangeMeets`), or null.
+ * A secret's refusal comes first, since it says more.
+ */
+function meetsRefusal(repo: ProductRepo, meets: PublicMeeting[]): Record<string, unknown> | null {
+  const words = meetingsWords(repo, meets);
+  if (!words) return null;
+  return { error: `${words} Nothing landed, and main didn't move. Push again and call land.`, meets: meets.flatMap((m) => describeFindings(m.findings).map((d) => `${m.repo}'s ${d}`)) };
 }
 
 /** The hands_back commit's refused signature, the lander's side rather than the change's (AFK-5390). */
@@ -5197,18 +5219,13 @@ async function guardPublic(ctx: CheckContext, change: LandingChange, pushed: str
   const secrets = await secretsOfChange(from ? { ...ctx, mainSha: from } : ctx);
   const leaked = secrets && secrets.state !== "passed" ? secrets : null;
   if (why.length === 0 && !leaked) return null;
+  const nameless = names.length === 0 && identifiers.length === 0;
   const found = !!leaked && gitleaksFound(leaked);
   // Only the scan's own end is the lander's (AFK-4822): a network it couldn't reach, or a scan that stopped before it finished; a kill at its limit is the change's, since a retry meets it again (AFK-2586).
-  if (leaked && !leaked.network && !found && !leaked.killed && names.length === 0 && identifiers.length === 0) return scanLost(leaked);
-  if (leaked) why.push(leaked.network ? "gitleaks couldn't run, on the network" : found ? "gitleaks found a secret in a file it changes or a commit's message" : `gitleaks ${gitleaksStopped(leaked)}`);
-  const next =
-    leaked?.network && names.length === 0 && identifiers.length === 0
-      ? "Nothing to fix: call land again with the same branch."
-      : [
-          ...advice,
-          ...(leaked?.killed ? ["Read gitleaks' output, which may show findings from before it stopped, and land the change in smaller landings, each adding less."] : []),
-          "A deliberate fake secret is allowed only by main's `.gitleaks.toml`, never a `gitleaks:allow` the landing adds. Push again and call land.",
-        ].join(" ");
+  if (leaked && !leaked.network && !found && !leaked.killed && nameless) return scanLost(leaked);
+  if (leaked) why.push(leakWhy(leaked));
+  const offline = !!leaked?.network && nameless;
+  const next = offline ? "Nothing to fix: call land again with the same branch." : [...advice, ...leakAdvice(leaked)].join(" ");
   return {
     error: `${ctx.repo.name} is public, so its code reaches people outside its client, and ${why.join(", and ")}. Nothing landed, and main didn't move. ${next}`,
     public: {
@@ -5217,8 +5234,28 @@ async function guardPublic(ctx: CheckContext, change: LandingChange, pushed: str
       ...(leaked ? { secrets: leaked.output } : {}),
       ...(found ? { commits: await landedCommits(ctx) } : {}),
     },
-    ...(leaked?.network && names.length === 0 && identifiers.length === 0 ? { infrastructure: "network" } : {}),
+    ...(offline ? { infrastructure: "network" } : {}),
   };
+}
+
+/** Why a public repo's scan refuses its landing, in words that follow "and": what gitleaks found, or how it ended (AFK-2586, AFK-14153). */
+function leakWhy(leaked: CheckOutcome): string {
+  if (leaked.network) return "gitleaks couldn't run, on the network";
+  if (foundByPublicationReading(leaked)) {
+    return "gitleaks, reading what it adds as the publication of main reads it (no `.gitleaks.toml`, each `gitleaks:allow` honoured), found a secret in a file it changes that main's `.gitleaks.toml` lets through";
+  }
+  return gitleaksFound(leaked) ? "gitleaks found a secret in a file it changes or a commit's message" : `gitleaks ${gitleaksStopped(leaked)}`;
+}
+
+/** What a public repo's landing does next about its scan's end, beside the guard's own advice (AFK-2586, AFK-14153). */
+function leakAdvice(leaked: CheckOutcome | null): string[] {
+  return [
+    ...(leaked?.killed ? ["Read gitleaks' output, which may show findings from before it stopped, and land the change in smaller landings, each adding less."] : []),
+    ...(leaked && foundByPublicationReading(leaked)
+      ? ["A fake of a shape main's `.gitleaks.toml` allows still stops every publication of main unless its line also ends in `gitleaks:allow`, so add the marker to each line `public.secrets` names, or, where it is real, rewrite the branch so no commit carries it and rotate it."]
+      : []),
+    "A deliberate fake secret is allowed only by main's `.gitleaks.toml`, never by a `gitleaks:allow` the landing adds alone; on a public repo its line carries the marker as well. Push again and call land.",
+  ];
 }
 
 /**

@@ -61,6 +61,9 @@ vi.mock("./session-pick", async (orig) => ({
  * additions it is offered, as the pinned image reads it. A file holding
  * LEAKME is a finding unless main's config names its path, or its line says
  * `gitleaks:allow` and the command doesn't pass `--ignore-gitleaks-allow`;
+ * where the command is a public repo's, whose second step is the
+ * publication's reading (AFK-14153), a file but a message whose LEAKME line
+ * lacks the marker is a finding there whatever the config says;
  * STOPME stops the scan with exit 1. `down` makes the place answer an error,
  * as an unreachable cell's does, `hang` never answers, and `none` is a dev
  * server's place, which runs nothing.
@@ -70,7 +73,21 @@ vi.mock("./check-place", async (orig) => {
   const real = await orig<typeof import("./check-place")>();
   const fs = await import("node:fs");
   const p = await import("node:path");
-  const { GITLEAKS_FOUND_EXIT, MAIN_GITLEAKS_CONFIG } = await import("./public-guard");
+  const { GITLEAKS_FOUND_EXIT, MAIN_GITLEAKS_CONFIG, PUBLICATION_READING_FOUND } = await import("./public-guard");
+  /** How the stood-in gitleaks ends over the files in `dir`, by `run`'s flags, as the place's comment says. */
+  const scanned = (dir: string, files: string[], run: string): Omit<import("./check-place").CheckOutcome, "name"> => {
+    const config = files.includes(MAIN_GITLEAKS_CONFIG) ? fs.readFileSync(p.join(dir, MAIN_GITLEAKS_CONFIG), "utf8") : "";
+    const text = (f: string) => fs.readFileSync(p.join(dir, f), "utf8");
+    if (files.some((f) => text(f).includes("STOPME"))) return { state: "failed", exitCode: 1, output: "FTL Failed to load config" };
+    const leakIn = (read: string[], honours: boolean, allowed: (f: string) => boolean) =>
+      read.find((f) => f !== MAIN_GITLEAKS_CONFIG && !allowed(f) && text(f).split("\n").some((l) => l.includes("LEAKME") && !(honours && l.includes("gitleaks:allow"))));
+    const leak = leakIn(files, !run.includes("--ignore-gitleaks-allow"), (f) => config.includes(f.slice(13)));
+    if (leak) return { state: "failed", exitCode: GITLEAKS_FOUND_EXIT, output: `Finding: KEY=REDACTED\nFile: ${leak}` };
+    // A public repo's second step, the publication's reading (AFK-14153): no config and no message, each marker honoured.
+    const published = run.includes(PUBLICATION_READING_FOUND) ? leakIn(files.filter((f) => !f.endsWith(".message")), true, () => false) : undefined;
+    if (published) return { state: "failed", exitCode: GITLEAKS_FOUND_EXIT, output: `no leaks found\nFinding: KEY=REDACTED\nFile: ${published}\n${PUBLICATION_READING_FOUND}` };
+    return { state: "passed", output: "no leaks found" };
+  };
   const run: import("./check-place").CheckPlace["run"] = async (ctx, _file, checks) => {
     const check = checks[0];
     if (place.down) return [{ name: check.name, state: "error", output: "the cell agent didn't answer" }];
@@ -83,14 +100,7 @@ vi.mock("./check-place", async (orig) => {
       ctx.stops?.signal.addEventListener("abort", () => place.stopped.push(`scan ${ctx.evictsNoDo ? "evicting no Do" : "as a landing"}: ${ctx.stops!.signal.reason}`));
       return new Promise(() => {});
     }
-    const config = files.includes(MAIN_GITLEAKS_CONFIG) ? fs.readFileSync(p.join(dir, MAIN_GITLEAKS_CONFIG), "utf8") : "";
-    const text = (f: string) => fs.readFileSync(p.join(dir, f), "utf8");
-    if (files.some((f) => text(f).includes("STOPME"))) return [{ name: check.name, state: "failed", exitCode: 1, output: "FTL Failed to load config" }];
-    const honoursAllow = !(check.run ?? "").includes("--ignore-gitleaks-allow");
-    const leak = files.find(
-      (f) => f !== MAIN_GITLEAKS_CONFIG && !config.includes(f.slice(13)) && text(f).split("\n").some((l) => l.includes("LEAKME") && !(honoursAllow && l.includes("gitleaks:allow"))),
-    );
-    return [leak ? { name: check.name, state: "failed", exitCode: GITLEAKS_FOUND_EXIT, output: `Finding: KEY=REDACTED\nFile: ${leak}` } : { name: check.name, state: "passed", output: "no leaks found" }];
+    return [{ name: check.name, ...scanned(dir, files, check.run ?? "") }];
   };
   // The code-health reading's pod (AFK-10365), its own command run on this machine; `readDown` answers as an unreachable cell, `readHang` never answers.
   const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check, mounts) => {
@@ -153,6 +163,7 @@ const { askVerify, briefOf, SCAN_BEFORE_ROUND_MS } = await import("./verify");
 const { codeHealthOfBranch, secretsOfBranch } = await import("./lander");
 const { bareOf } = await import("./delivery/verdicts");
 const { NAMES_SEARCHED, NOTICE_LINES } = await import("./removed-names");
+const { PUBLICATION_READING_FOUND } = await import("./public-guard");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -313,6 +324,45 @@ describe("a public repo's guard, before the round (AFK-3174)", () => {
   });
 });
 
+describe("a private repo's value a public repo already holds, before the round (AFK-14153)", () => {
+  /** A private `app` beside a public `site` whose main holds a fixture host and a GUID. */
+  async function beside() {
+    const w = await world({ "hub/old.env": "SUB=0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\n" });
+    const site = await db.createProductRepo(w.product.id, "site");
+    await db.updateProductRepo(w.product.id, "site", { public: true });
+    initRepo(site.localPath);
+    commitFiles(site.localPath, { "src/door.ts": "export const door = 'https://door.fixture.test/';\n", "notes.md": "sub 0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\n" }, "init");
+    return { ...w, product: (await db.getProduct(w.product.id))!, site };
+  }
+
+  it("refuses a branch adding a value the public repo's main holds, naming its place there and never the value, with no round", async () => {
+    const w = await beside();
+    pushFiles(w, "The hub's zone is named", { "hub/hub.env": "ZONE=door.fixture.test\n" });
+    const refused = await ask(w);
+    expect(refused).toEqual(expect.stringMatching(/^What this landing adds to app carries a value that site, a public repo of this product, already holds on main[^]*site's src\/door\.ts:1: a hostname from app[^]*No Verify was asked for\./));
+    expect(refused).not.toContain("door.fixture");
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: public_guard"] });
+
+    // Once site's main publishes it on purpose, the same branch opens its round.
+    commitFiles(w.site.localPath, { ".afk/published": "door.fixture.test\n" }, "Publish the door");
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+  });
+
+  it("opens the round on a value the private main already holds, on one no public main holds, and on one only a file past 1 MiB adds", async () => {
+    const w = await beside();
+    // A file past MAX_PRIVATE_FILE is no file the guard harvests, so what it adds never meets the public repo.
+    pushFiles(w, "The subscription is named again, and a pool", {
+      "hub/new.env": "SUB=0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d\nPOOL=https://pool.fixture.test/\n",
+      "data/big.env": `ZONE=door.fixture.test\n${"# pad\n".repeat(200_000)}`,
+    });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+  });
+});
+
 describe("a subject written as a command, before the round (AFK-4572)", () => {
   const declared = { ".afk/commits.yaml": "subject_ref: end\nsubject_form: statement\n" };
 
@@ -408,6 +458,31 @@ describe("gitleaks over the branch, before the round (AFK-3541)", () => {
     if (typeof asked === "string") throw new Error(asked);
     expect(asked.verification.round).toBe(1);
     expect(asked.notice).toBeUndefined();
+  });
+
+  it("refuses a fake main's .gitleaks.toml allows on a public repo where its line lacks gitleaks:allow, as the publication would, and opens the round once it has it (AFK-14153)", async () => {
+    const w = await world({ ".gitleaks.toml": "[allowlist]\npaths = ['fixture.env']\n" });
+    await db.updateProductRepo(w.product.id, "app", { public: true });
+    const sha = pushFiles(w, "A fake key for a test", { "fixture.env": `${fake()}\n` });
+    const refused = await ask(w);
+    expect(refused).toEqual(expect.stringMatching(new RegExp(`^gitleaks, reading what this branch's commits add as the publication of main reads it[^]*unless its line also ends in \`gitleaks:allow\`[^]*File: ${sha.slice(0, 12)}/fixture\\.env`)));
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: secrets"] });
+
+    pushFiles(w, "The fake key is marked", { "fixture.env": `${fake()} # gitleaks:allow\n` });
+    expect(await ask(w)).toMatch(/^gitleaks, reading what this branch's commits add as the publication/);
+    git(w.work, "reset", "-q", "--soft", "HEAD~2");
+    git(w.work, ...AUTHOR, "commit", "-q", "-m", "A marked fake key for a test");
+    git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+
+    // The same unmarked fake on a repo that isn't public: nothing publishes it, so main's config is all that is read.
+    const p = await world({ ".gitleaks.toml": "[allowlist]\npaths = ['fixture.env']\n" });
+    pushFiles(p, "A fake key for a test", { "fixture.env": `${fake()}\n` });
+    const opened = await ask(p);
+    if (typeof opened === "string") throw new Error(opened);
+    expect(place.scans.at(-1)!.run).not.toContain(PUBLICATION_READING_FOUND);
   });
 
   it("joins a finding with the code-health reading's refusal in one answer", async () => {

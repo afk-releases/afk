@@ -2,7 +2,7 @@
 
 # The kind version matrix
 
-The kind version matrix (`deploy/local/matrix.sh`, AFK-6901) proves, version by version, what a cell's cluster reports it can do ([*What its cluster can do*](kubernetes-placement-priority-the-queue-and-the-cluster.md)) and what afk does with a session that outgrows its request there. It is how the local sample's own Kubernetes version and kubelet profile are chosen.
+The kind version matrix (`deploy/local/matrix.sh`, AFK-6901) proves, version by version, what a cell's cluster reports it can do ([*What its cluster can do*](kubernetes-placement-what-a-cells-cluster-can-do-and-growing-a-session-in-place.md)) and what afk does with a session that outgrows its request there. It is how the local sample's own Kubernetes version and kubelet profile are chosen.
 
 ## What it runs
 

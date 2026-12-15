@@ -461,7 +461,7 @@ one row with a count), bold with a dot until opened. Since AFK-1040 it addresses
   - From the `hub` delivery carrying AFK-13843's change: Yours, Unclaimed, Others' (ADR 0078).
 - An item leaves when it stops waiting on them, whoever settled it, but never while it is open in the pane. A session you opened from the Inbox stays there while it waits on you, whoever started the turn, and Explorations' count leaves it out.
 - *History* keeps every stay an item made for good, newest first by when it left. It says how it settled and names who acted ("Answered by Sam Okafor (Sans)", "by you" to them, "Closed by afk ops manager"), and opens its pane read-only.
-- On the dev server its one person is every item's only addressee, so everything is For you. A *History* row is two lines at every width, not
+- On the dev server its one person is every item's only addressee, so everything is Yours. A *History* row is two lines at every width, not
 columns (AFK-904): From and time, then the whole subject and how it
 settled, which takes a line of its own where it can't sit beside the
 subject; there is no snippet. A *Needs you* row is two lines on desktop too

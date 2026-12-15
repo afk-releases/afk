@@ -748,6 +748,21 @@ export function restageStoppedTask(c: { productName: string; restages: { target:
   );
 }
 
+/**
+ * afk's own prepare held behind its own staging evaluation, which a failed
+ * release Verify spent, while a newer signed build stands (AFK-14162):
+ * afk prepares past it only once every fix todo has closed done or waits
+ * open on a release carrying a commit of its own, so nothing else moves.
+ */
+export function spentHeldTask(c: { productName: string; deliveryId: string; target: string; commit: string; reviewId: string; fixTodos: string[]; newest: { id: string; sha: string }; since: string }): PlatformText {
+  return platformText(
+    [
+      `afk has prepared nothing on ${c.productName} since ${c.since.slice(0, 16).replace("T", " ")} UTC. Its own evaluation of ${c.target} at ${c.commit.slice(0, 12)} (delivery ${c.deliveryId}) stands on a failed release Verify (range review ${c.reviewId}), and afk prepares past it only once each fix todo, ${c.fixTodos.join(", ")}, has closed done or waits open on a ${c.target} release carrying a commit the prepared build lacks. The newest signed build is ${c.newest.id} (afk ${c.newest.sha.slice(0, 12)}).`,
+      "Read each fix todo. Where its fix is already on afk's main, prepare the newest signed build carrying it and evaluate the staging step at the prepared deployCommit, as your policy's `deliver:` lines allow, so a new range review reads it. Where a fix is still to land, leave the hold standing and say so. You are told of each evaluation once.",
+    ].join("\n\n"),
+  );
+}
+
 export function promoteTask(c: { productName: string; promotions: { target: string; from: string; version: string }[] }): PlatformText {
   const each = c.promotions.map((p) => `${p.target} at ${p.version.slice(0, 12)}, which ${p.from} runs`).join("; ");
   return platformText(

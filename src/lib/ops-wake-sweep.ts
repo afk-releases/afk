@@ -27,6 +27,7 @@ import {
   stalledCandidateTask,
   heldPromotionTask,
   restageStoppedTask,
+  spentHeldTask,
   stagingFreedTask,
   type PlatformText,
 } from "./wakes";
@@ -37,7 +38,7 @@ import type { RollbackAct } from "./delivery/rollback";
 import { promoteSince, promotionSubject, stalledSubject, type Promotion, type StaleStagingFence } from "./delivery/candidates";
 import { FREES_BACK, freedSubject, type StepFrees } from "./delivery/staging-frees";
 import { AFK_PROMOTION_JOB, afkLines, FAILED_TRY, promoteTry, PROMOTE_TRIES } from "./afk-jobs";
-import type { ConfirmUnderWay, DueProposal, HeldCall, LiveAsking } from "./proposed-deliveries";
+import type { ConfirmUnderWay, DueProposal, HeldCall, LiveAsking, SpentHeld } from "./proposed-deliveries";
 import { incidentSubject, type PastHold, type ReleaseHold, type ReleaseHoldLift } from "./release-hold-words";
 import type { InstallFailure } from "./release-train";
 import type { OpsSchedule } from "./ops-schedule-types";
@@ -176,6 +177,8 @@ export interface OpsWakeSweepWorld extends OpsWorld {
   afkPrepares: (product: Product, lines: ReadonlyMap<string, unknown>) => Promise<boolean>;
   /** Whether afk tried to prepare this build and the try failed (`afkPrepareFailed`, AFK-9441): its prepare wake is the ops manager's again. */
   afkPrepareFailed: (product: Product, buildId: string) => Promise<boolean>;
+  /** afk's own staging evaluation holding afk's prepare past its bound while a newer signed build stands (`afkSpentHeld`, AFK-14162). */
+  spentHeld: (product: Product, lines: ReadonlyMap<string, unknown>, now: Date) => Promise<SpentHeld | null>;
   /** On a hub, the prepared release Install now failed on (AFK-5422): `installFailure`, woken once per its `subject`. */
   installFailed: (product: Product) => Promise<InstallFailure | null>;
   /** The ops manager's hold on new releases, where it has lifted and no wake has said so yet (AFK-5884): `readReleaseHold`. */
@@ -356,6 +359,10 @@ const managerWorld: OpsWakeSweepWorld = {
     const build = await getReleaseBuild(buildId);
     return !!build && (await afkPrepareFailed(build, (subject) => opsWokenFor(product.id, "prepare", subject)));
   },
+  spentHeld: async (product, lines, now) => {
+    const [{ afkSpentHeld }, { trainBuilds }] = await Promise.all([import("./proposed-deliveries"), import("./store/bound/release-builds")]);
+    return await afkSpentHeld(product, await trainBuilds(product.id), lines, now.getTime());
+  },
   installFailed: async (product) => await (await import("./release-train")).installFailure(product),
   releaseHoldLifted: async (product, now) => {
     const { readReleaseHold } = await import("./release-hold");
@@ -508,10 +515,22 @@ async function stalledWake(product: Product, world: OpsWakeSweepWorld, line: { n
   if (restages.length > 0) {
     return { kind: "stalled", label: "Restage stopped", task: restageStoppedTask({ productName: product.name, restages }), subjects: restages.map((r) => restageSubject(r.target, r.version)) };
   }
+  const spent = await spentHeldWake(product, world, line);
+  if (spent) return spent;
   const stalled: Promotion[] = [];
   for (const p of line.stalled) if (!(await world.opsWokenFor(product.id, "stalled", stalledSubject(p)))) stalled.push(p);
   return stalled.length > 0 ? { kind: "stalled", label: "Candidate held", task: stalledCandidateTask({ productName: product.name, stalled }), subjects: stalled.map(stalledSubject) } : null;
 }
+
+/** afk's prepare held behind its own spent staging evaluation (AFK-14162), told once per evaluation under kind `stalled`. */
+async function spentHeldWake(product: Product, world: OpsWakeSweepWorld, line: { now: Date; byAfk: ReadonlyMap<string, unknown> }): Promise<DueWake | null> {
+  const held = await world.spentHeld(product, line.byAfk, line.now);
+  if (!held || (await world.opsWokenFor(product.id, "stalled", spentSubject(held.deliveryId)))) return null;
+  return { kind: "stalled", label: "Release held", task: spentHeldTask({ productName: product.name, ...held }), subjects: [spentSubject(held.deliveryId)] };
+}
+
+/** afk's own spent staging evaluation's subject on `ops_wakes`, under kind `stalled` (AFK-14162): once per evaluation. */
+export const spentSubject = (deliveryId: string): string => `spent:${deliveryId}`;
 
 /** The Promote wake for each step after staging whose gates are all met (AFK-5516), once per candidate and step, or null. */
 async function promoteWake(product: Product, world: OpsWakeSweepWorld, byAfk: ReadonlyMap<string, unknown>, due: Promotion[]): Promise<DueWake | null> {

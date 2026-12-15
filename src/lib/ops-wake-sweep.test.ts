@@ -27,7 +27,7 @@ import type { Delivery } from "./domain/declared-tools";
 import type { Promotion, StaleStagingFence } from "./delivery/candidates";
 import { promoteProduct, type PromoteWorld } from "./delivery/promote";
 import { AFK_PROMOTION_JOB, FAILED_TRY, PROMOTE_TRIES } from "./afk-jobs";
-import type { HeldCall } from "./proposed-deliveries";
+import type { HeldCall, SpentHeld } from "./proposed-deliveries";
 import { incidentSubject, type PastHold, type ReleaseHold, type ReleaseHoldLift } from "./release-hold-words";
 import type { InstallFailure } from "./release-train";
 import { ROLE_COPY } from "./role-copy";
@@ -73,6 +73,19 @@ async function propose(productId: string, target: string, commit: string): Promi
   }
   expect(await store.proposeDelivery(productId, target, commit)).toBe(true);
 }
+/** The ops manager's hold on new releases as `scratch` scripts it: lifted where a case says so, dropped and put back by its `setAt`. */
+function releaseHoldWorld(releaseHold: { stored: ReleaseHold | null; lifted: ReleaseHoldLift | null }): Pick<OpsWakeSweepWorld, "releaseHoldLifted" | "dropReleaseHold" | "restoreReleaseHold"> {
+  return {
+    releaseHoldLifted: async () => (releaseHold.stored && releaseHold.lifted ? { hold: releaseHold.stored, as: releaseHold.lifted } : null),
+    dropReleaseHold: async (_p, setAt) => {
+      if (releaseHold.stored?.setAt === setAt) releaseHold.stored = null;
+    },
+    restoreReleaseHold: async (_p, hold) => {
+      releaseHold.stored ??= hold;
+    },
+  };
+}
+
 async function scratch(opts: { policy?: string; accepted?: boolean; role?: boolean; managed?: boolean } = {}) {
   // A case may build more than one, and names are unique.
   const product = await store.createProduct(`Ops scratch ${++scratches}`, { managed: opts.managed });
@@ -118,6 +131,8 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
   const afkFailed = new Set<string>();
   /** Staging fences whose candidate rendered a chart their hub no longer names, scripted: `candidates.test.ts` proves what `staleStagingFences` finds (AFK-11285). */
   const restage: StaleStagingFence[] = [];
+  /** afk's prepare held behind its own spent staging evaluation, scripted: `proposed-deliveries-prepare.test.ts` proves what `afkSpentHeld` reads (AFK-14162). */
+  const spentHeld: { now: SpentHeld | null } = { now: null };
   const world: OpsWakeSweepWorld = {
     opsPolicyFor: store.opsPolicyFor,
     getDoc: store.getDoc,
@@ -178,14 +193,9 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
     // As the platform reads it on a hub whose release target is hub, after stg-hub (AFK-9441).
     afkPrepares: async (_p, lines) => lines.has("hub") && lines.has("stg-hub"),
     afkPrepareFailed: async (_p, build) => afkFailed.has(build),
+    spentHeld: async () => spentHeld.now,
     installFailed: async () => installFailed.now,
-    releaseHoldLifted: async () => (releaseHold.stored && releaseHold.lifted ? { hold: releaseHold.stored, as: releaseHold.lifted } : null),
-    dropReleaseHold: async (_p, setAt) => {
-      if (releaseHold.stored?.setAt === setAt) releaseHold.stored = null;
-    },
-    restoreReleaseHold: async (_p, hold) => {
-      releaseHold.stored ??= hold;
-    },
+    ...releaseHoldWorld(releaseHold),
     forgetOpsWake: store.forgetOpsWake,
     unmarkProposalWoken: store.unmarkProposalWoken,
     // The one door (AFK-4905), scripted: each tick takes the next answer queued in `door`, and with none queued wakes a fresh session.
@@ -225,7 +235,7 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
     health[STG] = build;
     await store.noteStgCommit(product.id, build, new Date().toISOString());
   };
-  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage };
+  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage, spentHeld };
 }
 
 /**
@@ -981,6 +991,31 @@ describe("afk prepares and stages the hub's releases where both lines name it (A
     await sweepOpsWakes(later(60_000), world);
     expect(wakes.map((w) => w.label)).toEqual(["Staging for a prepared release"]);
     expect((await store.recentOpsWakes(product.id)).map((w) => [w.kind, w.subject])).toEqual([["prepare", "delivery-afk"]]);
+  });
+
+  it("wakes the ops manager once for afk's prepare held behind its own spent staging evaluation, naming the review, its fixes and the newest build (AFK-14162)", async () => {
+    const { world, wakes, heard, store, product, spentHeld } = await scratch({ policy: BOTH });
+    spentHeld.now = { deliveryId: "delivery-stg", target: "stg-hub", commit: "acf41bc".padEnd(40, "0"), reviewId: "review-1", fixTodos: ["AFK-1", "AFK-2"], newest: { id: "build-17", sha: "b6694f3".padEnd(40, "0") }, since: "2026-12-14T09:35:00.000Z" };
+    await sweepOpsWakes(later(0), world);
+    await sweepOpsWakes(later(60_000), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Release held"]);
+    const says = [
+      "afk has prepared nothing on",
+      "since 2026-12-14 09:35 UTC. Its own evaluation of stg-hub at acf41bc00000 (delivery delivery-stg) stands on a failed release Verify (range review review-1)",
+      "each fix todo, AFK-1, AFK-2, has closed done",
+      "The newest signed build is build-17 (afk b6694f300000).",
+      "prepare the newest signed build carrying it",
+    ];
+    expect(says.filter((line) => !wakes[0].task.includes(line))).toEqual([]);
+    expect(await store.recentOpsWakes(product.id)).toMatchObject([{ kind: "stalled", subject: "spent:delivery-stg" }]);
+    // A restart that takes the woken session before its first turn puts the stamp back, so the next tick tells again.
+    const row = await store.createSession("product", product.id, "Ops manager", "ops_manager");
+    await store.appendSessionEvent(row.id, heard[0].event.type, heard[0].event.payload);
+    await store.recordSessionStatus(row.id, "starting");
+    const { ended, errored } = await store.reconcileDeadSessions([]);
+    expect(await putBackLostTells([...ended, ...errored], store)).toBe(1);
+    await sweepOpsWakes(later(120_000), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Release held", "Release held"]);
   });
 
   it("wakes the ops manager as before where the staging step's line leaves afk out", async () => {

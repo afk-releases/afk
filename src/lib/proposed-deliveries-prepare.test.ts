@@ -29,7 +29,7 @@ vi.mock("./shell-env", () => ({
 const db = { ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/release-builds")), ...(await import("./store/bound/todo-writes")), ...(await import("./store/bound/chains")), ...(await import("./store/bound/range-reviews")), ...(await import("./store/bound/docs")) };
 const { startRepos, git, world, SPAWN_HEAVY_BOUND, noLines, lines, line } = await import("./proposed-deliveries-testing");
 const { bareRepoPath } = await import("./git-remote");
-const { afkPrepareDue, afkPrepareFailed, afkPreparesPast, afkSupersedeSubject, signedBuild, lastPrepared, prepareDue, preparedStaging, preparedStagingDue, releaseWaiters } = await import("./proposed-deliveries");
+const { afkPrepareDue, afkPrepareFailed, afkPreparesPast, afkSpentHeld, afkSupersedeSubject, SPENT_HELD_MS, signedBuild, lastPrepared, prepareDue, preparedStaging, preparedStagingDue, releaseWaiters } = await import("./proposed-deliveries");
 const { BY_PLATFORM } = await import("./domain/todos");
 const { rangeReviewFixedMessage } = await import("./wakes");
 const { afkPrepareSubject } = await import("./afk-jobs");
@@ -543,6 +543,94 @@ describe("afk prepares a hub's newest signed build itself where both lines name 
     await db.setTodoState(BY_PLATFORM, v.fix.id, "closed", "wont_do");
     await v.build(v.afk2);
     expect(await v.due()).toBeNull();
+  });
+
+  /** The fix todo's Do parked on a delivery of `target` carrying `commit` (AFK-14162), as `wait_for` parks it. */
+  const parkOn = async (w: Awaited<ReturnType<typeof spent>>, target: string, repo: string, commit: string) =>
+    await db.setTodoWait(null, w.fix.id, { on: { kind: "delivery", target, repo, commit }, why: `waits on a ${target} release carrying ${commit.slice(0, 7)}` });
+
+  it("prepares past it while the fix, with nothing of its own landed, waits open on a stg-hub release carrying a fix already on main (AFK-14162)", async () => {
+    // afk2 landed under another todo before the review failed: the fix todo has nothing to land, and its Do parks on stg-hub.
+    const w = await spent({ landing: false });
+    await parkOn(w, "stg-hub", "afk", w.afk2);
+    await w.build(w.afk1);
+    expect(await w.due()).toBeNull();
+    const c = await w.build(w.afk2);
+    expect(await w.due()).toMatchObject({ build: { id: c.id }, release: "hub", staging: "stg-hub" });
+    expect(await w.stagingDue()).toBeNull();
+    // A wait on the release target itself reads the same.
+    await parkOn(w, "hub", "afk", w.afk2);
+    expect(await w.due()).toMatchObject({ build: { id: c.id } });
+    // One on afk-deploy rides any prepare, so it bounds nothing.
+    const v = await spent({ landing: false });
+    await parkOn(v, "stg-hub", "deploy", v.deployA);
+    const d = await v.build(v.afk1);
+    expect(await v.due()).toMatchObject({ build: { id: d.id } });
+  });
+
+  it("bounds the build by an open fix's own landings beside its wait, and holds where the wait names no new commit on the chain (AFK-14162)", async () => {
+    const w = await spent({ landing: false });
+    const afk3 = await w.land("afk", { "src/rest.ts": "// the rest of the fix" });
+    await w.landed(w.fix.ref, afk3);
+    await parkOn(w, "stg-hub", "afk", w.afk2);
+    await w.build(w.afk2);
+    expect(await w.due()).toBeNull();
+    const c = await w.build(afk3);
+    expect(await w.due()).toMatchObject({ build: { id: c.id } });
+    const v = await spent({ landing: false });
+    await v.build(v.afk2);
+    // No wait at all, as before.
+    expect(await v.due()).toBeNull();
+    // A wait off the release chain.
+    await parkOn(v, "stg-cell-fence", "afk", v.afk2);
+    expect(await v.due()).toBeNull();
+    // A wait on a commit the prepared build already carries, which the failed review read.
+    await parkOn(v, "stg-hub", "afk", v.afk1);
+    expect(await v.due()).toBeNull();
+    // A commit afk's copy doesn't hold.
+    await parkOn(v, "stg-hub", "afk", "0".repeat(40));
+    expect(await v.due()).toBeNull();
+  });
+
+  it("reads afk's prepare held behind its spent staging evaluation once a newer signed build has stood the bound past the review (AFK-14162)", async () => {
+    const w = await spent({ landing: false });
+    const builds = async () => await db.listReleaseBuilds(w.product.id, { limit: 20 });
+    const held = async (now: number) => await afkSpentHeld(w.product, await builds(), BOTH, now);
+    // No build newer than the prepared one: nothing to take.
+    expect(await held(Date.now() + 2 * SPENT_HELD_MS)).toBeNull();
+    const first = await w.build(w.afk1);
+    const newest = await w.build(w.afk2);
+    // An unsigned build is none.
+    await w.build(w.afk2, {});
+    const firstEnd = (await builds()).find((b) => b.id === first.id)!.endedAt!;
+    // The clock starts at the first newer build, which ended after the review.
+    expect(await held(Date.parse(firstEnd) + SPENT_HELD_MS - 1)).toBeNull();
+    expect(await held(Date.parse(firstEnd) + SPENT_HELD_MS)).toMatchObject({
+      deliveryId: w.stg!.id,
+      target: "stg-hub",
+      commit: w.deployA,
+      reviewId: w.review.id,
+      fixTodos: [w.fix.ref],
+      newest: { id: newest.id, sha: w.afk2 },
+      since: firstEnd,
+    });
+    const later = Date.parse(firstEnd) + 2 * SPENT_HELD_MS;
+    // Not where afk's lines leave the staging step out.
+    expect(await afkSpentHeld(w.product, await builds(), new Map([["hub", {}]]), later)).toBeNull();
+    // Nor while a release hold the role set keeps the newest build back.
+    await putReleaseHold(w.product.id, { until: { kind: "closes", ref: w.fix.ref }, why: "Every recording fails in its cell.", setAt: new Date().toISOString(), setBy: "s-ops" });
+    expect(await held(later)).toBeNull();
+    // Nor once afk's own prepare goes past the evaluation.
+    const v = await spent({ landing: false });
+    await v.build(v.afk2);
+    const vHeld = async () => await afkSpentHeld(v.product, await db.listReleaseBuilds(v.product.id, { limit: 20 }), BOTH, later);
+    expect(await vHeld()).toMatchObject({ reviewId: v.review.id });
+    await parkOn(v, "stg-hub", "afk", v.afk2);
+    expect(await vHeld()).toBeNull();
+    // Nor where a session evaluated staging there.
+    const u = await spent({ job: "ops_manager" });
+    await u.build(u.afk2);
+    expect(await afkSpentHeld(u.product, await db.listReleaseBuilds(u.product.id, { limit: 20 }), BOTH, later)).toBeNull();
   });
 
   it("tells the role afk prepares past the review only where afk's own staging evaluation reads it spent, or will once afk stages its own release (AFK-10653)", async () => {

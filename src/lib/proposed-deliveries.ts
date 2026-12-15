@@ -1413,9 +1413,11 @@ export interface AfkPrepare {
  *
  * afk's own evaluation of the staging step at the prepared commit holds
  * afk's prepare as any other does, until a failed release Verify of that
- * step's chain has spent it and every fix of that review has closed as done
- * (`spentOnFixes`, AFK-10653, AFK-10874): from then on it holds nothing, and afk takes, or hands back,
- * only a build whose afk descends from every fix's landing. A session's
+ * step's chain has spent it and every fix of that review has closed as done,
+ * or waits open on a release carrying a commit the prepared build lacks
+ * (`spentOnFixes`, AFK-10653, AFK-10874, AFK-14162): from then on it holds
+ * nothing, and afk takes, or hands back, only a build whose afk descends
+ * from every fix's commit. A session's
  * evaluation there still holds it (AFK-5658), and `preparedStagingDue`
  * and `releaseInHand` still read afk's.
  */
@@ -1744,14 +1746,14 @@ async function preparerHolds(
  * prepared commit that a failed release Verify spent (AFK-10653): its
  * `range` line failed, unmet and not overridden, the newest review of the
  * evaluation's chain to that commit that ended in a verdict failed with fix
- * todos, and every fix has closed as done (AFK-10874: another chain's
- * review there, such as the cluster-base bundle's, is never the one read). Only a version carrying the fixes gets a review of its
- * own, and only a prepare brings one, so the evaluation holds nothing then.
- * Any other unmet line only a new evaluation lifts, such as a failed
- * journey replay, which no fix todo marks fixed, keeps it holding. `shas`
- * are the fixes' landed commits on afk, which the next build must carry; a
- * fix with no landing there, on afk-deploy or with none at all, bounds
- * nothing. Null where no such evaluation stands.
+ * todos (AFK-10874: another chain's review there, such as the cluster-base
+ * bundle's, is never the one read), and every fix is accounted for
+ * (`fixShas`). Only a version carrying the fixes gets a review of its own,
+ * and only a prepare brings one, so the evaluation holds nothing then. Any
+ * other unmet line only a new evaluation lifts, such as a failed journey
+ * replay, which no fix todo marks fixed, keeps it holding. `shas` are the
+ * fixes' commits on afk, which the next build must carry. Null where no
+ * such evaluation stands.
  */
 async function spentOnFixes(
   product: Product,
@@ -1760,24 +1762,163 @@ async function spentOnFixes(
   chains: readonly DeliveryChain[],
   targets: readonly DeliveryTarget[],
 ): Promise<{ deliveryId: string; reviewId: string; shas: string[] } | null> {
-  const commit = prepared?.build.deployCommit;
-  if (!prepared || !commit || prepared.delivery.state !== "evaluated") return null;
-  const before = stagingTargetsBefore(chains, targets, release);
-  const d = (await evaluatedDeliveries(product.id)).find((x) => x.job === AFK_PROMOTION_JOB && x.version === commit && before.includes(x.target));
-  const chain = d && chains.find((c) => c.spec.steps.some((s) => s.target === d.target));
-  if (!d || !chain) return null;
-  const range = d.evidence.find((e) => e.key === "range");
-  if (!range || range.met || !range.untilReevaluated || range.override) return null;
-  if (d.evidence.some((e) => e !== range && !e.met && e.untilReevaluated && !e.override)) return null;
-  const [review] = (await rangeReviewsTo(product.id, chain.repo, commit, chain.name)).filter((r) => r.state === "passed" || r.state === "failed");
-  if (review?.state !== "failed" || !review.fixTodos.length) return null;
+  const failed = await failedOnRange(product, prepared, { release, chains, targets });
+  if (!failed) return null;
+  const chain = chains.find((c) => c.spec.steps.some((s) => s.target === release));
+  const on = { chainTargets: chain?.spec.steps.map((s) => s.target) ?? [], preparedSha: failed.prepared.build.sha };
   const shas: string[] = [];
-  for (const ref of review.fixTodos) {
-    const fix = await getTodo(ref);
-    if (!fix || fix.productId !== product.id || fix.state !== "closed" || fix.outcome !== "done") return null;
-    for (const l of await landedOfRef(product.id, ref)) if (l.repoName === AFK_BUILD.repo && l.landedSha) shas.push(l.landedSha);
+  for (const ref of failed.review.fixTodos) {
+    const fixed = await fixShas(product, ref, on);
+    if (!fixed) return null;
+    shas.push(...fixed);
   }
-  return { deliveryId: d.id, reviewId: review.id, shas };
+  return { deliveryId: failed.delivery.id, reviewId: failed.review.id, shas };
+}
+
+/**
+ * afk's own evaluation of a staging step before the release target at the
+ * prepared commit, standing on a failed `range` line alone, unmet and not
+ * overridden, with the newest review of its chain to that commit that ended
+ * in a verdict failed with fix todos: what `spentOnFixes` spends once the
+ * fixes are accounted for, and what `afkSpentHeld` tells of while they
+ * aren't. Null where none stands.
+ */
+async function failedOnRange(product: Product, prepared: { build: ReleaseBuild; delivery: Delivery } | null, on: TrainPlace): Promise<FailedOnRange | null> {
+  const commit = prepared?.delivery.state === "evaluated" ? prepared.build.deployCommit : null;
+  if (!prepared || !commit) return null;
+  const own = await afkStagingAt(product, commit, on);
+  if (!own || !onRangeAlone(own.delivery)) return null;
+  const [review] = (await rangeReviewsTo(product.id, own.chain.repo, commit, own.chain.name)).filter((r) => r.state === "passed" || r.state === "failed");
+  return review?.state === "failed" && review.fixTodos.length ? { prepared, delivery: own.delivery, review } : null;
+}
+
+/** The release target with the chains and targets it is read among. */
+interface TrainPlace {
+  release: string;
+  chains: readonly DeliveryChain[];
+  targets: readonly DeliveryTarget[];
+}
+
+/** What `failedOnRange` finds: the prepared release, afk's own staging evaluation at its commit, and the failed review that holds it. */
+interface FailedOnRange {
+  prepared: { build: ReleaseBuild; delivery: Delivery };
+  delivery: Delivery;
+  review: RangeReview;
+}
+
+/** afk's own evaluation of a staging step before the release target at `commit`, with that step's chain; null where none stands. */
+async function afkStagingAt(product: Product, commit: string, on: TrainPlace): Promise<{ delivery: Delivery; chain: DeliveryChain } | null> {
+  const before = stagingTargetsBefore(on.chains, on.targets, on.release);
+  const d = (await evaluatedDeliveries(product.id)).find((x) => x.job === AFK_PROMOTION_JOB && x.version === commit && before.includes(x.target));
+  const chain = d && on.chains.find((c) => c.spec.steps.some((s) => s.target === d.target));
+  return d && chain ? { delivery: d, chain } : null;
+}
+
+/** An evaluation whose `range` line failed, unmet and not overridden, with no other unmet line only a new evaluation lifts. */
+function onRangeAlone(d: Delivery): boolean {
+  const range = d.evidence.find((e) => e.key === "range");
+  if (!range || !unmetTillReevaluated(range)) return false;
+  return !d.evidence.some((e) => e !== range && unmetTillReevaluated(e));
+}
+
+/** An evidence line unmet and not overridden that only a new evaluation lifts. */
+function unmetTillReevaluated(e: EvidenceItem): boolean {
+  if (e.met || e.override) return false;
+  return !!e.untilReevaluated;
+}
+
+/** The later of a failed review's end and the first signed build after the prepared one: when `afkSpentHeld` starts counting. */
+function heldSince(review: Pick<RangeReview, "endedAt" | "createdAt">, first: Pick<ReleaseBuild, "endedAt" | "createdAt">): string {
+  const ended = review.endedAt ?? review.createdAt;
+  const built = first.endedAt ?? first.createdAt;
+  return ended > built ? ended : built;
+}
+
+/**
+ * The commits on afk that fix a failed review's fix todo, which the next
+ * build must carry, or null where the fix still holds the prepare. A fix
+ * closed done gives its landings on afk; a fix with no landing there, on
+ * afk-deploy or with none at all, bounds nothing. An open fix gives its
+ * landings on afk and the commit its delivery wait on a target of the
+ * release target's chain names (AFK-14162): a fix already on main when the
+ * review failed, such as another todo's landing, waits there for a release
+ * carrying it, and only a prepare brings one. That commit bounds the build
+ * where it is on afk and the prepared build lacks it; one on afk-deploy
+ * rides any prepare. A fix closed won't do, or open with no such wait,
+ * holds.
+ */
+async function fixShas(product: Product, ref: string, on: { chainTargets: string[]; preparedSha: string }): Promise<string[] | null> {
+  const fix = await getTodo(ref);
+  if (!fix || fix.productId !== product.id) return null;
+  const landed = (await landedOfRef(product.id, ref)).flatMap((l) => (l.repoName === AFK_BUILD.repo && l.landedSha ? [l.landedSha] : []));
+  if (fix.state === "closed") return fix.outcome === "done" ? landed : null;
+  const waited = await waitedFix(product, fix, on);
+  return waited && [...landed, ...waited];
+}
+
+/** The commit an open fix's delivery wait on the release target's chain names, as `fixShas` reads it: none on afk-deploy, and null where it holds. */
+async function waitedFix(product: Product, fix: WaitingTodo, on: { chainTargets: string[]; preparedSha: string }): Promise<string[] | null> {
+  const wait = deliveryWaitOf(fix)?.wait;
+  if (!wait || !on.chainTargets.includes(wait.target)) return null;
+  if (wait.repo !== AFK_BUILD.repo) return [];
+  const afkGit = await bareOf(product, AFK_BUILD.repo).catch(() => null);
+  // A commit the prepared build already carries fixes nothing its review found, and one afk can't read is no fix either.
+  if (!afkGit || (await isAncestor(afkGit, wait.commit, on.preparedSha).catch(() => true))) return null;
+  return [wait.commit];
+}
+
+/** How long afk's prepare stands behind its own spent staging evaluation, with a newer signed build to take, before the ops manager hears of it (AFK-14162). */
+export const SPENT_HELD_MS = 2 * 60 * 60_000;
+
+/** afk's own staging evaluation holding afk's prepare past `SPENT_HELD_MS` (`afkSpentHeld`): the evaluation, its review and fix todos, and the newest signed build. */
+export interface SpentHeld {
+  deliveryId: string;
+  target: string;
+  commit: string;
+  reviewId: string;
+  fixTodos: string[];
+  newest: Pick<ReleaseBuild, "id" | "sha">;
+  /** When the hold began to count: the later of the review's end and the first signed build after the prepared one. */
+  since: string;
+}
+
+/**
+ * Where afk prepares on this hub, afk's own staging evaluation at the
+ * prepared commit standing on a failed review (`failedOnRange`) that
+ * `spentOnFixes` doesn't pass, so it holds afk's prepare, while a signed
+ * build newer than the prepared one has stood for `SPENT_HELD_MS` past the
+ * review's end (AFK-14162). The clock starts at the first such build, since
+ * builds land faster than the bound. Null while afk's own prepare goes past
+ * the evaluation, or while a release hold keeps the newest build back.
+ * `builds` are newest first, as `trainBuilds` gives them.
+ */
+export async function afkSpentHeld(product: Product, builds: ReleaseBuild[], lines: ReadonlyMap<string, unknown>, now: number): Promise<SpentHeld | null> {
+  const on = await afkTrainOn(product, lines);
+  if (!on) return null;
+  const prepared = await lastPrepared(builds);
+  const failed = await failedOnRange(product, prepared, on);
+  if (!failed || (await spentOnFixes(product, prepared, on.release, on.chains, on.targets))) return null;
+  const past = await heldPast(product, builds, failed, now);
+  if (!past) return null;
+  const d = failed.delivery;
+  return { deliveryId: d.id, target: d.target, commit: d.version, reviewId: failed.review.id, fixTodos: failed.review.fixTodos, newest: { id: past.newest.id, sha: past.newest.sha }, since: past.since };
+}
+
+/** The newest signed build after the prepared one and when `afkSpentHeld` started counting, once `SPENT_HELD_MS` has passed and no release hold keeps that build back; null otherwise. */
+async function heldPast(product: Product, builds: ReleaseBuild[], failed: FailedOnRange, now: number): Promise<{ newest: ReleaseBuild; since: string } | null> {
+  const newer = builds.filter((b) => b.state === "built" && !b.droppedAt && signedBuild(b) && b.createdAt > failed.prepared.build.createdAt);
+  if (!newer.length) return null;
+  const since = heldSince(failed.review, newer[newer.length - 1]);
+  if (now - Date.parse(since) < SPENT_HELD_MS) return null;
+  return (await releaseHeldAt(product, now, newer[0].sha)) ? null : { newest: newer[0], since };
+}
+
+/** The release train's place on this product, where the policy's lines name afk on its target and the staging step before it (`afkPreparesHub`); null otherwise. */
+async function afkTrainOn(product: Product, lines: ReadonlyMap<string, unknown>): Promise<TrainPlace | null> {
+  const train = trainOf(product);
+  if (!train) return null;
+  const [chains, targets] = await Promise.all([listDeliveryChains(product.id), listDeliveryTargets(product.id)]);
+  return afkPreparesHub(lines, chains, targets, train.target) ? { release: train.target, chains, targets } : null;
 }
 
 /**

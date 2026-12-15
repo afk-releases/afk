@@ -53,17 +53,31 @@ SHAPES = [
 # A name or flag that says its value is one. Not `auth`, which names
 # AZURE_AUTHORITY_HOST.
 NAMED = re.compile(r"token|secret|passw(or)?d|credential|api[-_]?key|access[-_]?key|private[-_]?key", re.I)
-# Fields afk's own charts fill with a Secret's name, never a credential,
-# each entry exact: a change here waits on the Security lead.
+# Fields afk's own charts and the cluster-base bundle's fill with a Secret's
+# (or its namespace's) name, never a credential, each entry exact: a change
+# here waits on the Security lead. A literal under one passes only where it
+# is a whole Kubernetes name (DNS-1123, at most 253 characters), and only
+# once no credential's shape is in it (AFK-9188).
 SECRET_NAMES = {
     # The agent's env: the wildcard certificate's Secret
     # (deploy/cell/chart/templates/agent.yaml, `wildcard.secret`).
     "CELL_WILDCARD_SECRET",
+    # cert-manager's webhook: the Secret holding its own serving CA.
+    "--dynamic-serving-ca-secret-name",
+    # CloudNativePG's Barman Cloud plugin's Service: its TLS Secrets.
+    "cnpg.io/pluginClientSecret",
+    "cnpg.io/pluginServerSecret",
+    # External Secrets' cert controller: the webhook's Secret and namespace.
+    "--secret-name",
+    "--secret-namespace",
 }
-# A literal under such a name that is no credential: a path, a URL, a
+# A Kubernetes object's name, whole: `\Z`, since `$` passes a trailing newline.
+K8S_NAME = re.compile(r"^(?=.{1,253}\Z)[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\Z")
+# A literal under such a name that is no credential: a path (a Windows one
+# too, as AZURE_CREDENTIAL_FILE in AKS's Windows CSI drivers), a URL, a
 # $(VAR), a digest, a boolean or a number.
 NOT_ONE = re.compile(
-    r"^(|[/~.][^\s]*|[a-z][a-z0-9+.-]*://\S*|\$\([A-Za-z_][A-Za-z0-9_]*\)|(sha256|sha512|sha1):[0-9a-f]{32,}"
+    r"^(|[/~.][^\s]*|[A-Za-z]:\\[^\s]*|[a-z][a-z0-9+.-]*://\S*|\$\([A-Za-z_][A-Za-z0-9_]*\)|(sha256|sha512|sha1):[0-9a-f]{32,}"
     r"|true|false|[0-9]+(\.[0-9]+)?(ms|s|m|h)?)$",
     re.I,
 )
@@ -138,6 +152,13 @@ def kinds(context, rules):
     return sorted(out)
 
 
+def no_credential(name, value):
+    """Whether a literal under this name, with no credential's shape in it, is no credential."""
+    if name in SECRET_NAMES and K8S_NAME.match(value):
+        return True
+    return not NAMED.search(name) or NOT_ONE.match(value) is not None
+
+
 class Read:
     def __init__(self):
         self.findings = []
@@ -157,7 +178,7 @@ class Read:
         self.fields += 1
         if self.shape(where, field, value):
             return
-        if NAMED.search(name) and name not in SECRET_NAMES and not NOT_ONE.match(value):
+        if not no_credential(name, value):
             self.find(where, field, value, f"a literal under {name}")
 
     def args(self, where, path, args):

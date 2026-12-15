@@ -164,6 +164,61 @@ describe("the state reads' read (state-read.py)", () => {
     expect(await read({ clean: [quiet] })).toEqual({ code: 0, out: "✓ the state reads' read: 1 objects of 4 kinds, 10 literal fields, in clean: no credential" });
   });
 
+  // Each SECRET_NAMES entry where its chart puts it, with the Secret's (or
+  // namespace's) name each chart renders (AFK-9188). A literal there passes
+  // only as a whole Kubernetes name: one with a capital, a symbol, a trailing
+  // newline or past 253 characters is read as a credential.
+  const NOT_A_NAME = ["Tr0ub4dor", "&3"].join("");
+  const placed = (entry: string, value: string) =>
+    entry === "CELL_WILDCARD_SECRET"
+      ? pod("named", { env: [{ name: entry, value }] })
+      : entry.startsWith("--")
+        ? pod("named", { args: [`${entry}=${value}`] })
+        : { kind: "Deployment", metadata: { name: "named", annotations: { [entry]: value } }, spec: {} };
+  const ENTRIES = [
+    { entry: "CELL_WILDCARD_SECRET", value: "environments-wildcard" },
+    { entry: "--dynamic-serving-ca-secret-name", value: "cert-manager-webhook-ca" },
+    { entry: "cnpg.io/pluginClientSecret", value: "barman-cloud-client-tls" },
+    { entry: "cnpg.io/pluginServerSecret", value: "barman-cloud-server-tls" },
+    { entry: "--secret-name", value: "external-secrets-webhook" },
+    { entry: "--secret-namespace", value: "external-secrets" },
+  ];
+  it.each(ENTRIES)("passes a Secret's name under $entry, and refuses anything else there", async ({ entry, value }) => {
+    expect((await read({ clean: [placed(entry, value)] })).code).toBe(0);
+    for (const bad of [NOT_A_NAME, `${value}\n`, "a".repeat(254)]) {
+      const r = await read({ leaky: [placed(entry, bad)] });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`: a literal under ${entry}, ${bad.length} characters`);
+      expect(r.out).not.toContain(NOT_A_NAME);
+    }
+    // A credential's shape is read first, even one that is also a name.
+    const ticket = ["afk", "boot.", "a1b2c3d4e5f6g7h8i9j0k1l2"].join("");
+    const r = await read({ leaky: [placed(entry, `${value}.${ticket}`)] });
+    expect(r.out).toContain(`: holds an afk boot ticket, ${value.length + 1 + ticket.length} characters`);
+    expect(r.out).not.toContain(ticket.slice(-8));
+  });
+
+  it("passes a Secret's name given as the next arg, and a 253-character one", async () => {
+    const r = await read({ clean: [pod("named", { args: ["--secret-namespace", "external-secrets", `--secret-name=${"a".repeat(253)}`] })] });
+    expect(r).toEqual({ code: 0, out: "✓ the state reads' read: 1 objects of 4 kinds, 3 literal fields, in clean: no credential" });
+  });
+
+  it("refuses a Kubernetes name under a credential's name SECRET_NAMES doesn't list", async () => {
+    const r = await read({ leaky: [pod("named", { args: ["--ca-secret-name=cert-manager-webhook-ca"] })] });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("args[0]: a literal under --ca-secret-name, 23 characters");
+  });
+
+  it("passes a Windows path under a credential's name, and refuses one with a space or no drive", async () => {
+    const env = (value: string) => pod("csi-azuredisk-node-win", { env: [{ name: "AZURE_CREDENTIAL_FILE", value }] });
+    expect((await read({ clean: [env("C:\\k\\azure.json")] })).code).toBe(0);
+    for (const bad of ["C:\\k\\azure json", "k\\azure.json", "CD:\\k"]) {
+      const r = await read({ leaky: [env(bad)] });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`env[AZURE_CREDENTIAL_FILE]: a literal under AZURE_CREDENTIAL_FILE, ${bad.length} characters`);
+    }
+  });
+
   it("reads nothing where the values name no stateReads", async () => {
     expect(await read({}, { enabled: false, stateReads: ["leaky"], gatewayReads: ["leaky"] })).toEqual({
       code: 0,

@@ -9,8 +9,8 @@ const answer = (text: string, isError = false) => ({ jsonrpc: "2.0", id: 1, resu
 /** What a call lost with its pod came to, as its words read it (AFK-14080). */
 describe("a lost call's words (AFK-14080)", () => {
   it("redacts the answer by the rules as they are now", async () => {
-    const text = await lostCallText({ name: "mcp__harness__read_todo", answer: answer("the key AKIABOGUSABCDEFGHIJK leaked"), parked: false });
-    expect(text.text).not.toContain("AKIABOGUSABCDEFGHIJK");
+    const text = await lostCallText({ name: "mcp__harness__read_todo", answer: answer("the key AKIABOGUSABCDEFGHIJK leaked"), parked: false }); // gitleaks:allow
+    expect(text.text).not.toContain("AKIABOGUSABCDEFGHIJK"); // gitleaks:allow
     expect(text.text).toContain("the key ");
   });
 

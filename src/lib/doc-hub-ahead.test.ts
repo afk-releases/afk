@@ -97,6 +97,55 @@ describe("the lines a todo's sessions added", () => {
     expect(got[0].context).toBe("## Tools\n\nA tool is one row.\n\nOnly a yes writes one. From the `hub` delivery that carries AFK-1's second landing, its declaration, one other yes does, once: a person's Accept of an amendment. …");
   });
 
+  it("shows the opening's tied paragraph after an untied first one, to passages past it, with no heading or under a lone title (AFK-14186)", () => {
+    // AFK-13477's shape: a "part of" line, then the paragraph that ties what the document describes, then its bullets.
+    const doc = "A part of [the rest verdict](doc:x).\n\nFrom the `hub` delivery that carries AFK-1's change, the ceiling tells a Do.\n\n- **The clock starts again** at the telling.\n- **The told mark** is cleared only by a real task.\n\n**Why.** A Do was parked.\n";
+    const opening = "A part of [the rest verdict](doc:x).\n\nFrom the `hub` delivery that carries AFK-1's change, the ceiling tells a Do.";
+    const got = passagesAdded([1], (v) => (v === 1 ? doc : ""), doc);
+    expect(got.map((p) => p.context)).toEqual(["", "A part of [the rest verdict](doc:x).", opening, opening]);
+    const titled = `# Ceiling\n\n${doc}`;
+    expect(passagesAdded([1], (v) => (v === 1 ? titled : ""), titled).map((p) => p.context)).toEqual(["", "# Ceiling", "# Ceiling\n\nA part of [the rest verdict](doc:x).", `# Ceiling\n\n${opening}`, `# Ceiling\n\n${opening}`]);
+    // Under a heading the section's own opening is shown, and the document's tie with its opening above it.
+    const sectioned = `${doc}\n## More\n\nA section.\n\n- A new item.\n`;
+    const item = passagesAdded([2], (v) => (v === 1 ? doc : sectioned), sectioned).at(-1);
+    expect(item).toEqual({ text: "- A new item.", context: `${opening}\n\n## More\n\nA section.` });
+    // A first paragraph that names a delivery is the tie itself, and a paragraph past a heading is never the opening's.
+    const tiedFirst = "From the `hub` delivery that carries AFK-1's change, a tool lists.\n\nFrom the `hub` delivery that carries AFK-2's change, more.\n\n- An item.\n";
+    expect(passagesAdded([1], (v) => (v === 1 ? tiedFirst : ""), tiedFirst)[2].context).toBe("From the `hub` delivery that carries AFK-1's change, a tool lists.");
+    // A paragraph that only mentions a delivery, as a path does, ties nothing and isn't shown.
+    const path = "A part of x.\n\nIt reads `src/lib/delivery/verdict.ts` on every delivery.\n\n- An item.\n";
+    expect(passagesAdded([1], (v) => (v === 1 ? path : ""), path)[2].context).toBe("A part of x.");
+    // Where the passage starts inside the tied paragraph, as a list item its lead runs into, the paragraph's own lines before it show the tie, once.
+    const into = "A part of x.\n\nFrom the `hub` delivery that carries AFK-1's change, it does:\n- An item.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? into.replace("- An item.\n", "") : into), into)).toEqual([{ text: "- An item.", context: "A part of x.\n\nFrom the `hub` delivery that carries AFK-1's change, it does:" }]);
+    const late = "A part of x.\n\n## Part\n\nFrom the `hub` delivery that carries AFK-1's change, it tells.\n\n- An item.\n";
+    expect(passagesAdded([1], (v) => (v === 1 ? late : ""), late)[3].context).toBe("A part of x.\n\n## Part\n\nFrom the `hub` delivery that carries AFK-1's change, it tells.");
+  });
+
+  it("shows a nested item's parent item lead to a passage that starts at the nested item, once (AFK-14186)", () => {
+    // AFK-14112's shape, the nested items added by a later version than their tied parent.
+    const was = "## Tools\n\nAn afk tool spec names one of afk's tools:\n- `a`: old.\n";
+    const parent = "- `b` (AFK-1): from the `hub` delivery that carries AFK-1's change, two acts.\n  Each takes `apply`.";
+    const mid = `${was}${parent}\n- \`c\`: old too.\n`;
+    const now = mid.replace("Each takes `apply`.\n", "Each takes `apply`.\n  - `b1` restarts a replica.\n  - `b2` remakes a slot.\n");
+    const got = passagesAdded([3], (v) => ["", was, mid, now][v], now);
+    expect(got).toEqual([{ text: "  - `b1` restarts a replica.\n  - `b2` remakes a slot.", context: `## Tools\n\nAn afk tool spec names one of afk's tools:\n- \`a\`: old.\n${parent}` }]);
+    // Where the list's lines before the passage run past the cap, the parent is shown on its own.
+    const long = Array.from({ length: 30 }, (_, i) => `- Item ${i} of a long list, which goes on for a while.`).join("\n");
+    const [wasL, midL] = [was, mid].map((t) => t.replace("- `a`: old.", long));
+    const nowL = now.replace("- `a`: old.", long);
+    const [cut] = passagesAdded([3], (v) => ["", wasL, midL, nowL][v], nowL);
+    expect(cut.context.endsWith(` …\n\n${parent}`)).toBe(true);
+    // A parent across a blank line, as a loose list has, is still the parent.
+    const loose = "## Tools\n\nIntro.\n\n- `b` (AFK-1): from the `hub` delivery that carries AFK-1's change, two acts.\n\n  - `b1` restarts a replica.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? loose.replace("  - `b1` restarts a replica.\n", "") : loose), loose)).toEqual([{ text: "  - `b1` restarts a replica.", context: "## Tools\n\nIntro.\n\n- `b` (AFK-1): from the `hub` delivery that carries AFK-1's change, two acts." }]);
+    // A nested item under a paragraph rather than an item, or under a heading with nothing above it, shows no parent.
+    const stray = "## Tools\n\nOpening.\n\nOther text.\n\n  - A stray nested item.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? stray.replace("  - A stray nested item.\n", "") : stray), stray)[0].context).toBe("## Tools\n\nOpening.");
+    const flat = "## Tools\n\n  - A stray nested item.\n";
+    expect(passagesAdded([1], (v) => (v === 1 ? flat : ""), flat)[1].context).toBe("## Tools");
+  });
+
   it("cuts a paragraph's lines before the passage from their start, as any other piece", () => {
     const before = Array.from({ length: 30 }, (_, i) => `- Item ${i} of a long list, which goes on for a while.`);
     const was = `Intro.\n\nA list:\n${before.join("\n")}\n`;

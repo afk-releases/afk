@@ -67,9 +67,9 @@ Refuse a sentence only where all three hold:
 2. What it states is what this change adds or changes, as the change's commit messages and changed paths show. Where they don't show that the change adds or changes it, pass the sentence: a refusal stops the session's work, so it needs the change's own words behind it.
 3. Nothing ties it to the delivery that carries this change. A clause ties a sentence where it names the delivery that carries this change, by the change's ref or a commit of its branch, to the place that runs what the sentence states: \`hub\` for the hub, or \`stg-hub\` where a staging hub alone runs it ("From the \`hub\` delivery that carries AFK-123's change, ...", "... once a \`hub\` delivery carries AFK-123", "until the \`hub\` delivery that carries it, the hub ..."). The clause may sit on the sentence itself, on an earlier sentence or the bold lead of its paragraph, or in the passage's context, and a bold lead takes it from the sentence that follows it. A clause naming another change's delivery ties nothing this change adds. The change's own ref or commit alone, as in "(AFK-123)" or "Since AFK-123 it ...", ties nothing to the hub: it says when main changed, not when the hub runs it.
 
-Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. A sentence that ends its line in a colon and goes on after the line break, as "... one other yes does, once:" followed by the line "a person's Accept of ...", is one sentence, and a clause on its opening ties what follows the colon. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the lines of the paragraph it was added to that come before it, as they stand in the document, whether or not the session added them. Where the session added sentences to a paragraph that stood before, the passage holds only the sentences it added, and the context holds that paragraph's older sentences as they stand, with … where each added sentence sits. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
+Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. A sentence that ends its line in a colon and goes on after the line break, as "... one other yes does, once:" followed by the line "a person's Accept of ...", is one sentence, and a clause on its opening ties what follows the colon. Before a passage may come its context between <context> markers: the paragraph that opens the document and, where that one names no delivery, the first paragraph before the document's first heading that does, the heading over the passage, the paragraph that opens its section, the lines of the paragraph it was added to that come before it, and the list item a nested item sits under, as they stand in the document, whether or not the session added them. Where the session added sentences to a paragraph that stood before, the passage holds only the sentences it added, and the context holds that paragraph's older sentences as they stand, with … where each added sentence sits. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
 
-A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing, whether it names that thing again or goes on with "It ..." or "They ...". A clause that points back to the delivery an earlier sentence of the paragraph or the context named, as "From that delivery", "From that same delivery" or "... once that delivery carries it", ties as that sentence's clause does, though it names no ref of its own. A clause on the sentence right after a bold lead ties the lead as well. Outside the context, a clause ties only the sentences of its own paragraph, and a sentence that turns to something else the change adds needs a clause of its own.
+A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing, whether it names that thing again or goes on with "It ..." or "They ...". A clause that points back to the delivery an earlier sentence of the paragraph or the context named, as "From that delivery", "From that same delivery" or "... once that delivery carries it", ties as that sentence's clause does, though it names no ref of its own. A clause on the sentence right after a bold lead ties the lead as well. A clause on a list item ties the items nested under it that go on describing what it opened, as it ties the later sentences of its own paragraph. Outside the context, a clause ties only the sentences of its own paragraph and the items nested under it, and a sentence that turns to something else the change adds needs a clause of its own.
 
 A bold lead or a heading counts as a sentence where it names, as present fact, something this change adds and nothing ties it: "**A held review** (AFK-123)." over a paragraph saying what the change makes afk do states that afk now holds reviews, unless the sentence after it opens "From the \`hub\` delivery that carries AFK-123's change, ...".
 
@@ -309,10 +309,11 @@ function passageOf(lines: readonly string[], run: readonly { block: Block; part:
  * paragraph of several thousand, shown again before every passage under
  * it, would crowd the passages out of ADDED_CAP. The lines of the
  * passage's own paragraph before it are cut the same way, so a clause
- * past their first 1,200 characters goes unshown. A context holds four
- * pieces at most, the heading uncut, so under 4,000 characters beside a
- * heading, and the prompt shows it only where it differs from the last
- * passage's: a document's passages under one section share one.
+ * past their first 1,200 characters goes unshown. A context holds six
+ * pieces at most, the heading uncut, so under 6,100 characters beside a
+ * heading, a tenth of ADDED_CAP, and the prompt shows it only where it
+ * differs from the last passage's: a document's passages under one
+ * section share one.
  */
 const CONTEXT_CAP = 1_200;
 
@@ -321,11 +322,15 @@ const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)}
 
 /**
  * What a reader sees tie the passage that starts at line `from` of `lines`:
- * the paragraph that opens the document, the heading over the passage, the
- * paragraph that opens its section, and, where it starts inside a paragraph,
- * that paragraph's lines before it, cut as every piece is: a hard-wrapped
- * paragraph's clause can sit on any of its lines, not only the first
- * (AFK-14003). Each is shown whether or not the
+ * the paragraph that opens the document, and after it, where it names no
+ * delivery, the first paragraph before the first heading that does
+ * (`openingTie`); the heading over the passage; the paragraph that opens its
+ * section; where it starts inside a paragraph, that paragraph's lines before
+ * it, cut as every piece is: a hard-wrapped paragraph's clause can sit on
+ * any of its lines, not only the first (AFK-14003); and where it starts at a
+ * nested list item, the lead of the item it sits under (`parentItem`),
+ * unless an earlier piece already shows it whole (AFK-14186). Each is
+ * shown whether or not the
  * todo's sessions added it, since a clause a Do wrote on a new section's
  * heading or opening ties the passages under it (AFK-13102), and an added
  * one still reads as a passage of its own too. A piece is left out where it
@@ -333,43 +338,138 @@ const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)}
  * opening where it is also the section's.
  */
 function passageContext(lines: readonly string[], from: number): string {
-  const isHeading = (l: string) => /^#{1,6}\s/.test(l);
-  // The paragraph from line `at` up to a blank line or a heading, cut at `until`.
-  const inParagraph = (l: string) => l.trim() !== "" && !isHeading(l);
-  const paragraph = (at: number, until: number) => {
-    let end = at;
-    while (end < until && inParagraph(lines[end])) end++;
-    return lines.slice(at, end).join("\n");
-  };
-  const skipBlank = (at: number) => {
-    while (at < from && !lines[at].trim()) at++;
-    return at;
-  };
-  // The document's opening paragraph: its first lines, under a lone `# ` title where it has one.
-  let first = skipBlank(0);
-  if (first < from && /^#\s/.test(lines[first])) first = skipBlank(first + 1);
-  let docOpening = "";
-  if (first < from) {
-    const para = paragraph(first, lines.length);
-    if (first + para.split("\n").length <= from) docOpening = para;
-  }
-  let heading = -1;
-  for (let i = from - 1; i >= 0; i--) if (isHeading(lines[i])) {
-    heading = i;
-    break;
-  }
-  const pieces: string[] = [];
+  const heading = headingAbove(lines, from);
   // The section's opening paragraph: the first lines under the heading, up to a blank line, cut where the passage starts inside it.
-  const open = skipBlank(heading + 1);
-  const opening = open < from ? paragraph(open, from) : "";
-  if (docOpening && docOpening !== opening) pieces.push(cap(docOpening));
-  if (heading >= 0) pieces.push(lines[heading]);
-  if (opening) pieces.push(cap(opening));
-  // The paragraph the passage was added into, its lines up to the passage, where it comes after the opening paragraph.
-  let start = from;
-  while (start > 0 && lines[start - 1].trim() && !isHeading(lines[start - 1])) start--;
-  if (start < from && start > open) pieces.push(cap(lines.slice(start, from).join("\n")));
+  const open = skipBlank(lines, heading + 1, from);
+  const opening = open < from ? paragraphAt(lines, open, from) : "";
+  const pieces = openingPieces(lines, from, heading, opening);
+  pieces.push(...linesBefore(lines, from, open));
+  pieces.push(...parentPiece(lines, from, heading, pieces));
   return pieces.join("\n\n");
+}
+
+/** The paragraph of `lines` from line `at` up to a blank line or a heading, cut at `until`. */
+function paragraphAt(lines: readonly string[], at: number, until: number): string {
+  let end = at;
+  while (end < until && inParagraph(lines[end])) end++;
+  return lines.slice(at, end).join("\n");
+}
+
+/** The first line from `at` that isn't blank, or `until`. */
+function skipBlank(lines: readonly string[], at: number, until: number): number {
+  while (at < until && !lines[at].trim()) at++;
+  return at;
+}
+
+/** The heading over line `from`, by its line, or -1 where none is. */
+function headingAbove(lines: readonly string[], from: number): number {
+  let at = from - 1;
+  while (at >= 0 && !isHeadingLine(lines[at])) at--;
+  return at;
+}
+
+/**
+ * The document's opening paragraph, its first lines under a lone `# ` title
+ * where it has one, and after it the paragraph that ties it (`openingTie`,
+ * AFK-14186); none where the passage at line `from` is it or starts
+ * inside it.
+ */
+function documentOpening(lines: readonly string[], from: number): string[] {
+  let first = skipBlank(lines, 0, from);
+  if (first < from && /^#\s/.test(lines[first])) first = skipBlank(lines, first + 1, from);
+  if (first >= from) return [];
+  const para = paragraphAt(lines, first, lines.length);
+  const end = first + para.split("\n").length;
+  if (!para || end > from) return [];
+  const tie = openingTie(lines, end, from);
+  return tie ? [para, tie] : [para];
+}
+
+/**
+ * The document's opening and its tie, the heading at line `heading` and the
+ * section's `opening`, in the order a reader meets them, each but the
+ * heading cut: where the document's opening is also the section's, it is
+ * shown once, under its title, with the tie after it.
+ */
+function openingPieces(lines: readonly string[], from: number, heading: number, opening: string): string[] {
+  const doc = documentOpening(lines, from).map(cap);
+  const title = heading >= 0 ? [lines[heading]] : [];
+  const section = opening ? [cap(opening)] : [];
+  return doc[0] === cap(opening) ? [...title, ...doc] : [...doc, ...title, ...section];
+}
+
+/** The lines of the paragraph the passage at line `from` was added into, up to it, where they come after the section's opening at line `open`. */
+function linesBefore(lines: readonly string[], from: number, open: number): string[] {
+  let start = from;
+  while (start > 0 && inParagraph(lines[start - 1])) start--;
+  return start < from && start > open ? [cap(lines.slice(start, from).join("\n"))] : [];
+}
+
+/** The lead of the item a nested item at line `from` sits under (`parentItem`), unless one of `shown` already holds it whole. */
+function parentPiece(lines: readonly string[], from: number, heading: number, shown: readonly string[]): string[] {
+  const parent = parentItem(lines, from, heading);
+  return parent && !shown.some((p) => p.includes(parent)) ? [cap(parent)] : [];
+}
+
+/** Whether a paragraph names a delivery as a clause that ties what follows it does: a target's delivery ("the `hub` delivery"), or "the delivery that carries" a change. A path or a word "delivery" alone ties nothing. */
+const namesDelivery = (para: string) => /`[\w.-]+` delivery|\bdelivery that carr/i.test(para);
+
+/** Whether a line is a heading, and whether it goes on a paragraph. */
+const isHeadingLine = (l: string) => /^#{1,6}\s/.test(l);
+const inParagraph = (l: string) => l.trim() !== "" && !isHeadingLine(l);
+
+/** The paragraphs of `lines` that start from line `at` and before line `until`, up to the first heading, each by its first line and the line after its last. */
+function paragraphsFrom(lines: readonly string[], at: number, until: number): Block[] {
+  const out: Block[] = [];
+  let i = at;
+  while (i < until && !isHeadingLine(lines[i])) {
+    if (!lines[i].trim()) {
+      i++;
+      continue;
+    }
+    const from = i;
+    while (i < lines.length && inParagraph(lines[i])) i++;
+    out.push({ from, to: i });
+  }
+  return out;
+}
+
+/**
+ * The first paragraph of the document's opening that names a delivery,
+ * where the first paragraph, its lines before line `at`, doesn't: one that
+ * starts before the first heading and ends before the passage at line
+ * `from`. A document can open with a line on where it sits and tie what it
+ * describes in the paragraph after (AFK-14186); "" where none does.
+ */
+function openingTie(lines: readonly string[], at: number, from: number): string {
+  if (namesDelivery(lines.slice(0, at).join("\n"))) return "";
+  const text = (b: Block) => lines.slice(b.from, b.to).join("\n");
+  const tied = paragraphsFrom(lines, at, from).find((b) => namesDelivery(text(b)));
+  return tied && tied.to <= from ? text(tied) : "";
+}
+
+/** A line's indent, and whether it opens a list item. */
+const indentOf = (l: string) => l.length - l.trimStart().length;
+const isItem = (l: string) => /^\s*([-*+]|\d+[.)])\s/.test(l);
+
+/**
+ * The lead of the list item a nested item at line `from` sits under: the
+ * parent item's line and the lines that go on from it, up to its first
+ * nested item, so a clause on the parent is shown to a passage of its
+ * nested items alone (AFK-14186). "" where line `from` is no nested item,
+ * or no parent stands between it and the heading at line `heading`.
+ */
+function parentItem(lines: readonly string[], from: number, heading: number): string {
+  if (!isItem(lines[from])) return "";
+  const depth = indentOf(lines[from]);
+  const under = (l: string) => !l.trim() || indentOf(l) >= depth;
+  let at = from - 1;
+  while (at > heading && under(lines[at])) at--;
+  if (at <= heading || !isItem(lines[at])) return "";
+  const goesOn = (l: string) => l.trim() !== "" && !isItem(l);
+  let end = at + 1;
+  while (end < from && goesOn(lines[end])) end++;
+  return lines.slice(at, end).join("\n");
 }
 
 /** The branch's commit messages and the paths it changes, from `base` to `head` in `gitDir`. */

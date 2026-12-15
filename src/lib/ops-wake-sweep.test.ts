@@ -995,14 +995,14 @@ describe("afk prepares and stages the hub's releases where both lines name it (A
 
   it("wakes the ops manager once for afk's prepare held behind its own spent staging evaluation, naming the review, its fixes and the newest build (AFK-14162)", async () => {
     const { world, wakes, heard, store, product, spentHeld } = await scratch({ policy: BOTH });
-    spentHeld.now = { deliveryId: "delivery-stg", target: "stg-hub", commit: "acf41bc".padEnd(40, "0"), reviewId: "review-1", fixTodos: ["AFK-1", "AFK-2"], newest: { id: "build-17", sha: "b6694f3".padEnd(40, "0") }, since: "2026-12-14T09:35:00.000Z" };
+    spentHeld.now = { deliveryId: "delivery-stg", target: "stg-hub", release: "hub", commit: "acf41bc".padEnd(40, "0"), reviewId: "review-1", fixTodos: ["AFK-1", "AFK-2"], newest: { id: "build-17", sha: "b6694f3".padEnd(40, "0") }, since: "2026-12-14T09:35:00.000Z" };
     await sweepOpsWakes(later(0), world);
     await sweepOpsWakes(later(60_000), world);
     expect(wakes.map((w) => w.label)).toEqual(["Release held"]);
     const says = [
       "afk has prepared nothing on",
       "since 2026-12-14 09:35 UTC. Its own evaluation of stg-hub at acf41bc00000 (delivery delivery-stg) stands on a failed release Verify (range review review-1)",
-      "each fix todo, AFK-1, AFK-2, has closed done",
+      "each fix todo, AFK-1, AFK-2, has closed done or waits open on a delivery of stg-hub or hub carrying a commit the prepared build lacks",
       "The newest signed build is build-17 (afk b6694f300000).",
       "prepare the newest signed build carrying it",
     ];

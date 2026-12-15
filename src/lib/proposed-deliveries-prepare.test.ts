@@ -581,8 +581,13 @@ describe("afk prepares a hub's newest signed build itself where both lines name 
     await v.build(v.afk2);
     // No wait at all, as before.
     expect(await v.due()).toBeNull();
-    // A wait off the release chain.
+    // A wait off the release chain, or on its chain past the release target.
     await parkOn(v, "stg-cell-fence", "afk", v.afk2);
+    expect(await v.due()).toBeNull();
+    // The release target's chain runs on to a step past it, as Dev Squad's hub chain runs on to ghcr.
+    await db.putDeliveryTarget(v.product.id, "ghcr", (await db.getDeliveryTarget(v.product.id, "hub"))!.spec);
+    await db.putDeliveryChain(v.product.id, "hub", { artefact: "hub", steps: [{ target: "stg-hub", gates: [] }, { target: "hub", gates: [] }, { target: "ghcr", gates: [] }] }, "deploy", v.deploy0);
+    await parkOn(v, "ghcr", "afk", v.afk2);
     expect(await v.due()).toBeNull();
     // A wait on a commit the prepared build already carries, which the failed review read.
     await parkOn(v, "stg-hub", "afk", v.afk1);
@@ -608,6 +613,7 @@ describe("afk prepares a hub's newest signed build itself where both lines name 
     expect(await held(Date.parse(firstEnd) + SPENT_HELD_MS)).toMatchObject({
       deliveryId: w.stg!.id,
       target: "stg-hub",
+      release: "hub",
       commit: w.deployA,
       reviewId: w.review.id,
       fixTodos: [w.fix.ref],

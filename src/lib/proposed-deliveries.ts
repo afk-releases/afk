@@ -1764,8 +1764,7 @@ async function spentOnFixes(
 ): Promise<{ deliveryId: string; reviewId: string; shas: string[] } | null> {
   const failed = await failedOnRange(product, prepared, { release, chains, targets });
   if (!failed) return null;
-  const chain = chains.find((c) => c.spec.steps.some((s) => s.target === release));
-  const on = { chainTargets: chain?.spec.steps.map((s) => s.target) ?? [], preparedSha: failed.prepared.build.sha };
+  const on = { chainTargets: [...stagingTargetsBefore(chains, targets, release), release], preparedSha: failed.prepared.build.sha };
   const shas: string[] = [];
   for (const ref of failed.review.fixTodos) {
     const fixed = await fixShas(product, ref, on);
@@ -1839,8 +1838,8 @@ function heldSince(review: Pick<RangeReview, "endedAt" | "createdAt">, first: Pi
  * build must carry, or null where the fix still holds the prepare. A fix
  * closed done gives its landings on afk; a fix with no landing there, on
  * afk-deploy or with none at all, bounds nothing. An open fix gives its
- * landings on afk and the commit its delivery wait on a target of the
- * release target's chain names (AFK-14162): a fix already on main when the
+ * landings on afk and the commit its delivery wait on the release target,
+ * or a staging step its chain puts before it, names (AFK-14162): a fix already on main when the
  * review failed, such as another todo's landing, waits there for a release
  * carrying it, and only a prepare brings one. That commit bounds the build
  * where it is on afk and the prepared build lacks it; one on afk-deploy
@@ -1856,7 +1855,7 @@ async function fixShas(product: Product, ref: string, on: { chainTargets: string
   return waited && [...landed, ...waited];
 }
 
-/** The commit an open fix's delivery wait on the release target's chain names, as `fixShas` reads it: none on afk-deploy, and null where it holds. */
+/** The commit an open fix's delivery wait on the release target or a staging step before it names, as `fixShas` reads it: none on afk-deploy, and null where it holds. */
 async function waitedFix(product: Product, fix: WaitingTodo, on: { chainTargets: string[]; preparedSha: string }): Promise<string[] | null> {
   const wait = deliveryWaitOf(fix)?.wait;
   if (!wait || !on.chainTargets.includes(wait.target)) return null;
@@ -1874,6 +1873,8 @@ export const SPENT_HELD_MS = 2 * 60 * 60_000;
 export interface SpentHeld {
   deliveryId: string;
   target: string;
+  /** The release target, whose delivery or staging step's carrying the fix lets afk past. */
+  release: string;
   commit: string;
   reviewId: string;
   fixTodos: string[];
@@ -1901,7 +1902,7 @@ export async function afkSpentHeld(product: Product, builds: ReleaseBuild[], lin
   const past = await heldPast(product, builds, failed, now);
   if (!past) return null;
   const d = failed.delivery;
-  return { deliveryId: d.id, target: d.target, commit: d.version, reviewId: failed.review.id, fixTodos: failed.review.fixTodos, newest: { id: past.newest.id, sha: past.newest.sha }, since: past.since };
+  return { deliveryId: d.id, target: d.target, release: on.release, commit: d.version, reviewId: failed.review.id, fixTodos: failed.review.fixTodos, newest: { id: past.newest.id, sha: past.newest.sha }, since: past.since };
 }
 
 /** The newest signed build after the prepared one and when `afkSpentHeld` started counting, once `SPENT_HELD_MS` has passed and no release hold keeps that build back; null otherwise. */

@@ -61,27 +61,29 @@ function keyFiles() {
 export async function loadCellsJwtKey(): Promise<void> {
   if (g.__afkCellsJwtKey) return;
   const { priv, pub } = keyFiles();
-  let pem = await readFile(/*turbopackIgnore: true*/ priv).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === "ENOENT") return null;
-    throw e;
-  });
-  if (pem === null) {
-    await mkdir(CELLS_ROOT, { recursive: true, mode: 0o700 });
-    const pair = generateKeyPairSync("rsa", { modulusLength: 3072 });
-    try {
-      await writeFile(priv, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    }
-    pem = await readFile(/*turbopackIgnore: true*/ priv);
-  }
+  const pem = (await readFile(/*turbopackIgnore: true*/ priv).catch(noneWhereMissing)) ?? (await makeKey(priv));
   const key = createPrivateKey(pem);
-  try {
-    await writeFile(pub, createPublicKey(key).export({ type: "spki", format: "pem" }), { mode: 0o644, flag: "wx" });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-  }
+  await writeFile(pub, createPublicKey(key).export({ type: "spki", format: "pem" }), { mode: 0o644, flag: "wx" }).catch(keptWhereThere);
   g.__afkCellsJwtKey = key;
+}
+
+/** null for a file not there, and any other failure thrown on. */
+function noneWhereMissing(e: NodeJS.ErrnoException): null {
+  if (e.code === "ENOENT") return null;
+  throw e;
+}
+
+/** Nothing for a file another writer made first (`wx`), and any other failure thrown on. */
+function keptWhereThere(e: NodeJS.ErrnoException): void {
+  if (e.code !== "EEXIST") throw e;
+}
+
+/** A new key at `priv`, or the one the other replica made first, read back. */
+async function makeKey(priv: string): Promise<Buffer> {
+  await mkdir(CELLS_ROOT, { recursive: true, mode: 0o700 });
+  const pair = generateKeyPairSync("rsa", { modulusLength: 3072 });
+  await writeFile(priv, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" }).catch(keptWhereThere);
+  return readFile(/*turbopackIgnore: true*/ priv);
 }
 
 /** The key {@link loadCellsJwtKey} kept, or, in a process that never loaded it, read or made here. */

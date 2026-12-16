@@ -94,8 +94,25 @@ function configFile(): string | null {
 
 function parseConfig(file: string, text: string): OpenBaoConfig {
   const raw = JSON.parse(text) as Partial<OpenBaoConfig>;
-  if (!raw.addr || !raw.scope || !raw.key) throw new Error(`${file} names no addr, scope and key`);
-  return { addr: raw.addr, scope: raw.scope, key: raw.key, ...(raw.ca ? { ca: raw.ca } : {}) };
+  if ([raw.addr, raw.scope, raw.key].some((v) => !v)) throw new Error(`${file} names no addr, scope and key`);
+  return { addr: raw.addr!, scope: raw.scope!, key: raw.key!, ...(raw.ca ? { ca: raw.ca } : {}) };
+}
+
+/** A file's text, or null where there is none. */
+async function textOrNone(file: string): Promise<string | null> {
+  try {
+    return await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** The scope's signing key, kept for the sign-in where it reads; one not made yet (a hub's first boot) is left for `ensureHubBoardKey`, which loads again. */
+async function primeSigningKey(config: OpenBaoConfig): Promise<void> {
+  if (state.signingKey?.file === config.key) return;
+  const pem = await readFile(/*turbopackIgnore: true*/ config.key).catch(() => null);
+  if (pem) state.signingKey = { file: config.key, key: createPrivateKey(pem) };
 }
 
 /**
@@ -126,23 +143,11 @@ export function openBaoConfig(): OpenBaoConfig | null {
 export async function loadOpenBaoConfig(): Promise<OpenBaoConfig | null> {
   const file = configFile();
   if (!file) return null;
-  let text: string | null;
-  try {
-    text = await readFile(/*turbopackIgnore: true*/ file, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    text = null;
-  }
+  const text = await textOrNone(file);
   const config = text === null ? null : parseConfig(file, text);
   state.configRead = { file, config };
   // The scope's signing key too, so the first sign-in reads no file with the thread held.
-  if (config && state.signingKey?.file !== config.key) {
-    try {
-      state.signingKey = { file: config.key, key: createPrivateKey(await readFile(/*turbopackIgnore: true*/ config.key)) };
-    } catch {
-      // Not made yet on a hub's first boot: `ensureHubBoardKey` makes it, then loads again.
-    }
-  }
+  if (config) await primeSigningKey(config);
   return config;
 }
 

@@ -925,6 +925,7 @@
   "src/lib/delivery/reviewed-main.test.ts",
   "src/lib/delivery/rollback.test.ts",
   "src/lib/delivery/rounds.test.ts",
+  "src/lib/delivery/secrets.global.test.ts",
   "src/lib/delivery/signing-key.test.ts",
   "src/lib/delivery/soak-build-alone.test.ts",
   "src/lib/delivery/soak-build-tell.test.ts",
@@ -3083,6 +3084,7 @@
   "src/lib/delivery/reviewed-main.test.ts",
   "src/lib/delivery/rollback.test.ts",
   "src/lib/delivery/rounds.test.ts",
+  "src/lib/delivery/secrets.global.test.ts",
   "src/lib/delivery/signing-key.test.ts",
   "src/lib/delivery/soak-build-alone.test.ts",
   "src/lib/delivery/soak-build-tell.test.ts",
@@ -14799,6 +14801,9 @@
   ],
   "src/lib/delivery/__snapshots__/rounds.test.ts.snap": [
    "src/lib/delivery/rounds.test.ts"
+  ],
+  "src/lib/delivery/__snapshots__/secrets.global.test.ts.snap": [
+   "src/lib/delivery/secrets.global.test.ts"
   ],
   "src/lib/delivery/__snapshots__/signing-key.test.ts.snap": [
    "src/lib/delivery/signing-key.test.ts"

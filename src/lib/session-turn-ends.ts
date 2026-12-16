@@ -19,6 +19,7 @@ import { CLOSE_GRACE_MS } from "./runner-link";
 import { reachRun } from "./reach-run";
 import type { RestCause } from "./rest-compaction";
 import { endsForRoom, type HoldEffect, type RestFacts } from "./rest-holds";
+import { withStatedEnd } from "./stated-end";
 import { type BackgroundTask, PEER_RUBRIC, type PeerMessage, REST_MODEL, REST_RUBRIC, SETTLE_MS as REST_SETTLE_MS, classifyPeerTurn, classifyRest, handOverStep, isAmbient, isHumanWatcher } from "./rest-verdict";
 import type { OneTurnFor } from "./one-turn";
 import { type FactsNeeded, SessionAtRest } from "./session-at-rest";
@@ -1593,7 +1594,7 @@ export class SessionTurnEnds {
       void (async () => {
         const kind = await sessionKind(this.id);
         const on = await this.verdictAccount();
-        const verdict = on === undefined ? null : await classifyRest(
+        const judged = on === undefined ? null : await classifyRest(
           {
             kind,
             user: turn.user,
@@ -1632,6 +1633,8 @@ export class SessionTurnEnds {
           on,
           await verdictFor(this.id),
         );
+        // A `waiting` rest carries the end its message named (AFK-14267), which the ceiling counts past.
+        const verdict = judged && withStatedEnd(judged, { kind, text: turn.text }, at);
         if (!verdict) {
           // No verdict to drop, so a deck `finish_assembly` settled compacts
           // now, as it would on one (AFK-482).

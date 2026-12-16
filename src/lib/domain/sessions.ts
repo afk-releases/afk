@@ -374,6 +374,12 @@ export interface RestVerdict {
    * burying it in a corrected answer.
    */
   said?: RestState;
+  /**
+   * The end a `waiting` session named for its wait, as an ISO time
+   * (AFK-14267, `stated-end.ts`): the ceiling counts past it where it is
+   * later than the hour. Absent on any other rest, and on a Do's.
+   */
+  until?: string;
 }
 
 /**
@@ -440,13 +446,14 @@ export interface TaskLevel {
  * event carries the replay's record beside them.
  */
 export function restOf(payload: unknown, read: boolean, readBy?: string[]): SessionRest | null {
-  const p = payload as { state?: unknown; line?: unknown; said?: unknown } | null;
+  const p = payload as { state?: unknown; line?: unknown; said?: unknown; until?: unknown } | null;
   const isState = (v: unknown): v is RestState => REST_STATES.includes(v as RestState);
   if (!p || !isState(p.state)) return null;
   return {
     state: p.state,
     line: typeof p.line === "string" ? p.line : "",
     ...(isState(p.said) ? { said: p.said } : {}),
+    ...(typeof p.until === "string" ? { until: p.until } : {}),
     read: read || (readBy?.length ?? 0) > 0,
     ...(!read && readBy?.length ? { readBy } : {}),
   };

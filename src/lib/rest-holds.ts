@@ -1,4 +1,5 @@
 import { INBOX_STUCK_COOL_MS, type ParkedWhy } from "./domain/activity";
+import { ceilingDue } from "./stated-end";
 import { needsYou, ROLE_WARM_MS, type RestVerdict, type SessionRest, type SessionStatus } from "./domain/sessions";
 
 /**
@@ -156,9 +157,17 @@ export interface HoldState {
    * adoption from its `ceiling_told` event.
    */
   ceilingTold?: boolean;
+  /**
+   * The end the `waiting` rest the ceiling counts from named for itself
+   * (AFK-14267), as an ISO time: the ceiling fires past it where that is
+   * later than the hour. Set where that rest's clock starts, and only ever
+   * made earlier while the clock is kept, so a carried rest never puts the
+   * ceiling off.
+   */
+  waitingUntil?: string | null;
 }
 
-export const NO_HOLDS: HoldState = { due: {}, askNudge: null, noWake: null, waitingSince: null, wordlessSince: null, answered: false, ceilingTold: false };
+export const NO_HOLDS: HoldState = { due: {}, askNudge: null, noWake: null, waitingSince: null, wordlessSince: null, answered: false, ceilingTold: false, waitingUntil: null };
 
 /**
  * How long after the close nudge is due a park that would have fired before
@@ -313,8 +322,12 @@ export type HoldEffect =
    * exploration's rest that asks a person (AFK-13839).
    */
   | { type: "end"; by: "idle"; asking?: true }
-  /** The ceiling turns the `waiting` verdict into needing you (AFK-569), after `waitedMs`. */
-  | { type: "lift"; waitedMs: number };
+  /**
+   * The ceiling turns the `waiting` verdict into needing you (AFK-569), after
+   * `waitedMs`, and past the end that rest named, where it named one
+   * (AFK-14267).
+   */
+  | { type: "lift"; waitedMs: number; until?: string };
 
 export interface Step {
   state: HoldState;
@@ -418,6 +431,7 @@ class Stepper {
       wordlessSince: from.wordlessSince ?? null,
       answered: from.answered ?? false,
       ceilingTold: from.ceilingTold ?? false,
+      waitingUntil: from.waitingUntil ?? null,
     };
   }
 
@@ -496,6 +510,13 @@ class Stepper {
    * as builds do. The line says "Still waiting after an hour", so one glance
    * tells a long build from a hang.
    *
+   * **Past an end it named** (AFK-14267). A session that isn't a Do, waiting
+   * on a background task until a time its final message names, is waited on
+   * until `STATED_END_GRACE_MS` past that time where it is later than the
+   * hour (`stated-end.ts`), and lifted as "Still waiting past 08:01 UTC". A
+   * role has no `rest_until`, so this is how its wait on a clock stays out
+   * of the Inbox; a hang with no time named still rings at the hour.
+   *
    * **What it changes.** The verdict becomes `needs_you`, keeping the
    * model's line behind that prefix and `said: "waiting"`, so the card, the
    * bell, the Inbox and the push read it with no new state. It is written as
@@ -506,8 +527,9 @@ class Stepper {
    * **When.** Armed wherever a guarded `waiting` lands with a real task
    * live — judged, a peer's turn judged, or carried — and cancelled by
    * `turnBegan` when any turn begins. A carried rest that stands on the one
-   * before it (`keep`) keeps that rest's clock, so a stream of peers'
-   * messages cannot hold it off. It re-asks status and verdict when it fires,
+   * before it (`keep`) keeps that rest's clock, and the end it named, which
+   * a kept rest only ever makes earlier, so a stream of peers' messages
+   * cannot hold it off. It re-asks status and verdict when it fires,
    * as the finish hold does.
    *
    * **Across a restart.** The clock is in memory, but the task is not: the
@@ -515,18 +537,23 @@ class Stepper {
    * its background task are still running, and a hung one is as silent as
    * before. `adopt` arms it again (AFK-1136) from when the session came to
    * rest (`since`), on the reading and the task set it reads back (AFK-752,
-   * AFK-1176), so what is left of the hour still runs, and one past it fires
-   * at once. With no real task in that set it arms nothing, as here.
+   * AFK-1176), and the end that reading named, so what is left of the hour
+   * still runs, and one past it fires at once. With no real task in that set it arms nothing, as here.
    */
   armCeiling(keep: boolean, f: RestFacts, since = this.now) {
     this.cancel("ceiling");
     if (f.status !== "idle" || f.rest?.state !== "waiting" || !f.realTask) {
       this.state.waitingSince = null;
+      this.state.waitingUntil = null;
       this.state.ceilingTold = false;
       return;
     }
-    if (!keep || this.state.waitingSince === null) this.state.waitingSince = since;
-    this.arm("ceiling", Math.max(this.now, this.state.waitingSince + WAITING_CEILING_MS));
+    const until = f.rest.until ?? null;
+    if (!keep || this.state.waitingSince === null) {
+      this.state.waitingSince = since;
+      this.state.waitingUntil = until;
+    } else this.state.waitingUntil = earlierEnd(this.state.waitingUntil ?? null, until);
+    this.arm("ceiling", Math.max(this.now, ceilingDue(this.state.waitingSince, this.state.waitingUntil, WAITING_CEILING_MS)));
   }
 
   /**
@@ -839,12 +866,15 @@ class Stepper {
     if (parks && !this.state.ceilingTold) {
       this.state.ceilingTold = true;
       this.state.waitingSince = this.now;
+      this.state.waitingUntil = null;
       this.effects.push({ type: "send", hold: "ceiling_told" });
       return;
     }
     const since = this.state.waitingSince ?? this.now;
+    const until = this.state.waitingUntil ?? null;
     this.state.waitingSince = null;
-    this.effects.push({ type: "lift", waitedMs: this.now - since });
+    this.state.waitingUntil = null;
+    this.effects.push(until ? { type: "lift", waitedMs: this.now - since, until } : { type: "lift", waitedMs: this.now - since });
     // A Do lifted here gives its slot back (AFK-2973). The lift tells
     // you, but the Do stays live, so a hung task held a Do slot until a
     // person noticed, and the ready sweep admits a queued Verify only
@@ -862,6 +892,15 @@ class Stepper {
     // open. A Do on a card is not idle, so the ceiling never lifts it.
     if (parks) this.effects.push({ type: "end", by: "parked", why: "waiting" });
   }
+}
+
+/**
+ * The end a kept clock counts past (AFK-14267): the earlier of the two, and
+ * none where either names none, so a carried rest never moves it later.
+ */
+function earlierEnd(kept: string | null, now: string | null): string | null {
+  if (kept === null || now === null) return null;
+  return Date.parse(now) < Date.parse(kept) ? now : kept;
 }
 
 /** One event on a session's holds: the state after it, and what to do. */

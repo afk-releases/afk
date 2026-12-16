@@ -1155,6 +1155,34 @@ describe("the rest verdict", function restVerdict() {
     expect(vi.mocked(notifySessionWaiting).mock.calls[0][2]?.()).toMatchObject({ state: "needs_you" });
   });
 
+  /**
+   * AFK-14267: a session that isn't a Do, waiting on its task until a time
+   * its message names 80 minutes out, is not lifted at the hour, and is
+   * lifted ten minutes past that time, saying so.
+   */
+  it("lifts a `waiting` rest past the end its message named, not at the hour", async () => {
+    const cli = new ScriptedCli();
+    const { id, session } = await makeSession(cli);
+    vi.mocked(classifyRest).mockResolvedValue({ state: "waiting", line: "Background wait until the window closes" });
+    await session.start({ text: "go" });
+    cli.push(initMessage("cli-1"));
+    expect(await until(() => session.status === "running")).toBe(true);
+    cli.push(tasksMessage([{ task_id: "a", task_type: "local_bash", description: "Wait until the window closes" }]));
+    vi.useFakeTimers();
+    const end = new Date(Math.ceil((Date.now() + 80 * 60_000) / 60_000) * 60_000).toISOString().slice(11, 16);
+    cli.push(said(`The wait is running in the background. When it finishes at about ${end} UTC, I'll start the drill.`));
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(session.restVerdict?.state).toBe("waiting");
+
+    await vi.advanceTimersByTimeAsync(WAITING_CEILING_MS + 60_000);
+    expect(session.restVerdict?.state).toBe("waiting");
+    expect((await payloads(id, "rest")).some((r) => r.ceiling)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(session.restVerdict).toEqual({ state: "needs_you", line: `Still waiting past ${end} UTC: Background wait until the window closes`, said: "waiting" });
+  });
+
   it("cancels the ceiling when a turn begins inside it", async () => {
     const cli = new ScriptedCli();
     const { id, session } = await makeSession(cli);

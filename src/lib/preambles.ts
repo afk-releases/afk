@@ -2698,10 +2698,13 @@ export function stagingStepsClause(on: boolean | undefined): string {
  * board is a Do's own, through `staging_steps`, never an ask. Worded
  * without the tool's name, which the ops manager is not served. AFK-13342
  * filed AFK-13343, an ask for Laurence to start a conversation on staging's
- * board as a fixture client's team, twice in a week.
+ * board as a fixture client's team, twice in a week. Its last sentence keeps
+ * a person's word theirs (AFK-14275): a fixture Do stored again for its user a
+ * click op's consent Proof session had answered, and a fixture conversation
+ * writes to a team's real tools only on a person's yes.
  */
 export const STAGING_STEPS_ASK_RULE =
-  "On afk's own product, a step on staging's board is never an ask, nor a question for the user: a Do on afk takes it itself, through its own lease on that board's steps, answering a fixture item as Proof session and starting or messaging a session on a fixture product as Proof session's, a peer's. Answer the Do so, rather than filing it.";
+  "On afk's own product, a step on staging's board is never an ask, nor a question for the user, unless it gives a person's word: a Do on afk takes it itself, through its own lease on that board's steps, answering a fixture item as Proof session and starting or messaging a session on a fixture product as Proof session's, a peer's. Answer the Do so, rather than filing it. A step that gives a person's word stays an ask, or a question for the user, even where Proof session could answer it: a yes a fixture session or role waits on as a person's consent, such as to a click op's next use or to a write to a team's real tools.";
 
 /** A Verify's half of `ProofPlace`: where it checks the Do's proof. */
 export function verifyProofPlaceLine(place: ProofPlace): string {

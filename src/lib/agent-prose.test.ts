@@ -1079,9 +1079,9 @@ describe("the context budget", () => {
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
     "ux-off": 3790,
     tech: 5375,
-    ops: 7020,
+    ops: 7060,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
-    "ops-click-ops": 7635,
+    "ops-click-ops": 7735,
     security: 4830,
     delivery: 4735,
     architect: 4820,

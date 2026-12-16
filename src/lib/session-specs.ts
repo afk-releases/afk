@@ -497,7 +497,7 @@ async function roleSpec(
  * policy's "the user" means on a hub, and, where its seat is served
  * `read_sweep`, the `hub` deliveries past its sweep mark (AFK-13266).
  */
-async function opsManagerExtra(productId: string, served: ReadonlySet<string>): Promise<string> {
+export async function opsManagerExtra(productId: string, served: ReadonlySet<string>): Promise<string> {
   const sourcing = opsSourcingClause(await clickOpsFacts(productId));
   const hub = served.has("read_sweep") ? await opsHubParagraph(productId) : null;
   // afk's own product, whose Dos take steps on staging's board (AFK-13477).

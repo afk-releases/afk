@@ -319,6 +319,23 @@ describe("the eval suite is in step with the code", () => {
   });
 
   /**
+   * AFK-14275: the staging word case briefs afk's own ops manager, so it
+   * hears the rule on staging's board, and no case on Dovetail hears it or
+   * lists afk among its client's products.
+   */
+  it("briefs only the staging word case as afk's own ops manager", async () => {
+    const { STAGING_STEPS_ASK_RULE } = await import("./preambles");
+    const own = "ops-manager-keeps-a-persons-word-on-staging/case.yaml";
+    expect(generated.get(own)).toContain("# Product: afk (active)");
+    expect(generated.get(own)).toContain(STAGING_STEPS_ASK_RULE);
+    const others = [...generated].filter(([path]) => path.endsWith("case.yaml") && path !== own);
+    for (const [path, text] of others) {
+      expect(text, path).not.toContain(STAGING_STEPS_ASK_RULE);
+      expect(text, path).not.toContain("# Product: afk (active)");
+    }
+  });
+
+  /**
    * AFK-496: the product manager makes an epic itself, and an exploration
    * still offers one on a card — each case hears its own rule and not the
    * other's, and the catalogue's `create_epic` takes neither side, since one

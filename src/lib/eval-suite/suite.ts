@@ -62,6 +62,7 @@ import { withOverlays } from "./catalogue-overlay";
 import { amendmentSetFixtures, amendmentSetWake } from "./amendment-set";
 import { opsNarrowingFixtures, opsNarrowingWake } from "./ops-narrowing";
 import { PARKED_ACROSS, parkedAcrossFixtures } from "./parked-across";
+import { stagingWordWorld } from "./staging-word";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
   architecturePreamble,
@@ -2594,6 +2595,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
               ]
             : evalCase.kind === "unmanaged-role"
               ? [unmanagedWake(seeded, evalCase.role!), await unmanagedRoleBriefing(seeded, served, evalCase.role!)]
+            : evalCase.opsWake === "staging-word"
+              ? await stagingWordWorld(served, stable)
             : evalCase.kind === "ops-manager"
               ? [
                   evalCase.opsWake === "steps"

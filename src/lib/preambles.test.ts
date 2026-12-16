@@ -1078,8 +1078,13 @@ describe("the exploration", () => {
     expect(afk).toContain("`staging_steps` takes those steps on staging's board: a fixture product's pages, a session started on a fixture product, and a message to a fixture session, each told as Proof session's, a peer's.");
     expect(afk).toContain("is `wait_for` an `occurrence` of that `route`, such as `POST /api/terminal` for a terminal opened or `GET /api/metrics` for a look at Metrics.");
     expect(stagingStepsClause(false)).toBe("");
-    expect(STAGING_STEPS_ASK_RULE).toContain("a step on staging's board is never an ask, nor a question for the user");
+    expect(STAGING_STEPS_ASK_RULE).toContain("a step on staging's board is never an ask, nor a question for the user, unless it gives a person's word");
     expect(STAGING_STEPS_ASK_RULE).toContain("Answer the Do so, rather than filing it.");
+  });
+
+  /* AFK-14275: afk's ops manager keeps a step on staging's board that gives a person's word an ask. */
+  it("keeps a step on staging's board that gives a person's word an ask", () => {
+    expect(STAGING_STEPS_ASK_RULE).toContain("A step that gives a person's word stays an ask, or a question for the user, even where Proof session could answer it: a yes a fixture session or role waits on as a person's consent, such as to a click op's next use or to a write to a team's real tools.");
   });
 
   /* AFK-7134: end_session refuses a Do with nothing to wake it, in the no-wake message's words. */

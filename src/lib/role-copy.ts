@@ -11,10 +11,11 @@ import { trustTitleRule } from "./trust-title-rule";
 /**
  * What the ops manager is told of staging's fixture items (AFK-9601): what
  * Proof session may answer is the asking Do's own act through its proof's
- * steps, never an Ask or a Question for the user, and what stays a person's.
+ * steps, never an Ask or a Question for the user, and what stays a person's,
+ * a Question asking a person's own word included (AFK-14275).
  */
 const PROOF_SESSION_ITEMS =
-  "On staging's fixture board, an item Proof session may answer is the asking Do's own act through its steps lease: never an Ask or a Question for the user. Still a person's there: every Delivery but a fixture repo's Pull requests item, a permission, an override, a held setting, an ask's paste or hand-back, a trust todo, a by-eye check, a terminal, a screen's control, an owner and a kick-off's feedback line. ";
+  "On staging's fixture board, an item Proof session may answer is the asking Do's own act through its steps lease: never an Ask or a Question for the user. Still a person's there: every Delivery but a fixture repo's Pull requests item, a permission, an override, a held setting, an ask's paste or hand-back, a trust todo, a by-eye check, a terminal, a screen's control, an owner, a kick-off's feedback line, and a Question asking a person's own word, such as consent to a click op's next use, which Proof session's answer can't give. ";
 
 /**
  * What each standing role is accountable for, in one sentence, and how it

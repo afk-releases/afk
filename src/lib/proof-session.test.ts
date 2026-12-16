@@ -257,7 +257,7 @@ describe("what agents are told of Proof session's items (AFK-9601)", () => {
     const { seatBriefings } = await import("./seat-briefings");
     const ops = (await seatBriefings()).find((s) => s.seat === "ops")!.briefings.map((b) => b.text).join("\n");
     expect(ops).toContain("On staging's fixture board, an item Proof session may answer is the asking Do's own act through its steps lease: never an Ask or a Question for the user.");
-    expect(ops).toContain("Still a person's there: every Delivery but a fixture repo's Pull requests item, a permission, an override, a held setting, an ask's paste or hand-back, a trust todo, a by-eye check, a terminal, a screen's control, an owner and a kick-off's feedback line.");
+    expect(ops).toContain("Still a person's there: every Delivery but a fixture repo's Pull requests item, a permission, an override, a held setting, an ask's paste or hand-back, a trust todo, a by-eye check, a terminal, a screen's control, an owner, a kick-off's feedback line, and a Question asking a person's own word, such as consent to a click op's next use, which Proof session's answer can't give.");
   });
 });
 

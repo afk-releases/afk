@@ -343,7 +343,7 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
   const db = { ...(await import("./store/bound/server-readings")) };
   const s = state();
   if (!s.before.read) {
-    const end = endBefore(await db.uncleanServerBefore(podName(), HOLDER));
+    const end = await endBefore(await db.uncleanServerBefore(podName(), HOLDER));
     s.before.unclean = end && { ...end, ...(await previousEnd(podName())) };
     s.before.read = true;
     if (s.before.unclean?.terminated) log.warn("server-readings", `the last server in this pod (${s.before.unclean.holder}) ended its container${terminatedWords(s.before.unclean.terminated)}`);
@@ -365,8 +365,8 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
 }
 
 /** The end the store found before this process in its pod, with the note its holder left as it exited, where it left one; any other note in the pod is stale, and goes (AFK-13589). */
-function endBefore(unclean: UncleanEnd | null): UncleanEnd | null {
-  const note = takeExitNote(podName(), unclean?.holder ?? null);
+async function endBefore(unclean: UncleanEnd | null): Promise<UncleanEnd | null> {
+  const note = await takeExitNote(podName(), unclean?.holder ?? null);
   if (!unclean) return null;
   const end = note ? { ...unclean, exitNote: { cause: note.cause, reason: note.reason, at: note.at } } : unclean;
   log.warn("server-readings", `the last server in this pod (${end.holder}, ${end.role}) ended with no stop mark${note ? `: ${exitWords(note)}` : ""}`);

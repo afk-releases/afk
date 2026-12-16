@@ -55,6 +55,7 @@
  */
 import { Session } from "node:inspector";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { SourceMap } from "node:module";
 import path from "node:path";
 import { log } from "./log";
@@ -597,21 +598,36 @@ function stopWindow(why: string, opts: { threshold?: number; dir?: string; pendi
   return { w, profile, worst, head, threshold, dir: opts.dir };
 }
 
-/** A stopped window's line, its frames named by `name`, and its profile kept where a hold reached the threshold. */
-function writeWindow(s: Stopped, name: Namer, ahead?: string): void {
+/** A stopped window's words, its frames named by `name`, where it has a profile; the line is written here where no hold reached the threshold. */
+function windowRead(s: Stopped, name: Namer, ahead?: string): { profile: CpuProfile; words: string } | null {
   if (!s.profile) {
     log.info("stall-profile", `${s.head}; no hold reached ${s.threshold}ms`);
-    return;
+    return null;
   }
   const { words, held } = readWindow(s.profile, s.w.wall0, s.worst, { threshold: s.threshold, answers: s.w.answers, name, ahead });
   if (!held) {
     log.info("stall-profile", `${s.head}; ${words}`);
-    return;
+    return null;
   }
+  return { profile: s.profile, words };
+}
+
+/** A stopped window's line, its frames named by `name`, and its profile kept where a hold reached the threshold: synchronously, for a process about to exit. */
+function writeWindow(s: Stopped, name: Namer, ahead?: string): void {
+  const read = windowRead(s, name, ahead);
+  if (!read) return;
   const t2 = performance.now();
-  const kept = keep(s.profile, s.dir);
-  const keptMs = Math.round(performance.now() - t2);
-  log.info("stall-profile", `${s.head}; ${words}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+  const kept = keep(read.profile, s.dir);
+  log.info("stall-profile", `${s.head}; ${read.words}${kept ? `; kept as ${kept} in ${Math.round(performance.now() - t2)}ms` : ""}`);
+}
+
+/** {@link writeWindow}, its profile kept through `node:fs/promises`, for a window's timer: the profiles sit on a hub's shared volume, which a new leader's first calls wait on (AFK-14248). */
+async function writeWindowAhead(s: Stopped, name: Namer, ahead?: string): Promise<void> {
+  const read = windowRead(s, name, ahead);
+  if (!read) return;
+  const t2 = performance.now();
+  const kept = await keepAhead(read.profile, s.dir);
+  log.info("stall-profile", `${s.head}; ${read.words}${kept ? `; kept as ${kept} in ${Math.round(performance.now() - t2)}ms` : ""}`);
 }
 
 /**
@@ -643,13 +659,13 @@ export async function endServerProfileAhead(why: string, opts: { threshold?: num
   try {
     const s = stopWindow(why, opts);
     if (!s) return;
-    if (!s.profile) return writeWindow(s, nameFrame);
+    if (!s.profile) return await writeWindowAhead(s, nameFrame);
     g.__afkStallProfileNaming = s;
     const t0 = performance.now();
     const { name, turns } = await namedAhead(s.profile, opts.name);
     if (g.__afkStallProfileNaming !== s) return;
     g.__afkStallProfileNaming = null;
-    writeWindow(s, name, `, named ahead in ${Math.round(performance.now() - t0)}ms over ${turns} turn${turns === 1 ? "" : "s"}`);
+    await writeWindowAhead(s, name, `, named ahead in ${Math.round(performance.now() - t0)}ms over ${turns} turn${turns === 1 ? "" : "s"}`);
   } catch (e) {
     g.__afkStallProfileNaming = null;
     log.warn("stall-profile", `the window's line wasn't written: ${(e as Error).message}`);
@@ -713,12 +729,34 @@ export function readWindow(
   return { words: `${holdLine(reading, `, read in ${readMs}ms`)}; ${whole}`, held: true };
 }
 
-/** The profile beside the home, the newest `KEEP_FILES` kept. */
+/** The profile's file under `dir`, or the home's profiles. */
+function profileFile(dir: string | undefined): { at: string; file: string } {
+  const at = dir ?? path.join(/*turbopackIgnore: true*/ AFK_HOME, "profiles");
+  return { at, file: path.join(/*turbopackIgnore: true*/ at, `leader-${new Date().toISOString().replace(/[:.]/g, "-")}.cpuprofile`) };
+}
+
+/** {@link keep} through `node:fs/promises`. */
+async function keepAhead(profile: CpuProfile, dir: string | undefined): Promise<string | null> {
+  try {
+    const { at, file } = profileFile(dir);
+    await mkdir(at, { recursive: true });
+    await writeFile(file, JSON.stringify(scrubProfile(profile)));
+    const names = (await readdir(at)).filter((f) => f.endsWith(".cpuprofile"));
+    const dated: { f: string; t: number }[] = [];
+    for (const f of names) dated.push({ f, t: (await stat(path.join(/*turbopackIgnore: true*/ at, f))).mtimeMs });
+    for (const o of dated.sort((a, b) => b.t - a.t).slice(KEEP_FILES)) await rm(path.join(/*turbopackIgnore: true*/ at, o.f), { force: true });
+    return file;
+  } catch (e) {
+    log.warn("stall-profile", `the profile wasn't kept: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/** The profile beside the home, the newest `KEEP_FILES` kept: synchronously, for a process about to exit. */
 function keep(profile: CpuProfile, dir: string | undefined): string | null {
   try {
-    const at = dir ?? path.join(/*turbopackIgnore: true*/ AFK_HOME, "profiles");
+    const { at, file } = profileFile(dir);
     mkdirSync(at, { recursive: true });
-    const file = path.join(at, `leader-${new Date().toISOString().replace(/[:.]/g, "-")}.cpuprofile`);
     writeFileSync(file, JSON.stringify(scrubProfile(profile)));
     const old = readdirSync(at)
       .filter((f) => f.endsWith(".cpuprofile"))

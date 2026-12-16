@@ -1,4 +1,5 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import { AFK_HOME } from "./repo-path";
@@ -58,30 +59,32 @@ export function writeExitNote(pod: string, note: ExitNote, dir: string = exitNot
  * The note `pod`'s last process left, where `holder` wrote it, and null
  * otherwise; the note is removed either way, and every other note older than
  * {@link NOTE_KEEP_MS} with it. Never throws: a note that can't be read is no
- * note.
+ * note. Read, removed and swept through `node:fs/promises`, since the
+ * directory is on a hub's shared volume and a new leader takes it in its
+ * first seconds (AFK-14248).
  */
-export function takeExitNote(pod: string, holder: string | null, now: number = Date.now(), dir: string = exitNotesDir()): ExitNote | null {
+export async function takeExitNote(pod: string, holder: string | null, now: number = Date.now(), dir: string = exitNotesDir()): Promise<ExitNote | null> {
   const file = notePath(dir, pod);
-  const note = readNote(file);
-  drop(file);
-  sweep(dir, now);
+  const note = await readNote(file);
+  await drop(file);
+  await sweep(dir, now);
   return holder !== null && note?.holder === holder ? note : null;
 }
 
 /** A note removed where the home lets this process remove it; one it can't stays, a missed note and nothing worse, since its holder never matches a later end's. */
-function drop(file: string): void {
+async function drop(file: string): Promise<void> {
   try {
-    rmSync(file, { force: true });
+    await rm(file, { force: true });
   } catch {
     // Not this process's to remove, or not a file: the next take reads it as none.
   }
 }
 
 /** A note's file, its fields checked; null where there is none, or none that reads. */
-function readNote(file: string): ExitNote | null {
+async function readNote(file: string): Promise<ExitNote | null> {
   let v: Partial<Record<keyof ExitNote, unknown>>;
   try {
-    v = JSON.parse(readFileSync(file, "utf8")) as Partial<Record<keyof ExitNote, unknown>>;
+    v = JSON.parse(await readFile(file, "utf8")) as Partial<Record<keyof ExitNote, unknown>>;
   } catch {
     return null;
   }
@@ -90,17 +93,17 @@ function readNote(file: string): ExitNote | null {
   return { holder: holder!, cause: cause as ExitCause, reason: reason!.slice(0, REASON_CHARS), at: at! };
 }
 
-function sweep(dir: string, now: number): void {
+async function sweep(dir: string, now: number): Promise<void> {
   let names: string[];
   try {
-    names = readdirSync(dir);
+    names = await readdir(dir);
   } catch {
     return;
   }
   for (const name of names) {
     const file = path.join(/*turbopackIgnore: true*/ dir, name);
     try {
-      if (now - statSync(file).mtimeMs > NOTE_KEEP_MS) drop(file);
+      if (now - (await stat(file)).mtimeMs > NOTE_KEEP_MS) await drop(file);
     } catch {
       // Gone already, or another process's sweep took it.
     }

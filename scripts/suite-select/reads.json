@@ -671,6 +671,7 @@
   "src/lib/cells/kube.test.ts",
   "src/lib/cells/learned-sizes.test.ts",
   "src/lib/cells/moves.test.ts",
+  "src/lib/cells/openbao-jwt.test.ts",
   "src/lib/cells/packing.test.ts",
   "src/lib/cells/pod-checks.test.ts",
   "src/lib/cells/pod-quota.test.ts",
@@ -1077,6 +1078,7 @@
   "src/lib/gateway/writer.test.ts",
   "src/lib/gateway/written-clear.test.ts",
   "src/lib/gateway/written-version.test.ts",
+  "src/lib/git-as-app.test.ts",
   "src/lib/git-carry.test.ts",
   "src/lib/git-children.test.ts",
   "src/lib/git-head.test.ts",
@@ -2781,6 +2783,7 @@
   "src/lib/cells/kube.test.ts",
   "src/lib/cells/learned-sizes.test.ts",
   "src/lib/cells/moves.test.ts",
+  "src/lib/cells/openbao-jwt.test.ts",
   "src/lib/cells/packing.test.ts",
   "src/lib/cells/pod-checks.test.ts",
   "src/lib/cells/pod-quota.test.ts",
@@ -3253,6 +3256,7 @@
   "src/lib/gateway/writer.test.ts",
   "src/lib/gateway/written-clear.test.ts",
   "src/lib/gateway/written-version.test.ts",
+  "src/lib/git-as-app.test.ts",
   "src/lib/git-carry.test.ts",
   "src/lib/git-children.test.ts",
   "src/lib/git-head.test.ts",
@@ -11896,6 +11900,9 @@
   "src/lib/__snapshots__/foundry-access.test.ts.snap": [
    "src/lib/foundry-access.test.ts"
   ],
+  "src/lib/__snapshots__/git-as-app.test.ts.snap": [
+   "src/lib/git-as-app.test.ts"
+  ],
   "src/lib/__snapshots__/git-carry.test.ts.snap": [
    "src/lib/git-carry.test.ts"
   ],
@@ -14112,6 +14119,9 @@
   ],
   "src/lib/cells/__snapshots__/moves.test.ts.snap": [
    "src/lib/cells/moves.test.ts"
+  ],
+  "src/lib/cells/__snapshots__/openbao-jwt.test.ts.snap": [
+   "src/lib/cells/openbao-jwt.test.ts"
   ],
   "src/lib/cells/__snapshots__/packing.test.ts.snap": [
    "src/lib/cells/packing.test.ts"
@@ -18302,6 +18312,7 @@
    "deploy/hub/openbao"
   ],
   "src/lib/gateway/staging-mint.test.ts": [],
+  "src/lib/git-as-app.test.ts": [],
   "src/lib/git-carry.test.ts": [],
   "src/lib/git-head.test.ts": [],
   "src/lib/git-hosts.test.ts": [],

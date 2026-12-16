@@ -158,7 +158,7 @@ describe("the leader's takeover (AFK-4765)", () => {
     mkdirSync(old, { recursive: true });
     writeFileSync(path.join(old, "tmp_pack_abc"), randomBytes(1024));
     mkdirSync(path.join(root, ".removing-deliveries-cut-short"));
-    const deleting = clearDeliveryWork(root);
+    const { deleting } = await clearDeliveryWork(root);
     // A delivery resumed by the same takeover makes its own directory at once.
     const fresh = path.join(deliveries, "fixture", "hub-bundle", "call-new");
     mkdirSync(fresh, { recursive: true });

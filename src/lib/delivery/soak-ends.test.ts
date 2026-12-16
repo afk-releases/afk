@@ -79,7 +79,7 @@ describe("a staging crash's figures, from the place's store to the Staging freed
     try {
       const holder = "afk-hub-tf4n4/1/abcd1234";
       writeExitNote("afk-hub-tf4n4", { holder, cause: "unrenewed", reason: `the lease has not been renewed for 10 s (${SECRET})`, at: "2026-12-09T16:39:11.900Z" }, dir);
-      const note = takeExitNote("afk-hub-tf4n4", holder, Date.now(), dir)!;
+      const note = (await takeExitNote("afk-hub-tf4n4", holder, Date.now(), dir))!;
       const unclean = { holder, role: "leader", lastAt: "2026-12-09T16:38:40.100Z", cgBytes: 594 * MiB, cgMax: 2048 * MiB, rssBytes: 700 * MiB, leaseFailedAt: null, leaseError: null, exitNote: { cause: note.cause, reason: note.reason, at: note.at } };
       // The place's `GET /api/status/soak` gives it, afk's load prints it, and the hub reads and keeps it, redacted.
       const sent = soakEnd({ started: "2026-12-09T16:39:12.443Z", unclean } as ServerReading, null);

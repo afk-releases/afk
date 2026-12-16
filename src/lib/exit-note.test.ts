@@ -68,26 +68,26 @@ async function startIn(pod: string) {
 }
 
 describe("a server's exit note (AFK-13589)", () => {
-  it("is taken back by the holder that wrote it, once, and goes with the take", () => {
+  it("is taken back by the holder that wrote it, once, and goes with the take", async () => {
     const dir = aDir();
     writeExitNote("afk-hub-a", note(), dir);
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toEqual(note());
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toEqual(note());
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it("never reads an older holder's note as the next end's, and removes it all the same", () => {
+  it("never reads an older holder's note as the next end's, and removes it all the same", async () => {
     const dir = aDir();
     writeExitNote("afk-hub-a", note({ holder: "afk-hub-a/1/old" }), dir);
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/2/next", Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/2/next", Date.now(), dir)).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
     // Where no unclean end was found before it, a note there goes too.
     writeExitNote("afk-hub-a", note(), dir);
-    expect(takeExitNote("afk-hub-a", null, Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", null, Date.now(), dir)).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it("keeps each pod's note apart on a home both servers share, and sweeps one no process came back to after a day", () => {
+  it("keeps each pod's note apart on a home both servers share, and sweeps one no process came back to after a day", async () => {
     const dir = aDir();
     writeExitNote("afk-hub-a", note(), dir);
     writeExitNote("afk-hub-b", note({ holder: "afk-hub-b/1/bbbb" }), dir);
@@ -98,28 +98,28 @@ describe("a server's exit note (AFK-13589)", () => {
     age("afk-hub-a.json", 0);
     age("afk-hub-b.json", NOTE_KEEP_MS - 60_000);
     age("afk-hub-gone.json", NOTE_KEEP_MS + 1_000);
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", now, dir)?.holder).toBe("afk-hub-a/1/aaaa");
+    expect((await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", now, dir))?.holder).toBe("afk-hub-a/1/aaaa");
     expect(readdirSync(dir)).toEqual(["afk-hub-b.json"]);
   });
 
-  it("cuts a long reason, keeps a pod's name out of the path, and reads a note it can't parse as none", () => {
+  it("cuts a long reason, keeps a pod's name out of the path, and reads a note it can't parse as none", async () => {
     const dir = aDir();
     writeExitNote("../afk-hub-a", note({ reason: "x".repeat(REASON_CHARS + 50) }), dir);
     expect(readdirSync(dir)).toEqual([".._afk-hub-a.json"]);
     expect(JSON.parse(readFileSync(path.join(dir, ".._afk-hub-a.json"), "utf8")).reason).toHaveLength(REASON_CHARS);
-    expect(takeExitNote("../afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)?.reason).toHaveLength(REASON_CHARS);
+    expect((await takeExitNote("../afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir))?.reason).toHaveLength(REASON_CHARS);
     writeFileSync(path.join(dir, "afk-hub-a.json"), "{not json");
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
     // A note missing a field, or holding one that isn't text, is none.
     writeFileSync(path.join(dir, "afk-hub-a.json"), JSON.stringify({ holder: "afk-hub-a/1/aaaa", cause: "refused", reason: 7, at: "2026-12-09T16:39:11.900Z" }));
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
     expect(existsSync(path.join(dir, "afk-hub-a.json"))).toBe(false);
   });
 
-  it("never throws where the note can't be removed, as where a directory stands at its name", () => {
+  it("never throws where the note can't be removed, as where a directory stands at its name", async () => {
     const dir = aDir();
     mkdirSync(path.join(dir, "afk-hub-a.json", "inside"), { recursive: true });
-    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
+    expect(await takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
     expect(existsSync(path.join(dir, "afk-hub-a.json"))).toBe(true);
   });
 

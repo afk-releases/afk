@@ -1,4 +1,4 @@
-import { renameSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { killSwitchRefusal } from "../kill-switch";
 import { KillSwitchRefused } from "../kill-switch-refused";
 import { commandHold, currentCall, inCall, outsideCall } from "../call-via";
@@ -156,17 +156,19 @@ const LIVE_ITEM_WATCH_MS = 5_000;
  * path. Both of a hub's replicas mount afk-home, and a standby boots while the
  * leader still serves, so this is the new leader's, once its predecessor has
  * exited and before anything reaches it; a directory a resumed delivery makes
- * after the rename is its own.
+ * after the rename is its own. The rename goes through `node:fs/promises`,
+ * since the directory is on a hub's shared volume (AFK-14248), and resolves
+ * once it is done, with the delete still running in `deleting`.
  */
-export function clearDeliveryWork(root = IMAGES_ROOT): Promise<void> {
+export async function clearDeliveryWork(root = IMAGES_ROOT): Promise<{ deleting: Promise<void> }> {
   const deliveries = path.join(/*turbopackIgnore: true*/ root, "deliveries");
   try {
-    renameSync(deliveries, path.join(/*turbopackIgnore: true*/ root, `.removing-deliveries-${Date.now().toString(36)}`));
+    await rename(deliveries, path.join(/*turbopackIgnore: true*/ root, `.removing-deliveries-${Date.now().toString(36)}`));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") serverLog.warn("deliveries", `what earlier deliveries left in ${deliveries} wasn't moved aside`, e);
   }
   // Also what a takeover before this one moved aside and was cut short deleting.
-  return removeLeftAside(root);
+  return { deleting: removeLeftAside(root) };
 }
 
 
@@ -1544,8 +1546,9 @@ export const deliveriesInFlight: InFlightKind = {
   name: "deliveries",
   on: "both",
   takeOver: async () => {
-    // The rename is done before this returns its promise; the delete runs on, off the takeover's path.
-    void clearDeliveryWork().catch((e: unknown) => serverLog.warn("deliveries", "what earlier deliveries left wasn't deleted", e));
+    // The rename is done before anything resumes; the delete runs on, off the takeover's path.
+    const { deleting } = await clearDeliveryWork();
+    void deleting.catch((e: unknown) => serverLog.warn("deliveries", "what earlier deliveries left wasn't deleted", e));
     const { resuming, failed } = await resumeInterruptedDeliveries();
     return { resumed: resuming, lost: failed };
   },

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import path from "node:path";
 import { placeLine, targetWhere } from "./delivery/targets";
 import { EXPORT_DIR } from "./docs-export";
@@ -388,8 +388,9 @@ export async function assembleProductContext(
        carries the copy says so, where the session reads how it lands.
        Since AFK-1463 the lander keeps the copy in step itself, so the line
        says to leave it alone: two sessions exporting different snapshots
-       only conflict. */
-    if (existsSync(path.join(/*turbopackIgnore: true*/ repo.localPath, EXPORT_DIR))) {
+       only conflict. Read through `node:fs/promises`, since a hub's
+       checkouts are on the replicas' shared volume (AFK-14248). */
+    if (await stat(path.join(/*turbopackIgnore: true*/ repo.localPath, EXPORT_DIR)).then(() => true, () => false)) {
       lines.push(
         `Docs: ${EXPORT_DIR}/ is a copy of this product's documents about the code, which the lander re-exports from the store and lands by itself within about ten minutes of a change. Change a document with edit_doc, never there; there is no export_docs to run, and your landing leaves ${EXPORT_DIR}/ alone.`,
       );

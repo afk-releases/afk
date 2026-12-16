@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assembleProductContext, DOC_LIST_LIMIT, epicsSince } from "./context";
 import { createClient } from "./store/bound/clients";
 import { createDoc } from "./store/bound/docs";
@@ -10,6 +10,21 @@ import { createProduct, createProductRepo, getProduct, recordUxPass, setProductR
 import { createTodo, setTodoState } from "./store/bound/todo-writes";
 import { putDeliveryTarget } from "./store/bound/deliveries";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
+
+/** A stat of a checkout's docs/store a test holds, as a cold volume would; every other call is the real one. */
+const slow = vi.hoisted(() => ({ hold: null as null | { entered: () => void; release: Promise<void> } }));
+vi.mock("node:fs/promises", async (actual) => {
+  const real = await actual<typeof import("node:fs/promises")>();
+  const stat = (async (...args: Parameters<typeof real.stat>) => {
+    const hold = slow.hold;
+    if (hold && String(args[0]).endsWith(path.join("docs", "store"))) {
+      hold.entered();
+      await hold.release;
+    }
+    return real.stat(...args);
+  }) as typeof real.stat;
+  return { ...real, default: { ...real, stat }, stat };
+});
 
 /**
  * AFK-147's reason for existing: one product's six retired repos sat in every
@@ -169,6 +184,28 @@ describe("a repo's docs line", () => {
     } finally {
       rmSync(api.localPath, { recursive: true, force: true });
       rmSync(web.localPath, { recursive: true, force: true });
+    }
+  });
+
+  it("looks for docs/store/ off the thread, so a slow volume leaves timers running (AFK-14248)", async () => {
+    const product = await createProduct(`S${Math.round(performance.now() * 1000)}`);
+    await createProductRepo(product.id, "api");
+    const api = (await getProduct(product.id))!.repos[0];
+    mkdirSync(path.join(api.localPath, "docs", "store"), { recursive: true });
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => (slow.hold = { entered: resolve, release: new Promise<void>((r) => (release = r)) }));
+    try {
+      let settled = false;
+      const assembling = assembleProductContext(product.id).then((c) => ((settled = true), c));
+      await Promise.race([entered, assembling]);
+      expect(settled).toBe(false);
+      expect(await new Promise<boolean>((resolve) => setTimeout(() => resolve(!settled), 0))).toBe(true);
+      slow.hold = null;
+      release();
+      expect(await assembling).toMatch(/^Docs: docs\/store\/ /m);
+    } finally {
+      slow.hold = null;
+      rmSync(api.localPath, { recursive: true, force: true });
     }
   });
 });

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { RoomResources } from "../cells/types";
 import { CHECKS_PATH, parseChecks, type Check, type ChecksFile } from "../checks";
@@ -61,17 +61,20 @@ function journeyNeeds(file: ChecksFile, fast: Check, copy: JourneysFile["copy"],
  * `replay: copy`, AFK-10901) at `copy:`'s `cpu:` and `memory:`, else the
  * fast check's (`podReplayCheck`), each with its pod's sidecars, services
  * and setup. The larger of each resource over every journey and both
- * places; null where it runs neither, or declares nothing to replay.
+ * places; null where it runs neither, or declares nothing to replay. Both
+ * files are read through `node:fs/promises`, since a hub's checkouts are on
+ * the replicas' shared volume (AFK-14248).
  */
-export function replayNeedOf(product: Pick<Product, "repos">, places: ReplayPlaces): RoomResources | null {
+export async function replayNeedOf(product: Pick<Product, "repos">, places: ReplayPlaces): Promise<RoomResources | null> {
   if (!places.rounds && !places.copies) return null;
   let need: RoomResources | null = null;
   for (const repo of product.repos) {
     if (!repo.cloned) continue;
     try {
-      const read = (p: string) => readFileSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, p), "utf8");
-      const journeys = parseJourneys(read(JOURNEYS_PATH));
-      const file = parseChecks(read(CHECKS_PATH));
+      const read = (p: string) => readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, p), "utf8");
+      const [journeysYaml, checksYaml] = await Promise.all([read(JOURNEYS_PATH), read(CHECKS_PATH)]);
+      const journeys = parseJourneys(journeysYaml);
+      const file = parseChecks(checksYaml);
       for (const decl of journeys.journeys) {
         const fast = file.checks.find((c) => c.name === decl.fast);
         // A fast check on a Mac replays in no cell pod.

@@ -1,5 +1,6 @@
 import { createHash, type KeyObject } from "node:crypto";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { ClockSpec } from "../clock";
@@ -454,23 +455,27 @@ function kubeconfigLine(cluster: string, file: string, context: string, life: nu
   return `kubeconfig for ${cluster}: ${file} (mode 600, context ${context}, namespace proof; proof-vm takes a pod under RuntimeClass kata-vm-isolation alone, privileged if it needs; it lasts ${Math.round(life / 60)} min). Name both on every command: kubectl --kubeconfig ${file} --context ${context} …`;
 }
 
-/** Remove a Do's kubeconfig files for a group, from its scratch or its session's files, answering how many. */
+/**
+ * Remove a Do's kubeconfig files for a group, from its scratch or its
+ * session's files, answering how many. Listed and removed through
+ * `node:fs/promises`: both are on a hub's shared volume (AFK-14253).
+ */
 export async function removeKubeconfigs(sessionId: string, group: string): Promise<number> {
   const mine = (f: string) => f.startsWith(`${group}-`) && f.endsWith(".kubeconfig");
+  const listed = (dir: string) =>
+    readdir(/*turbopackIgnore: true*/ dir).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return [] as string[];
+      throw e;
+    });
   let n = 0;
   const scratch = sessionScratchDir(sessionId);
-  if (existsSync(/*turbopackIgnore: true*/ scratch)) {
-    for (const f of readdirSync(/*turbopackIgnore: true*/ scratch).filter(mine)) {
-      rmSync(path.join(/*turbopackIgnore: true*/ scratch, f), { force: true });
-      n++;
-    }
+  for (const f of (await listed(scratch)).filter(mine)) {
+    await rm(path.join(/*turbopackIgnore: true*/ scratch, f), { force: true });
+    n++;
   }
-  const files = sessionFilesDir(sessionId);
-  if (existsSync(/*turbopackIgnore: true*/ files)) {
-    for (const f of readdirSync(/*turbopackIgnore: true*/ files).filter(mine)) {
-      await withdrawSessionFile(sessionId, f);
-      n++;
-    }
+  for (const f of (await listed(sessionFilesDir(sessionId))).filter(mine)) {
+    await withdrawSessionFile(sessionId, f);
+    n++;
   }
   return n;
 }

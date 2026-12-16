@@ -123,11 +123,11 @@ describe("a keyless account's fields", () => {
 });
 
 describe("a keyless account's launch", () => {
-  it("gives a session's Agent Platform CLI an external_account credential that asks afk for each token", () => {
+  it("gives a session's Agent Platform CLI an external_account credential that asks afk for each token", async () => {
     const dir = scratch();
     const account = keyless("vertex", { region: "global", project: "p", workloadProvider: WP, serviceAccount: "afk-claude@p.iam.gserviceaccount.com" });
     expect(isKeyless(account)).toBe(true);
-    const launch = accountLaunch(account, dir, { session: true });
+    const launch = await accountLaunch(account, dir, { session: true });
     const file = path.join(dir, "claude-gcp-key.json");
     expect(launch.env).toMatchObject({
       CLAUDE_CODE_USE_VERTEX: "1",
@@ -150,9 +150,9 @@ describe("a keyless account's launch", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/eyJ/);
   });
 
-  it("hands a call with no session a token minted now, in a file", () => {
+  it("hands a call with no session a token minted now, in a file", async () => {
     const dir = scratch();
-    const launch = accountLaunch(keyless("vertex", { region: "global", project: "p", workloadProvider: WP }), dir);
+    const launch = await accountLaunch(keyless("vertex", { region: "global", project: "p", workloadProvider: WP }), dir);
     expect(launch.env.GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES).toBeUndefined();
     const cred = JSON.parse(readFileSync(path.join(dir, "claude-gcp-key.json"), "utf8"));
     expect(cred.service_account_impersonation_url).toBeUndefined();
@@ -163,20 +163,20 @@ describe("a keyless account's launch", () => {
     });
   });
 
-  it("has Bedrock assume its role on afk's token, with no AWS key anywhere", () => {
+  it("has Bedrock assume its role on afk's token, with no AWS key anywhere", async () => {
     const dir = scratch();
-    const launch = accountLaunch(keyless("bedrock", { region: "eu-west-2", roleArn: ROLE }), dir, { session: true });
+    const launch = await accountLaunch(keyless("bedrock", { region: "eu-west-2", roleArn: ROLE }), dir, { session: true });
     expect(Object.keys(launch.env).sort()).toEqual(["AWS_REGION", "CLAUDE_CODE_PROMPT_CACHE_TTL", "CLAUDE_CODE_USE_BEDROCK"]);
     expect(launch.settings.awsCredentialExport).toContain("'--web-identity'");
     expect(launch.settings.awsCredentialExport).toMatch(/'eu-west-2'$/);
     expect(JSON.parse(readFileSync(path.join(dir, "claude-aws-role.json"), "utf8"))).toEqual({ RoleArn: ROLE, RoleSessionName: "afk-acc-1" });
     const noSession = scratch();
-    accountLaunch(keyless("bedrock", { region: "eu-west-2", roleArn: ROLE }), noSession);
+    await accountLaunch(keyless("bedrock", { region: "eu-west-2", roleArn: ROLE }), noSession);
     expect(JSON.parse(readFileSync(path.join(noSession, "claude-aws-role.json"), "utf8")).TokenFile).toBe(path.join(noSession, "claude-account-token"));
   });
 
-  it("fails naming the account where its trust isn't set", () => {
-    expect(() => accountLaunch(keyless("bedrock", { region: "eu-west-2" }), scratch(), { session: true })).toThrow(/Northwind .*IAM role/);
+  it("fails naming the account where its trust isn't set", async () => {
+    await expect(accountLaunch(keyless("bedrock", { region: "eu-west-2" }), scratch(), { session: true })).rejects.toThrow(/Northwind .*IAM role/);
     expect(() => keylessAudience(keyless("vertex", { region: "global", project: "p" }))).toThrow(/Northwind .*Workload Identity/);
   });
 

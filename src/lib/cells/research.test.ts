@@ -99,7 +99,7 @@ describe("a research pod's boot on a Kiro account (AFK-7049)", () => {
 
   it("names kiro-cli as its engine, maps the model, and holds the key's placeholder alone", async () => {
     const { placeholderFor } = await import("../gateway/launch");
-    const boot = research.researchBoot({
+    const boot = await research.researchBoot({
       id: "r1",
       parentId: "s1",
       account: kiro,
@@ -122,9 +122,9 @@ describe("a research pod's boot on a Kiro account (AFK-7049)", () => {
     expect(boot.repos).toEqual([]);
   });
 
-  it("leaves a Claude account's research pod on Claude Code, with afk's alias as it is", () => {
+  it("leaves a Claude account's research pod on Claude Code, with afk's alias as it is", async () => {
     const api = { id: "a", name: "A", provider: "anthropic", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-    const boot = research.researchBoot({
+    const boot = await research.researchBoot({
       id: "r2",
       parentId: "s2",
       account: api,

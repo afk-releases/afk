@@ -1,5 +1,6 @@
 import { createPrivateKey, createPublicKey, createSign, createVerify, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CELLS_ROOT } from "../repo-path";
 import type { RunGateway } from "../cells/types";
@@ -61,6 +62,33 @@ function keyFile(): string {
   return path.join(/*turbopackIgnore: true*/ CELLS_ROOT, "gateway-token.pem");
 }
 
+/**
+ * Makes the key where it is missing and keeps it for {@link signingKey},
+ * through `node:fs/promises`: a server calls it at boot, before it leads,
+ * since `CELLS_ROOT` is on a hub's shared volume (AFK-14253). A load that
+ * fails keeps nothing, so the next call tries again.
+ */
+export async function loadGatewayKey(): Promise<void> {
+  if (g.__afkGatewayKey) return;
+  const file = keyFile();
+  let pem = await readFile(/*turbopackIgnore: true*/ file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (pem === null) {
+    await mkdir(CELLS_ROOT, { recursive: true, mode: 0o700 });
+    const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    try {
+      await writeFile(file, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    pem = await readFile(/*turbopackIgnore: true*/ file);
+  }
+  g.__afkGatewayKey = createPrivateKey(pem);
+}
+
+/** The key {@link loadGatewayKey} kept, or, in a process that never loaded it (a script, a test), read or made here. */
 function signingKey(): KeyObject {
   if (g.__afkGatewayKey) return g.__afkGatewayKey;
   const file = keyFile();

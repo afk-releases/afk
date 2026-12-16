@@ -37,14 +37,14 @@ describe("a pod's boot", () => {
     });
   });
 
-  it("carries the session's credentials and helpers, never its OpenBao token or its runner's own files", () => {
+  it("carries the session's credentials and helpers, never its OpenBao token or its runner's own files", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-pod-secrets-"));
     try {
       mkdirSync(path.join(dir, "credentials"));
       writeFileSync(path.join(dir, "credentials", "npm-token"), "npm");
       writeFileSync(path.join(dir, "bao-token"), "hvs.x");
       writeFileSync(path.join(dir, "runner-ab12.gitconfig"), "[http]");
-      expect(secretFiles(dir)).toEqual([{ rel: "credentials/npm-token", content: "npm" }]);
+      expect(await secretFiles(dir)).toEqual([{ rel: "credentials/npm-token", content: "npm" }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -60,13 +60,13 @@ describe("a pod's boot", () => {
     try {
       mkdirSync(path.join(dir, "credentials"));
       writeFileSync(path.join(dir, "credentials", "kubeconfig"), "k".repeat(POD_SECRET_FILE_MAX));
-      expect(secretFiles(dir).map((f) => [f.rel, f.content.length])).toEqual([["credentials/kubeconfig", POD_SECRET_FILE_MAX]]);
+      expect((await secretFiles(dir)).map((f) => [f.rel, f.content.length])).toEqual([["credentials/kubeconfig", POD_SECRET_FILE_MAX]]);
       writeFileSync(path.join(dir, "credentials", "kubeconfig"), "k".repeat(POD_SECRET_FILE_MAX + 1));
-      expect(() => secretFiles(dir)).toThrow(secretFileTooLarge("credentials/kubeconfig", POD_SECRET_FILE_MAX + 1));
+      await expect(secretFiles(dir)).rejects.toThrow(secretFileTooLarge("credentials/kubeconfig", POD_SECRET_FILE_MAX + 1));
       // A runner's own file is never the pod's, however large.
       writeFileSync(path.join(dir, "credentials", "kubeconfig"), "k");
       writeFileSync(path.join(dir, "runner-ab12.mcp.json"), "m".repeat(POD_SECRET_FILE_MAX + 1));
-      expect(secretFiles(dir).map((f) => f.rel)).toEqual(["credentials/kubeconfig"]);
+      expect((await secretFiles(dir)).map((f) => f.rel)).toEqual(["credentials/kubeconfig"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -76,9 +76,9 @@ describe("a pod's boot", () => {
     const { podLaunch } = podBootModule;
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
     const token = await import("../account-token");
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
-      const { env } = podLaunch(account, "s1", { BAO_ADDR: "http://bao", BAO_TOKEN: "hvs", BAO_TOKEN_FILE: "/x", NPM_TOKEN: "/data/session-secrets/s1/credentials/npm" }, "/usr/bin:/bin");
+      const { env } = await podLaunch(account, "s1", { BAO_ADDR: "http://bao", BAO_TOKEN: "hvs", BAO_TOKEN_FILE: "/x", NPM_TOKEN: "/data/session-secrets/s1/credentials/npm" }, "/usr/bin:/bin");
       expect(env.BAO_TOKEN).toBeUndefined();
       expect(env.BAO_ADDR).toBeUndefined();
       expect(env.BAO_TOKEN_FILE).toBeUndefined();
@@ -93,10 +93,10 @@ describe("a pod's boot", () => {
       spy.mockRestore();
     }
   });
-  it("sends a pod's traffic through its runner's forwarder, with no userinfo and a placeholder for its subscription's credential (AFK-1000, AFK-9773)", () => {
+  it("sends a pod's traffic through its runner's forwarder, with no userinfo and a placeholder for its subscription's credential (AFK-1000, AFK-9773)", async () => {
     const { podLaunch } = podBootModule;
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-    const { env } = podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } });
+    const { env } = await podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } });
     for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) {
       expect(env[k], k).toBe("http://afk-pod-forwarder.invalid:3128");
       expect(new URL(env[k]).username + new URL(env[k]).password, k).toBe("");
@@ -110,10 +110,10 @@ describe("a pod's boot", () => {
     expect(JSON.stringify(env)).not.toContain("afkgw1.tok");
   });
 
-  it("points a Kiro session's engine telemetry at its runner's forwarder, with no OTLP headers, the key and the token never in the pod (AFK-7065, AFK-9773)", () => {
+  it("points a Kiro session's engine telemetry at its runner's forwarder, with no OTLP headers, the key and the token never in the pod (AFK-7065, AFK-9773)", async () => {
     const { podLaunch } = podBootModule;
     const account = { id: "a", name: "K", provider: "kiro", tokenPath: "/nope", providerSettings: { region: "eu-central-1" }, modelMap: {} } as never;
-    const { env } = podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw2.tok", route: { kind: "kiro", region: "eu-central-1", value: "Bearer ksk_real" } });
+    const { env } = await podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw2.tok", route: { kind: "kiro", region: "eu-central-1", value: "Bearer ksk_real" } });
     expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://afk-pod-forwarder.invalid:4318");
     expect(env.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined();
     expect(env.HTTPS_PROXY).toBe("http://afk-pod-forwarder.invalid:3128");
@@ -124,13 +124,13 @@ describe("a pod's boot", () => {
   it("skips WebFetch's claude.ai preflight in every pod, keeping its account's settings (AFK-3970)", async () => {
     const { podLaunch } = podBootModule;
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-    const keyed = podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "x-api-key", value: "real" } });
+    const keyed = await podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "x-api-key", value: "real" } });
     expect(keyed.settings.skipWebFetchPreflight).toBe(true);
     expect(keyed.settings.apiKeyHelper).toBe("printf '%s\\n' afk-gateway-placeholder-ANTHROPIC_API_KEY");
     const token = await import("../account-token");
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: {}, settings: { apiKeyHelper: "own" } });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: {}, settings: { apiKeyHelper: "own" } });
     try {
-      const bare = podLaunch(account, "s1", {}, "/usr/bin");
+      const bare = await podLaunch(account, "s1", {}, "/usr/bin");
       expect(bare.settings).toEqual({ apiKeyHelper: "own", skipWebFetchPreflight: true });
     } finally {
       spy.mockRestore();
@@ -141,17 +141,17 @@ describe("a pod's boot", () => {
     const { podLaunch } = podBootModule;
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
     const token = await import("../account-token");
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const git = { GIT_AUTHOR_NAME: "afk (SHOP-7)", GIT_AUTHOR_EMAIL: "noreply@afk.example", GIT_COMMITTER_NAME: "afk", GIT_COMMITTER_EMAIL: "noreply@afk.example" };
-      const { env } = podLaunch(account, "s1", { GIT_AUTHOR_NAME: "A Person" }, "/usr/bin", null, git);
+      const { env } = await podLaunch(account, "s1", { GIT_AUTHOR_NAME: "A Person" }, "/usr/bin", null, git);
       expect(env).toMatchObject(git);
     } finally {
       spy.mockRestore();
     }
   });
 
-  it("hands a pod a placeholder for a credential the gateway injects, keeps its account's helpers back, and its gateway token for its runner alone (AFK-9773)", () => {
+  it("hands a pod a placeholder for a credential the gateway injects, keeps its account's helpers back, and its gateway token for its runner alone (AFK-9773)", async () => {
     const { podBoot } = podBootModule;
     const secrets = sessionSecretsDir("s9");
     mkdirSync(path.join(secrets, "credentials"), { recursive: true });
@@ -160,7 +160,7 @@ describe("a pod's boot", () => {
     try {
       const boot = { sessionId: "s9", token: "afkrun", options: {}, env: {}, protocol: 1, server: "http://hub" } as never;
       const params = { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null };
-      const out = podBoot(boot, params, { token: "afkgw1.tok", placeholders: new Map([[path.join(secrets, "credentials", "api"), "afk-gateway-placeholder-API\n"]]), routed: true });
+      const out = await podBoot(boot, params, { token: "afkgw1.tok", placeholders: new Map([[path.join(secrets, "credentials", "api"), "afk-gateway-placeholder-API\n"]]), routed: true });
       const files = Object.fromEntries((out.files ?? []).map((f) => [f.path, f.content]));
       expect(files["/afk-secrets/credentials/api"]).toBe("afk-gateway-placeholder-API\n");
       expect(files["/afk-secrets/claude-api-key"]).toBeUndefined();
@@ -178,7 +178,7 @@ describe("a pod's boot", () => {
 });
 
 describe("a pod's browser (AFK-963)", () => {
-  it("gets the pod's debugging port in place of the hub's, keeps a presenter's config with its paths moved, and drops the Mac's agent", () => {
+  it("gets the pod's debugging port in place of the hub's, keeps a presenter's config with its paths moved, and drops the Mac's agent", async () => {
     const { podBoot } = podBootModule;
     const dir = mkdtempSync(path.join(tmpdir(), "afk-screen-"));
     const file = path.join(dir, "s7.json");
@@ -193,7 +193,7 @@ describe("a pod's browser (AFK-963)", () => {
     try {
       const options = { mcpServers: { playwright: { type: "stdio", command: "npx", args: ["@playwright/mcp@0.0.83", "--config", file] } } };
       const boot = { sessionId: "s7", token: "afkrun", options, env: {}, protocol: 1, server: "http://hub" } as never;
-      const out = podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/hub/afk/plugin/afk", repoRoot: "/r", origin: null });
+      const out = await podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/hub/afk/plugin/afk", repoRoot: "/r", origin: null });
       const files = Object.fromEntries((out.files ?? []).map((f) => [f.path, f.content]));
       const config = JSON.parse(files["/afk-secrets/playwright-mcp.json"]);
       expect(config.browser.launchOptions.args).toEqual(["--force-device-scale-factor=2", "--remote-debugging-port=9222"]);
@@ -211,48 +211,48 @@ describe("a pod's browser (AFK-963)", () => {
     }
   });
 
-  it("gets the debugging port where the hub wrote no config", () => {
+  it("gets the debugging port where the hub wrote no config", async () => {
     const { podBoot } = podBootModule;
     const boot = { sessionId: "s8", token: "afkrun", options: {}, env: {}, protocol: 1, server: "http://hub" } as never;
-    const out = podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null });
+    const out = await podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null });
     const config = JSON.parse((out.files ?? []).find((f) => f.path === "/afk-secrets/playwright-mcp.json")!.content);
     expect(config).toEqual({ browser: { browserName: "chromium", launchOptions: { args: ["--remote-debugging-port=9222"] } } });
   });
 
-  it("starts the image's scripted CLI for a scripted account, and Claude Code otherwise (AFK-1369)", () => {
+  it("starts the image's scripted CLI for a scripted account, and Claude Code otherwise (AFK-1369)", async () => {
     const { podBoot } = podBootModule;
     const boot = { sessionId: "s10", token: "afkrun", options: {}, env: {}, protocol: 1, server: "http://hub" } as never;
-    const cli = (scripted?: boolean) =>
-      (podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null, scripted }).options as { pathToClaudeCodeExecutable: string }).pathToClaudeCodeExecutable;
-    expect(cli(true)).toBe("/opt/afk/bin/claude-scripted");
-    expect(cli(false)).toBe("/opt/afk/bin/claude");
-    expect(cli()).toBe("/opt/afk/bin/claude");
+    const cli = async (scripted?: boolean) =>
+      ((await podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null, scripted })).options as { pathToClaudeCodeExecutable: string }).pathToClaudeCodeExecutable;
+    expect(await cli(true)).toBe("/opt/afk/bin/claude-scripted");
+    expect(await cli(false)).toBe("/opt/afk/bin/claude");
+    expect(await cli()).toBe("/opt/afk/bin/claude");
   });
 
-  it("hands a scripted session the board's keyed scripts as a file, and any other session nothing (AFK-3726)", () => {
+  it("hands a scripted session the board's keyed scripts as a file, and any other session nothing (AFK-3726)", async () => {
     const { podBoot, POD_SCRIPTED_SCRIPTS } = podBootModule;
     const boot = { sessionId: "s11", token: "afkrun", options: {}, env: { HOME: "/h" }, protocol: 1, server: "http://hub" } as never;
     const scripts = JSON.stringify({ "An idea": [[{ say: "asked" }]] });
     const run = (scripted: boolean, given: string | null) => podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null, scripted, scripts: given });
-    const on = run(true, scripts);
+    const on = await run(true, scripts);
     expect(on.files?.find((f) => f.path === POD_SCRIPTED_SCRIPTS)?.content).toBe(scripts);
     expect(on.env).toEqual({ HOME: "/h", AFK_SCRIPTED_SCRIPTS: POD_SCRIPTED_SCRIPTS });
-    for (const off of [run(false, scripts), run(true, null)]) {
+    for (const off of [await run(false, scripts), await run(true, null)]) {
       expect(off.files?.some((f) => f.path === POD_SCRIPTED_SCRIPTS)).toBe(false);
       expect(off.env).toEqual({ HOME: "/h" });
     }
   });
 
-  it("carries each repo's own instructions in a Kiro session's engine, and none where it has none (AFK-9118)", () => {
+  it("carries each repo's own instructions in a Kiro session's engine, and none where it has none (AFK-9118)", async () => {
     const { podBoot } = podBootModule;
     const boot = { sessionId: "s12", token: "afkrun", options: {}, env: {}, protocol: 1, server: "http://hub" } as never;
     const kiro = { kind: "kiro" as const, command: "/opt/afk/bin/kiro-cli", region: "eu-central-1", creditPrice: 0.04, scripted: false };
     const instructions = [{ repo: "app", file: "AGENTS.md", commit: "a".repeat(40), content: "Run the checks before you land.", cut: false }];
     const run = (engine: Parameters<typeof podBoot>[1]["engine"]) => podBoot(boot, { cwd: "/w", memoryDir: null, plugin: "/p", repoRoot: "/r", origin: null, engine });
-    expect(run({ ...kiro, instructions }).engine).toEqual({ kind: "kiro", command: kiro.command, region: kiro.region, creditPrice: kiro.creditPrice, instructions });
-    expect(run({ ...kiro, instructions: [] }).engine).toEqual({ kind: "kiro", command: kiro.command, region: kiro.region, creditPrice: kiro.creditPrice });
-    expect(run(kiro).engine).not.toHaveProperty("instructions");
-    expect(run(null).engine).toBeUndefined();
+    expect((await run({ ...kiro, instructions })).engine).toEqual({ kind: "kiro", command: kiro.command, region: kiro.region, creditPrice: kiro.creditPrice, instructions });
+    expect((await run({ ...kiro, instructions: [] })).engine).toEqual({ kind: "kiro", command: kiro.command, region: kiro.region, creditPrice: kiro.creditPrice });
+    expect((await run(kiro)).engine).not.toHaveProperty("instructions");
+    expect((await run(null)).engine).toBeUndefined();
   });
 });
 

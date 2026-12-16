@@ -616,7 +616,7 @@ async function clickOpSpec(productId: string, sessionId: string): Promise<Sessio
   const harness = await productMcpServer(productId, sessionId, undefined, { hooks: sessionHooks(sessionId) });
   // An empty directory of its own: no repo is under it.
   const cwd = path.join(/*turbopackIgnore: true*/ (await import("./session-scratch")).sessionScratchDir(sessionId), "driver");
-  (await import("node:fs")).mkdirSync(cwd, { recursive: true });
+  await (await import("node:fs/promises")).mkdir(cwd, { recursive: true });
   const guarded = await driverGuarded(sessionId);
   const spec: SessionSpec = {
     cwd,
@@ -660,7 +660,7 @@ async function goAheadSpec(productId: string, sessionId: string): Promise<Sessio
   const harness = await productMcpServer(productId, sessionId, undefined, { hooks: sessionHooks(sessionId) });
   // Its scratch directory's own, the clone beneath it, so nothing else is under its working directory.
   const cwd = path.join(/*turbopackIgnore: true*/ (await import("./session-scratch")).sessionScratchDir(sessionId), GO_AHEAD_CLONE_DIR);
-  (await import("node:fs")).mkdirSync(cwd, { recursive: true });
+  await (await import("node:fs/promises")).mkdir(cwd, { recursive: true });
   const clone = path.join(/*turbopackIgnore: true*/ cwd, "afk");
   return {
     cwd,

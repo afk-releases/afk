@@ -161,6 +161,7 @@
   "src/lib/kiro-signin.ts Symbol.for(afk.kiro-signin.slot-tokens)": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/kiro-signin.ts __afkSignInWarned": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/kiro-stub.ts Symbol.for(afk.kiro-stub.usage)": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
+  "src/lib/kube-guard.ts inFlight": "shares one guard check among a bundle's spawns while it runs; another bundle's copy checks and writes on its own, through a beside file of its own renamed over the guard, so the guard stays whole either way and every spawn reads it after a check (AFK-14253)",
   "src/lib/lander-sweep.ts exporting": "only the lander sweep's tick, its clock started from instrumentation, adds, reads and clears it",
   "src/lib/lander-sweep.ts readingRecord": "only the lander sweep's tick, its clock started from instrumentation, adds, reads and clears it",
   "src/lib/lander-sweep.ts releasing": "only the lander sweep's tick, its clock started from instrumentation, adds, reads and clears it",

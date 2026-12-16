@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { SESSION_AGENT_MARK } from "./automated";
@@ -168,8 +169,9 @@ export function freePort(): Promise<number> {
  */
 export async function openScreen(sessionId: string, base?: ScreenBase): Promise<number> {
   const port = await freePort();
-  mkdirSync(SCREENS_ROOT, { recursive: true });
-  writeFileSync(screenConfigPath(sessionId), JSON.stringify(screenConfig(port, installedChromeMajor(), base)));
+  // Through `node:fs/promises`: SCREENS_ROOT is on a hub's shared volume (AFK-14253).
+  await mkdir(SCREENS_ROOT, { recursive: true });
+  await writeFile(screenConfigPath(sessionId), JSON.stringify(screenConfig(port, installedChromeMajor(), base)));
   registerScreen(sessionId, port);
   return port;
 }
@@ -199,11 +201,11 @@ export function notePodPages(sessionId: string, pages: PodPage[] | null): void {
  * its Chrome is still up, on the port the config `openScreen` wrote names, so
  * this only puts back the state the last server held in memory.
  */
-export function reopenScreen(sessionId: string): void {
+export async function reopenScreen(sessionId: string): Promise<void> {
   if (screens.has(sessionId)) return;
   let port: number | null = null;
   try {
-    const config = JSON.parse(readFileSync(screenConfigPath(sessionId), "utf8")) as {
+    const config = JSON.parse(await readFile(screenConfigPath(sessionId), "utf8")) as {
       browser?: { launchOptions?: { args?: string[] } };
     };
     const arg = config.browser?.launchOptions?.args?.find((a) => a.startsWith("--remote-debugging-port="));
@@ -211,7 +213,8 @@ export function reopenScreen(sessionId: string): void {
   } catch {
     // No config: a screen that never opened, which is no screen.
   }
-  registerScreen(sessionId, port);
+  // A state another call made while the config was read stands.
+  if (!screens.has(sessionId)) registerScreen(sessionId, port);
 }
 
 /**
@@ -223,13 +226,17 @@ export function ensureScreen(sessionId: string): void {
   if (!screens.has(sessionId)) registerScreen(sessionId, null);
 }
 
-/** The session ended: its screen closes with it (Decided 4), and nothing stays held. */
-export function closeScreen(sessionId: string): void {
+/**
+ * The session ended: its screen closes with it (Decided 4), and nothing stays
+ * held. The state goes at once; the config's removal is awaited off the
+ * thread (AFK-14253), and a failure is logged.
+ */
+export async function closeScreen(sessionId: string): Promise<void> {
   const state = screens.get(sessionId);
   if (!state) return;
   release(state);
   screens.delete(sessionId);
-  rmSync(screenConfigPath(sessionId), { force: true });
+  await rm(screenConfigPath(sessionId), { force: true }).catch((e) => log.error("screens", `session ${sessionId}'s screen config was not removed`, e));
 }
 
 function release(state: ScreenState): void {

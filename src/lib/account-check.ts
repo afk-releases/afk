@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import {
   expectedApiKeySource,
   isKeylessSecret,
@@ -331,15 +332,15 @@ async function probe(
   // Check's own turn writes its helper files to a directory of the turn's own, removed when the turn ends, so a Roles
   // Anywhere account's certificate and key are on disk for that turn alone (AFK-2634).
   const turnDir = check ? path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "account-checks", `turn-${randomBytes(6).toString("hex")}`) : null;
-  if (turnDir) mkdirSync(turnDir, { recursive: true, mode: 0o700 });
+  if (turnDir) await mkdir(turnDir, { recursive: true, mode: 0o700 });
   try {
-    return await probeIn(account, model, catalogue, turnDir ? minimalLaunch(account, { dir: turnDir }) : minimalLaunch(account));
+    return await probeIn(account, model, catalogue, turnDir ? await minimalLaunch(account, { dir: turnDir }) : await minimalLaunch(account));
   } finally {
     if (turnDir) await removeTree(turnDir);
   }
 }
 
-async function probeIn(account: Account, model: string | undefined, catalogue: boolean, launch: ReturnType<typeof minimalLaunch>): Promise<Probe> {
+async function probeIn(account: Account, model: string | undefined, catalogue: boolean, launch: Awaited<ReturnType<typeof minimalLaunch>>): Promise<Probe> {
   const out: Probe = { catalogue: null, apiKeySource: null, refused: false, failure: null, succeeded: false, readings: [] };
   // The SDK loads at the call, so a file that never makes one never loads it (AFK-2346).
   const { query } = await import("@anthropic-ai/claude-agent-sdk");

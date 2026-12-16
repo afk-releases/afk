@@ -737,7 +737,7 @@ export class SessionRunner {
         log.error("session-manager", `could not charge session ${this.session.id}'s stored turns`, e),
       );
       // Its browser is already up, on the port its config names.
-      if (usesSessionScreen(spec, this.session.id)) reopenScreen(this.session.id);
+      if (usesSessionScreen(spec, this.session.id)) await reopenScreen(this.session.id);
       // What its spawn recorded and every switch since (AFK-1112), never the
       // chain as Settings say now: that answered a process this one is not.
       // A runner spawned before spawns recorded theirs reads the chain, as
@@ -1501,7 +1501,7 @@ export class SessionRunner {
       void this.session.reapProcesses();
       // Its browser went with its process, so its screen closes, and a call
       // still held on the user's control lets go (Decided 4).
-      closeScreen(this.session.id);
+      await closeScreen(this.session.id);
       // A click op's run still going when its driver ended reads lost (AFK-10220).
       if (this.spec?.clickOpDriver) void (await import("./click-op-driver")).driverEnded(this.session.id).catch((e) => log.error("session-manager", `could not end session ${this.session.id}'s click op run`, e));
       // And whatever it leased on a Mac goes back.

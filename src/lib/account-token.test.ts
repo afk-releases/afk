@@ -58,20 +58,20 @@ describe("account tokens", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it("hands a spawn the trimmed token", () => {
+  it("hands a spawn the trimmed token", async () => {
     const file = path.join(scratch(), "t.token");
     writeFileSync(file, "  sk-ant-oat01-abc\n");
-    expect(accountEnv(account(file))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-abc" });
+    expect(await accountEnv(account(file))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-abc" });
   });
 
-  it("fails naming the account when the token is missing or empty", () => {
+  it("fails naming the account when the token is missing or empty", async () => {
     const dir = scratch();
-    expect(() => accountEnv(account(path.join(dir, "gone.token")))).toThrow(
+    await expect(accountEnv(account(path.join(dir, "gone.token")))).rejects.toThrow(
       /Acme's Claude token could not be read .*ENOENT/,
     );
     const empty = path.join(dir, "empty.token");
     writeFileSync(empty, "\n");
-    expect(() => accountEnv(account(empty))).toThrow(/Acme's Claude token file .* is empty/);
+    await expect(accountEnv(account(empty))).rejects.toThrow(/Acme's Claude token file .* is empty/);
   });
 
   /* AFK-1983: the account's own fault is a CredentialUnreadable naming it, so
@@ -113,26 +113,26 @@ describe("an account's launch, by provider", () => {
     return { ...account(file), name: "Northwind", provider, ...extra };
   };
 
-  it("gives a scripted account nothing: no credential read, no variable, no file (AFK-1369)", () => {
+  it("gives a scripted account nothing: no credential read, no variable, no file (AFK-1369)", async () => {
     const dir = scratch();
     const scripted: Account = { ...account("none:scripted"), name: "Fixture scripted", provider: "scripted" };
     expect(readAccountSecret(scripted)).toEqual({});
-    expect(accountLaunch(scripted, dir)).toEqual({ env: {}, settings: {} });
+    expect(await accountLaunch(scripted, dir)).toEqual({ env: {}, settings: {} });
     expect(readdirSync(dir)).toEqual([]);
     expect(readPastedSecret("scripted", { apiKey: "sk-ant-api03-k" })).toEqual({ error: "A scripted account holds no credential." });
   });
 
-  it("gives a Kiro session only a placeholder where Kiro is the stand-in, and no launch anywhere else (AFK-6741)", () => {
+  it("gives a Kiro session only a placeholder where Kiro is the stand-in, and no launch anywhere else (AFK-6741)", async () => {
     const kiro = on("kiro", { apiKey: "ksk_standin_fixture_key" }, { providerSettings: { region: "eu-central-1" } });
     // In the suite, as on a tier, a session runs the scripted ACP agent, which reads no key.
-    expect(accountLaunch(kiro, scratch(), { session: true })).toEqual({ env: { KIRO_API_KEY: "afk-kiro-standin-placeholder" }, settings: {} });
-    expect(() => accountLaunch(kiro, scratch())).toThrow("Northwind is a Kiro account, which runs kiro-cli, not Claude Code.");
+    expect(await accountLaunch(kiro, scratch(), { session: true })).toEqual({ env: { KIRO_API_KEY: "afk-kiro-standin-placeholder" }, settings: {} });
+    await expect(accountLaunch(kiro, scratch())).rejects.toThrow("Northwind is a Kiro account, which runs kiro-cli, not Claude Code.");
     const was = { tier: process.env.AFK_TIER, vitest: process.env.VITEST };
     delete process.env.AFK_TIER;
     delete process.env.VITEST;
     try {
       // Its key stays in the cell's gateway: a session off one has no launch at all.
-      expect(() => accountLaunch(kiro, scratch(), { session: true })).toThrow("Northwind is a Kiro account, whose sessions run only in a cell whose gateway holds its key.");
+      await expect(accountLaunch(kiro, scratch(), { session: true })).rejects.toThrow("Northwind is a Kiro account, whose sessions run only in a cell whose gateway holds its key.");
     } finally {
       if (was.tier !== undefined) process.env.AFK_TIER = was.tier;
       if (was.vitest !== undefined) process.env.VITEST = was.vitest;
@@ -141,16 +141,16 @@ describe("an account's launch, by provider", () => {
     expect(expectedApiKeySource("kiro")).toBeNull();
   });
 
-  it("hands a subscription its token and nothing paid", () => {
-    expect(accountLaunch(on("subscription", { token: "sk-ant-oat01-x" }), scratch())).toEqual({
+  it("hands a subscription its token and nothing paid", async () => {
+    expect(await accountLaunch(on("subscription", { token: "sk-ant-oat01-x" }), scratch())).toEqual({
       env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" },
       settings: {},
     });
   });
 
-  it("signs an API key in through apiKeyHelper, from a mode-600 file, with no key in the environment", () => {
+  it("signs an API key in through apiKeyHelper, from a mode-600 file, with no key in the environment", async () => {
     const dir = scratch();
-    const launch = accountLaunch(on("anthropic", { apiKey: "sk-ant-api03-k" }), dir);
+    const launch = await accountLaunch(on("anthropic", { apiKey: "sk-ant-api03-k" }), dir);
     expect(launch.env).toEqual({ CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" });
     expect(JSON.stringify(launch.env)).not.toContain("sk-ant-api03-k");
     const file = path.join(dir, "claude-api-key");
@@ -159,8 +159,16 @@ describe("an account's launch, by provider", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it("gives Bedrock on a bearer key its region, key and every alias pinned from the map", () => {
-    const launch = accountLaunch(
+  it("writes the helper of two launches at once into one dir whole, beside it under names of their own (AFK-14253)", async () => {
+    const dir = scratch();
+    const a = on("anthropic", { apiKey: "sk-ant-api03-k" });
+    await Promise.all([accountLaunch(a, dir), accountLaunch(a, dir), accountLaunch(a, dir)]);
+    expect(readdirSync(dir)).toEqual(["claude-api-key"]);
+    expect(readFileSync(path.join(dir, "claude-api-key"), "utf8")).toBe("sk-ant-api03-k\n");
+  });
+
+  it("gives Bedrock on a bearer key its region, key and every alias pinned from the map", async () => {
+    const launch = await accountLaunch(
       on("bedrock", { bearerToken: "ABSK-x" }, {
         providerSettings: { region: "eu-north-1" },
         modelMap: {
@@ -186,9 +194,9 @@ describe("an account's launch, by provider", () => {
     });
   });
 
-  it("gives Bedrock on IAM keys an export command and no AWS key in the environment", () => {
+  it("gives Bedrock on IAM keys an export command and no AWS key in the environment", async () => {
     const dir = scratch();
-    const launch = accountLaunch(
+    const launch = await accountLaunch(
       on("bedrock", { accessKeyId: "AKIAX", secretAccessKey: "sec" }, { providerSettings: { region: "eu-west-2" } }),
       dir,
     );
@@ -201,8 +209,8 @@ describe("an account's launch, by provider", () => {
     });
   });
 
-  it("refuses a Bedrock account with no region, naming it", () => {
-    expect(() => accountLaunch(on("bedrock", { bearerToken: "k" }), scratch())).toThrow(/Northwind has no AWS Region/);
+  it("refuses a Bedrock account with no region, naming it", async () => {
+    await expect(accountLaunch(on("bedrock", { bearerToken: "k" }), scratch())).rejects.toThrow(/Northwind has no AWS Region/);
   });
 
   it("maps a model through the map, an alias through its pin, and refuses the rest naming the account", () => {

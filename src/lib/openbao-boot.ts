@@ -331,7 +331,7 @@ async function over(sessionId: string): Promise<boolean> {
 
 export async function sweepSessionSecrets(): Promise<void> {
   await removeLeftAside(SESSION_SECRETS_ROOT);
-  for (const id of sessionsWithSecrets()) {
+  for (const id of await sessionsWithSecrets()) {
     if (await over(id)) await endSessionSecrets(id);
     else await renewSessionToken(id);
   }

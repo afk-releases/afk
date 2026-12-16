@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { accessSync, constants, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { access, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CREDENTIAL_JOB_LABEL, isCredentialJob, type Credential, type CredentialChange, type CredentialJob, type CredentialReach, type FailedReach, type ReachMove, type SettledRow } from "./domain/credentials";
 import { log } from "./log";
@@ -126,17 +127,18 @@ export function replaceCredential(filePath: string, content: string): void {
  * carries: a fence that quietly falls back to the ambient credential is no
  * fence.
  */
-export function credentialEnv(
+export async function credentialEnv(
   productName: string,
   job: CredentialJob,
   credentials: Credential[],
-): Record<string, string> {
+): Promise<Record<string, string>> {
   const env: Record<string, string> = {};
   for (const credential of credentials) {
     let problem: string | null = null;
     try {
-      accessSync(/*turbopackIgnore: true*/ credential.filePath, constants.R_OK);
-      if (statSync(/*turbopackIgnore: true*/ credential.filePath).size === 0) problem = "empty";
+      // Through `node:fs/promises`: the credentials dir is on a hub's shared volume (AFK-14253).
+      await access(/*turbopackIgnore: true*/ credential.filePath, constants.R_OK);
+      if ((await stat(/*turbopackIgnore: true*/ credential.filePath)).size === 0) problem = "empty";
     } catch (e) {
       problem = (e as NodeJS.ErrnoException).code ?? (e as Error).message;
     }
@@ -161,12 +163,12 @@ export function credentialEnv(
  * blank, for the reason `credentialEnv` gives: a key that is set but broken
  * must read as broken, not as absent.
  */
-export function readCredentialValues(credentials: Credential[]): Record<string, string> {
+export async function readCredentialValues(credentials: Credential[]): Promise<Record<string, string>> {
   const values: Record<string, string> = {};
   for (const credential of credentials) {
     let value: string;
     try {
-      value = readFileSync(/*turbopackIgnore: true*/ credential.filePath, "utf8").trim();
+      value = (await readFile(/*turbopackIgnore: true*/ credential.filePath, "utf8")).trim();
     } catch (e) {
       throw new Error(
         `the ${credential.envVar} credential could not be read from ${credential.filePath} ` +
@@ -356,7 +358,7 @@ export async function removeCredentialRow(
 /** Remove what stands behind a credential whose row is gone (or never made it). */
 export async function discardCredentialContent(credential: Pick<Credential, "filePath" | "jobs" | "todos">): Promise<void> {
   if (!isOpenBaoRef(credential.filePath)) {
-    rmSync(credential.filePath, { force: true });
+    await rm(credential.filePath, { force: true });
     return;
   }
   const config = needConfig(credential);
@@ -679,17 +681,17 @@ export async function sessionCredentialFiles(opts: {
 }): Promise<Record<string, string>> {
   const files = opts.credentials.filter((c) => !isOpenBaoRef(c.filePath));
   const refs = opts.credentials.filter((c) => isOpenBaoRef(c.filePath));
-  const env = credentialEnv(opts.productName, opts.job, files);
+  const env = await credentialEnv(opts.productName, opts.job, files);
   // A credential held as a file is copied into the session's own directory,
   // as one read from OpenBao is: a cell's pod is handed that directory and
   // nothing else of the hub's disk (AFK-1933). Only what was handed is
   // copied: the session's job's, on its product.
   if (files.length > 0) {
     const own = path.join(/*turbopackIgnore: true*/ sessionSecretsDir(opts.sessionId), "credentials");
-    mkdirSync(own, { recursive: true, mode: 0o700 });
+    await mkdir(own, { recursive: true, mode: 0o700 });
     for (const credential of files) {
       const file = path.join(/*turbopackIgnore: true*/ own, repoDirName(credential.envVar) || "credential");
-      writeFileSync(file, readFileSync(/*turbopackIgnore: true*/ credential.filePath), { mode: 0o600 });
+      await writeFile(file, await readFile(/*turbopackIgnore: true*/ credential.filePath), { mode: 0o600 });
       env[credential.envVar] = file;
     }
   }
@@ -705,7 +707,7 @@ export async function sessionCredentialFiles(opts: {
     job: opts.job,
   });
   const dir = path.join(/*turbopackIgnore: true*/ sessionSecretsDir(opts.sessionId), "credentials");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   for (const credential of refs) {
     let content: string;
     try {
@@ -718,7 +720,7 @@ export async function sessionCredentialFiles(opts: {
       );
     }
     const file = path.join(/*turbopackIgnore: true*/ dir, repoDirName(credential.envVar) || "credential");
-    writeFileSync(file, content, { mode: 0o600 });
+    await writeFile(file, content, { mode: 0o600 });
     env[credential.envVar] = file;
   }
   return { ...env, BAO_ADDR: config.addr, BAO_TOKEN_FILE: sessionBaoTokenFile(opts.sessionId) };
@@ -742,7 +744,7 @@ export async function readCredentialValuesAsJob(
   credentials: Credential[],
   identity: { productId: string; clientId: string; job: CredentialJob },
 ): Promise<Record<string, string>> {
-  const values = readCredentialValues(credentials.filter((c) => !isOpenBaoRef(c.filePath)));
+  const values = await readCredentialValues(credentials.filter((c) => !isOpenBaoRef(c.filePath)));
   const refs = credentials.filter((c) => isOpenBaoRef(c.filePath));
   if (refs.length === 0) return values;
   const config = needConfig(refs[0]);

@@ -7,9 +7,9 @@ import type { Account } from "./domain/clients";
 
 describe("minimalLaunch", () => {
   // AFK-1369: with no login of its own, a classifier's CLI would sign in with whatever the machine has.
-  it("refuses a scripted account rather than launch on the machine's own login", () => {
+  it("refuses a scripted account rather than launch on the machine's own login", async () => {
     const scripted = { id: "a1", name: "Fixture scripted", provider: "scripted", tokenPath: "none:scripted", providerSettings: {}, modelMap: {}, isDefault: true, tokenRefusedAt: null } as unknown as Account;
-    expect(() => minimalLaunch(scripted)).toThrow("Fixture scripted is a scripted account, which calls no model");
+    await expect(minimalLaunch(scripted)).rejects.toThrow("Fixture scripted is a scripted account, which calls no model");
   });
 });
 

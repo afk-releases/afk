@@ -74,12 +74,14 @@ describe("removeTree", () => {
 });
 
 describe("removeAside", () => {
-  it("frees the path at once, so a session's launch makes it afresh, and deletes what it moved", async () => {
+  it("frees the path once its rename settles, so a session's launch makes it afresh, and deletes what it moved", async () => {
     const dir = tree();
     const root = path.dirname(dir);
-    const pending = removeAside(dir);
-    // The rename is done before the first await: the path is free already.
-    expect(existsSync(dir)).toBe(false);
+    let settled = false;
+    const pending = removeAside(dir).then(() => (settled = true));
+    // The rename is awaited (AFK-14253): the path goes free while the delete is still to run.
+    while (existsSync(dir)) await new Promise((r) => setImmediate(r));
+    expect(settled).toBe(false);
     mkdirSync(dir);
     await pending;
     expect(readdirSync(root)).toEqual(["s-1"]);

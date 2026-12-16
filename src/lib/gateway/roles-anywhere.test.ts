@@ -146,7 +146,7 @@ const { setPool } = await import("../store/bound/pools");
       const d = await dispatch(acct);
       expect(d.byAccount).toBe(true);
       expect(writes.slice(at).map((w) => w.path)).toEqual([expect.stringMatching(new RegExp(`/claude-accounts/${acct.id}$`))]);
-      const launch = gatewayLaunch(acct, join(dir, "pod"), d.route, { model: "http://gw:8080" });
+      const launch = await gatewayLaunch(acct, join(dir, "pod"), d.route, { model: "http://gw:8080" });
       expect(launch.env).toMatchObject({ CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "eu-west-2", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1" });
       expect(launch.routed).toBe(true);
       for (const held of [/BEGIN|PRIVATE/, awsKey]) expect(JSON.stringify(launch)).not.toMatch(held);

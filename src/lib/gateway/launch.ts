@@ -46,9 +46,9 @@ export function placeholderFor(envVar: string): string {
  * token (AFK-9773): `gateway` names its runner's forwarder, which puts the
  * token on, so the CLI holds only placeholders. Elsewhere, its own launch.
  */
-export function gatewayLaunch(account: Account, sessionDir: string, route: ClaudeRoute, gateway: { model: string; telemetry?: string }): GatewayLaunch {
+export async function gatewayLaunch(account: Account, sessionDir: string, route: ClaudeRoute, gateway: { model: string; telemetry?: string }): Promise<GatewayLaunch> {
   if (!route) {
-    const own = accountLaunch(account, sessionDir, { session: true });
+    const own = await accountLaunch(account, sessionDir, { session: true });
     return { env: own.env, settings: own.settings, routed: false };
   }
   const paid: Record<string, string> = isPaidProvider(account.provider) ? { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" } : {};

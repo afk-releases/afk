@@ -111,8 +111,8 @@ describe("what a pod gets in place of a credential", () => {
     expect(() => bindingValue("{ not json", { header: "authorization", credential: "K", field: "a" }, "K")).toThrow(/^K doesn't parse as JSON$/);
   });
 
-  it("gives an API key's session a placeholder as its key, through the forwarder's model listener (AFK-9773)", () => {
-    const l = gatewayLaunch(account("anthropic"), "/tmp/afk-test-gw", { kind: "model", header: "x-api-key", value: "sk-real" }, { model: "http://fw:8080" });
+  it("gives an API key's session a placeholder as its key, through the forwarder's model listener (AFK-9773)", async () => {
+    const l = await gatewayLaunch(account("anthropic"), "/tmp/afk-test-gw", { kind: "model", header: "x-api-key", value: "sk-real" }, { model: "http://fw:8080" });
     expect(l.env.ANTHROPIC_BASE_URL).toBe("http://fw:8080");
     expect(JSON.stringify(l)).not.toContain("sk-real");
     expect(JSON.stringify(l)).not.toContain("afkgw");
@@ -120,36 +120,36 @@ describe("what a pod gets in place of a credential", () => {
     expect(l.env.ENABLE_TOOL_SEARCH).toBe("true");
   });
 
-  it("gives a subscription's session a placeholder as its bearer (AFK-9773)", () => {
-    const l = gatewayLaunch(account("subscription"), "/tmp/afk-test-gw", { kind: "model", header: "authorization", value: "Bearer sk-ant-oat" }, { model: "http://fw:8080" });
+  it("gives a subscription's session a placeholder as its bearer (AFK-9773)", async () => {
+    const l = await gatewayLaunch(account("subscription"), "/tmp/afk-test-gw", { kind: "model", header: "authorization", value: "Bearer sk-ant-oat" }, { model: "http://fw:8080" });
     expect(l.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(placeholderFor("CLAUDE_CODE_OAUTH_TOKEN"));
     expect(JSON.stringify(l)).not.toContain("sk-ant-oat");
     expect(l.env.ANTHROPIC_BASE_URL).toBe("http://fw:8080");
     expect(l.env.ENABLE_TOOL_SEARCH).toBe("true");
   });
 
-  it("sends a Bedrock session's requests unsigned, for the gateway to sign", () => {
-    const l = gatewayLaunch(account("bedrock", { region: "eu-north-1" }), "/tmp/afk-test-gw", { kind: "bedrock", region: "eu-north-1", property: "credentials", value: "[default]" }, { model: "http://fw:8080" });
+  it("sends a Bedrock session's requests unsigned, for the gateway to sign", async () => {
+    const l = await gatewayLaunch(account("bedrock", { region: "eu-north-1" }), "/tmp/afk-test-gw", { kind: "bedrock", region: "eu-north-1", property: "credentials", value: "[default]" }, { model: "http://fw:8080" });
     expect(l.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH).toBe("1");
     expect(l.env.ENABLE_TOOL_SEARCH).toBeUndefined();
     expect(l.settings).toEqual({});
     expect(l.routed).toBe(true);
   });
 
-  it("gives a Kiro session only a stand-in key, for the gateway to overwrite (AFK-6740)", () => {
-    const l = gatewayLaunch(account("kiro", { region: "eu-central-1" }), "/tmp/afk-test-gw", { kind: "kiro", region: "eu-central-1", value: "Bearer ksk_real" }, { model: "http://fw:8080" });
+  it("gives a Kiro session only a stand-in key, for the gateway to overwrite (AFK-6740)", async () => {
+    const l = await gatewayLaunch(account("kiro", { region: "eu-central-1" }), "/tmp/afk-test-gw", { kind: "kiro", region: "eu-central-1", value: "Bearer ksk_real" }, { model: "http://fw:8080" });
     expect(l).toEqual({ env: { KIRO_API_KEY: placeholderFor("KIRO_API_KEY") }, settings: {}, routed: true });
     expect(JSON.stringify(l)).not.toContain("ksk_real");
   });
 
-  it("points a Kiro engine's telemetry at the forwarder's telemetry listener, with no OTLP headers (AFK-7065, AFK-9773)", () => {
+  it("points a Kiro engine's telemetry at the forwarder's telemetry listener, with no OTLP headers (AFK-7065, AFK-9773)", async () => {
     const kiro = (region: string) =>
       gatewayLaunch(account("kiro", { region }), "/tmp/afk-test-gw", { kind: "kiro", region, value: "Bearer ksk_real" }, { model: "http://fw:8080", telemetry: "http://fw:4318" });
-    expect(kiro("eu-central-1").env).toEqual({ KIRO_API_KEY: placeholderFor("KIRO_API_KEY"), OTEL_EXPORTER_OTLP_ENDPOINT: "http://fw:4318" });
-    expect(kiro("us-east-1").env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://fw:4318");
-    expect(JSON.stringify(kiro("eu-central-1"))).not.toContain("ksk_real");
+    expect((await kiro("eu-central-1")).env).toEqual({ KIRO_API_KEY: placeholderFor("KIRO_API_KEY"), OTEL_EXPORTER_OTLP_ENDPOINT: "http://fw:4318" });
+    expect((await kiro("us-east-1")).env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://fw:4318");
+    expect(JSON.stringify(await kiro("eu-central-1"))).not.toContain("ksk_real");
     // A region the engine knows no collector for gets no endpoint, as Kiro's own clients send it nothing.
-    expect(kiro("ap-south-1").env).toEqual({ KIRO_API_KEY: placeholderFor("KIRO_API_KEY") });
+    expect((await kiro("ap-south-1")).env).toEqual({ KIRO_API_KEY: placeholderFor("KIRO_API_KEY") });
     expect(kiroTelemetryHost("eu-central-1")).toBe("telemetry.eu-central-1.kiro.dev");
     expect(kiroTelemetryHost("ap-south-1")).toBeNull();
   });

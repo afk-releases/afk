@@ -12,7 +12,7 @@ import { minimalLaunch } from "./shell-env";
    session (the model catalogue, a role's minimal launch) is refused, as a
    session outside a cell is, even once Check has issued the certificate. */
 describe("a minimal launch on a Roles Anywhere account", () => {
-  it("is refused unless it is hub-signed, which writes the trust into the call's own directory", () => {
+  it("is refused unless it is hub-signed, which writes the trust into the call's own directory", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-minimal-ra-"));
     const tokenPath = path.join(dir, "secret.json");
     writeFileSync(tokenPath, JSON.stringify({ rolesAnywhere: "true" }), { mode: 0o600 });
@@ -30,8 +30,8 @@ describe("a minimal launch on a Roles Anywhere account", () => {
       modelMap: {},
     } as unknown as Account;
     holdRolesAnywhereCertificate(account.id, { certificate: "certificate", privateKey: "key", notAfter: new Date(Date.now() + 20 * 3600_000).toISOString() });
-    expect(() => minimalLaunch(account)).toThrow(/serves only sessions in a cell/);
+    await expect(minimalLaunch(account)).rejects.toThrow(/serves only sessions in a cell/);
     const turn = path.join(dir, "turn");
-    expect(minimalLaunch(account, { dir: turn }).settings.awsCredentialExport).toContain(path.join(turn, "claude-aws-roles-anywhere.json"));
+    expect((await minimalLaunch(account, { dir: turn })).settings.awsCredentialExport).toContain(path.join(turn, "claude-aws-roles-anywhere.json"));
   });
 });

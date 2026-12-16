@@ -917,9 +917,9 @@ describe("afk's own secrets", () => {
     const ref = await storeNewToken("Personal", "sk-ant-oat-1");
     expect(ref).toBe("openbao:afk/accounts/personal");
     expect(await storeNewToken("Personal", "sk-ant-oat-2")).toBe("openbao:afk/accounts/personal-2");
-    expect(accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-1" });
+    expect(await accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-1" });
     await replaceTokenAt(ref, "sk-ant-oat-3");
-    expect(accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-3" });
+    expect(await accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-3" });
   });
 
   it("a token stored or replaced through one copy of the module reaches a spawn through another, with no restart (AFK-1982)", async () => {
@@ -932,21 +932,21 @@ describe("afk's own secrets", () => {
     const route = await import("./account-token");
     expect(route.accountEnv).not.toBe(accountEnv);
     const ref = await route.storeNewToken("Added later", "sk-ant-oat-new");
-    expect(accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-new" });
+    expect(await accountEnv(account(ref))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-new" });
     await route.replaceTokenAt("openbao:afk/accounts/work", "sk-work-2");
-    expect(accountEnv(account("openbao:afk/accounts/work"))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-work-2" });
+    expect(await accountEnv(account("openbao:afk/accounts/work"))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-work-2" });
     await expect(route.storeNewToken("Added later", "x")).resolves.toBe("openbao:afk/accounts/added-later-2");
   });
 
   it("loads what is already there at boot", async () => {
     bao.kv.set("afk/accounts/work", { token: "sk-work" });
     await startAfkOwnSecrets(config);
-    expect(accountEnv(account("openbao:afk/accounts/work"))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-work" });
+    expect(await accountEnv(account("openbao:afk/accounts/work"))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-work" });
   });
 
   it("says OpenBao is sealed, rather than that the token is missing, until they are loaded", async () => {
     setOpenBaoFetchForTests(async () => new Response(JSON.stringify({ errors: ["Vault is sealed"] }), { status: 503 }));
-    expect(() => accountEnv(account("openbao:afk/accounts/work"))).toThrow(/OpenBao at http:\/\/bao.test is sealed or unreachable/);
+    await expect(accountEnv(account("openbao:afk/accounts/work"))).rejects.toThrow(/OpenBao at http:\/\/bao.test is sealed or unreachable/);
     await expect(afkOwnReady(50, config)).rejects.toThrow(/sealed or unreachable/);
   });
 
@@ -1040,7 +1040,7 @@ describe("the move into OpenBao of a board kept in files", () => {
 
       const moved = (await getAccount(account.id))!;
       expect(moved.tokenPath).toMatch(/^openbao:afk\/accounts\//);
-      expect(accountEnv(moved)).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-moving" });
+      expect(await accountEnv(moved)).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-moving" });
       const connection = (await getConnection(connectionId))!;
       expect(connection.credentialRef).toBe(`openbao:afk/connections/${client.id}/${connectionId}`);
       expect(await readConnectionCredential(connection.credentialRef)).toEqual({ token: "glpat-bogus" });

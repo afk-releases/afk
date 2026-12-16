@@ -43,9 +43,9 @@ vi.mock("./bedrock-access", () => ({
 vi.mock("./shell-env", async () => {
   const { accountLaunch } = await import("./account-token");
   return {
-    minimalLaunch: (account: Account, check?: { dir: string }) => {
+    minimalLaunch: async (account: Account, check?: { dir: string }) => {
       script.turns.push({ dir: check?.dir ?? null, trustWritten: false });
-      return check ? accountLaunch(account, check.dir, { hubSigned: true }) : accountLaunch(account, "/nowhere-for-other-calls");
+      return check ? await accountLaunch(account, check.dir, { hubSigned: true }) : await accountLaunch(account, "/nowhere-for-other-calls");
     },
   };
 });
@@ -113,27 +113,27 @@ describe("an IAM Roles Anywhere credential, as Add account sends it", () => {
 describe("a spawn on a Roles Anywhere account", () => {
   afterEach(() => forgetRolesAnywhereCertificates());
 
-  it("refuses any session of its own: only a cell's gateway signs for one", () => {
-    expect(() => accountLaunch(account("acct-1"), path.join(dir, "s1"), { session: true })).toThrow(/serves only sessions in a cell/);
+  it("refuses any session of its own: only a cell's gateway signs for one", async () => {
+    await expect(accountLaunch(account("acct-1"), path.join(dir, "s1"), { session: true })).rejects.toThrow(/serves only sessions in a cell/);
   });
 
-  it("signs nothing for any call but Check's turn, a classifier's included, even with the server's certificate held", () => {
+  it("signs nothing for any call but Check's turn, a classifier's included, even with the server's certificate held", async () => {
     const a = account("acct-2b");
     const leaf = issue("cell:hub account:acct-2b");
     holdRolesAnywhereCertificate(a.id, { certificate: leaf.certificate, privateKey: leaf.private_key, notAfter: new Date(Date.now() + 20 * 3600_000).toISOString() });
     const helpers = path.join(dir, "h2");
-    expect(() => accountLaunch(a, helpers)).toThrow(/serves only sessions in a cell/);
-    expect(() => accountLaunch(a, helpers, { session: true })).toThrow(/serves only sessions in a cell/);
+    await expect(accountLaunch(a, helpers)).rejects.toThrow(/serves only sessions in a cell/);
+    await expect(accountLaunch(a, helpers, { session: true })).rejects.toThrow(/serves only sessions in a cell/);
     expect(existsSync(path.join(helpers, "claude-aws-roles-anywhere.json"))).toBe(false);
   });
 
-  it("gives Check's CLI turn the server's own certificate in a mode-600 file, traded by aws-session.mjs", () => {
+  it("gives Check's CLI turn the server's own certificate in a mode-600 file, traded by aws-session.mjs", async () => {
     const a = account("acct-2");
-    expect(() => accountLaunch(a, path.join(dir, "h0"), { hubSigned: true })).toThrow(/holds no certificate for it yet/);
+    await expect(accountLaunch(a, path.join(dir, "h0"), { hubSigned: true })).rejects.toThrow(/holds no certificate for it yet/);
     const leaf = issue("cell:hub account:acct-2");
     holdRolesAnywhereCertificate(a.id, { certificate: leaf.certificate, privateKey: leaf.private_key, notAfter: new Date(Date.now() + 20 * 3600_000).toISOString() });
     const helpers = path.join(dir, "h1");
-    const launch = accountLaunch(a, helpers, { hubSigned: true });
+    const launch = await accountLaunch(a, helpers, { hubSigned: true });
     expect(launch.env).toMatchObject({ CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "eu-west-2" });
     expect(launch.settings.awsCredentialExport).toMatch(/aws-session\.mjs' '--roles-anywhere' '.*claude-aws-roles-anywhere\.json' 'eu-west-2'$/);
     const file = path.join(helpers, "claude-aws-roles-anywhere.json");

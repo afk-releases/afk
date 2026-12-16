@@ -213,8 +213,8 @@ function seed(locale?: string | null): Record<string, string> {
  * second thing to keep in step with the first, and the members are copied
  * from `process.env` either way.
  */
-export function minimalEnv(account: Account | null): Record<string, string> {
-  return minimalLaunch(account).env;
+export async function minimalEnv(account: Account | null): Promise<Record<string, string>> {
+  return (await minimalLaunch(account)).env;
 }
 
 /**
@@ -224,7 +224,7 @@ export function minimalEnv(account: Account | null): Record<string, string> {
  * so the helper reaches them only as inline settings. Its files are kept in
  * afk's own secrets (`accountHelperDir`), never a session's.
  */
-export function minimalLaunch(
+export async function minimalLaunch(
   account: Account | null,
   /**
    * Check's own turn (AFK-2634) or one of afk's own tool-less one-turn calls
@@ -233,7 +233,7 @@ export function minimalLaunch(
    * removes when the call ends.
    */
   hubSigned?: { dir: string },
-): { env: Record<string, string>; settings: AccountSettings } {
+): Promise<{ env: Record<string, string>; settings: AccountSettings }> {
   const env = seed();
   // Not a launchd handle — the shell is normally what supplies it — but the
   // one thing without which there is no `claude` to spawn at all. The
@@ -249,7 +249,7 @@ export function minimalLaunch(
   // A scripted account (AFK-1369) has no login to give: with none, the CLI
   // would fall back to whatever login the machine has and bill it.
   if (isScriptedProvider(account.provider)) throw new Error(`${account.name} is a scripted account, which calls no model`);
-  const launch = hubSigned ? accountLaunch(account, hubSigned.dir, { hubSigned: true }) : accountLaunch(account, accountHelperDir(account));
+  const launch = hubSigned ? await accountLaunch(account, hubSigned.dir, { hubSigned: true }) : await accountLaunch(account, accountHelperDir(account));
   return { env: { ...env, ...launch.env }, settings: launch.settings };
 }
 

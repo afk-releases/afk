@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { clickOpVariantsOf } from "../click-op-egress";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { isKeylessSecret, isRolesAnywhereSecret, readAccountSecret, rolesAnywhereTrust } from "../account-token";
@@ -430,7 +430,8 @@ export async function writeGatewayCredentials(d: {
     // A credential naming todos is never the gateway's to inject (AFK-1780): its orders are by job, so it would
     // reach every Do of the product. Its Do's pod keeps the real file.
     if (!file || scoped.has(envVar)) continue;
-    const content = readFileSync(/*turbopackIgnore: true*/ file, "utf8");
+    // Through `node:fs/promises`: a session's secrets dir is on a hub's shared volume (AFK-14253).
+    const content = await readFile(/*turbopackIgnore: true*/ file, "utf8");
     // The pod's copy has every bound field swapped, or is all placeholder where one binding takes the whole file.
     const pod: PodCopy = { pod: content, whole: null };
     for (const b of fields.values()) {
@@ -571,7 +572,7 @@ async function writeClientCopy(batch: CredentialBatch, copy: { job: string; envV
  * read here, so the job's copy is the one. Throws where it can't be had.
  */
 async function clientRowContent(row: Credential, job: string): Promise<string> {
-  if (!isOpenBaoRef(row.filePath)) return readFileSync(/*turbopackIgnore: true*/ row.filePath, "utf8");
+  if (!isOpenBaoRef(row.filePath)) return readFile(/*turbopackIgnore: true*/ row.filePath, "utf8");
   const config = openBaoConfig();
   if (!config) throw new Error(`${row.filePath} is in OpenBao, and this afk is not on OpenBao`);
   const { token } = await sessionLogin({ sub: `afk-server:${job}`, productId: "", clientId: row.clientId ?? "", job }, config);

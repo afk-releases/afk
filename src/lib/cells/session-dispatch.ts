@@ -372,7 +372,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
       const own = start === "warm" ? null : toolchain;
       const pod = own ? podToolchain(own, p) : null;
       if (pod?.refused) await d.note?.(`its services don't run beside it: ${pod.refused}`);
-      const { env, settings } = podLaunch(d.account, d.sessionId, d.credentials, own?.path ?? images.toolchain.path, gateway, await sessionGitEnv(d.sessionId), own ? POD.mise : undefined);
+      const { env, settings } = await podLaunch(d.account, d.sessionId, d.credentials, own?.path ?? images.toolchain.path, gateway, await sessionGitEnv(d.sessionId), own ? POD.mise : undefined);
       const given = typeof d.options.settings === "object" && d.options.settings ? d.options.settings : {};
       const scripted = isScriptedProvider(d.account.provider);
       const engine = kiroEngineOf(d.account, kiroStubbed());
@@ -391,11 +391,11 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
       // CLI. `repos` goes empty, so a runner from before it, on a warm pod or
       // an older image, still makes the workspace its CLI starts in.
       const boot: RunnerBoot = {
-        ...podBoot(
+        ...(await podBoot(
           prepared.boot,
-          { cwd: d.cwd, memoryDir: d.memoryDir, plugin: d.plugin, repoRoot: d.repoRoot, origin: afkOrigin() ?? null, scripted, scripts: scripted || engine?.scripted ? scriptedScripts() : null, engine },
+          { cwd: d.cwd, memoryDir: d.memoryDir, plugin: d.plugin, repoRoot: d.repoRoot, origin: afkOrigin() ?? null, scripted, scripts: scripted || engine?.scripted ? await scriptedScripts() : null, engine },
           gateway ? { token: gateway.token, placeholders: gateway.placeholders, routed: gateway.route !== null } : null,
-        ),
+        )),
         repos: [],
         // The toolchain's own env beneath afk's (AFK-5869); a warm pod's default toolchain has only its image's.
         toolchainEnv: own ? toolchainEnvOf(own.spec) : NO_TOOLCHAIN_ENV,

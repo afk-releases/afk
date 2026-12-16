@@ -46,26 +46,26 @@ describe("credential files", () => {
     expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
-  it("hands a spawn each variable as its file's path", () => {
+  it("hands a spawn each variable as its file's path", async () => {
     const dir = scratch();
     const kube = path.join(dir, "kubeconfig");
     const key = path.join(dir, "asc.p8");
     writeFileSync(kube, "x");
     writeFileSync(key, "y");
     expect(
-      credentialEnv("Shop", "ops_manager", [credential(kube), credential(key, "ASC_KEY_PATH")]),
+      await credentialEnv("Shop", "ops_manager", [credential(kube), credential(key, "ASC_KEY_PATH")]),
     ).toEqual({ KUBECONFIG: kube, ASC_KEY_PATH: key });
-    expect(credentialEnv("Shop", "do", [])).toEqual({});
+    expect(await credentialEnv("Shop", "do", [])).toEqual({});
   });
 
-  it("fails a spawn whose file is missing or empty, naming the variable, the job and the file", () => {
+  it("fails a spawn whose file is missing or empty, naming the variable, the job and the file", async () => {
     const dir = scratch();
     const gone = path.join(dir, "kubeconfig");
-    expect(() => credentialEnv("Shop", "do", [credential(gone)])).toThrow(
+    await expect(credentialEnv("Shop", "do", [credential(gone)])).rejects.toThrow(
       `Shop's KUBECONFIG credential for Do could not be read from ${gone} (ENOENT)`,
     );
     writeFileSync(gone, "");
-    expect(() => credentialEnv("Shop", "ops_manager", [credential(gone)])).toThrow(
+    await expect(credentialEnv("Shop", "ops_manager", [credential(gone)])).rejects.toThrow(
       `Shop's KUBECONFIG credential for Ops manager could not be read from ${gone} (empty)`,
     );
     rmSync(dir, { recursive: true });
@@ -86,16 +86,16 @@ describe("credential files", () => {
     expect(readPastedCredential("x".repeat(256 * 1024 + 1))).toHaveProperty("error");
   });
 
-  it("reads a credential's contents for afk itself, trimmed, and refuses a missing or blank file", () => {
+  it("reads a credential's contents for afk itself, trimmed, and refuses a missing or blank file", async () => {
     const dir = scratch();
     const key = writeNewCredential("platform", "UPTIMEROBOT_API_KEY", "ur123-abc\n", dir);
     const blank = writeNewCredential("platform", "HEALTHCHECKS_API_KEY", " \n", dir);
-    expect(readCredentialValues([credential(key, "UPTIMEROBOT_API_KEY")])).toEqual({ UPTIMEROBOT_API_KEY: "ur123-abc" });
-    expect(readCredentialValues([])).toEqual({});
-    expect(() => readCredentialValues([credential(blank, "HEALTHCHECKS_API_KEY")])).toThrow(
+    expect(await readCredentialValues([credential(key, "UPTIMEROBOT_API_KEY")])).toEqual({ UPTIMEROBOT_API_KEY: "ur123-abc" });
+    expect(await readCredentialValues([])).toEqual({});
+    await expect(readCredentialValues([credential(blank, "HEALTHCHECKS_API_KEY")])).rejects.toThrow(
       "HEALTHCHECKS_API_KEY credential at",
     );
-    expect(() => readCredentialValues([credential(path.join(dir, "gone"), "GRAFANA_API_TOKEN")])).toThrow(
+    await expect(readCredentialValues([credential(path.join(dir, "gone"), "GRAFANA_API_TOKEN")])).rejects.toThrow(
       "GRAFANA_API_TOKEN credential could not be read",
     );
   });

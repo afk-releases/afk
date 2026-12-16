@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { AFK_HOME } from "./repo-path";
@@ -48,18 +49,36 @@ users:
     token: none
 `;
 
-/** Writes the guard where it is missing or differs, read-only, and returns its path. */
-export function kubeGuardFile(dir: string = process.env.VITEST ? path.join(/*turbopackIgnore: true*/ tmpdir(), "afk-test-kube") : path.join(/*turbopackIgnore: true*/ AFK_HOME, "kube")): string {
+/** The check under way for each directory, shared while it runs so two spawns never both write the guard. */
+const inFlight = new Map<string, Promise<string>>();
+
+/**
+ * Writes the guard where it is missing or differs, read-only, and returns its
+ * path. Read and compared on every spawn, through `node:fs/promises`, since
+ * `AFK_HOME` is on a hub's shared volume (AFK-14253); a write goes beside the
+ * guard under a name of its own and is renamed over it.
+ */
+export function kubeGuardFile(dir: string = process.env.VITEST ? path.join(/*turbopackIgnore: true*/ tmpdir(), "afk-test-kube") : path.join(/*turbopackIgnore: true*/ AFK_HOME, "kube")): Promise<string> {
+  const running = inFlight.get(dir);
+  if (running) return running;
+  const check = ensureGuard(dir).finally(() => inFlight.delete(dir));
+  inFlight.set(dir, check);
+  return check;
+}
+
+async function ensureGuard(dir: string): Promise<string> {
   const file = path.join(/*turbopackIgnore: true*/ dir, "no-default-context.yaml");
-  let current: string | null = null;
+  const current = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch(() => null);
+  if (current === GUARD) return file;
+  await mkdir(dir, { recursive: true });
+  const beside = path.join(/*turbopackIgnore: true*/ dir, `.no-default-context.${process.pid}.${randomBytes(4).toString("hex")}`);
   try {
-    current = readFileSync(/*turbopackIgnore: true*/ file, "utf8");
-  } catch {}
-  if (current !== GUARD) {
-    mkdirSync(dir, { recursive: true });
-    if (current !== null) chmodSync(file, 0o644);
-    writeFileSync(file, GUARD, { mode: 0o444 });
-    chmodSync(file, 0o444);
+    await writeFile(beside, GUARD, { mode: 0o444, flag: "wx" });
+    await chmod(beside, 0o444);
+    await rename(beside, file);
+  } catch (e) {
+    await rm(beside, { force: true });
+    throw e;
   }
   return file;
 }
@@ -69,12 +88,12 @@ export function kubeGuardFile(dir: string = process.env.VITEST ? path.join(/*tur
  * own list or `~/.kube/config`. Nothing where its job was handed a
  * `KUBECONFIG` credential, which stands as given.
  */
-export function kubeGuardEnv(
+export async function kubeGuardEnv(
   shell: Record<string, string | undefined>,
   credentials: Record<string, string>,
   dir?: string,
-): Record<string, string> {
+): Promise<Record<string, string>> {
   if (credentials.KUBECONFIG) return {};
   const own = shell.KUBECONFIG || path.join(/*turbopackIgnore: true*/ shell.HOME || homedir(), ".kube", "config");
-  return { KUBECONFIG: `${kubeGuardFile(dir)}${path.delimiter}${own}` };
+  return { KUBECONFIG: `${await kubeGuardFile(dir)}${path.delimiter}${own}` };
 }

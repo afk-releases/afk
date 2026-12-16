@@ -188,7 +188,7 @@ async function startPod(parentId: string, account: Account, model: string): Prom
     const gateway = { token: gatewayToken, route: written.route };
     const images = cellImages();
     const token = `${RESEARCH_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-    const boot = researchBoot({ id, parentId, account, model, token, gateway, toolchainPath: images.toolchain.path });
+    const boot = await researchBoot({ id, parentId, account, model, token, gateway, toolchainPath: images.toolchain.path });
     let markUp!: () => void;
     const up = new Promise<void>((r) => (markUp = r));
     const pod: Pod = {
@@ -254,7 +254,7 @@ async function startPod(parentId: string, account: Account, model: string): Prom
  * engine, or the scripted ACP agent where Kiro is the stand-in, and the model
  * as the account names it: Claude Code takes afk's alias as it is.
  */
-export function researchBoot(d: {
+export async function researchBoot(d: {
   id: string;
   parentId: string;
   account: Account;
@@ -262,12 +262,12 @@ export function researchBoot(d: {
   token: string;
   gateway: PodGateway;
   toolchainPath: string;
-}): RunnerBoot {
+}): Promise<RunnerBoot> {
   const { id, parentId, account, model, token, gateway } = d;
   const engine = kiroEngineOf(account, kiroStubbed());
   // kiro-cli has no alias pins, so an alias goes as the newest ID of its family the account maps.
   const podModel = engine ? (providerModelId(account, model) ?? mapModel(account, model) ?? model) : model;
-  const launched = podLaunch(account, id, {}, d.toolchainPath, gateway);
+  const launched = await podLaunch(account, id, {}, d.toolchainPath, gateway);
   const env = launched.env;
   // Research reaches the open web, so Anthropic's blocklist stays its domain
   // check: its variant reaches claude.ai, where every other pod's doesn't (AFK-3970).
@@ -287,7 +287,7 @@ export function researchBoot(d: {
     toolchainEnv: { container: {}, remote: {} },
   };
   return {
-    ...podBoot(
+    ...(await podBoot(
       base,
       {
         cwd: path.join("/nonexistent-research", id),
@@ -297,10 +297,10 @@ export function researchBoot(d: {
         origin: afkOrigin() ?? null,
         engine,
         // The stand-in's agent answers from the board's keyed scripts, as a session's does.
-        scripts: engine?.scripted ? scriptedScripts() : null,
+        scripts: engine?.scripted ? await scriptedScripts() : null,
       },
       { token: gateway.token, placeholders: new Map(), routed: gateway.route !== null },
-    ),
+    )),
     repos: [],
     research: {
       model: podModel,

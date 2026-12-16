@@ -38,9 +38,9 @@ const args: SandboxArgs = {
 const within = (dir: string, p: string) => p === dir || p.startsWith(`${dir}/`);
 
 describe("a cell session's scratch directory (AFK-8121)", () => {
-  it("is on the session's own disk claim, which outlasts its pod, and not on the pod's /tmp", () => {
+  it("is on the session's own disk claim, which outlasts its pod, and not on the pod's /tmp", async () => {
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-    const scratch = podLaunch(account, session, {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } }).env.AFK_SCRATCH;
+    const scratch = (await podLaunch(account, session, {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } })).env.AFK_SCRATCH;
     expect(scratch).toBe(POD.scratch);
 
     const sandbox = sessionSandbox(readConfig(env), { id: "c1", slug: "personal", name: "Personal" }, args, null, "10.0.0.53");

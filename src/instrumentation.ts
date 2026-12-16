@@ -185,15 +185,7 @@ export async function register() {
   // board refuses the real ~/.afk, and nothing below may start on it.
   const { AFK_HOME } = await import("./lib/repo-path");
   log.info("boot", `home is ${AFK_HOME}`);
-  try {
-    // Read once here, before this server leads or serves, so no clock or
-    // route reads openbao.json on a hub's shared volume with the thread held
-    // (AFK-14248); the OpenBao watch reads it again each tick.
-    const { loadOpenBaoConfig } = await import("./lib/openbao");
-    await loadOpenBaoConfig();
-  } catch (e) {
-    log.error("boot", "openbao.json could not be read at boot", e);
-  }
+  await loadBeforeLeading();
   // A hub's two replicas (AFK-1066): only the one holding the lease boots
   // anything below, and the other stands by until it takes the lease over.
   // So what a previous leader left in flight is marked or resumed by the
@@ -313,6 +305,28 @@ async function startMetricsFillOnce(): Promise<void> {
     await fillMetrics();
   } catch (e) {
     log.error("boot", "Metrics' fill did not start", e);
+  }
+}
+
+/**
+ * What this server reads once from the home before it leads or serves, so
+ * no clock, route or spawn reads it on a hub's shared volume with the thread
+ * held: openbao.json (AFK-14248), which the OpenBao watch reads again each
+ * tick, and the gateway's signing key (AFK-14253). A read that fails is
+ * logged, and its sync fallback reads it at first use.
+ */
+async function loadBeforeLeading(): Promise<void> {
+  try {
+    const { loadOpenBaoConfig } = await import("./lib/openbao");
+    await loadOpenBaoConfig();
+  } catch (e) {
+    log.error("boot", "openbao.json could not be read at boot", e);
+  }
+  try {
+    const { loadGatewayKey } = await import("./lib/gateway/token");
+    await loadGatewayKey();
+  } catch (e) {
+    log.error("boot", "the gateway's signing key could not be read at boot", e);
   }
 }
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { bao, openBaoConfig, sessionLogin, type SessionIdentity } from "./openbao";
 import { isSessionEntry, removeAside } from "./remove-tree";
@@ -31,9 +31,10 @@ function tokenFile(sessionId: string): string {
   return path.join(/*turbopackIgnore: true*/ sessionSecretsDir(sessionId), "bao-token");
 }
 
-function readToken(sessionId: string): string | null {
+/** Through `node:fs/promises`, as every call here is: the directory is on a hub's shared volume (AFK-14253). */
+async function readToken(sessionId: string): Promise<string | null> {
   try {
-    return readFileSync(tokenFile(sessionId), "utf8").trim() || null;
+    return (await readFile(tokenFile(sessionId), "utf8")).trim() || null;
   } catch {
     return null;
   }
@@ -49,25 +50,26 @@ async function revoke(token: string): Promise<void> {
  * revive is a new process, and the old one's token has nothing left to do.
  */
 export async function startSessionToken(sessionId: string, identity: SessionIdentity): Promise<string> {
-  const old = readToken(sessionId);
+  const old = await readToken(sessionId);
   if (old) await revoke(old);
   const { token } = await sessionLogin(identity);
-  mkdirSync(sessionSecretsDir(sessionId), { recursive: true, mode: 0o700 });
-  writeFileSync(tokenFile(sessionId), token, { mode: 0o600 });
+  await mkdir(sessionSecretsDir(sessionId), { recursive: true, mode: 0o700 });
+  await writeFile(tokenFile(sessionId), token, { mode: 0o600 });
   return token;
 }
 
 /** The sessions that hold secrets now. */
-export function sessionsWithSecrets(): string[] {
-  if (!existsSync(/*turbopackIgnore: true*/ SESSION_SECRETS_ROOT)) return [];
-  return readdirSync(/*turbopackIgnore: true*/ SESSION_SECRETS_ROOT, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && isSessionEntry(d.name))
-    .map((d) => d.name);
+export async function sessionsWithSecrets(): Promise<string[]> {
+  const entries = await readdir(/*turbopackIgnore: true*/ SESSION_SECRETS_ROOT, { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  });
+  return entries.filter((d) => d.isDirectory() && isSessionEntry(d.name)).map((d) => d.name);
 }
 
 /** Renew a session's token for another period. False when it is gone (lapsed or revoked). */
 export async function renewSessionToken(sessionId: string): Promise<boolean> {
-  const token = readToken(sessionId);
+  const token = await readToken(sessionId);
   if (!token || !openBaoConfig()) return false;
   try {
     await bao("POST", "auth/token/renew-self", token, {});
@@ -83,7 +85,7 @@ export async function renewSessionToken(sessionId: string): Promise<boolean> {
  * emptied under it.
  */
 export async function endSessionSecrets(sessionId: string): Promise<void> {
-  const token = readToken(sessionId);
+  const token = await readToken(sessionId);
   if (token && openBaoConfig()) await revoke(token);
   await removeAside(sessionSecretsDir(sessionId));
 }

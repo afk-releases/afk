@@ -103,8 +103,8 @@ describe("mapModel on a Kiro account (AFK-6738)", () => {
     expect(providerModelId(account, "claude-sonnet-4-6")).toBeNull();
   });
 
-  it("gives Claude Code no launch on the seat", () => {
-    expect(() => accountLaunch(account, mkdtempSync(path.join(tmpdir(), "afk-kiro-launch-")))).toThrow("Seat is a Kiro account, which runs kiro-cli, not Claude Code.");
+  it("gives Claude Code no launch on the seat", async () => {
+    await expect(accountLaunch(account, mkdtempSync(path.join(tmpdir(), "afk-kiro-launch-")))).rejects.toThrow("Seat is a Kiro account, which runs kiro-cli, not Claude Code.");
   });
 });
 

@@ -95,7 +95,7 @@ afterEach(() => vi.mocked(askCell).mockReset());
 
 describe("a cell session's boot (AFK-4626)", () => {
   it("carries no repos to clone and no lifecycle, for a conversation and for a Do, on a product with a toolchain", async () => {
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const { product } = await shop();
       const exploration = await db.createSession("product", product.id, "an exploration");
@@ -121,7 +121,7 @@ describe("a cell session's boot (AFK-4626)", () => {
 
 describe("a codebase pass's pod (AFK-4571)", () => {
   it("is a Do's, cold on its product's toolchain, though a person waits on it; the tech lead's other wakes keep a conversation's", async () => {
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const { product } = await shop();
       // As `wakeRoleNow` titles each wake, Run now's included, and before AFK-2424's rename.
@@ -167,7 +167,7 @@ describe("a Kiro account's pod (AFK-6741)", () => {
     toolFile(boot);
     released(session.id);
     // A Claude account's boot names none.
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const claude = await db.createSession("product", product.id, "Explore");
       const claudeBoot = await bootOf(claude.id);
@@ -217,7 +217,7 @@ describe("each repo's own instructions at a pod's launch (AFK-9193)", () => {
     const { execFileSync } = await import("node:child_process");
     const { mkdirSync, rmSync, writeFileSync } = await import("node:fs");
     const { productRepoPath } = await import("../repo-path");
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     const { product } = await shop();
     const app = productRepoPath(product.slug, "app");
     try {
@@ -253,7 +253,7 @@ describe("each repo's own instructions at a pod's launch (AFK-9193)", () => {
   });
 
   it("leaves the briefing as it is where no repo of the product has any", async () => {
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const { product } = await shop();
       const session = await db.createSession("product", product.id, "Explore");
@@ -273,7 +273,7 @@ describe("a re-asked start's silence (AFK-13385)", () => {
   it("says how far its last ask got, never its first pod's trade", async () => {
     const { LostTaskError } = await import("../dial-out/mailbox");
     const { NoWaitStood } = await import("../first-turn");
-    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    const spy = vi.spyOn(token, "accountLaunch").mockResolvedValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
     try {
       const { cell, product } = await shop();
       const session = await db.createSession("product", product.id, "Explore");

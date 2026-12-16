@@ -96,7 +96,7 @@ describe("a session's file, in a cell's pod", () => {
     const id = sessionId();
     setSessionFileDeps({ link: () => pod().link });
     await putSessionFile(id, "kubeconfig", "token: abc123secretvalue\n");
-    const boot = podBoot(
+    const boot = await podBoot(
       { protocol: 1, sessionId: id, token: "t", server: "http://hub", label: "l", options: {}, env: {}, hooks: [], canUseTool: false, mcp: [] } as RunnerBoot,
       { cwd: "/nowhere", memoryDir: null, plugin: "/nowhere/plugin", repoRoot: "/nowhere", origin: null },
     );

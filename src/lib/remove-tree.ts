@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
-import { renameSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readdir, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -53,12 +52,15 @@ const ASIDE = ".removing-";
  * Move `dir` aside with one rename, then delete it. For a path a session's
  * launch makes again (its scratch, its simulator set, its secrets): a session
  * revived mid-delete then gets a fresh directory rather than one being emptied
- * under it. Nothing to do where `dir` is gone already.
+ * under it. Nothing to do where `dir` is gone already. The rename is awaited,
+ * off the server's thread, since the roots are on a hub's shared volume
+ * (AFK-14253): every caller awaits this, so the path is free once the rename
+ * settles, before the delete starts.
  */
 export async function removeAside(dir: string): Promise<void> {
   const aside = path.join(/*turbopackIgnore: true*/ path.dirname(dir), `${ASIDE}${path.basename(dir)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
   try {
-    renameSync(dir, aside);
+    await rename(dir, aside);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
     throw e;

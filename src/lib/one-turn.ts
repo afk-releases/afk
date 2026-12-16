@@ -494,7 +494,7 @@ async function inSlot(
   try {
     const { kiroQuery } = await import("./kiro-engine");
     const env: Record<string, string> = {
-      ...minimalEnv(null),
+      ...(await minimalEnv(null)),
       HOME: home,
       // On a sign-in, a stand-in: the token never reaches kiro-cli (term 7 of plan 0b0fe3c7).
       KIRO_API_KEY: signIn ? FENCE_STAND_IN_KEY : key,

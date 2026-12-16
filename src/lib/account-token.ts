@@ -1,4 +1,6 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type Account, type AccountProvider, accountCredentialNoun, credentialNoun, holdsSignIn, isPaidProvider, isScriptedProvider, PROVIDER_LABEL, providerMapsModels, providerTakesKeyless, refuserOf } from "./domain/clients";
 import { mintAccountToken } from "./account-issuer";
@@ -252,13 +254,23 @@ export const ACCOUNT_TOKEN_SCRIPT = path.join(/*turbopackIgnore: true*/ process.
 
 const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** Written beside and renamed over, so a helper reading at the same moment sees one whole file. */
-function writeHelperFile(file: string, content: string): void {
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const next = `${file}.${process.pid}.next`;
-  writeFileSync(next, content, { mode: 0o600 });
-  chmodSync(next, 0o600);
-  renameSync(next, file);
+/**
+ * Written beside, under a name no other call takes, and renamed over, so a
+ * helper reading at the same moment sees one whole file. Through
+ * `node:fs/promises`, since a session's secrets dir is on a hub's shared
+ * volume (AFK-14253).
+ */
+async function writeHelperFile(file: string, content: string): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  const next = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.next`;
+  try {
+    await writeFile(next, content, { mode: 0o600, flag: "wx" });
+    await chmod(next, 0o600);
+    await rename(next, file);
+  } catch (e) {
+    await rm(next, { force: true });
+    throw e;
+  }
 }
 
 /** Why a Kiro account gives Claude Code no launch (AFK-6738): its seat runs kiro-cli. */
@@ -409,7 +421,7 @@ export function providerModelId(account: Account, model: string, opts: { seat?: 
  * call that belongs to no session, afk's own (`accountHelperDir`). Throws,
  * naming the account, where `readAccountSecret` does.
  */
-export function accountLaunch(account: Account, dir: string, opts: { session?: boolean; hubSigned?: boolean } = {}): AccountLaunch {
+export async function accountLaunch(account: Account, dir: string, opts: { session?: boolean; hubSigned?: boolean } = {}): Promise<AccountLaunch> {
   // A scripted account's sessions reach no Claude (AFK-1369): no variable,
   // no helper and no file in the session's secrets.
   // The comparison, not the predicate, narrows the switch below to the providers that mint.
@@ -424,8 +436,8 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
   const secret = readAccountSecret(account);
   const keyless = providerTakesKeyless(account.provider) && isKeylessSecret(secret);
   // A keyless call that belongs to no session reads a token minted now.
-  const tokenFile = () => {
-    writeHelperFile(files.accountToken, `${mintAccountToken(account.id, keylessAudience(account)).token}\n`);
+  const tokenFile = async () => {
+    await writeHelperFile(files.accountToken, `${mintAccountToken(account.id, keylessAudience(account)).token}\n`);
     return files.accountToken;
   };
   const files = accountHelperFiles(dir);
@@ -436,7 +448,7 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
     case "subscription":
       return { env: { CLAUDE_CODE_OAUTH_TOKEN: secret.token.trim() }, settings: {} };
     case "anthropic":
-      writeHelperFile(files.apiKey, `${secret.apiKey.trim()}\n`);
+      await writeHelperFile(files.apiKey, `${secret.apiKey.trim()}\n`);
       return { env: { ...paid }, settings: { apiKeyHelper: `cat ${quote(files.apiKey)}` } };
     case "bedrock": {
       const region = settings.region?.trim();
@@ -451,7 +463,7 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
         if (!held) throw new Error(`${account.name} signs through IAM Roles Anywhere, and afk's server holds no certificate for it yet. Check issues one.`);
         // By shorthand, so no bundle of this reads to gitleaks as a key beside its name (AFK-12416).
         const { certificate, privateKey } = held;
-        writeHelperFile(files.awsRolesAnywhere, JSON.stringify({ ...rolesAnywhereTrust(account), certificate, privateKey }));
+        await writeHelperFile(files.awsRolesAnywhere, JSON.stringify({ ...rolesAnywhereTrust(account), certificate, privateKey }));
         return {
           env,
           settings: { awsCredentialExport: [process.execPath, AWS_SESSION_SCRIPT, "--roles-anywhere", files.awsRolesAnywhere, region].map(quote).join(" ") },
@@ -460,9 +472,9 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
       if (keyless) {
         const roleArn = settings.roleArn?.trim();
         if (!roleArn) throw new Error(`${account.name} signs in keyless but names no IAM role. Set one in Settings › Model accounts.`);
-        writeHelperFile(
+        await writeHelperFile(
           files.awsRole,
-          JSON.stringify({ RoleArn: roleArn, RoleSessionName: `afk-${account.id}`.slice(0, 64), ...(opts.session ? {} : { TokenFile: tokenFile() }) }),
+          JSON.stringify({ RoleArn: roleArn, RoleSessionName: `afk-${account.id}`.slice(0, 64), ...(opts.session ? {} : { TokenFile: await tokenFile() }) }),
         );
         return {
           env,
@@ -472,7 +484,7 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
       if (secret.bearerToken?.trim()) {
         return { env: { ...env, AWS_BEARER_TOKEN_BEDROCK: secret.bearerToken.trim() }, settings: {} };
       }
-      writeHelperFile(
+      await writeHelperFile(
         files.awsKeys,
         JSON.stringify({ Credentials: { AccessKeyId: secret.accessKeyId.trim(), SecretAccessKey: secret.secretAccessKey.trim() } }),
       );
@@ -484,7 +496,7 @@ export function accountLaunch(account: Account, dir: string, opts: { session?: b
       };
     }
     case "vertex": {
-      writeHelperFile(files.gcpKey, keyless ? JSON.stringify(externalAccount(account, opts.session ? null : tokenFile())) : secret.serviceAccountJson);
+      await writeHelperFile(files.gcpKey, keyless ? JSON.stringify(externalAccount(account, opts.session ? null : await tokenFile())) : secret.serviceAccountJson);
       return {
         env: {
           ...(keyless && opts.session ? { GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES: "1" } : {}),
@@ -601,8 +613,8 @@ export function withoutProviderEnv<T extends Record<string, string | undefined>>
  * callers that only ever hand over a token; every other provider goes
  * through `accountLaunch`.
  */
-export function accountEnv(account: Account, dir: string = accountHelperDir(account)): Record<string, string> {
-  return accountLaunch(account, dir).env;
+export async function accountEnv(account: Account, dir: string = accountHelperDir(account)): Promise<Record<string, string>> {
+  return (await accountLaunch(account, dir)).env;
 }
 
 /**

@@ -149,10 +149,10 @@ describe("afk's deny list", () => {
     expect(resolveTarget("src/*.ts", cwd, POD_ROOTS)).toBeNull();
   });
 
-  it("names the pod's HOME and scratch directory as its boot sets them", () => {
+  it("names the pod's HOME and scratch directory as its boot sets them", async () => {
     expect(POD_ROOTS.home).toBe(POD.home);
     const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-    const { env } = podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } });
+    const { env } = await podLaunch(account, "s1", {}, "/usr/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } });
     expect(POD_ROOTS.scratch).toBe(env.AFK_SCRATCH);
     expect(env.AFK_SCRATCH).toBe(POD.scratch);
     expect(env.HOME).toBe(POD.home);

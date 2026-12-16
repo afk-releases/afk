@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { liveLink, type RunnerLink } from "./runner-link";
 import { POD_FILES_DIR, SESSION_FILE_NAME } from "./runner-protocol";
@@ -64,11 +65,11 @@ export async function putSessionFile(sessionId: string, name: string, content: s
   if (Buffer.byteLength(content, "utf8") > SESSION_FILE_MAX_BYTES) return { refused: "that is larger than a credential file should be (256 KB)" };
   const link = deps.link(sessionId);
   if (!link) return { refused: "afk isn't serving that session here, so it hands it no file" };
-  const kept = keep(sessionId, name, content);
+  const kept = await keep(sessionId, name, content);
   if (!link.pull) return { path: kept };
   const told = await answered(link, name, content);
   if (told.path === path.join(/*turbopackIgnore: true*/ deps.podDir, name)) return { path: told.path };
-  rmSync(kept, { force: true });
+  await rm(kept, { force: true });
   return { refused: `the runner in its pod didn't write it: ${told.error ?? `it answered ${JSON.stringify(told)}`}` };
 }
 
@@ -79,21 +80,21 @@ export async function putSessionFile(sessionId: string, name: string, content: s
  */
 export async function withdrawSessionFile(sessionId: string, name: string): Promise<boolean> {
   if (!SESSION_FILE_NAME.test(name)) return false;
-  rmSync(path.join(/*turbopackIgnore: true*/ sessionFilesDir(sessionId), name), { force: true });
+  await rm(path.join(/*turbopackIgnore: true*/ sessionFilesDir(sessionId), name), { force: true });
   const link = deps.link(sessionId);
   if (!link?.pull) return true;
   return !(await answered(link, name, null)).error;
 }
 
-/** The hub's copy, written beside and renamed over, mode 600 in a dir of 700. */
-function keep(sessionId: string, name: string, content: string): string {
+/** The hub's copy, written beside and renamed over, mode 600 in a dir of 700, off the thread (AFK-14253). */
+async function keep(sessionId: string, name: string, content: string): Promise<string> {
   const dir = sessionFilesDir(sessionId);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const at = path.join(/*turbopackIgnore: true*/ dir, name);
-  const beside = path.join(/*turbopackIgnore: true*/ dir, `.${name}.${process.pid}.${Date.now()}`);
-  writeFileSync(beside, content, { mode: 0o600, flag: "wx" });
-  chmodSync(beside, 0o600);
-  renameSync(beside, at);
+  const beside = path.join(/*turbopackIgnore: true*/ dir, `.${name}.${process.pid}.${Date.now()}.${randomBytes(4).toString("hex")}`);
+  await writeFile(beside, content, { mode: 0o600, flag: "wx" });
+  await chmod(beside, 0o600);
+  await rename(beside, at);
   return at;
 }
 

@@ -113,12 +113,12 @@ export async function sessionLaunch(
   // then fails saying so, rather than failing on a token it cannot see.
   await afkOwnReady();
   // Before the shell probe: a missing credential should not cost 3.2s to report.
-  const launch = sessionId ? accountLaunch(account, sessionSecretsDir(sessionId), { session: true }) : accountLaunch(account, accountHelperDir(account));
+  const launch = sessionId ? await accountLaunch(account, sessionSecretsDir(sessionId), { session: true }) : await accountLaunch(account, accountHelperDir(account));
   const shell = withoutProviderEnv(await recentShellEnv());
   return {
     env: {
       ...shell,
-      ...kubeGuardEnv(shell, credentials),
+      ...(await kubeGuardEnv(shell, credentials)),
       ...credentials,
       CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
       ...launch.env,

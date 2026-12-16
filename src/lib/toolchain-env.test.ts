@@ -9,7 +9,7 @@ import { NO_TOOLCHAIN_ENV, resolveValue, sessionEnv, toolchainEnvOf } from "./to
  * it to Claude Code, to kiro-cli and to a person's terminal alike.
  */
 const account = { id: "a", name: "A", provider: "subscription", tokenPath: "/nope", providerSettings: {}, modelMap: {} } as never;
-const afk = podLaunch(account, "s1", {}, "/usr/local/bin:/usr/bin:/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } }).env;
+const afk = (await podLaunch(account, "s1", {}, "/usr/local/bin:/usr/bin:/bin", { token: "afkgw1.tok", route: { kind: "model", header: "authorization", value: "Bearer real" } })).env;
 
 /** The runner's own env in a pod: the image's ENV under the pod spec's few. */
 const image = {

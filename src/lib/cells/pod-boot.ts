@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { ACCOUNT_TOKEN_SCRIPT, accountHelperFiles, accountLaunch, AWS_SESSION_SCRIPT, SCRIPTED_SCRIPTS } from "../account-token";
 import { KIRO_CREDIT_PRICE, type Account } from "../domain/clients";
@@ -85,28 +85,33 @@ export function secretFileTooLarge(rel: string, bytes: number): string {
   return `its file ${rel} is ${bytes} bytes, past the ${POD_SECRET_FILE_MAX} a credential or a session's file may be, so its pod is not started without it; replace the credential with a smaller one`;
 }
 
-/** The files under a session's secrets dir, read whole, at their relative paths; throws, in words, at one past {@link POD_SECRET_FILE_MAX}. */
-export function secretFiles(dir: string): { rel: string; content: string }[] {
+/**
+ * The files under a session's secrets dir, read whole, at their relative
+ * paths; throws, in words, at one past {@link POD_SECRET_FILE_MAX}. Walked
+ * through `node:fs/promises`, since the dir is on a hub's shared volume
+ * (AFK-14253).
+ */
+export async function secretFiles(dir: string): Promise<{ rel: string; content: string }[]> {
   const out: { rel: string; content: string }[] = [];
-  const walk = (at: string) => {
+  const walk = async (at: string) => {
     let names: string[];
     try {
-      names = readdirSync(/*turbopackIgnore: true*/ at);
+      names = await readdir(/*turbopackIgnore: true*/ at);
     } catch {
       return;
     }
     for (const name of names) {
       const full = path.join(/*turbopackIgnore: true*/ at, name);
-      const st = statSync(/*turbopackIgnore: true*/ full);
+      const st = await stat(/*turbopackIgnore: true*/ full);
       const rel = path.relative(dir, full);
-      if (st.isDirectory()) walk(full);
+      if (st.isDirectory()) await walk(full);
       else if (st.isFile() && !NOT_FOR_PODS.test(rel)) {
         if (st.size > POD_SECRET_FILE_MAX) throw new Error(secretFileTooLarge(rel, st.size));
-        out.push({ rel, content: readFileSync(/*turbopackIgnore: true*/ full, "utf8") });
+        out.push({ rel, content: await readFile(/*turbopackIgnore: true*/ full, "utf8") });
       }
     }
   };
-  walk(dir);
+  await walk(dir);
   return out;
 }
 
@@ -173,7 +178,7 @@ export function gatewayEnv(): Record<string, string> {
  * account's credential stays there where AFK-990 proved it can. WebFetch
  * skips its claude.ai preflight: the gateway decides what it reaches.
  */
-export function podLaunch(
+export async function podLaunch(
   account: Account,
   sessionId: string,
   credentials: Record<string, string>,
@@ -181,10 +186,10 @@ export function podLaunch(
   gateway: PodGateway | null = null,
   git: Record<string, string> = {},
   mise: string = `${POD.home}/.mise`,
-): { env: Record<string, string>; settings: Record<string, unknown> } {
+): Promise<{ env: Record<string, string>; settings: Record<string, unknown> }> {
   const launch = gateway
-    ? gatewayLaunch(account, sessionSecretsDir(sessionId), gateway.route, { model: POD_FORWARDS.model, telemetry: POD_FORWARDS.telemetry })
-    : accountLaunch(account, sessionSecretsDir(sessionId), { session: true });
+    ? await gatewayLaunch(account, sessionSecretsDir(sessionId), gateway.route, { model: POD_FORWARDS.model, telemetry: POD_FORWARDS.telemetry })
+    : await accountLaunch(account, sessionSecretsDir(sessionId), { session: true });
   const { BAO_ADDR: _addr, BAO_TOKEN: _token, BAO_TOKEN_FILE: _tokenFile, ...creds } = credentials;
   // WebFetch's preflight asks claude.ai about every domain, which no
   // allow-list reaches, so it fails whatever the host; the gateway's
@@ -234,8 +239,11 @@ const PLAYWRIGHT_CONFIG = "/afk-secrets/playwright-mcp.json";
 export const POD_SCRIPTED_SCRIPTS = "/afk-secrets/scripted-scripts.json";
 
 /** The board's prompt-keyed scripts, where its seed wrote any: a fixture board's (`seed-tier.mts`, `e2e/seed.mts`). */
-export function scriptedScripts(file: string = SCRIPTED_SCRIPTS): string | null {
-  return existsSync(/*turbopackIgnore: true*/ file) ? readFileSync(/*turbopackIgnore: true*/ file, "utf8") : null;
+export async function scriptedScripts(file: string = SCRIPTED_SCRIPTS): Promise<string | null> {
+  return readFile(/*turbopackIgnore: true*/ file, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
 }
 
 /**
@@ -268,12 +276,12 @@ export function podPlaywrightConfig(proxy: { server: string } | null, base: Reco
 }
 
 /** The screen config the hub wrote for the session's own browser (`openScreen`), where its `playwright` server names one. */
-function hubScreenConfig(options: RunnerParams["options"]): Record<string, unknown> {
+async function hubScreenConfig(options: RunnerParams["options"]): Promise<Record<string, unknown>> {
   const args = (options.mcpServers?.playwright as { args?: string[] } | undefined)?.args ?? [];
   const at = args.indexOf("--config");
   if (at < 0 || !args[at + 1]) return {};
   try {
-    return JSON.parse(readFileSync(args[at + 1], "utf8")) as Record<string, unknown>;
+    return JSON.parse(await readFile(args[at + 1], "utf8")) as Record<string, unknown>;
   } catch {
     return {};
   }
@@ -328,11 +336,11 @@ function podOptions(options: RunnerParams["options"], scripted: boolean, engine:
  * proxy, and the session's gateway token goes to the runner alone, as
  * `gateway` (AFK-9773).
  */
-export function podBoot(
+export async function podBoot(
   boot: RunnerBoot,
   params: { cwd: string; memoryDir: string | null; plugin: string; repoRoot: string; origin: string | null; scripted?: boolean; scripts?: string | null; engine?: (KiroEngineBoot & { scripted?: boolean }) | null },
   gateway: { token: string; placeholders: Map<string, string>; routed: boolean } | null = null,
-): RunnerBoot {
+): Promise<RunnerBoot> {
   const secrets = sessionSecretsDir(boot.sessionId);
   const moves: [string, string][] = [
     [secrets, POD.secrets],
@@ -350,11 +358,11 @@ export function podBoot(
     ...(params.origin ? ([[params.origin, POD_SERVER]] as [string, string][]) : []),
   ];
   const helpers = new Set(gateway?.routed ? Object.values(accountHelperFiles(secrets)) : []);
-  const files: BootFile[] = secretFiles(secrets)
+  const files: BootFile[] = (await secretFiles(secrets))
     .filter((f) => !helpers.has(path.join(/*turbopackIgnore: true*/ secrets, f.rel)))
     .map((f) => ({ path: path.join(/*turbopackIgnore: true*/ POD.secrets, f.rel), content: gateway?.placeholders.get(path.join(/*turbopackIgnore: true*/ secrets, f.rel)) ?? podHelperContent(path.join(/*turbopackIgnore: true*/ secrets, f.rel), f.content, moves, secrets) }));
   const proxy = gateway ? { server: POD_FORWARDS.proxy } : null;
-  const base = relocate(hubScreenConfig(boot.options as RunnerParams["options"]), moves);
+  const base = relocate(await hubScreenConfig(boot.options as RunnerParams["options"]), moves);
   files.push({ path: PLAYWRIGHT_CONFIG, content: `${JSON.stringify(podPlaywrightConfig(proxy, base), null, 2)}\n` });
   // The board's keyed scripts, only for a scripted session's CLI or ACP agent, which alone read them.
   const scripts = (params.scripted === true || params.engine?.scripted === true) && params.scripts ? params.scripts : null;

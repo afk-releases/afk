@@ -40,6 +40,16 @@ Moved to [Driving a hub's sign-in on a server of your own](driving-a-hubs-sign-i
 
 A dev server's lander lands nothing (`NO_CHECK_PLACE`, AFK-2282), and nor does a script of your own against a scratch store, since `requestLanding` finds no check place there. A change to the lander is proved in the suite, on the world `lander-testing.ts` builds, and end to end on a pinned copy of the branch, where a scripted exploration lands Fixture ([Scripted sessions on a pinned copy of afk](scripted-sessions-on-a-pinned-copy-of-afk.md)).
 
+## A cold boot with git as the App in its first tick (AFK-14248)
+
+A copy runs no git as the App until a Do gives it a world, so a proof of `gitAsApp` at a boot needs four acts, each through `run_in_copy`, taken on AFK-14248's copy on 16 Dec 2026:
+1. Write `github-stub.json` into the hub container's `$AFK_HOME` (`/data/afk`), naming an installation whose `repos` are bare repo names (`["storefront"]`), never `owner/repo`: an installation's repos are names, and the move below writes each into the land use's scope after the owner, so `acme/storefront` became `acme/acme/storefront` and the repo routed as its own remote.
+2. Point a fixture repo at GitHub with psql in `pod/afk-integration-pg-0` (`PGOPTIONS='-c search_path=fixture' psql -U afk -d afk_fixture`): `product_repos.remote_url` to `https://github.com/<owner>/<repo>.git`, the row keeping `auto_push` and `lander`.
+3. Give that repo a bare under `/data/afk/git/<product slug>/<repo>.git` with one commit, where the seed made none, so the lander sweep restores its checkout and reads its record.
+4. Restart the server with `kill 1` in the `afk` container. The git of record clock's first tick moves the installation into a connection of the client whose product names the repo, with a land use; the lander sweep's first tick, 60 s after boot, restores the checkout and reads the record through `gitAsApp`, which makes `/data/secrets/git-as-app` and the stand-in's bare under `/data/afk/github-stub/`. The boot's 120 s `stall-profile` line then covers that call.
+
+A boot on a copy holds the thread about 1 s compiling modules (`wrapSafe`, `io 0ms`) before it serves, at main as on a branch, so the window's worst hold is that one; read its longest gap and the stall lines after it.
+
 ## Timing a read against main
 
 To compare a read's latency with main's at the real board's size, seed two boards on a Postgres of your own in a Do's pod, one for main's code and one for the branch's, from the same world ([Cloning and running a checkout of your own](cloning-and-running-a-checkout-of-your-own.md), *A Postgres of your own*). PGlite won't do for this: it runs every statement on the server's one thread, so reads fired together in a burst all finish at the same moment. On PGlite, AFK-2270 measured all eight routes of a pane's burst ending at 206 ms. The Released step, at about 7 ms alone, read as slow as the whole burst. On Postgres the same routes finished apart, at 22 to 115 ms.

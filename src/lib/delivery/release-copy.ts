@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { getDeliveryTarget } from "../store/bound/deliveries";
 import type { Product } from "../domain/products";
@@ -83,9 +83,9 @@ export async function copyRelease(o: { entries: ReleaseEntry[]; source: Side; ta
 }
 
 /** An installation's env file as publish-release.py reads one: KEY=value lines. */
-function envFile(file: string): Record<string, string> {
+async function envFile(file: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  for (const line of readFileSync(/*turbopackIgnore: true*/ file, "utf8").split("\n")) {
+  for (const line of (await readFile(/*turbopackIgnore: true*/ file, "utf8")).split("\n")) {
     const m = /^\s*([A-Z_][A-Z0-9_]*)="?([^"#]*?)"?\s*(#.*)?$/.exec(line);
     if (m) out[m[1]] = m[2].trim();
   }
@@ -98,11 +98,11 @@ function envFile(file: string): Record<string, string> {
  * hub's, whose cell.env names it and the context it is in. That must be the
  * source target's, since the source's credential is what reaches it.
  */
-export function releaseCell(hubDir: string, cell: unknown, sourceContext: string, from: string): { name: string; namespace: string } {
+export async function releaseCell(hubDir: string, cell: unknown, sourceContext: string, from: string): Promise<{ name: string; namespace: string }> {
   if (typeof cell !== "string" || !NAME.test(cell) || cell.includes("/")) throw new Error(`release.json's cell isn't a cell's directory: ${JSON.stringify(cell)}`);
   const file = path.join(/*turbopackIgnore: true*/ hubDir, "..", "cells", cell, "cell.env");
-  if (!existsSync(/*turbopackIgnore: true*/ file)) throw new Error(`the release was built in ${cell}, and the installation has no cells/${cell}/cell.env`);
-  const env = envFile(file);
+  if (!(await there(file))) throw new Error(`the release was built in ${cell}, and the installation has no cells/${cell}/cell.env`);
+  const env = await envFile(file);
   if (!env.CELL_NAME || !/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(env.CELL_NAME)) throw new Error(`cells/${cell}/cell.env names no CELL_NAME`);
   if (env.CELL_KUBE_CONTEXT !== sourceContext) {
     throw new Error(`the release was built in ${cell}, which isn't in ${from}'s cluster (${sourceContext}): release.from copies from a cell ${from}'s credential reaches`);
@@ -111,11 +111,16 @@ export function releaseCell(hubDir: string, cell: unknown, sourceContext: string
 }
 
 /** The release.json a hub install's version names, in the delivered repo's checkout, or null where it has none. */
-export function releaseFile(dir: string, script: string): string | null {
+export async function releaseFile(dir: string, script: string): Promise<string | null> {
   const rel = releaseJsonPath(script);
   if (!rel) return null;
   const file = path.join(/*turbopackIgnore: true*/ dir, rel);
-  return existsSync(/*turbopackIgnore: true*/ file) ? file : null;
+  return (await there(file)) ? file : null;
+}
+
+/** Whether a file of the delivered checkout is there, asked through `node:fs/promises`, since the checkout is on afk-home (AFK-14254). */
+async function there(file: string): Promise<boolean> {
+  return !!(await stat(/*turbopackIgnore: true*/ file).catch(() => null));
 }
 
 /**
@@ -127,7 +132,7 @@ export function releaseFile(dir: string, script: string): string | null {
 export async function copyReleaseFrom(o: { product: Product; target: string; spec: HelmTargetSpec; targetEnv: Record<string, string>; dir: string; log: (line: string) => void }): Promise<void> {
   const from = o.spec.release?.from;
   if (!from) return;
-  const file = releaseFile(o.dir, o.spec.script);
+  const file = await releaseFile(o.dir, o.spec.script);
   if (!file) {
     o.log(`the version names no release (no hub/release.json): nothing to copy from ${from}`);
     return;
@@ -136,9 +141,9 @@ export async function copyReleaseFrom(o: { product: Product; target: string; spe
   const problem = releaseFromProblem(o.target, o.spec, source ? [source] : []);
   if (problem) throw new Error(problem);
   const spec = source!.spec as HelmTargetSpec;
-  const rel = JSON.parse(readFileSync(/*turbopackIgnore: true*/ file, "utf8")) as Parameters<typeof releaseEntries>[0] & { cell?: unknown };
+  const rel = JSON.parse(await readFile(/*turbopackIgnore: true*/ file, "utf8")) as Parameters<typeof releaseEntries>[0] & { cell?: unknown };
   const entries = releaseEntries(rel);
-  const cell = releaseCell(path.dirname(file), rel.cell, spec.context, from);
+  const cell = await releaseCell(path.dirname(file), rel.cell, spec.context, from);
   await kubeAs({ ...spec, target: from }, (_k, sourceEnv) =>
     copyRelease({
       entries,

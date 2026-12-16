@@ -855,6 +855,7 @@
   "src/lib/delivery/cluster-base-terraform-check.test.ts",
   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
   "src/lib/delivery/context.global.test.ts",
+  "src/lib/delivery/context.test.ts",
   "src/lib/delivery/cross-repo.test.ts",
   "src/lib/delivery/delivery-argocd.test.ts",
   "src/lib/delivery/delivery-gate.test.ts",
@@ -2975,6 +2976,7 @@
   "src/lib/delivery/cluster-base-terraform-check.test.ts",
   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
   "src/lib/delivery/context.global.test.ts",
+  "src/lib/delivery/context.test.ts",
   "src/lib/delivery/cross-repo.test.ts",
   "src/lib/delivery/deliverer-minter.test.ts",
   "src/lib/delivery/delivery-argocd.test.ts",
@@ -14588,6 +14590,9 @@
   "src/lib/delivery/__snapshots__/context.global.test.ts.snap": [
    "src/lib/delivery/context.global.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/context.test.ts.snap": [
+   "src/lib/delivery/context.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/cross-repo.test.ts.snap": [
    "src/lib/delivery/cross-repo.test.ts"
   ],
@@ -18027,6 +18032,7 @@
    "deploy/hub"
   ],
   "src/lib/delivery/context.global.test.ts": [],
+  "src/lib/delivery/context.test.ts": [],
   "src/lib/delivery/cross-repo.test.ts": [],
   "src/lib/delivery/delivery-gate.test.ts": [],
   "src/lib/delivery/delivery-helm.test.ts": [

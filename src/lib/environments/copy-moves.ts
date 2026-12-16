@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPair, randomBytes } from "node:crypto";
 import { chmodSync, createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -414,7 +415,7 @@ async function settleCutOff(sandbox: SandboxReach, r: MoveRecord): Promise<void>
   );
   if (!failed) return;
   log.info("copy-moves", `${r.group}: its ${r.run} step, cut off by a restart, is failed`);
-  if (r.run === "export") rmSync(`${archiveFileOf(r.ref, moveDeps.home())}.partial`, { force: true });
+  if (r.run === "export") await rm(/*turbopackIgnore: true*/ `${archiveFileOf(r.ref, moveDeps.home())}.partial`, { force: true });
 }
 
 /** How many of a copy's move Jobs still run in the sandbox runner's namespace. */
@@ -873,8 +874,8 @@ export async function sweepCopyMoves(now = Date.now()): Promise<number> {
         if (!h) return false;
         const why = !(await moveDeps.todoOpen(h.ref)) ? `${h.ref} has closed` : now - Date.parse(h.exported?.at ?? h.keysAt) >= MOVE_KEPT_MS ? `its ${h.exported ? "first export" : "keys"} is ${MOVE_KEPT_MS / 86_400_000} days old` : null;
         if (!why) return false;
-        rmSync(archiveFileOf(h.ref, moveDeps.home()), { force: true });
-        rmSync(`${archiveFileOf(h.ref, moveDeps.home())}.partial`, { force: true });
+        await rm(/*turbopackIgnore: true*/ archiveFileOf(h.ref, moveDeps.home()), { force: true });
+        await rm(/*turbopackIgnore: true*/ `${archiveFileOf(h.ref, moveDeps.home())}.partial`, { force: true });
         await moveDeps.keys.remove(h.ref);
         await change<MoveHeld>(HELD, id, () => null);
         log.info("copy-moves", `${h.ref}: the move's archive and keys deleted, since ${why}`);

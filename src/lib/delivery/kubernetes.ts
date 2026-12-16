@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseAllDocuments } from "yaml";
 import { treeCheckout, type DeliveryBuildSecret, deliveryRepository } from "../agent-images/build";
@@ -144,7 +144,8 @@ async function buildForTarget(
     const i = declared.images.find((x) => x.name === image);
     if (!i) continue;
     const file = path.join(/*turbopackIgnore: true*/ dir, i.dockerfile);
-    const problem = existsSync(/*turbopackIgnore: true*/ file) ? deliveryBuildArgProblem(readFileSync(/*turbopackIgnore: true*/ file, "utf8")) : "it isn't in the version";
+    const text = await readIfThere(file);
+    const problem = text !== null ? deliveryBuildArgProblem(text) : "it isn't in the version";
     if (problem) {
       throw new Error(
         `${ctx.target.name} names a build secret for ${image}, and ${repo.name}'s ${i.dockerfile} at ${sha.slice(0, 7)} won't key it apart: ${problem}. Each stage that mounts a secret declares ARG ${DELIVERY_BUILD_ARG} after its FROM and before that step, since BuildKit keeps a secret out of its cache key, and without it the build would reuse a step an environment built with no secret`,
@@ -170,7 +171,7 @@ async function buildForTarget(
       secrets[image].push({ id, ref, field: got.field });
       read[id] = { ref, value: got.value };
     }
-    args[image] = deliveryBuildArg(ctx.target.name, read);
+    args[image] = await deliveryBuildArg(ctx.target.name, read);
   }
   const signed = { ...declared, images: declared.images.map((i) => (args[i.name] ? { ...i, args: { ...i.args, [DELIVERY_BUILD_ARG]: args[i.name] } } : i)) };
   const built = await buildForDeliveryInCell({ product: ctx.product, target: ctx.target.name, platform, repo, gitDir: gitDirOf(ctx.product, repo), sha, spec: signed, fill: f, previous, secrets: (image) => secrets[image] ?? [], log: ctx.log });
@@ -219,7 +220,7 @@ async function prepareCrossRepo(ctx: DeliveryContext, spec: Spec, b: Built, pins
   const imageRepo = repoOf(ctx, images.repo);
   const imageGit = bare(ctx, imageRepo);
   await prepareBare(imageGit, imageRepo.localPath);
-  const commits = await imageCommits((file) => (existsSync(path.join(/*turbopackIgnore: true*/ b.dir, file)) ? readFileSync(path.join(/*turbopackIgnore: true*/ b.dir, file), "utf8") : null), images.from, imageGit, imageRepo.name);
+  const commits = await imageCommits((file) => readIfThere(path.join(/*turbopackIgnore: true*/ b.dir, file)), images.from, imageGit, imageRepo.name);
   migratingRuns(ctx, spec, commits);
   // The confirming call's look reads the judged sources rather than building again.
   const pinned = pins && Object.keys(commits).every((i) => pins[`image.${i}`]);
@@ -237,8 +238,9 @@ async function prepareCrossRepo(ctx: DeliveryContext, spec: Spec, b: Built, pins
     }
     const dir = (await treeCheckout(ctx.product, imageRepo, sha, path.join(/*turbopackIgnore: true*/ ctx.work, `${repoDirName(imageRepo.name)}-${sha.slice(0, 12)}`))).dir;
     const file = path.join(/*turbopackIgnore: true*/ dir, ENVIRONMENT_PATH);
-    if (!existsSync(/*turbopackIgnore: true*/ file)) throw new Error(`${imageRepo.name} at ${sha.slice(0, 7)} has no ${ENVIRONMENT_PATH} to build ${names.join(", ")} from`);
-    const declared = parseEnvironmentSpec(readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
+    const text = await readIfThere(file);
+    if (text === null) throw new Error(`${imageRepo.name} at ${sha.slice(0, 7)} has no ${ENVIRONMENT_PATH} to build ${names.join(", ")} from`);
+    const declared = parseEnvironmentSpec(text);
     if (declared.kind !== "cluster") throw new Error(`${imageRepo.name}'s environment at ${sha.slice(0, 7)} is a process on the Mac, which builds no images`);
     for (const name of names) {
       if (!declared.images.some((i) => i.name === name)) throw new Error(`${imageRepo.name} at ${sha.slice(0, 7)} declares no image ${name}`);
@@ -327,7 +329,7 @@ async function renderFilled(ctx: DeliveryContext, b: Built): Promise<string> {
   }
   if (cluster.deploy.kind === "chart") {
     const values = [...cluster.deploy.values, ...o.values].map((v) => path.join(/*turbopackIgnore: true*/ b.dir, v));
-    for (const v of values) if (!existsSync(/*turbopackIgnore: true*/ v)) throw new Error(`values file ${path.relative(b.dir, v)} doesn't exist`);
+    for (const v of values) if (!(await stat(/*turbopackIgnore: true*/ v).catch(() => null))) throw new Error(`values file ${path.relative(b.dir, v)} doesn't exist`);
     const set = { ...cluster.deploy.set, ...o.set };
     return must(
       tool("helm"),
@@ -341,12 +343,23 @@ async function renderFilled(ctx: DeliveryContext, b: Built): Promise<string> {
     );
   }
   const dirOf = path.join(/*turbopackIgnore: true*/ b.dir, cluster.deploy.path);
-  if (!existsSync(/*turbopackIgnore: true*/ dirOf) || !statSync(/*turbopackIgnore: true*/ dirOf).isDirectory()) throw new Error(`manifests directory ${cluster.deploy.path} doesn't exist`);
-  return readdirSync(/*turbopackIgnore: true*/ dirOf)
-    .filter((n) => /\.ya?ml$/.test(n))
-    .sort()
-    .map((n) => fill(readFileSync(path.join(/*turbopackIgnore: true*/ dirOf, n), "utf8"), b.fill))
-    .join("\n---\n");
+  if (!(await stat(/*turbopackIgnore: true*/ dirOf).catch(() => null))?.isDirectory()) throw new Error(`manifests directory ${cluster.deploy.path} doesn't exist`);
+  // One manifest at a time, each awaited: the checkout is on afk-home, a hub's shared volume (AFK-14254).
+  const docs: string[] = [];
+  for (const n of (await readdir(/*turbopackIgnore: true*/ dirOf)).filter((n) => /\.ya?ml$/.test(n)).sort()) {
+    docs.push(fill(await readFile(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dirOf, n), "utf8"), b.fill));
+  }
+  return docs.join("\n---\n");
+}
+
+/** A file of a call's checkout, or null where the version has none, read through `node:fs/promises`, since the checkout is on afk-home (AFK-14254). */
+async function readIfThere(file: string): Promise<string | null> {
+  try {
+    return await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+    throw e;
+  }
 }
 
 /** Each resource a rendered stream holds, as `Kind/name`. */

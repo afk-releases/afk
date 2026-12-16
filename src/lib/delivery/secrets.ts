@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isOpenBaoRef, kvDelete, kvList, kvRead, kvWrite, OpenBaoError, openBaoConfig, REF_PREFIX, serverLogin } from "../openbao";
 import { SECRETS_DIR } from "../repo-path";
@@ -155,27 +156,30 @@ export async function readBuildSecret(ref: string, id: string): Promise<{ field:
   return { field, value: data[field] };
 }
 
-/** The server's own key for {@link buildSecretDigest}: made once, kept under afk's secrets directory, never beside an image's record. */
-function buildSecretKey(): Buffer {
-  const file = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "build-secret-hmac.key");
-  if (!existsSync(/*turbopackIgnore: true*/ file)) {
-    mkdirSync(SECRETS_DIR, { recursive: true, mode: 0o700 });
-    try {
-      writeFileSync(file, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-    }
-  }
-  return Buffer.from(readFileSync(/*turbopackIgnore: true*/ file, "utf8").trim(), "hex");
-}
+/** The key's read, kept on globalThis once it answers, since the routes and clocks that deliver are bundled apart (AFK-14254). */
+const keyRead = globalThis as unknown as { __afkBuildSecretKey?: Promise<Buffer> };
 
 /**
- * What a build secret adds to an image's inputs (AFK-1168): its reference
- * and an HMAC of its value under the server's own key, so a rotation
- * rebuilds and the other, known inputs give no way to guess a weak value.
+ * The server's own key for {@link deliveryBuildArg}: made once, kept under afk's secrets directory, never beside an image's record.
+ * Read through `node:fs/promises`, since the secrets directory is on a hub's shared volume, and kept once read (AFK-14254);
+ * a read that fails is dropped, so the next delivery reads it again.
  */
-export function buildSecretDigest(ref: string, value: string): string {
-  return `${ref} ${createHmac("sha256", buildSecretKey()).update(value).digest("hex").slice(0, 32)}`;
+function buildSecretKey(): Promise<Buffer> {
+  return (keyRead.__afkBuildSecretKey ??= readBuildSecretKey().catch((e: unknown) => {
+    keyRead.__afkBuildSecretKey = undefined;
+    throw e;
+  }));
+}
+
+async function readBuildSecretKey(): Promise<Buffer> {
+  const file = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "build-secret-hmac.key");
+  await mkdir(/*turbopackIgnore: true*/ SECRETS_DIR, { recursive: true, mode: 0o700 });
+  try {
+    await writeFile(/*turbopackIgnore: true*/ file, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  return Buffer.from((await readFile(/*turbopackIgnore: true*/ file, "utf8")).trim(), "hex");
 }
 
 /**
@@ -188,8 +192,8 @@ export function buildSecretDigest(ref: string, value: string): string {
 export const DELIVERY_BUILD_ARG = "AFK_DELIVERY_BUILD";
 
 /** Its value: the target, and an HMAC of every secret the build mounts, so a rotation changes it too. */
-export function deliveryBuildArg(target: string, secrets: Record<string, { ref: string; value: string }>): string {
-  const h = createHmac("sha256", buildSecretKey());
+export async function deliveryBuildArg(target: string, secrets: Record<string, { ref: string; value: string }>): Promise<string> {
+  const h = createHmac("sha256", await buildSecretKey());
   for (const [id, x] of Object.entries(secrets).sort(([a], [b]) => a.localeCompare(b))) h.update(`${id}\0${x.ref}\0${x.value}\0`);
   return `${target}:${h.digest("hex").slice(0, 32)}`;
 }

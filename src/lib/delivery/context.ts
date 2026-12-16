@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import { lastDelivered } from "../store/bound/deliveries";
 import type { Product } from "../domain/products";
@@ -24,11 +24,14 @@ import { MAIN_UNREAD, MAIN_WORD, mainRefOf } from "../main-ref";
 /** Where every delivery call makes its own directory (AFK-4765). */
 const DELIVERIES_ROOT = path.join(/*turbopackIgnore: true*/ IMAGES_ROOT, "deliveries");
 
-/** A directory of one call's own, which {@link endContext} removes when the call's work ends: nothing of a delivery is kept on afk-home between calls. */
-function workDir(product: Product, target: string): string {
+/**
+ * A directory of one call's own, which {@link endContext} removes when the call's work ends: nothing of a delivery is kept on afk-home between calls.
+ * Made through `node:fs/promises`, since afk-home is a hub's shared volume, where a new leader's first calls wait seconds (AFK-14254).
+ */
+async function workDir(product: Product, target: string): Promise<string> {
   const dir = path.join(/*turbopackIgnore: true*/ DELIVERIES_ROOT, product.slug, target);
-  mkdirSync(dir, { recursive: true });
-  return mkdtempSync(path.join(/*turbopackIgnore: true*/ dir, "call-"));
+  await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true });
+  return mkdtemp(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, "call-"));
 }
 
 /** Remove what a call's checkouts and rendered files left in its directory, once nothing of the call reads it again. */
@@ -96,7 +99,7 @@ export async function contextFor(product: Product, target: DeliveryTarget, versi
     prior,
     checksFrom: place ? (prior?.version ?? place.chain.baseline) : null,
     ...(deliveryId ? { deliveryId } : {}),
-    work: workDir(product, target.name),
+    work: await workDir(product, target.name),
     log: (line) => {
       log.push(line);
       if (deliveryId) liveLines.set(deliveryId, line.split("\n")[0]);

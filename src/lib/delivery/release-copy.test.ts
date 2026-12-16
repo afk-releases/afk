@@ -290,15 +290,15 @@ describe("a helm target's release.from (AFK-2146)", () => {
     expect(describeTarget("hub", hub).join("\n")).not.toContain("release copied");
   });
 
-  it("reads the release's cell as publish-release.py does, and refuses one outside the source's cluster", () => {
+  it("reads the release's cell as publish-release.py does, and refuses one outside the source's cluster", async () => {
     const inst = mkdtempSync(path.join(tmpdir(), "afk-release-inst-"));
     mkdirSync(path.join(inst, "hub"));
     mkdirSync(path.join(inst, "cells/example"), { recursive: true });
     writeFileSync(path.join(inst, "cells/example/cell.env"), 'CELL_NAME="example"   # the cell\nCELL_KUBE_CONTEXT=afk-example\n');
-    expect(releaseCell(path.join(inst, "hub"), "example", "afk-example", "hub")).toEqual({ name: "example", namespace: "afk-cell-example" });
-    expect(() => releaseCell(path.join(inst, "hub"), "example", "afk-other", "hub")).toThrow(/isn't in hub's cluster \(afk-other\)/);
-    expect(() => releaseCell(path.join(inst, "hub"), "../x", "afk-example", "hub")).toThrow(/isn't a cell's directory/);
-    expect(() => releaseCell(path.join(inst, "hub"), "globex", "afk-example", "hub")).toThrow(/no cells\/globex\/cell.env/);
+    expect(await releaseCell(path.join(inst, "hub"), "example", "afk-example", "hub")).toEqual({ name: "example", namespace: "afk-cell-example" });
+    await expect(releaseCell(path.join(inst, "hub"), "example", "afk-other", "hub")).rejects.toThrow(/isn't in hub's cluster \(afk-other\)/);
+    await expect(releaseCell(path.join(inst, "hub"), "../x", "afk-example", "hub")).rejects.toThrow(/isn't a cell's directory/);
+    await expect(releaseCell(path.join(inst, "hub"), "globex", "afk-example", "hub")).rejects.toThrow(/no cells\/globex\/cell.env/);
   });
 
   it("refuses a release.json entry that isn't a release image", () => {

@@ -14,7 +14,7 @@ import { MAIN_UNREAD, mainRefOf } from "../main-ref";
  * (AFK-10005). Main's ref is asked once a call.
  */
 export async function imageCommits(
-  read: (file: string) => string | null,
+  read: (file: string) => string | null | Promise<string | null>,
   from: Record<string, string>,
   imageGit: string,
   imageRepo: string,
@@ -23,7 +23,7 @@ export async function imageCommits(
   let main: string | null | undefined;
   for (const [image, at] of Object.entries(from)) {
     const [file, dotted] = at.split("#");
-    const text = read(file);
+    const text = await read(file);
     if (text === null) throw new Error(`${file} isn't in the version, and ${image}'s commit is read from it`);
     const value = valueAt(text, dotted);
     if (value === null) throw new Error(`${at} names nothing in the version, and ${image}'s commit is read from it`);

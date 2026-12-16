@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ChangeItem } from "../domain/declared-tools";
 import type { ProductRepo } from "../domain/products";
@@ -430,13 +429,13 @@ async function changedVariables(a: Api, project: Project, env: string, since: nu
 /** The files of the version's tree to upload, by path from its root, less what `.vercelignore` names. */
 async function treeOf(ctx: DeliveryContext, spec: VercelTargetSpec, git: string): Promise<{ root: string; files: string[] }> {
   const dir = path.join(/*turbopackIgnore: true*/ ctx.work, "tree");
-  mkdirSync(dir, { recursive: true });
+  await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true });
   const tgz = await archive(git, ctx.version, spec.directory ? [spec.directory] : WHOLE_REPO);
   await must("tar", ["-xzf", "-", "-C", dir], "unpacking the version", { input: tgz });
   const root = spec.directory ? path.join(/*turbopackIgnore: true*/ dir, spec.directory) : dir;
   // git's own reading of ignore patterns: every file is untracked in a repo made here, and .vercelignore is read as a .gitignore.
   await must(tool("git"), ["init", "--quiet", root], "reading .vercelignore", { cwd: dir });
-  const ignore = existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ root, ".vercelignore")) ? ["--exclude-from=.vercelignore"] : [];
+  const ignore = (await stat(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ root, ".vercelignore")).catch(() => null)) ? ["--exclude-from=.vercelignore"] : [];
   const listed = await must(tool("git"), ["ls-files", "-z", "--others", ...ignore], "listing the version's files", { cwd: root });
   return { root, files: listed.split("\0").filter(Boolean).sort() };
 }

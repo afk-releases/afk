@@ -132,7 +132,7 @@ describe("the releases rehearsals pin (AFK-7102)", () => {
       targets: async () => [helm("aws-rehearsal-hub", script, "hub")],
       read: async (_p, _repo, file) => (read.push(file), null),
     });
-    expect(read.map((f) => path.join(dir, f))).toEqual([releaseFile(dir, script)]);
+    expect(read.map((f) => path.join(dir, f))).toEqual([await releaseFile(dir, script)]);
   });
 
   it("shares what each cell keeps across copies of the module, as the train's clock and the prepare route load it", async () => {

@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "../child-output";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { imageOfInputs } from "../store/bound/images";
@@ -133,7 +134,7 @@ export async function treeCheckout(product: Product, repo: ProductRepo, sha: str
   const bare = bareRepoPath(product.slug, repo.name);
   await prepareBare(bare, repo.localPath);
   await removeTree(into);
-  mkdirSync(path.dirname(into), { recursive: true });
+  await mkdir(/*turbopackIgnore: true*/ path.dirname(into), { recursive: true });
   try {
     await git(["clone", "--quiet", "--shared", "--no-checkout", "--single-branch", "--no-tags", bare, into], path.dirname(into));
     await git(["checkout", "--quiet", "--force", "--detach", sha], into);

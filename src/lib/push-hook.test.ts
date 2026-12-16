@@ -41,7 +41,7 @@ describe("the pre-receive hook", () => {
   it("refuses one bad ref among good ones", () => {
     expect(run(pushPrefix("AFK-650"), ["refs/heads/s/AFK-650/a", "refs/heads/main"]).status).toBe(1);
   });
-  it("notes each refused commit under the namespace that pushed it, and no deletion (AFK-1557)", () => {
+  it("notes each refused commit under the namespace that pushed it, and no deletion (AFK-1557)", async () => {
     const dir = mkdtempSync(path.join(scratch, "refused-"));
     const r = spawnSync("sh", ["-c", PRE_RECEIVE_HOOK], {
       input: `${z} ${"1".repeat(40)} refs/heads/main\n${"2".repeat(40)} ${z} refs/heads/release\n`,
@@ -49,8 +49,8 @@ describe("the pre-receive hook", () => {
       encoding: "utf8",
     });
     expect(r.status).toBe(1);
-    expect(refusedPushes(dir, pushPrefix("AFK-650"))).toEqual([{ at: expect.any(Date), ref: "refs/heads/main", sha: "1".repeat(40) }]);
-    expect(refusedPushes(dir, pushPrefix("AFK-651"))).toEqual([]);
+    expect(await refusedPushes(dir, pushPrefix("AFK-650"))).toEqual([{ at: expect.any(Date), ref: "refs/heads/main", sha: "1".repeat(40) }]);
+    expect(await refusedPushes(dir, pushPrefix("AFK-651"))).toEqual([]);
   });
   it("holds a namespace to its own ref: AFK-1's never matches AFK-10's (AFK-2257)", () => {
     expect(pushPrefix("AFK-1")).toBe("refs/heads/s/AFK-1/");

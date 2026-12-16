@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
-import { existsSync, readFileSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Product } from "./domain/products";
@@ -48,11 +48,15 @@ const onMain = (bare: string, sha: string, main: string): Promise<boolean> =>
   git(["merge-base", "--is-ancestor", sha, main], bare).then(() => true, () => false);
 
 /** The pushes the hook refused from a namespace, oldest first. */
-export function refusedPushes(bare: string, prefix: string): { at: Date; ref: string; sha: string }[] {
+export async function refusedPushes(bare: string, prefix: string): Promise<{ at: Date; ref: string; sha: string }[]> {
   const file = path.join(/*turbopackIgnore: true*/ bare, "afk-refused");
-  if (!existsSync(/*turbopackIgnore: true*/ file)) return [];
+  const text = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (text === null) return [];
   const out: { at: Date; ref: string; sha: string }[] = [];
-  for (const line of readFileSync(/*turbopackIgnore: true*/ file, "utf8").split("\n")) {
+  for (const line of text.split("\n")) {
     const [secs, from, ref, sha] = line.trim().split(" ");
     if (from !== prefix || !ref || !sha || !/^\d+$/.test(secs)) continue;
     out.push({ at: new Date(Number(secs) * 1000), ref, sha });
@@ -70,7 +74,7 @@ export async function workOffMain(
   const out: OffMain[] = [];
   for (const repo of product.repos) {
     const bare = bareRepoPath(product.slug, repo.name);
-    if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD"))) continue;
+    if (!(await access(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD")).then(() => true, () => false))) continue;
     // Main here mirrors the checkout's, fetched in at every request: a branch
     // landed by hand a moment ago is on it only once mirrored.
     await prepareBare(bare, repo.localPath).catch(() => {});
@@ -84,7 +88,7 @@ export async function workOffMain(
       const [name, sha] = row.split(" ");
       if (!(await onMain(bare, sha, main))) out.push({ repo: repo.name, branch: name.replace(/^refs\/heads\//, ""), head: sha });
     }
-    const refused = refusedPushes(bare, prefix);
+    const refused = await refusedPushes(bare, prefix);
     if (refused.length === 0) continue;
     const landed = await lastLanded(repo.name);
     const since = landed ? new Date(landed).getTime() : -Infinity;

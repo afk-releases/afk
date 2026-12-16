@@ -1,4 +1,5 @@
 import type { DeliveryChain } from "./domain/delivery-chains";
+import type { OffMain } from "./close-on-main";
 import { recordingFixLine } from "./domain/journeys";
 import type { DeliveryTarget } from "./domain/releases";
 import { journeysNamed } from "./journey-lines";
@@ -110,9 +111,25 @@ export function roundLine(at: Date, r: { staging: string; sha: string; round: nu
   return `- ${utcMinute(at)}: ${roundMarks(r.staging, r.sha, r.round)[0]}, and ${r.hold.holds}. ${each.join("; ")}.${r.onIt.length ? ` Already on it: ${r.onIt.join(", ")}.` : ""}`;
 }
 
-/** The line a passing round closes a replay fix todo with. */
+/** The line a passing round closes a replay fix todo with, where no Do on it holds work off main. */
 export function passedLine(at: Date, staging: string, sha: string, round: number): string {
   return `- ${utcMinute(at)}: round ${round} on ${staging} passed every journey against \`${short(sha)}\`, so this closes as done.`;
+}
+
+/**
+ * The line a passing round leaves on a replay fix todo whose Do holds work
+ * off main (AFK-14238), naming each piece as `workOffMain` finds it: the
+ * todo stays open for its Do to land the fix and close it.
+ */
+export function heldPassLine(at: Date, staging: string, sha: string, round: number, off: readonly OffMain[]): string {
+  const each = off.map((o) =>
+    o.unread
+      ? `${o.repo}'s main can't be read, so whether the fix landed can't be told`
+      : o.branch
+      ? `${o.branch} is on afk's remote in ${o.repo} and main doesn't carry it`
+      : `afk's remote refused a push to ${o.refused!.ref} in ${o.repo} at ${o.refused!.at}, and nothing from this todo has landed there since`,
+  );
+  return `- ${utcMinute(at)}: round ${round} on ${staging} passed every journey against \`${short(sha)}\`, but ${each.join("; ")}, so this stays open for its Do to land the fix and close it.`;
 }
 
 /** The done-when criteria naming these journeys, so a landing of the fix records each again. */
@@ -146,7 +163,7 @@ export function replayFixFiling(r: { staging: string; journey: { ref: string; ti
     body: [
       r.hold.first,
       "",
-      `Filed by afk's journey replays on staging (AFK-5510, AFK-7101): a journey failed twice at one step in a round on ${r.staging}, so that round refused its candidate. This todo keeps every refusal on ${r.staging}: each refused round adds a dated line below, naming each journey that failed with its step and error, and the open todos already on the fix. A Do that finds two causes splits it. A round on ${r.staging} in which every journey passes closes it.`,
+      `Filed by afk's journey replays on staging (AFK-5510, AFK-7101): a journey failed twice at one step in a round on ${r.staging}, so that round refused its candidate. This todo keeps every refusal on ${r.staging}: each refused round adds a dated line below, naming each journey that failed with its step and error, and the open todos already on the fix. A Do that finds two causes splits it. A round on ${r.staging} in which every journey passes closes it, unless a Do on it still holds its fix off main: then the Do closes it once the fix lands.`,
       "",
       stagingFixLine(r.staging),
       "",

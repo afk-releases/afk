@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { putDeliveryChain } from "@/lib/store/bound/chains";
 import { putDeliveryTarget } from "@/lib/store/bound/deliveries";
@@ -7,17 +11,18 @@ import { claimRoundReplay } from "@/lib/store/bound/journey-replay-queue";
 import { endJourneyReplay, roundRows } from "@/lib/store/bound/journey-replays";
 import { completeJourneys } from "@/lib/store/bound/journey-runs";
 import { addJourney } from "@/lib/store/bound/journeys";
-import { createProduct, getProduct, getTodo, listTodosForProduct, setTodoAcceptance } from "@/lib/store/bound/products";
+import { createProduct, createProductRepo, getProduct, getTodo, listTodosForProduct, setTodoAcceptance, setTodoOnActivity } from "@/lib/store/bound/products";
 import { setUpkeepPosition } from "@/lib/store/bound/roadmap";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
+import { bareRepoPath, prepareBare } from "./git-remote";
 import { recordingFixLine } from "./domain/journeys";
 import type { DeliveryChain } from "./domain/delivery-chains";
 import type { DeliveryTarget } from "./domain/releases";
 import { judgeRounds, type Round } from "./delivery/rounds";
 import { closeRecordingFix, keepMainFailure, keepRecordingFix, markAfkFaults, settleRoundFix } from "./journey-fix-todos";
 import { AFK_FAULTS_MARK, faultLine } from "./journey-faults";
-import { repoFixLine, stagingFixLine } from "./journey-fixes";
+import { heldPassLine, repoFixLine, stagingFixLine } from "./journey-fixes";
 import { readOrders } from "./order-read";
 import { UPKEEP } from "./order";
 
@@ -191,6 +196,70 @@ describe("a round's refusal keeps its staging step's one fix todo (AFK-7101)", (
     expect((await readOrders()).byProduct.get(w.product.id)!.rowOf.get(old.id)).toBe(UPKEEP);
     await settleRoundFix(w.product, w.step, { version: SHA("c") }, await passed(w, SHA("c"), 1));
     expect((await getTodo(old.id))!).toMatchObject({ state: "closed", outcome: "done" });
+  });
+});
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd, encoding: "utf8" }).trim();
+
+/**
+ * The world's product with its repo `app` on afk's remote, main at a root
+ * commit, and a step's fix todo filed by a refused round: `push` puts a
+ * branch under the todo's namespace that main lacks, as a Do's pushed fix.
+ */
+async function withRemote() {
+  const w = await world("replayed");
+  await createProductRepo(w.product.id, "app");
+  const work = mkdtempSync(path.join(tmpdir(), "afk-fix-hold-"));
+  git(work, "init", "-q", "-b", "main");
+  git(work, "commit", "-q", "--allow-empty", "-m", "root");
+  const product = (await getProduct(w.product.id))!;
+  const bare = bareRepoPath(product.slug, "app");
+  await prepareBare(bare, work);
+  git(bare, "fetch", "-q", work, "+refs/heads/main:refs/heads/main");
+  await settleRoundFix(product, w.step, { version: SHA("a") }, await refused(w, SHA("a")));
+  const [fix] = await fixesOf(product.id);
+  const push = () => {
+    git(work, "commit", "-q", "--allow-empty", "-m", "The fix");
+    git(bare, "fetch", "-q", work, `+HEAD:refs/heads/s/${fix.ref}/fix`);
+  };
+  return { ...w, product, fix, push };
+}
+
+describe("a passing round leaves open a fix todo whose Do holds work off main (AFK-14238)", () => {
+  it("keeps it open with the round's line where its card is on Activity and a branch under its namespace is off main", async () => {
+    const w = await withRemote();
+    await setTodoOnActivity(BY_PLATFORM, w.fix.id, true);
+    w.push();
+    expect(await settleRoundFix(w.product, w.step, { version: SHA("c") }, await passed(w, SHA("c"), 2))).toBe(w.fix.ref);
+    const held = (await getTodo(w.fix.id))!;
+    expect(held).toMatchObject({ state: "open", outcome: null });
+    expect(held.body).toMatch(
+      new RegExp(`\\n- \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC: round 2 on stg passed every journey against \`cccccccccccc\`, but s/${w.fix.ref}/fix is on afk's remote in app and main doesn't carry it, so this stays open for its Do to land the fix and close it\\.$`),
+    );
+    expect(held.body).not.toContain("so this closes as done");
+  });
+
+  it("closes it as done where its card is on Activity with nothing pushed", async () => {
+    const w = await withRemote();
+    await setTodoOnActivity(BY_PLATFORM, w.fix.id, true);
+    await settleRoundFix(w.product, w.step, { version: SHA("c") }, await passed(w, SHA("c"), 2));
+    expect((await getTodo(w.fix.id))!).toMatchObject({ state: "closed", outcome: "done" });
+  });
+
+  it("closes it as done where a branch is off main but nobody is on it, as after a Do is stopped", async () => {
+    const w = await withRemote();
+    w.push();
+    await settleRoundFix(w.product, w.step, { version: SHA("c") }, await passed(w, SHA("c"), 2));
+    const closed = (await getTodo(w.fix.id))!;
+    expect(closed).toMatchObject({ state: "closed", outcome: "done" });
+    expect(closed.body).toMatch(/UTC: round 2 on stg passed every journey against `cccccccccccc`, so this closes as done\.$/);
+  });
+
+  it("names a main it can't read, and a push afk's remote refused, as what holds it open", () => {
+    const at = new Date("2026-12-16T03:00:00Z");
+    expect(heldPassLine(at, "stg", SHA("c"), 4, [{ repo: "app", unread: true }, { repo: "infra", refused: { ref: "main", at: "2026-12-16T02:00:00.000Z" } }])).toBe(
+      "- 2026-12-16 03:00 UTC: round 4 on stg passed every journey against `cccccccccccc`, but app's main can't be read, so whether the fix landed can't be told; afk's remote refused a push to main in infra at 2026-12-16T02:00:00.000Z, and nothing from this todo has landed there since, so this stays open for its Do to land the fix and close it.",
+    );
   });
 });
 

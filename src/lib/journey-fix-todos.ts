@@ -3,6 +3,7 @@ import { listDeliveries, listDeliveryTargets } from "./store/bound/deliveries";
 import { listUpkeepScores, recordUpkeepScores } from "./store/bound/delivery-lead";
 import { failedRecordingsSince, recordingsOf } from "./store/bound/journey-recordings";
 import { claimRoundFix, unclaimRoundFix } from "./store/bound/journey-replays";
+import { lastLandedOf } from "./store/bound/landings";
 import { journeysByRefs, recorderTodoByLine, recordingFixesUnmarked, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, todosNamingJourneys } from "./store/bound/journeys";
 import { getProduct, getTodo, listProducts, setTodoAcceptance, todoPrefixFor } from "./store/bound/products";
 import { setUpkeepPosition } from "./store/bound/roadmap";
@@ -16,10 +17,12 @@ import { descendsIn } from "./delivery/staging";
 import type { Round } from "./delivery/rounds";
 import { commitsBetween } from "./delivery/verdicts";
 import { bareRepoPath } from "./git-remote";
+import { workOffMain } from "./close-on-main";
 import { afkFaultOf, afkFaultsLine, AFK_FAULTS_MARK, faultFailureLine, faultFiling, faultLine, type AfkFault } from "./journey-faults";
 import { journeysNamed } from "./journey-lines";
 import { isPlatformProduct } from "./history/reach";
 import {
+  heldPassLine,
   passedLine,
   recordedLine,
   recordingFixFiling,
@@ -47,7 +50,9 @@ import { log } from "./log";
  *
  * - **A round's refusal** on a staging step (`settleRoundFix`): the step's
  *   one open replay fix todo takes the round's dated line, or one is filed.
- *   A round in which every journey passes closes every open one as done.
+ *   A round in which every journey passes closes every open one as done,
+ *   but one a Do on it holds work off main for (AFK-14238): that one takes
+ *   the round's dated line and stays open for its Do to land and close.
  *   Called from the rounds' tick and as an attempt ends, so each round is
  *   settled once, under a claim on the attempt that ended it.
  * - **A recording of main that failed** (`keepRecordingFix`): the repo's one
@@ -116,7 +121,8 @@ function endingAttempt(round: Round): string | null {
 /**
  * Settle a staging step's fix todo by the candidate's newest ended round,
  * once: a refused one adds its dated line to the step's open fix todo, or
- * files one; a passed one closes each open one filed before it ended. The
+ * files one; a passed one closes each open one filed before it ended,
+ * unless a Do on it holds work off main (`heldOffMain`). The
  * tick and the attempt that ended the round both call it, so the claim on
  * that attempt (`fix_settled_at`) is taken first, and put back where the
  * write failed. The ref written, or null where nothing was.
@@ -142,6 +148,12 @@ async function settleClaimed(product: Product, step: Pick<StagingStep, "chain" |
     const ended = Date.parse(round.endedAt ?? "");
     const closing = open.filter((t) => Date.parse(t.createdAt) < ended);
     for (const t of closing) {
+      const off = await heldOffMain(product, t);
+      if (off.length > 0) {
+        await appendTodoBody(BY_PLATFORM, t.id, heldPassLine(now, staging, candidate.version, round.round, off));
+        log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${candidate.version.slice(0, 7)}: ${t.ref} stays open, its Do's work off main`);
+        continue;
+      }
       await appendTodoBody(BY_PLATFORM, t.id, passedLine(now, staging, candidate.version, round.round));
       await setTodoState(BY_PLATFORM, t.id, "closed", "done", FIX_CLOSER);
       log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${candidate.version.slice(0, 7)}: ${t.ref} closes as done`);
@@ -176,6 +188,16 @@ async function settleClaimed(product: Product, step: Pick<StagingStep, "chain" |
   const ref = await fileFix(product, { ...filing, criteria: refs.reduce((c, r) => withJourney(c, r), filing.criteria) }, hold);
   log.info("journeys", `round ${round.round} on ${staging} refused ${candidate.version.slice(0, 7)} at tier ${hold.tier}: ${ref} keeps the fix`);
   return ref;
+}
+
+/**
+ * What of a fix todo's namespace is off main while a Do is on it (AFK-14238):
+ * on Activity, so a Do is live or parked there, read as close_todo reads a
+ * Do's work. A todo nobody is on runs no git, and holds nothing.
+ */
+async function heldOffMain(product: Product, t: { id: string; ref: string }) {
+  if (!(await getTodo(t.id))?.onActivityAt) return [];
+  return await workOffMain(product, t.ref, (repo) => lastLandedOf(product.id, repo, t.ref));
 }
 
 /** What a failed recording of main holds, read from the product's chains. */

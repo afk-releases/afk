@@ -3155,6 +3155,8 @@
   "src/lib/environments/copy-secret.test.ts",
   "src/lib/environments/copy-toolchain-chart.test.ts",
   "src/lib/environments/copy-wait.test.ts",
+  "src/lib/environments/declared.global.test.ts",
+  "src/lib/environments/declared.test.ts",
   "src/lib/environments/deploy-copy-release.test.ts",
   "src/lib/environments/deploy-ended.test.ts",
   "src/lib/environments/deploy-lost.test.ts",
@@ -18331,6 +18333,7 @@
   "src/lib/job-compose.test.ts": [],
   "src/lib/journey-answer.test.ts": [],
   "src/lib/journey-declarations.test.ts": [],
+  "src/lib/journey-fix-todos.test.ts": [],
   "src/lib/journey-record.test.ts": [],
   "src/lib/journey-replay.test.ts": [],
   "src/lib/journeys-seed.test.ts": [

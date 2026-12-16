@@ -121,15 +121,15 @@ export function passedLine(at: Date, staging: string, sha: string, round: number
  * off main (AFK-14238), naming each piece as `workOffMain` finds it: the
  * todo stays open for its Do to land the fix and close it.
  */
-export function heldPassLine(at: Date, staging: string, sha: string, round: number, off: readonly OffMain[]): string {
-  const each = off.map((o) =>
+export function heldPassLine(at: Date, r: { staging: string; sha: string; round: number; off: readonly OffMain[] }): string {
+  const each = r.off.map((o) =>
     o.unread
       ? `${o.repo}'s main can't be read, so whether the fix landed can't be told`
       : o.branch
       ? `${o.branch} is on afk's remote in ${o.repo} and main doesn't carry it`
       : `afk's remote refused a push to ${o.refused!.ref} in ${o.repo} at ${o.refused!.at}, and nothing from this todo has landed there since`,
   );
-  return `- ${utcMinute(at)}: round ${round} on ${staging} passed every journey against \`${short(sha)}\`, but ${each.join("; ")}, so this stays open for its Do to land the fix and close it.`;
+  return `- ${utcMinute(at)}: round ${r.round} on ${r.staging} passed every journey against \`${short(r.sha)}\`, but ${each.join("; ")}, so this stays open for its Do to land the fix and close it.`;
 }
 
 /** The done-when criteria naming these journeys, so a landing of the fix records each again. */

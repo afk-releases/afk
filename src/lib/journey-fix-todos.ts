@@ -144,22 +144,7 @@ export async function settleRoundFix(product: Product, step: Pick<StagingStep, "
 async function settleClaimed(product: Product, step: Pick<StagingStep, "chain" | "staging" | "next">, candidate: Pick<Delivery, "version">, round: Round, now: Date): Promise<string | null> {
   const staging = step.staging.name;
   const open = await replayFixTodos(product.id, stagingFixLine(staging), `on ${staging} at \``);
-  if (round.state === "passed") {
-    const ended = Date.parse(round.endedAt ?? "");
-    const closing = open.filter((t) => Date.parse(t.createdAt) < ended);
-    for (const t of closing) {
-      const off = await heldOffMain(product, t);
-      if (off.length > 0) {
-        await appendTodoBody(BY_PLATFORM, t.id, heldPassLine(now, staging, candidate.version, round.round, off));
-        log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${candidate.version.slice(0, 7)}: ${t.ref} stays open, its Do's work off main`);
-        continue;
-      }
-      await appendTodoBody(BY_PLATFORM, t.id, passedLine(now, staging, candidate.version, round.round));
-      await setTodoState(BY_PLATFORM, t.id, "closed", "done", FIX_CLOSER);
-      log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${candidate.version.slice(0, 7)}: ${t.ref} closes as done`);
-    }
-    return closing[0]?.ref ?? null;
-  }
+  if (round.state === "passed") return await settlePassed(product, open, round, { staging, sha: candidate.version, now });
   // A per-journey fix todo from before AFK-7101 may already say this round.
   const marks = roundMarks(staging, candidate.version, round.round);
   if (open.some((t) => marks.some((m) => t.body.includes(m)))) return null;
@@ -188,6 +173,29 @@ async function settleClaimed(product: Product, step: Pick<StagingStep, "chain" |
   const ref = await fileFix(product, { ...filing, criteria: refs.reduce((c, r) => withJourney(c, r), filing.criteria) }, hold);
   log.info("journeys", `round ${round.round} on ${staging} refused ${candidate.version.slice(0, 7)} at tier ${hold.tier}: ${ref} keeps the fix`);
   return ref;
+}
+
+/**
+ * A passing round's settling: each open fix todo filed before it ended
+ * closes as done, but one a Do holds work off main for (`heldOffMain`),
+ * which takes the round's dated line and stays open. The first ref written.
+ */
+async function settlePassed(product: Product, open: readonly { id: string; ref: string; createdAt: string }[], round: Round, at: { staging: string; sha: string; now: Date }): Promise<string | null> {
+  const { staging, sha, now } = at;
+  const ended = Date.parse(round.endedAt ?? "");
+  const closing = open.filter((t) => Date.parse(t.createdAt) < ended);
+  for (const t of closing) {
+    const off = await heldOffMain(product, t);
+    if (off.length > 0) {
+      await appendTodoBody(BY_PLATFORM, t.id, heldPassLine(now, { staging, sha, round: round.round, off }));
+      log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${sha.slice(0, 7)}: ${t.ref} stays open, its Do's work off main`);
+      continue;
+    }
+    await appendTodoBody(BY_PLATFORM, t.id, passedLine(now, staging, sha, round.round));
+    await setTodoState(BY_PLATFORM, t.id, "closed", "done", FIX_CLOSER);
+    log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${sha.slice(0, 7)}: ${t.ref} closes as done`);
+  }
+  return closing[0]?.ref ?? null;
 }
 
 /**

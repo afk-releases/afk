@@ -257,7 +257,7 @@ describe("a passing round leaves open a fix todo whose Do holds work off main (A
 
   it("names a main it can't read, and a push afk's remote refused, as what holds it open", () => {
     const at = new Date("2026-12-16T03:00:00Z");
-    expect(heldPassLine(at, "stg", SHA("c"), 4, [{ repo: "app", unread: true }, { repo: "infra", refused: { ref: "main", at: "2026-12-16T02:00:00.000Z" } }])).toBe(
+    expect(heldPassLine(at, { staging: "stg", sha: SHA("c"), round: 4, off: [{ repo: "app", unread: true }, { repo: "infra", refused: { ref: "main", at: "2026-12-16T02:00:00.000Z" } }] })).toBe(
       "- 2026-12-16 03:00 UTC: round 4 on stg passed every journey against `cccccccccccc`, but app's main can't be read, so whether the fix landed can't be told; afk's remote refused a push to main in infra at 2026-12-16T02:00:00.000Z, and nothing from this todo has landed there since, so this stays open for its Do to land the fix and close it.",
     );
   });

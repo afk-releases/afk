@@ -437,7 +437,17 @@ read-only, cannot write a row by driving the same function.
   2026 that name the Inbox or Releases, it moves 34, none putting a new act
   to the person, and of the 46 a person replied to, one, whose questions
   were already in the Inbox. A Do, a demotion and a live human-watcher are
-  left alone.
+  left alone. From the `hub` delivery that carries AFK-14266's change,
+  `IN_FRONT` also takes the Inbox as the subject ("Your Inbox still holds
+  the SSH key fingerprint", "Sam's Inbox has the question"), and
+  `outOfFront` takes an opening that needs nobody (`NEEDS_NOBODY_HERE`:
+  `guardOwnWord`'s openings and "None of this needs you") off each sentence
+  it leaves, so its "needs you" no longer reads as a wait on the person; a
+  message with no sentence placing an item still moves nothing. Replayed
+  over the 112 `needs_you` rests of roles and explorations that report back
+  from 29 Nov to 14 Dec 2026, that moves one more, an exploration's report
+  of 11 Dec ending "None of this needs you. Your Inbox still holds …", and
+  no rest that put something new to the person.
 - **A rest whose own line says it asks nothing reads `waiting`**
   (`guardLineAsksNothing`, AFK-14002). From the `hub` delivery that carried
   AFK-14002's change at 19:41 UTC on 15 Dec 2026, after `guardInFront`, a `needs_you` from a role's or
@@ -542,6 +552,20 @@ read-only, cannot write a row by driving the same function.
   "waiting"` and the line *"Still waiting after an hour: …"*. It writes a
   `rest` event marked `ceiling` and pushes as a turn-end does. `turnBegan`
   cancels it.
+
+  **Past an end the session named** (AFK-14267). From the `hub` delivery
+  that carries AFK-14267's change, a judged `waiting` verdict of any session
+  but a Do carries `until`, the latest clock time its final message names
+  ("08:01 UTC", or a full ISO time) after the rest and within six hours of it
+  (`STATED_END_HORIZON_MS` in `stated-end.ts`). From that delivery the
+  ceiling then fires at the later of the hour and ten minutes past `until`
+  (`STATED_END_GRACE_MS`), and lifts the rest with the line *"Still waiting
+  past 08:01 UTC: …"*. From that delivery a carry that keeps the clock only
+  ever makes `until` earlier (`waitingUntil` in `HoldState`), an adoption
+  reads it back off the `rest` event, and a rest naming no time, or a Do's,
+  rings at the hour as before. A standing role has no `rest_until`, so this is
+  how its background wait on a clock stays out of the Inbox: on 13 Dec 2026
+  the ops manager's wait until 08:01 UTC rang at 07:40.
 
   **A Do the ceiling lifts is also parked** (AFK-2973), because otherwise
   it keeps its Do slot. The lift only told the user, so a hung task held

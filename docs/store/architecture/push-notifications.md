@@ -335,7 +335,11 @@ that hangs sends no event, so `waiting` would stay silent for ever. The `ceiling
 `WAITING_CEILING_MS` (one hour) clock wherever a guarded `waiting` lands with a
 real task live. When the clock runs out, the verdict becomes `needs_you` with
 `said: "waiting"` and the line *"Still waiting after an hour: <the model's
-line>"*. It is written as a `rest` event marked `ceiling: true`, and
+line>"*. From the `hub` delivery that carries AFK-14267's change, a session
+other than a Do whose final message named the time its wait ends, within six
+hours, is lifted ten minutes past that time instead where that is later than
+the hour, with the line *"Still waiting past 08:01 UTC: <the model's line>"*
+([The rest verdict](sessions/lifecycle/states-and-the-rest-verdict/the-rest-verdict-why-a-session-stopped.md)). It is written as a `rest` event marked `ceiling: true`, and
 `notifySessionWaiting` is called again under the usual predicate. In a turn
 the user started that sends this buzz; otherwise the session becomes a stuck
 Inbox item, which pushes as one. Outside a user's turn a Do is also parked

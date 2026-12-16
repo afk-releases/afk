@@ -66,14 +66,14 @@ export interface AfkHoldWorld {
   deliveredAt: (productId: string, target: string, version: string) => Promise<Rendered | null>;
   /** When the newest delivered delivery to a target finished, or null. */
   deliveredWhen: (productId: string, target: string) => Promise<string | null>;
-  /** The newest delivered delivery to a target, finished before `before`, that executed something (not `nothingExecuted`), or null. */
+  /** The newest delivered delivery to a target, finished before `before`, that executed something (not `nothingExecuted`, by its change set or its output), or null. */
   executedBefore: (productId: string, target: string, before: string) => Promise<Pick<Delivery, "output"> | null>;
   /** Whether a delivery to a target is running: a hub's flips the chart its Deployment names before the store records the commit. */
   delivering: (productId: string, target: string) => Promise<boolean>;
 }
 
-/** A fence's delivery as the chart reads take it: its version, its output and, where it has finished, when. */
-type Rendered = Pick<Delivery, "version" | "output"> & { finishedAt?: string | null };
+/** A fence's delivery as the chart reads take it: its version, its output, where it has finished, when, and where it was read with it, its change set. */
+type Rendered = Pick<Delivery, "version" | "output"> & { finishedAt?: string | null; changes?: Delivery["changes"] };
 
 /** The script a cell's fence is delivered by (`CELL_SCRIPT` in `candidates.ts`, which imports this module). */
 const FENCE_SCRIPT = "deploy/cell/install.sh";
@@ -144,21 +144,31 @@ async function hubChart(product: Product, at: { hub: DeliveryTarget; from: Recor
   return runs ? chartNamed(product, at, runs, world) : null;
 }
 
-/** The output of a delivery recorded with nothing executed, its change set empty (AFK-3125), which renders no chart of its own. */
-export const nothingExecuted = (output: string | null | undefined): boolean => /: nothing changes, so nothing was executed$/.test((output ?? "").trim());
+/**
+ * Whether a delivery executed nothing, so rendered no chart of its own: its
+ * change set empty, whether deliver.ts recorded it with nothing executed
+ * (AFK-3125) or it went and its deliverer installed nothing, printing that
+ * first and then verify's and the check's lines (AFK-14209). Its output's
+ * words are read too, for a row read without its change set, the recorded
+ * line at its end and the installed line anywhere, since the output keeps
+ * only its tail.
+ */
+export const nothingExecuted = (d: { output?: string | null; changes?: readonly unknown[] }): boolean =>
+  d.changes?.length === 0 || /: nothing changes, so nothing was executed$/.test((d.output ?? "").trim()) || /^nothing changes, so nothing is installed$/m.test(d.output ?? "");
 
 /**
  * The afk-cell chart a staging fence's delivery leaves its fence on
  * (AFK-11285): the one its output says it rendered (`renderedChart`). A
- * delivery recorded with nothing executed rendered none of its own: one
- * finished after its staging hub's newest delivery read the fence under the
- * chart that hub names now and found nothing to change, so it stands on that
- * chart; one before it stands on the render of the newest delivery before it
- * that executed. `on.at` is the staging fence's hub, where it has one.
+ * delivery that executed nothing (`nothingExecuted`) rendered none of its
+ * own: one finished after its staging hub's newest delivery read the fence
+ * under the chart that hub names now and found nothing to change, so it
+ * stands on that chart; one before it stands on the render of the newest
+ * delivery before it that executed. `on.at` is the staging fence's hub,
+ * where it has one.
  */
 async function standingChart(product: Product, delivery: Omit<Rendered, "version">, on: { fence: DeliveryTarget; at: { hub: DeliveryTarget; from: Record<string, string> } | null }, world: AfkHoldWorld): Promise<string | null> {
   const { fence, at } = on;
-  if (!nothingExecuted(delivery.output) || !delivery.finishedAt) return chartOf(delivery.output);
+  if (!nothingExecuted(delivery) || !delivery.finishedAt) return chartOf(delivery.output);
   if (at && (await endedBefore(product, at.hub, delivery.finishedAt, world))) return hubChart(product, at, world);
   return chartOf((await world.executedBefore(product.id, fence.name, delivery.finishedAt))?.output);
 }
@@ -296,7 +306,7 @@ export async function storeAfkHoldWorld(): Promise<AfkHoldWorld> {
     executedBefore: async (productId, target, before) => {
       const page = (beforeId?: string) => listDeliveries(productId, { target, state: "delivered", finishedBefore: before, ...(beforeId ? { beforeId } : {}) });
       for (let rows = await page(); rows.length; rows = await page(rows[rows.length - 1].id)) {
-        const executed = rows.find((d) => !nothingExecuted(d.output));
+        const executed = rows.find((d) => !nothingExecuted(d));
         if (executed) return executed;
       }
       return null;

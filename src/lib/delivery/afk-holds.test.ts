@@ -124,6 +124,23 @@ describe("what keeps afk off a step its gates would let go (AFK-9442)", () => {
       );
     });
 
+    it("reads staging's round that went and installed nothing as the chart its hub named when it ended, or the render before it (AFK-14209)", async () => {
+      const installed = `nothing changes, so nothing is installed\ndeploy/cell/install.sh stg at c49d46f: nothing left to change\n✓ stg-cell-fence runs c49d46f`;
+      const round = (hubEnded: string, o: { changes?: [] } = {}): AfkHoldWorld => ({
+        ...chartWorld({ stgRuns: "d2", hubRuns: "d2" }),
+        deliveredAt: async (_p, _target, version) => ({ version, output: o.changes ? "✓ stg-cell-fence runs c49d46f" : installed, finishedAt: "2026-12-15T20:23:44.000Z", ...o }),
+        deliveredWhen: async () => hubEnded,
+        executedBefore: async () => ({ output: out("0.3.377") }),
+      });
+      // Ended after the hubs moved to 0.3.382: it read the fence under that chart and found nothing to change, so the production step goes.
+      expect(await fenceWaitsForStaging(product, fence("devsquad-cell-fence"), c49, round("2026-12-15T20:00:00.000Z"))).toBeNull();
+      expect(await fenceRenderStale(product, fence("stg-cell-fence"), { version: c49, output: installed, finishedAt: "2026-12-15T20:23:44.000Z" }, round("2026-12-15T20:00:00.000Z"))).toBeNull();
+      // Its empty change set says so where its output kept only its tail.
+      expect(await fenceWaitsForStaging(product, fence("devsquad-cell-fence"), c49, round("2026-12-15T20:00:00.000Z", { changes: [] }))).toBeNull();
+      // Ended before they moved: it stands on the render before it, 0.3.377, and the step waits.
+      expect(await fenceWaitsForStaging(product, fence("devsquad-cell-fence"), c49, round("2026-12-15T21:00:00.000Z"))).toMatch(/^stg-cell-fence rendered c49d46f under afk-cell 0\.3\.377, and hub names afk-cell 0\.3\.382/);
+    });
+
     it("reads the values file a hub's hub.env names, and never holds staging's own fence or a target that isn't a fence", async () => {
       const named = chartWorld({ stgRuns: "d1", hubRuns: "d1", rendered: "0.3.377", hubEnv: 'AFK_HUB_VALUES="hub-values.yaml"\n' });
       expect(await fenceWaitsForStaging(product, fence("devsquad-cell-fence"), c49, named)).toBeNull();

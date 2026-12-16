@@ -63,11 +63,23 @@ async function chained() {
   };
   /** `target` recorded delivered at `version` with nothing executed, as deliver.ts records an empty change set (AFK-3125). */
   const recorded = (target: string, version: string) => delivered(target, version, `${target} already runs ${version.slice(0, 7)}: nothing changes, so nothing was executed`);
+  /**
+   * `target` delivered at `version` by a confirming call that went with an empty change set (AFK-14209): its deliverer
+   * installed nothing, then verify and the check printed their lines, none naming a chart. `cut` leaves the output's
+   * first line off, as a long round's tail does.
+   */
+  const installedNothing = async (target: string, version: string, cut = false) => {
+    const d = await w.evaluated(target, version, { empty: true, job: "afk_promotion" });
+    const lines = ["nothing changes, so nothing is installed", `deploy/cell/install.sh stg at ${version.slice(0, 7)}: nothing left to change`, "deploy/cell/install.sh stg (check):", "  fence probe: all 21 routes held", `✓ ${target} runs ${version.slice(0, 7)}`];
+    const at = later();
+    await db.updateDelivery(d.id, { state: "delivered", output: (cut ? lines.slice(1) : lines).join("\n"), confirmedAt: at, finishedAt: at });
+    return d;
+  };
   /** A release on both hubs: afk-deploy's commit naming `chart` in each hub's values. */
   const release = (n: string, chart: string) =>
     w.land("deploy", { "stg-hub/release.json": `{"commit":"${n}"}`, "hub/release.json": `{"commit":"${n}"}`, "stg-hub/values.yaml": values(chart), "hub/values.yaml": values(chart) });
   const step = async () => stagingStepFor(await db.listDeliveryChains(w.product.id), await db.listDeliveryTargets(w.product.id), "stg-cell-fence")!;
-  return { ...w, delivered, recorded, later, release, step };
+  return { ...w, delivered, recorded, installedNothing, later, release, step };
 }
 
 describe("a production fence takes only a render staging's fence ran (AFK-11285)", () => {
@@ -163,5 +175,47 @@ describe("a production fence takes only a render staging's fence ran (AFK-11285)
     const p = await promotions(w.product, none);
     expect(p.held).toEqual([]);
     expect(p.due).toMatchObject([{ target: "devsquad-cell-fence", version: d2 }]);
+  });
+
+  it("reads afk's restage that went and installed nothing as the hub's chart, so it restages once and the production step takes it (AFK-14209)", async () => {
+    const w = await chained();
+    const d1 = await w.release("r1", "0.3.377");
+    await w.delivered("stg-hub", d1);
+    await w.delivered("hub", d1);
+    const b1a = await w.land("deploy", { "cells/stg/values.yaml": "a: 1" });
+    await w.delivered("stg-cell-fence", b1a, fenceOutput("0.3.377"));
+    const d2 = await w.release("r2", "0.3.382");
+    await w.delivered("stg-hub", d2);
+    await w.delivered("hub", d2);
+    expect(await staleStagingFences(w.product)).toMatchObject([{ target: "stg-cell-fence", version: b1a }]);
+    // afk's restage at main finds nothing to change under 0.3.382, and its confirming call goes: nothing is installed, then the check runs.
+    await w.installedNothing("stg-cell-fence", d2);
+    expect(await staleStagingFences(w.product)).toEqual([]);
+    expect(await stagingHold(w.product, await w.step(), notRefused)).toMatchObject({ free: false });
+    const p = await promotions(w.product, none);
+    expect(p.held).toEqual([]);
+    expect(p.due).toMatchObject([{ target: "devsquad-cell-fence", version: d2 }]);
+    // A round whose output lost its first line to the tail it keeps still reads by its empty change set.
+    const tip = await w.land("deploy", { "cells/devsquad/values.yaml": "c: 1" });
+    await w.installedNothing("stg-cell-fence", tip, true);
+    expect(await staleStagingFences(w.product)).toEqual([]);
+    expect((await promotions(w.product, none)).due).toMatchObject([{ target: "devsquad-cell-fence", version: tip }]);
+  });
+
+  it("pages back past rounds that installed nothing to the render that executed, for one made before staging's hub moved (AFK-14209)", async () => {
+    const w = await chained();
+    const d1 = await w.release("r1", "0.3.377");
+    await w.delivered("stg-hub", d1);
+    await w.delivered("hub", d1);
+    const c49 = await w.land("deploy", { "cells/stg/values.yaml": "a: 1" });
+    await w.delivered("stg-cell-fence", c49, fenceOutput("0.3.377"));
+    const only = await w.land("deploy", { "cells/devsquad/values.yaml": "b: 1" });
+    // More such rounds in a row than one page of deliveries holds, every other one cut to its tail: the read pages back past each, by its change set, to the render that executed.
+    for (let i = 0; i < 21; i++) await w.installedNothing("stg-cell-fence", only, i % 2 === 1);
+    const d2 = await w.release("r2", "0.3.382");
+    await w.delivered("stg-hub", d2);
+    // Installed nothing before staging's hub moved: it stands on 0.3.377, the render before it, which is stale.
+    const stale = `stg-cell-fence's candidate ${only.slice(0, 7)} rendered afk-cell 0.3.377, and stg-hub names afk-cell 0.3.382 now`;
+    expect(await staleStagingFences(w.product)).toEqual([{ target: "stg-cell-fence", version: only, why: stale }]);
   });
 });

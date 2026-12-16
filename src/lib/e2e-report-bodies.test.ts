@@ -61,6 +61,15 @@ describe("build-peak (AFK-13041)", () => {
   });
 });
 
+describe("server-lines (AFK-14330)", () => {
+  it("follows list and comes before build-peak, so it prints past the summary and the peak line still ends the output", async () => {
+    const names = await reporters();
+    const lines = names.findIndex((name) => name.endsWith("server-lines.ts"));
+    expect(lines, names.join(", ")).toBeGreaterThan(names.indexOf("list"));
+    expect(lines).toBeLessThan(names.findIndex((name) => name.endsWith("build-peak.ts")));
+  });
+});
+
 describe("report-bodies", () => {
   it("drops an attachment's body and keeps one saved as a file", () => {
     const result = {

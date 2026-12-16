@@ -1,5 +1,5 @@
 import type { RestVerdict, SessionRest } from "./domain/sessions";
-import { pastStatedEnd } from "./stated-end";
+import { ceilingLead } from "./stated-end";
 import {
   asksFirst,
   HOLDS,
@@ -242,7 +242,7 @@ export class SessionAtRest {
         const was = this.current;
         if (was?.state !== "waiting") return;
         // Past the end the rest named, the line says so (AFK-14267).
-        const lead = effect.until ? pastStatedEnd(effect.until) : WAITING_CEILING_LINE;
+        const lead = ceilingLead(effect.until, WAITING_CEILING_LINE);
         const line = was.line ? `${lead}: ${was.line}` : lead;
         this.land({ state: "needs_you", line, said: "waiting" });
         await this.port.lifted(effect.waitedMs);

@@ -440,6 +440,9 @@ export interface TaskLevel {
   tasks: { task_type: string; description: string; ambient?: boolean; parent_task_id?: string }[];
 }
 
+/** A rest's named end (AFK-14267), where its payload holds one. */
+const untilOf = (until: unknown): { until?: string } => (typeof until === "string" ? { until } : {});
+
 /**
  * A `rest` event's payload read back as the reading it recorded (AFK-752),
  * or null where it names no state: only the verdict's own fields, since the
@@ -453,7 +456,7 @@ export function restOf(payload: unknown, read: boolean, readBy?: string[]): Sess
     state: p.state,
     line: typeof p.line === "string" ? p.line : "",
     ...(isState(p.said) ? { said: p.said } : {}),
-    ...(typeof p.until === "string" ? { until: p.until } : {}),
+    ...untilOf(p.until),
     read: read || (readBy?.length ?? 0) > 0,
     ...(!read && readBy?.length ? { readBy } : {}),
   };

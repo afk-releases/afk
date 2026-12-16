@@ -20,6 +20,7 @@ import { reachRun } from "./reach-run";
 import type { RestCause } from "./rest-compaction";
 import { endsForRoom, type HoldEffect, type RestFacts } from "./rest-holds";
 import { withStatedEnd } from "./stated-end";
+import type { ClassifierCost } from "./domain/spend";
 import { type BackgroundTask, PEER_RUBRIC, type PeerMessage, REST_MODEL, REST_RUBRIC, SETTLE_MS as REST_SETTLE_MS, classifyPeerTurn, classifyRest, handOverStep, isAmbient, isHumanWatcher } from "./rest-verdict";
 import type { OneTurnFor } from "./one-turn";
 import { type FactsNeeded, SessionAtRest } from "./session-at-rest";
@@ -1460,6 +1461,20 @@ export class SessionTurnEnds {
     return this.session.account;
   }
 
+  /** What a rest verdict's call cost, onto the spend ledger (AFK-319), against the account it ran on. */
+  private chargeVerdict(on: Account | null | undefined) {
+    return async (cost: ClassifierCost) => {
+      await recordClassifierSpend({
+        classifier: "rest-verdict",
+        model: cost.model,
+        productId: await this.session.productId(),
+        accountId: on?.id ?? (await this.session.accountId()),
+        cumUsd: cost.cumUsd,
+        modelUsage: cost.modelUsage,
+      });
+    };
+  }
+
   /**
    * Ask whether a turn another session's message started put something new
    * to the user (AFK-457), after the same settle as any turn-end. The
@@ -1488,16 +1503,7 @@ export class SessionTurnEnds {
           standing,
           REST_MODEL,
           PEER_RUBRIC,
-          async (cost) => {
-            await recordClassifierSpend({
-              classifier: "rest-verdict",
-              model: cost.model,
-              productId: await this.session.productId(),
-              accountId: on?.id ?? (await this.session.accountId()),
-              cumUsd: cost.cumUsd,
-              modelUsage: cost.modelUsage,
-            });
-          },
+          this.chargeVerdict(on),
           on,
           await verdictFor(this.id),
         );
@@ -1619,22 +1625,13 @@ export class SessionTurnEnds {
           // the verdict turns out to be, including none at all — the CLI ran
           // either way — and before the two guards below, which change the
           // answer and not the bill.
-          async (cost) => {
-            await recordClassifierSpend({
-              classifier: "rest-verdict",
-              model: cost.model,
-              productId: await this.session.productId(),
-              accountId: on?.id ?? (await this.session.accountId()),
-              cumUsd: cost.cumUsd,
-              modelUsage: cost.modelUsage,
-            });
-          },
+          this.chargeVerdict(on),
           // On the account the session itself runs on (AFK-428), where that runs Claude Code (AFK-6738).
           on,
           await verdictFor(this.id),
         );
         // A `waiting` rest carries the end its message named (AFK-14267), which the ceiling counts past.
-        const verdict = judged && withStatedEnd(judged, { kind, text: turn.text }, at);
+        const verdict = withStatedEnd(judged, { kind, text: turn.text }, at);
         if (!verdict) {
           // No verdict to drop, so a deck `finish_assembly` settled compacts
           // now, as it would on one (AFK-482).

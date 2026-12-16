@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RestVerdict } from "./domain/sessions";
 import { restOf } from "./domain/sessions";
 import { NO_HOLDS, WAITING_CEILING_MS, step, type HoldState, type RestFacts } from "./rest-holds";
-import { STATED_END_GRACE_MS, STATED_END_HORIZON_MS, ceilingDue, pastStatedEnd, statedEnd, withStatedEnd } from "./stated-end";
+import { STATED_END_GRACE_MS, STATED_END_HORIZON_MS, ceilingDue, ceilingLead, statedEnd, withStatedEnd } from "./stated-end";
 
 /*
  * The end a `waiting` session named, and the ceiling counting past it
@@ -71,6 +71,10 @@ describe("withStatedEnd", () => {
     expect(withStatedEnd(verdict, { kind, text: SAID }, RESTED)).toBe(verdict);
   });
 
+  it("leaves no verdict none", () => {
+    expect(withStatedEnd(null, OPS, RESTED)).toBeNull();
+  });
+
   it("is read back off the rest event, so an adoption keeps it", () => {
     const until = "2026-12-13T08:01:00.000Z";
     expect(restOf({ ...JUDGED, until, ms: 900 }, false)).toEqual({ ...JUDGED, until, read: false });
@@ -92,7 +96,8 @@ describe("the ceiling on 13 Dec's rest", () => {
     const out = step(armed.state, { type: "fired", hold: "ceiling", facts: facts(verdict) }, at("2026-12-13T08:11:00Z"));
     expect(out.effects).toEqual([{ type: "lift", waitedMs: at("2026-12-13T08:11:00Z") - RESTED, until: "2026-12-13T08:01:00.000Z" }]);
     expect(out.state.waitingUntil).toBeNull();
-    expect(pastStatedEnd("2026-12-13T08:01:00.000Z")).toBe("Still waiting past 08:01 UTC");
+    expect(ceilingLead("2026-12-13T08:01:00.000Z", "Still waiting after an hour")).toBe("Still waiting past 08:01 UTC");
+    expect(ceilingLead(undefined, "Still waiting after an hour")).toBe("Still waiting after an hour");
   });
 
   it("still rings a hung task that named no time at the hour", () => {

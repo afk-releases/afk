@@ -44,17 +44,14 @@ const DAY_MS = 24 * 60 * 60_000;
 /** Each moment the text names: a full stamp as written, and a bare clock time at its next coming after `at`. */
 function namedMoments(text: string, at: number): number[] {
   const moments: number[] = [];
-  const stamped = text.replace(STAMP, (_, day: string, h: string, m: string, s?: string) => {
-    const t = Date.parse(`${day}T${h}:${m}:${s ?? "00"}Z`);
-    if (Number.isFinite(t)) moments.push(t);
-    return " ";
-  });
+  for (const [, day, h, m, sec] of text.matchAll(STAMP)) moments.push(Date.parse(`${day}T${h}:${m}:${sec ?? "00"}Z`));
+  const stamped = text.replace(STAMP, " ");
   const midnight = Math.floor(at / DAY_MS) * DAY_MS;
   for (const [, h, m] of stamped.matchAll(CLOCK)) {
     const t = midnight + (Number(h) * 60 + Number(m)) * 60_000;
     moments.push(t > at ? t : t + DAY_MS);
   }
-  return moments;
+  return moments.filter(Number.isFinite);
 }
 
 /** The latest moment the text names after `at` and within the horizon, as an ISO time, or null. */
@@ -63,11 +60,11 @@ export function statedEnd(text: string, at: number): string | null {
   return ahead.length ? new Date(Math.max(...ahead)).toISOString() : null;
 }
 
-/** A judged verdict with the end its session named, where it is `waiting` and the session no Do. */
-export function withStatedEnd(verdict: RestVerdict, turn: { kind: string; text: string }, at: number): RestVerdict {
-  if (verdict.state !== "waiting" || turn.kind.startsWith("do/")) return verdict;
+/** A judged verdict with the end its session named, where it is `waiting` and the session no Do; no verdict stays none. */
+export function withStatedEnd<V extends RestVerdict | null>(verdict: V, turn: { kind: string; text: string }, at: number): V {
+  if (verdict?.state !== "waiting" || turn.kind.startsWith("do/")) return verdict;
   const until = statedEnd(turn.text, at);
-  return until ? { ...verdict, until } : verdict;
+  return (until ? { ...verdict, until } : verdict) as V;
 }
 
 /** When the ceiling fires on a `waiting` rest: the hour from `since`, or past the named end where that is later. */
@@ -77,7 +74,7 @@ export function ceilingDue(since: number, until: string | null | undefined, ceil
   return Number.isFinite(end) ? Math.max(hour, end + STATED_END_GRACE_MS) : hour;
 }
 
-/** The ceiling's lifted words for a rest that named its end: "Still waiting past 08:01 UTC". */
-export function pastStatedEnd(until: string): string {
-  return `Still waiting past ${until.slice(11, 16)} UTC`;
+/** What the ceiling's lifted line opens with: "Still waiting past 08:01 UTC" for a rest that named its end, else `hourLine`. */
+export function ceilingLead(until: string | undefined, hourLine: string): string {
+  return until ? `Still waiting past ${until.slice(11, 16)} UTC` : hourLine;
 }

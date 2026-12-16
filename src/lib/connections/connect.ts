@@ -813,10 +813,12 @@ export async function connectionViews(productId: string): Promise<ConnectionView
   const names = new Map((product ? await listClientConnections(product.clientId) : []).map((c) => [c.id, c]));
   return [
     ...lands.map((u) => landView(u)),
-    ...rows.map((row) => ({
-      ...toView(row, names.get(row.connectionId) ?? undefined),
-      ...(row.kind === "code" && product ? { mirrors: mirrorViews({ slug: product.slug }, row.place) } : {}),
-    })),
+    ...(await Promise.all(
+      rows.map(async (row) => ({
+        ...toView(row, names.get(row.connectionId) ?? undefined),
+        ...(row.kind === "code" && product ? { mirrors: await mirrorViews({ slug: product.slug }, row.place) } : {}),
+      })),
+    )),
   ];
 }
 

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { mkdir, rename } from "node:fs/promises";
 import path from "node:path";
 import { createProduct, createProductRepo, getProduct, getProductRepo, todosByIds, relocateProductRepo, setProductRepoArchived, setProductRole, updateProduct, updateProductRepo } from "./store/bound/products";
 import { sessionsByIds } from "./store/bound/sessions";
@@ -11,6 +12,7 @@ import { type Product, type ProductRepo } from "./domain/products";
 import { isLiveStatus, type HarnessSession } from "./domain/sessions";
 import { AFK_COMMITTER, commitDomain, noreplyAt } from "./commit-identity";
 import { removeTree } from "./remove-tree";
+import { exists } from "./exists";
 import { bareRepoPath, moveBare } from "./git-remote";
 import { keptByRefs, refusedByGit } from "./ref-stamp";
 import { appCloneRefusal, githubRepoOf, reachOf } from "./git-of-record";
@@ -213,8 +215,8 @@ export async function checkoutFromBare(
   bare: string,
   readRecord: ReadRecordMain = recordMainAsApp,
 ): Promise<CheckoutRefusal | null> {
-  if (existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ repo.localPath, ".git"))) return null;
-  if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD"))) return { reason: "no-main" };
+  if (await exists(path.join(/*turbopackIgnore: true*/ repo.localPath, ".git"))) return null;
+  if (!(await exists(path.join(/*turbopackIgnore: true*/ bare, "HEAD")))) return { reason: "no-main" };
   const main = await mainRefOf(bare);
   if (!main?.startsWith("refs/heads/")) return { reason: "no-main" };
   const born = await execFileAsync("git", ["rev-parse", "--verify", "--quiet", `${main}^{commit}`], { cwd: bare }).then(
@@ -226,7 +228,7 @@ export async function checkoutFromBare(
   const upstream = `refs/remotes/origin/${branch}`;
   const temp = path.join(/*turbopackIgnore: true*/ path.dirname(repo.localPath), `.afk-checkout-${path.basename(repo.localPath)}`);
   await removeTree(temp);
-  mkdirSync(path.dirname(repo.localPath), { recursive: true });
+  await mkdir(path.dirname(repo.localPath), { recursive: true });
   try {
     await execFileAsync("git", ["clone", "--quiet", "--single-branch", "--branch", branch, "--no-tags", bare, temp], { cwd: tmpdir() });
     await execFileAsync("git", ["update-ref", "-d", upstream], { cwd: temp });
@@ -241,8 +243,8 @@ export async function checkoutFromBare(
         return { reason: "unrelated" };
       }
     }
-    if (existsSync(/*turbopackIgnore: true*/ repo.localPath)) throw new Error(`${repo.localPath} is there, and isn't a checkout`);
-    renameSync(temp, repo.localPath);
+    if (await exists(repo.localPath)) throw new Error(`${repo.localPath} is there, and isn't a checkout`);
+    await rename(temp, repo.localPath);
     return null;
   } catch (e) {
     await removeTree(temp);

@@ -280,7 +280,7 @@ export async function importRepos(
           await git(["init", "--quiet", "--bare", bare], dir);
         }
         mkdirSync(path.join(/*turbopackIgnore: true*/ bare, "hooks"), { recursive: true });
-        writePushHook(bare);
+        await writePushHook(bare);
         const before = await refList(bare);
         // One ref transaction: every ref moves, or none does.
         await git(["fetch", "--quiet", "--atomic", "--prune", "--no-write-fetch-head", file, "+refs/*:refs/*"], bare);

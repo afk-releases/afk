@@ -227,7 +227,7 @@ export function evalTools(opts: { productId: string; sessionId: string }): Harne
         if (!cellRunsSessions(place.cellId)) throw new Error("the hub has heard nothing from this product's cell since it started, so it can't yet tell whether the cell has an eval pool: try again in a minute");
         if (!cellEvals(place.cellId)) throw new Error("this product's cell names no eval pool (afk-cell's `evals`), so it runs no eval");
         const cell = await getCell(place.cellId);
-        const gitDir = gitDirOf(product, repo);
+        const gitDir = await gitDirOf(product, repo);
         const main = a.branch === MAIN_WORD ? await mainRefOf(gitDir) : null;
         if (a.branch === MAIN_WORD && !main) throw new Error(`${repo.name}: ${MAIN_UNREAD}`);
         const ref = main ?? `s/${scope.ref}/${a.branch.replace(/^s\/[^/]+\//, "")}`;

@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
-import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { sameRole } from "./asker";
 import { listAllOpenDeferredQuestions, listOpenDeferredQuestions, markSubjectAskedOf, withdrawDeferredQuestion } from "./store/bound/deferred-questions";
@@ -18,6 +17,7 @@ import { parseDesignLink } from "./design-ref";
 import { bareRepoPath } from "./git-remote";
 import { proposalDesign } from "./proposal-design";
 import type { AskQuestionSpec, AskQuestionsInput } from "./question-types";
+import { exists } from "./exists";
 
 /**
  * A subject asker's question names its subject, and expires (AFK-1231, from
@@ -137,7 +137,7 @@ async function placeProposal(productId: string, raw: string, askerId: string): P
 /** The commit main is at on afk's remote for this repo, or null where it has none there. */
 async function mainOf(product: Product, repo: string): Promise<string | null> {
   const bare = bareRepoPath(product.slug, repo);
-  if (!existsSync(/*turbopackIgnore: true*/ bare)) return null;
+  if (!(await exists(bare))) return null;
   return await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
 }
 
@@ -191,7 +191,7 @@ async function movedOn(q: ProductQuestion, product: Product): Promise<string | n
   }
   for (const p of subject.paths) {
     const bare = bareRepoPath(product.slug, p.repo);
-    if (!existsSync(/*turbopackIgnore: true*/ bare)) continue;
+    if (!(await exists(bare))) continue;
     const range = p.base ? [`${p.base}..HEAD`] : ["HEAD"];
     const sha = await git(bare, ["log", "-1", "--format=%h", ...range, "--", p.path]);
     if (sha) return `\`${p.path}\` changed in ${sha}`;

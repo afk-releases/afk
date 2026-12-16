@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES } from "../child-output";
-import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import type { ProductEnvironment } from "../domain/releases";
 import type { ClockSpec } from "../clock";
@@ -33,6 +32,7 @@ import { docsOnlyPast, isAncestor } from "../delivery/verdicts";
 import { releaseJsonPath } from "../delivery/release-json";
 import { OUTPUT_TAIL } from "../output-tail";
 import { landedIncidents } from "../store/bound/landings";
+import { exists } from "../exists";
 
 const exec = promisify(execFile);
 
@@ -459,7 +459,7 @@ export const PINNED_TAG = "_pinned";
  */
 export async function atMain(product: Product, repo: string, file: string): Promise<string | null> {
   const gitDir = bareRepoPath(product.slug, repo);
-  if (!existsSync(/*turbopackIgnore: true*/ gitDir)) throw new Error(`${repo} has no repo on this hub`);
+  if (!(await exists(gitDir))) throw new Error(`${repo} has no repo on this hub`);
   try {
     return (await exec("git", ["-C", gitDir, "show", `HEAD:${file}`], { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES })).stdout;
   } catch (e) {
@@ -796,7 +796,7 @@ export function releaseAfterLanding(product: Product, repo: ProductRepo, sha: st
 /** main of afk's repo on this hub's remote, where it has one. */
 async function mainOf(product: Product, repo: ProductRepo): Promise<string | null> {
   const gitDir = bareRepoPath(product.slug, repo.name);
-  if (!existsSync(/*turbopackIgnore: true*/ gitDir)) return null;
+  if (!(await exists(gitDir))) return null;
   const out = await exec("git", ["-C", gitDir, "rev-parse", "--verify", "HEAD^{commit}"]).catch(() => null);
   const sha = out?.stdout.trim();
   return sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null;

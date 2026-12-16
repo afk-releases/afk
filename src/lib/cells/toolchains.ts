@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "../child-output";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
@@ -24,6 +23,7 @@ import { BUILDKIT_WAIT_MS, type SidecarArgs, type ToolchainBuildArgs } from "./t
 import { log } from "../log";
 import { mainRefOf } from "../main-ref";
 import { OUTPUT_TAIL } from "../output-tail";
+import { exists } from "../exists";
 
 const exec = promisify(execFile);
 
@@ -262,7 +262,7 @@ async function building(product: Product, cellId: string, behind: (b: boolean) =
   // Until the cell has reported, which architecture it builds for isn't known here.
   if (cellSandbox(cellId) === undefined) return null;
   const gitDir = bareRepoPath(product.slug, repo.name);
-  if (!existsSync(/*turbopackIgnore: true*/ gitDir)) return null;
+  if (!(await exists(gitDir))) return null;
   // Only main's commits are built: checks run unlanded code, builds never do.
   const main = await mainRefOf(gitDir);
   if (!main) return null;

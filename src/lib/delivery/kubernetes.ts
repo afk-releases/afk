@@ -174,7 +174,7 @@ async function buildForTarget(
     args[image] = await deliveryBuildArg(ctx.target.name, read);
   }
   const signed = { ...declared, images: declared.images.map((i) => (args[i.name] ? { ...i, args: { ...i.args, [DELIVERY_BUILD_ARG]: args[i.name] } } : i)) };
-  const built = await buildForDeliveryInCell({ product: ctx.product, target: ctx.target.name, platform, repo, gitDir: gitDirOf(ctx.product, repo), sha, spec: signed, fill: f, previous, secrets: (image) => secrets[image] ?? [], log: ctx.log });
+  const built = await buildForDeliveryInCell({ product: ctx.product, target: ctx.target.name, platform, repo, gitDir: await gitDirOf(ctx.product, repo), sha, spec: signed, fill: f, previous, secrets: (image) => secrets[image] ?? [], log: ctx.log });
   return Object.fromEntries(Object.entries(built.images).map(([name, x]) => [name, { ref: x.ref, digest: x.digest, tag: sha, where: `built in cell ${built.cell} for ${platform}${built.emulated ? `, emulated on ${built.native}` : ""}${mounts(name)}` }]));
 }
 

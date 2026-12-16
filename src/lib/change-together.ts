@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ShapeItem } from "./shape";
 import { run } from "./run-command";
+import { exists } from "./exists";
 
 /**
  * What changes together (AFK-2434, P9 of AFK-2399's plan): a product's parts,
@@ -213,7 +213,7 @@ export async function readChanges(landings: readonly LandedSha[], gitDirOf: (rep
   for (const repo of [...new Set(recent.map((l) => l.repo))]) {
     const ofRepo = recent.filter((l) => l.repo === repo);
     const gitDir = gitDirOf(repo);
-    if (!existsSync(/*turbopackIgnore: true*/ gitDir)) {
+    if (!(await exists(gitDir))) {
       missing.push(`${repo}: no repo on disk`);
       continue;
     }

@@ -3,7 +3,6 @@ import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { guardrailSweep } from "./guardrails/hold";
 import { deliveryVerdictSweep } from "./delivery/verdict-holds";
-import { existsSync } from "node:fs";
 import { promisify } from "node:util";
 import { lastCheckRun } from "./store/bound/landings";
 import { getTodo, listProducts, updateProductRepo } from "./store/bound/products";
@@ -28,6 +27,7 @@ import { checkoutFromBare, type ReadRecordMain } from "./product-workspace";
 import { anotherClientNames } from "./fence";
 import type { CheckoutRefusal } from "./product-workspace-types";
 import { methodWords } from "./pull-requests/record";
+import { exists } from "./exists";
 
 /**
  * The lander's sweep (AFK-648, ADR 0059), on two clocks of one tick:
@@ -382,7 +382,7 @@ export async function landerSweepTick(now = Date.now()): Promise<void> {
   for (const product of await listProducts("active")) {
     for (const repo of product.repos) {
       const bare = bareRepoPath(product.slug, repo.name);
-      if (!existsSync(/*turbopackIgnore: true*/ bare)) continue;
+      if (!(await exists(bare))) continue;
       try {
         const dropped = await pruneClosed(bare, now);
         if (dropped.length > 0) log.info("lander-sweep", `lander pruned ${product.slug}/${repo.name}: ${dropped.map((d) => `s/${d}/`).join(", ")}`);

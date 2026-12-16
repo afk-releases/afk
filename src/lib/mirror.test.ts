@@ -83,14 +83,14 @@ describe("the mirror sweep", () => {
     expect(git(["symbolic-ref", "HEAD"], bare)).toBe("refs/heads/trunk");
     expect(git(["rev-parse", "v1"], bare)).toBe(git(["rev-parse", "v1"], up.dir));
     expect(git(["config", "http.receivepack"], bare)).toBe("false");
-    expect(mirrorFetched(product, "payments-api")).toBe(true);
+    expect(await mirrorFetched(product, "payments-api")).toBe(true);
 
     const next = up.commit("two");
     await sweepMirrors(async () => [(await db.getProduct(product.id))!]);
     expect(git(["rev-parse", "refs/heads/trunk"], bare)).toBe(next);
     // A second sweep makes no second row.
     expect((await db.getProduct(product.id))!.repos.filter((r) => r.name === "payments-api")).toHaveLength(1);
-    expect(mirrorWords(mirrorViews(product, repo)[0]).text).toMatch(/^payments-api: fetched /);
+    expect(mirrorWords((await mirrorViews(product, repo))[0]).text).toMatch(/^payments-api: fetched /);
   });
 
   it("leaves a managed product alone", async () => {
@@ -107,7 +107,7 @@ describe("the mirror sweep", () => {
     const [state] = await mirrorProduct(product);
     expect(state).toMatchObject({ over: true, bytes: 10_000, fetchedAt: null });
     expect(existsSync(bareRepoPath(product.slug, "big"))).toBe(false);
-    expect(mirrorWords(mirrorViews(product, said)[0])).toEqual({ text: "big: past afk's 0.0 GiB bound for a mirror at 0.0 GiB, so afk stopped fetching it", trouble: true });
+    expect(mirrorWords((await mirrorViews(product, said))[0])).toEqual({ text: "big: past afk's 0.0 GiB bound for a mirror at 0.0 GiB, so afk stopped fetching it", trouble: true });
     expect(await mirrorForRead(product, "big", 1000)).toMatch(/afk stopped mirroring .*big: it is past afk's/);
 
     const grows = `harbour-${tag()}/grows`;
@@ -127,7 +127,7 @@ describe("the mirror sweep", () => {
     const product = await unmanagedWith(repo);
     const [state] = await mirrorProduct(product);
     expect(state.error).toBeTruthy();
-    expect(readMirrorState(product.slug, "gone")?.error).toBe(state.error);
+    expect((await readMirrorState(product.slug, "gone"))?.error).toBe(state.error);
     expect(await mirrorForRead(product, "gone", 5000)).toMatch(/^afk couldn't mirror .*gone yet: /);
     // A failed fetch is tried again only after its gap, which doubles with each failure in a row.
     expect((await mirrorProduct(product))[0].triedAt).toBe(state.triedAt);
@@ -211,7 +211,7 @@ describe("a fetch's own bound", () => {
     expect(held.held).toBe(mirrorFetchBoundKey());
     expect(existsSync(mark)).toBe(false);
     expect((await mirrorProduct(product))[0].triedAt).toBe(held.triedAt);
-    expect(mirrorWords(mirrorViews(product, repo)[0]).trouble).toBe(true);
+    expect(mirrorWords((await mirrorViews(product, repo))[0]).trouble).toBe(true);
     expect(await mirrorForRead(product, "killed", 1000)).toMatch(/a fetch ended with afk's server mid-way/);
     // A mark another live server holds is left to it.
     writeFileSync(mark, JSON.stringify({ host: `${hostname()}-other`, pid: 1, at: new Date().toISOString() }));
@@ -221,7 +221,7 @@ describe("a fetch's own bound", () => {
       rmSync(mark);
       // A changed bound fetches it again.
       expect((await mirrorProduct(product))[0]).toMatchObject({ error: null, over: false });
-      expect(mirrorFetched(product, "killed")).toBe(true);
+      expect(await mirrorFetched(product, "killed")).toBe(true);
     } finally {
       delete process.env.AFK_MIRROR_FETCH_MEMORY_KB;
     }
@@ -258,12 +258,19 @@ describe("a clean stop", () => {
     const product = await unmanagedWith(repo);
     const [spec] = mirrorSpecs(repo);
     const mark = path.join(path.dirname(bareRepoPath(product.slug, "stopped")), "stopped.mirror.fetching");
-    const source = { ctx: { tool: "github" as const, place: repo, reach: repo.split("/")[0], credential: {} }, code: { readRepo: async () => ({ url: up.dir }) } };
+    // The fetch waits on its code host until the stop has run (AFK-14252: the mark is written off the thread, before the host is asked).
+    let answer!: () => void;
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    let reading!: () => void;
+    const read = new Promise<void>((resolve) => (reading = resolve));
+    const source = { ctx: { tool: "github" as const, place: repo, reach: repo.split("/")[0], credential: {} }, code: { readRepo: async () => (reading(), await asked, { url: up.dir }) } };
     const under = fetchMirror(product, spec, source);
+    await read;
     expect(existsSync(mark)).toBe(true);
     // What the server's exit runs, mid-fetch.
     giveUpMirrorMarks();
     expect(existsSync(mark)).toBe(false);
+    answer();
     await under;
     up.commit("after the stop");
     const [next] = await mirrorProduct(product);

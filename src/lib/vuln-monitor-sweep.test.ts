@@ -56,6 +56,7 @@ import {
 import { heldOf, PEAK_FILES, peakOf } from "./memory-peak";
 import { vulnAlerts } from "./vuln-alerts";
 import { releaseImages } from "./cells/release";
+import { bareRepoPath } from "./git-remote";
 import { type Product } from "./domain/products";
 import { type DeliveryTarget } from "./domain/releases";
 import type { ReleaseBuild } from "./domain/delivery-chains";
@@ -1137,6 +1138,18 @@ describe("main's images, where no target has delivered an image (AFK-10394)", ()
     expect(notInZot("the scan failed: … MANIFEST_UNKNOWN: manifest unknown")).toBe(true);
     expect(notInZot("the scan failed: … NAME_UNKNOWN: repository name not known to registry")).toBe(true);
     expect(notInZot("the scan failed: context deadline exceeded")).toBe(false);
+  });
+
+  it("scans an unmanaged product's mirror only once it holds a fetch (AFK-14252)", async () => {
+    const p = await createProduct(`Mirrored ${Date.now()}`, { managed: false });
+    await createProductRepo(p.id, "api", { autoPush: false });
+    const repos = async () => (await productSources((await getProduct(p.id))!)).map((s) => s.source).filter((s) => s.startsWith("repo:"));
+    expect(await repos()).toEqual([]);
+    const bare = bareRepoPath(p.slug, "api");
+    mkdirSync(bare, { recursive: true });
+    writeFileSync(path.join(bare, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(path.join(path.dirname(bare), "api.mirror.json"), JSON.stringify({ upstream: "acme/api", fetchedAt: new Date().toISOString(), triedAt: new Date().toISOString(), bytes: 1, over: false, error: null }));
+    expect((await repos()).length).toBe(1);
   });
 
   it("keeps a target's delivered images, and builds main only for a product whose targets delivered none", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HarnessTool, TextTool } from "./harness-tool";
@@ -261,6 +261,22 @@ describe("the contract sweep", () => {
     expect(told[0].text).toContain(`${changed.slice(0, 7)} is the newest release, a commit on its default branch that changes api/openapi.yaml`);
     expect(await sweepContracts(new Date(), tellWorld)).toBe(0);
     expect(told).toHaveLength(1);
+  });
+
+  it("reads no release from a mirror that holds no fetch (AFK-14252)", async () => {
+    const up = upstream();
+    const w = await world(up);
+    providerId = w.payments.id;
+    await sweep();
+    await recorded(w, { ref: "tags", pattern: "v*" }, "v4.2.0");
+    up.write("api/openapi.yaml", "version: 4.3.0\n", "spec 4.3.0");
+    up.tag("v4.3.0");
+    await sweep();
+    // The mirror's state gone, as before its first fetch: it holds nothing to read.
+    rmSync(path.join(path.dirname(bareRepoPath(w.payments.slug, "payments-api")), "payments-api.mirror.json"));
+    const { told, world: tellWorld } = telling();
+    expect(await sweepContracts(new Date(), tellWorld)).toBe(0);
+    expect(told).toHaveLength(0);
   });
 
   it("reads nothing as a release where no tag matches", async () => {

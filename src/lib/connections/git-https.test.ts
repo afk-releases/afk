@@ -304,6 +304,8 @@ describe("a Git over HTTPS connection", () => {
     expect(made.toolName).toBe("Git over HTTPS");
     expect(made.identity).toEqual({ kind: "unnamed", name: "127.0.0.1" });
     expect(made.identityLine).toBe("A token 127.0.0.1 doesn't name");
+    // The use's view names its mirror, read off the thread (AFK-14252), before any fetch.
+    expect(made.mirrors?.map((m) => [m.name, m.fetchedAt])).toEqual([["payments-api", null]]);
     const row = (await db.listConnections(product.id))[0];
     expect(statSync(row.credentialRef).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(row.credentialRef, "utf8"))).toEqual({ user: "oauth2", token: TOKEN });
@@ -331,7 +333,7 @@ describe("a Git over HTTPS connection", () => {
     expect(logged).not.toContain(TOKEN);
     expect(logged).not.toContain(Buffer.from(`oauth2:${TOKEN}`).toString("base64"));
     expect(git(["rev-parse", "refs/heads/main"], bareRepoPath(product.slug, "payments-api"))).toMatch(/^[0-9a-f]{40}$/);
-    const [view] = mirrorViews(product, made.place);
+    const [view] = await mirrorViews(product, made.place);
     expect(mirrorWords(view)).toMatchObject({ trouble: false, text: expect.stringMatching(/^payments-api: fetched /) });
   });
 
@@ -343,8 +345,8 @@ describe("a Git over HTTPS connection", () => {
     writeFileSync(row.credentialRef, JSON.stringify({ user: "oauth2", token: "revoked" }), { mode: 0o600 });
     const [state] = await mirrorProduct(product);
     expect(state.refused).toBe(true);
-    expect(readMirrorState(product.slug, "ledger")?.refused).toBe(true);
-    const [view] = mirrorViews(product, made.place);
+    expect((await readMirrorState(product.slug, "ledger"))?.refused).toBe(true);
+    const [view] = await mirrorViews(product, made.place);
     expect(mirrorWords(view)).toEqual({
       text: `ledger: 127.0.0.1:${new URL(server.url("x")).port} refused the token, which may have lapsed or been revoked: renew it in Settings › Connections`,
       trouble: true,

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
@@ -22,7 +22,10 @@ import { SECRETS_DIR } from "./repo-path";
  * address it was checked at) goes as `-c` pairs. A deploy key goes the
  * same way: the key and the pinned known_hosts line as mode-600 files, and
  * the ssh that names them, trusting nothing else, as `core.sshCommand` in
- * the included config. Every file goes once the call ends.
+ * the included config. Every file goes once the call ends. They are made,
+ * written and removed through `node:fs/promises`: on a hub SECRETS_DIR is on
+ * the replicas' shared volume, where a new leader's first calls wait seconds
+ * (AFK-14252).
  */
 
 const exec = promisify(execFile);
@@ -50,31 +53,31 @@ export async function gitUpstream(args: string[], cwd: string, read: RepoRead, t
   const files: string[] = [];
   const protocols = ["https", ...(loopbackHttp(read.url) ? ["http"] : []), ...(read.ssh ? ["ssh"] : []), ...(standInsAllowed() ? ["file"] : [])];
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: protocols.join(":") };
-  if (read.header || read.ssh) {
-    const dir = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "mirror");
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const stem = path.join(/*turbopackIgnore: true*/ dir, randomBytes(8).toString("hex"));
-    const put = (file: string, text: string) => {
-      writeFileSync(file, text, { mode: 0o600 });
-      chmodSync(file, 0o600);
-      files.push(file);
-    };
-    let config = "";
-    if (read.header) config += `[http ${JSON.stringify(read.url)}]\n\textraHeader = ${read.header}\n`;
-    if (read.ssh) {
-      put(`${stem}.key`, read.ssh.privateKey);
-      put(`${stem}.known_hosts`, read.ssh.knownHosts);
-      const ssh = sshCommand(`${stem}.key`, `${stem}.known_hosts`, read.ssh.type, { host: read.ssh.host, address: read.ssh.address });
-      config += `[core]\n\tsshCommand = "${ssh.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"\n`;
-      // Either would win over core.sshCommand, and no prompt may ask for a passphrase.
-      delete env.GIT_SSH_COMMAND;
-      delete env.GIT_SSH;
-      Object.assign(env, { GIT_ASKPASS: "", SSH_ASKPASS: "" });
-    }
-    put(`${stem}.gitconfig`, config);
-    Object.assign(env, gitIncludeEnv(`${stem}.gitconfig`, env));
-  }
   try {
+    if (read.header || read.ssh) {
+      const dir = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "mirror");
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const stem = path.join(/*turbopackIgnore: true*/ dir, randomBytes(8).toString("hex"));
+      const put = async (file: string, text: string) => {
+        files.push(file);
+        await writeFile(file, text, { mode: 0o600 });
+        await chmod(file, 0o600);
+      };
+      let config = "";
+      if (read.header) config += `[http ${JSON.stringify(read.url)}]\n\textraHeader = ${read.header}\n`;
+      if (read.ssh) {
+        await put(`${stem}.key`, read.ssh.privateKey);
+        await put(`${stem}.known_hosts`, read.ssh.knownHosts);
+        const ssh = sshCommand(`${stem}.key`, `${stem}.known_hosts`, read.ssh.type, { host: read.ssh.host, address: read.ssh.address });
+        config += `[core]\n\tsshCommand = "${ssh.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"\n`;
+        // Either would win over core.sshCommand, and no prompt may ask for a passphrase.
+        delete env.GIT_SSH_COMMAND;
+        delete env.GIT_SSH;
+        Object.assign(env, { GIT_ASKPASS: "", SSH_ASKPASS: "" });
+      }
+      await put(`${stem}.gitconfig`, config);
+      Object.assign(env, gitIncludeEnv(`${stem}.gitconfig`, env));
+    }
     // A fetch runs inside its bound on Linux, where the hub's server does; elsewhere (a Mac's dev server) unbounded.
     const limit = bound && process.platform === "linux" ? `ulimit -v ${bound.memoryKb} || exit 125; ` : "";
     const config = [...(bound?.config ?? []), ...(read.config ?? [])].flatMap((kv) => ["-c", kv]);
@@ -86,6 +89,6 @@ export async function gitUpstream(args: string[], cwd: string, read: RepoRead, t
     }).catch(rethrowNamed);
     return stdout.trim();
   } finally {
-    for (const f of files) rmSync(f, { force: true });
+    await Promise.all(files.map((f) => rm(f, { force: true })));
   }
 }

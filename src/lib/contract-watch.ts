@@ -138,7 +138,7 @@ export async function watchRelationship(r: Relationship, now: Date, world: Contr
   if (!r.release || !r.pin) return null;
   const [provider, consumer] = await Promise.all([getProduct(r.providerId), getProduct(r.consumerId)]);
   if (!provider || !consumer || provider.managed !== false || provider.status === "archived") return null;
-  if (!mirrorFetched(provider, r.release.repo)) return null;
+  if (!(await mirrorFetched(provider, r.release.repo))) return null;
   const reading = await readReleases(bareRepoPath(provider.slug, r.release.repo), r.release, r.pin.release, r.contract);
   if (!reading) return null;
   const before = r.watch;

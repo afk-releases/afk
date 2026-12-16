@@ -137,7 +137,7 @@ describe("drafted when the product is added", () => {
     wireSessionFactories({
       tellRole: async () => {
         const now = (await db.getProduct(product.id))!;
-        seen = { rows: now.repos.map((r) => r.name), fetched: mirrorFetched(now, "payments-api") };
+        seen = { rows: now.repos.map((r) => r.name), fetched: await mirrorFetched(now, "payments-api") };
         return { woke: true } as never;
       },
     });

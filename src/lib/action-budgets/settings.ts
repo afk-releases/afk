@@ -176,7 +176,7 @@ async function nextRelease(b: Board): Promise<Call> {
   const { bareRepoPath, packCount } = await import("../git-remote");
   await (globalThis as unknown as { __afkRepacking?: { queue: Promise<void> } }).__afkRepacking?.queue;
   const bare = bareRepoPath(b.kept.releasedSlug, "afk");
-  if (existsSync(/*turbopackIgnore: true*/ bare) && packCount(bare) > 1) git(bare, "repack", "-adq");
+  if (existsSync(/*turbopackIgnore: true*/ bare) && (await packCount(bare)) > 1) git(bare, "repack", "-adq");
   const checkout = b.kept.releasedCheckout;
   const from = git(checkout, "rev-parse", "HEAD");
   writeFileSync(path.join(/*turbopackIgnore: true*/ checkout, "README.md"), `The release, step ${b.step}.\n`);

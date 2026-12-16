@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -19,6 +19,7 @@ import { gitChildEnded, gitChildStarted } from "./git-children";
 import { UPLOAD_PACKS_AT_ONCE, uploadPacksAtOnce, type RepackHeld, type RepackState } from "./git-remote-types";
 import { readCgroupMemory } from "./cgroup-memory";
 import { keptMain } from "./main-ref";
+import { exists } from "./exists";
 
 export { UPLOAD_PACKS_AT_ONCE, uploadPacksAtOnce };
 export type { RepackHeld, RepackState } from "./git-remote-types";
@@ -177,6 +178,10 @@ const prep = (g.__afkGitPrep ??= new Map());
 // the git route and the lander each load this module in a bundle of their own.
 const offMain = ((globalThis as unknown as { __afkGitOffMain?: Set<string> }).__afkGitOffMain ??= new Set());
 
+// The bare repos `moveBare` is moving now, which `prepareBare` refuses
+// rather than make again behind the move (AFK-14252).
+const moving = ((globalThis as unknown as { __afkGitMoving?: Set<string> }).__afkGitMoving ??= new Set());
+
 /**
  * Make the bare repo exist, carry the hook, and hold main as the checkout
  * has it now. Where the bare repo keeps a main (`keptMain`, AFK-9926), that
@@ -186,26 +191,30 @@ const offMain = ((globalThis as unknown as { __afkGitOffMain?: Set<string> }).__
  * the mirror as it was. Where it keeps none, as on a fresh `git init --bare`,
  * the checkout's current branch is mirrored and made the bare repo's HEAD,
  * so a clone checks it out. A checkout on no branch, or none at all, leaves
- * the mirror as it was.
+ * the mirror as it was. Every file it reads or writes goes through
+ * `node:fs/promises`: on a hub the bare repos and the checkouts sit on the
+ * replicas' shared volume, where a new leader's first calls wait seconds
+ * (AFK-14252).
  */
 export function prepareBare(bare: string, checkout: string): Promise<void> {
+  if (moving.has(bare)) return Promise.reject(new Error(`afk's remote is moving ${bare} to another address`));
   const before = prep.get(bare) ?? Promise.resolve();
   const next = before.catch(() => {}).then(async () => {
-    if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD"))) {
-      mkdirSync(bare, { recursive: true });
+    if (!(await exists(path.join(/*turbopackIgnore: true*/ bare, "HEAD")))) {
+      await mkdir(bare, { recursive: true });
       await git(["init", "--quiet", "--bare", bare], bare);
     }
     await boundConfig(bare);
-    pinAttributes(bare);
-    mkdirSync(path.join(/*turbopackIgnore: true*/ bare, "hooks"), { recursive: true });
-    writePushHook(bare);
-    putHook(bare, "post-receive", POST_RECEIVE_HOOK);
-    if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ checkout, ".git"))) return;
+    await pinAttributes(bare);
+    await mkdir(path.join(/*turbopackIgnore: true*/ bare, "hooks"), { recursive: true });
+    await writePushHook(bare);
+    await putHook(bare, "post-receive", POST_RECEIVE_HOOK);
+    if (!(await exists(path.join(/*turbopackIgnore: true*/ checkout, ".git")))) return;
     // The branches and their tips are read from git's files where they say,
     // and asked of git only where they don't (AFK-4701): each spawn can stall
     // several-fold on a loaded host. A reftable repo's files say nothing.
     const dir = path.join(/*turbopackIgnore: true*/ checkout, ".git");
-    const at = headRef(dir) ?? (await git(["symbolic-ref", "--quiet", "HEAD"], checkout).catch(() => null));
+    const at = (await headRef(dir)) ?? (await git(["symbolic-ref", "--quiet", "HEAD"], checkout).catch(() => null));
     const main = await mainKept(bare);
     if (main) {
       if (at === main) offMain.delete(bare);
@@ -214,8 +223,8 @@ export function prepareBare(bare: string, checkout: string): Promise<void> {
         const name = (ref: string) => ref.replace(/^refs\/heads\//, "");
         log.warn("git-remote", `${checkout}: the workspace checkout is on ${at ? name(at) : "no branch"}, not ${name(main)}, so ${name(main)} stays main on afk's remote, mirrored from the checkout's own ${name(main)}`);
       }
-      if (mirrored(bare, dir, main)) return;
-      const has = refTip(dir, main) !== null || (await git(["rev-parse", "--verify", "--quiet", main], checkout).then(() => true, () => false));
+      if (await mirrored(bare, dir, main)) return;
+      const has = (await refTip(dir, main)) !== null || (await git(["rev-parse", "--verify", "--quiet", main], checkout).then(() => true, () => false));
       if (has) await git(["fetch", "--quiet", "--no-tags", checkout, `+${main}:${main}`], bare);
       return;
     }
@@ -223,9 +232,9 @@ export function prepareBare(bare: string, checkout: string): Promise<void> {
     if (!branch) return;
     // An unborn branch has nothing to mirror yet (AFK-1208): fetching it
     // would throw, and the remote would answer 500 to every request.
-    const born = refTip(dir, branch) !== null || (await git(["rev-parse", "--verify", "--quiet", branch], checkout).then(() => true, () => false));
+    const born = (await refTip(dir, branch)) !== null || (await git(["rev-parse", "--verify", "--quiet", branch], checkout).then(() => true, () => false));
     if (born) await git(["fetch", "--quiet", "--no-tags", checkout, `+${branch}:${branch}`], bare);
-    if (headRef(bare) !== branch) await git(["symbolic-ref", "HEAD", branch], bare);
+    if ((await headRef(bare)) !== branch) await git(["symbolic-ref", "HEAD", branch], bare);
   });
   prep.set(bare, next);
   // Whatever the request brings, a pack or a push after it, the repo is
@@ -239,8 +248,10 @@ export function prepareBare(bare: string, checkout: string): Promise<void> {
  * its checkout (AFK-4000), so main and every `s/` branch answer at the new
  * address and nothing at the old. It waits for any `prepareBare` already
  * running on the old bare, which would otherwise make it again behind the
- * move, and refuses where something already stands at the new address.
- * Returns false where there was no bare to move.
+ * move, and while it moves the bare, through `node:fs/promises` (AFK-14252),
+ * a `prepareBare` asked of the old address is refused. It refuses where
+ * something already stands at the new address. Returns false where there
+ * was no bare to move.
  */
 export async function moveBare(from: string, to: string): Promise<boolean> {
   // A request that found the repo before its row moved may chain another.
@@ -250,13 +261,19 @@ export async function moveBare(from: string, to: string): Promise<boolean> {
     const next = prep.get(from);
     tail = next === tail ? undefined : next;
   }
-  if (!existsSync(/*turbopackIgnore: true*/ from)) return false;
-  if (existsSync(/*turbopackIgnore: true*/ to)) throw new Error(`afk's remote already holds a bare repo at ${to} — move or remove it first`);
-  mkdirSync(path.dirname(to), { recursive: true });
-  renameSync(from, to);
-  prep.delete(from);
-  packsKept.delete(from);
-  return true;
+  // No await between the last look at the chain and this.
+  moving.add(from);
+  try {
+    if (!(await exists(from))) return false;
+    if (await exists(to)) throw new Error(`afk's remote already holds a bare repo at ${to} — move or remove it first`);
+    await mkdir(path.dirname(to), { recursive: true });
+    await rename(from, to);
+    prep.delete(from);
+    packsKept.delete(from);
+    return true;
+  } finally {
+    moving.delete(from);
+  }
 }
 
 /** The delta window every pack afk's remote writes may hold, a clone's as a repack's: inside the 256 MiB a repack of afk fits (AFK-4407). */
@@ -301,12 +318,12 @@ export const BARE_CONFIG: readonly [string, string][] = [
 export const PINNED_ATTRIBUTES = "* conflict-marker-size=7";
 
 /** Write PINNED_ATTRIBUTES into `gitDir`'s `info/attributes`, once: a read of the file where it is already there. A clone's worktrees share it. */
-export function pinAttributes(gitDir: string): void {
+export async function pinAttributes(gitDir: string): Promise<void> {
   const file = path.join(/*turbopackIgnore: true*/ gitDir, "info", "attributes");
-  const text = readText(file);
+  const text = await readText(file);
   if (text?.split("\n").includes(PINNED_ATTRIBUTES)) return;
-  mkdirSync(path.dirname(file), { recursive: true });
-  appendFileSync(file, `${text && !text.endsWith("\n") ? "\n" : ""}${PINNED_ATTRIBUTES}\n`);
+  await mkdir(path.dirname(file), { recursive: true });
+  await appendFile(file, `${text && !text.endsWith("\n") ? "\n" : ""}${PINNED_ATTRIBUTES}\n`);
 }
 
 /** The line `boundConfig` leaves at the end of a bare repo's config once it has written BARE_CONFIG; a change to BARE_CONFIG changes it, so it is written again. */
@@ -322,7 +339,7 @@ const BOUND_MARK = `# afk: bounded (AFK-4244) ${BARE_CONFIG.map(([k, v]) => `${k
  */
 export async function boundConfig(bare: string): Promise<void> {
   const file = path.join(/*turbopackIgnore: true*/ bare, "config");
-  const text = readText(file);
+  const text = await readText(file);
   if (text?.includes(BOUND_MARK)) return;
   if (text !== null && !BARE_CONFIG.some(([key]) => configHolds(text, key))) {
     const sections = new Map<string, string[]>();
@@ -332,11 +349,11 @@ export async function boundConfig(bare: string): Promise<void> {
       sections.set(section, [...(sections.get(section) ?? []), `\t${key.slice(dot + 1)} = ${value}`]);
     }
     const lines = [...sections].flatMap(([section, keys]) => [`[${section}]`, ...keys]);
-    appendFileSync(file, `${text.endsWith("\n") || !text ? "" : "\n"}${lines.join("\n")}\n${BOUND_MARK}\n`);
+    await appendFile(file, `${text.endsWith("\n") || !text ? "" : "\n"}${lines.join("\n")}\n${BOUND_MARK}\n`);
     return;
   }
   for (const [key, value] of BARE_CONFIG) await git(["config", key, value], bare);
-  appendFileSync(file, `${BOUND_MARK}\n`);
+  await appendFile(file, `${BOUND_MARK}\n`);
 }
 
 /** Whether a git config's text sets `key` (`section.name`, no subsection), read as git reads names: in either case. */
@@ -455,8 +472,8 @@ export const REPACK_HELD = "afk-repack.held";
 export const REPACK_LOCK = "afk-repack.lock";
 
 /** A repo's REPACK_HELD, or null where it has none or can't be read. */
-export function repackHeld(bare: string): RepackHeld | null {
-  return heldOf(readText(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD)));
+export async function repackHeld(bare: string): Promise<RepackHeld | null> {
+  return heldOf(await readText(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD)));
 }
 
 function heldOf(text: string | null): RepackHeld | null {
@@ -469,9 +486,9 @@ function heldOf(text: string | null): RepackHeld | null {
   }
 }
 
-function holdRepack(bare: string, held: Omit<RepackHeld, "at" | "bound">, kb: number): void {
+async function holdRepack(bare: string, held: Omit<RepackHeld, "at" | "bound">, kb: number): Promise<void> {
   const record: RepackHeld = { ...held, at: new Date().toISOString(), bound: repackBoundKey(kb) };
-  writeFileSync(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD), `${JSON.stringify(record)}\n`);
+  await writeFile(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD), `${JSON.stringify(record)}\n`);
   log.warn("git-remote", `${bare} is left unrepacked: its last repack ${held.why} (${held.holder}, since ${held.since}); it is tried again only under another bound`);
 }
 
@@ -501,50 +518,60 @@ if (!(globalThis as unknown as { __afkRepackExit?: boolean }).__afkRepackExit) {
  * its bound (`repackMemoryKb`, AFK-4407, AFK-8998). A lock gone stale is a server that ended
  * mid-repack: the repo is held (REPACK_HELD), never repacked again by the
  * next server, and so is one whose repack failed. Resolves once the repack
- * it started, if any, is done; it never throws.
+ * it started, if any, is done; it never throws. Every file it reads or
+ * writes goes through `node:fs/promises` (AFK-14252), so the repo is marked
+ * due before the pack count's read, and a second call while that read is
+ * out queues nothing.
  */
 export function keepCompact(bare: string, slots: Slots = uploadPacks(), bound?: number): Promise<void> {
   if (!(leadership()?.leading() ?? true)) return Promise.resolve();
-  if (repacking.due.has(bare) || keptPackCount(bare) <= MOST_PACKS) return Promise.resolve();
+  if (repacking.due.has(bare)) return Promise.resolve();
   repacking.due.add(bare);
-  const run = repacking.queue.then(async () => {
-    const kb = bound ?? repackMemoryKb((await readCgroupMemory())?.max ?? null);
-    const held = repackHeld(bare);
-    if (held?.bound === repackBoundKey(kb)) return;
-    const lock = path.join(/*turbopackIgnore: true*/ bare, REPACK_LOCK);
-    const taken = takeLock(lock);
-    if (taken !== true) {
-      if (!taken) return;
-      // The hold now says what the lock did, so the lock goes.
-      holdRepack(bare, { why: "killed", ...taken }, kb);
-      rmSync(lock, { force: true });
-      return;
-    }
-    repacking.locks.add(lock);
-    const free = await slots.take(Number.POSITIVE_INFINITY);
-    const since = new Date().toISOString();
-    let step = "prune";
-    try {
-      if (packCount(bare) <= MOST_PACKS) return;
-      if (held) rmSync(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD), { force: true });
-      const started = Date.now();
-      // The hold names which of the two failed.
-      await boundedGit(PRUNE, bare, kb);
-      step = "repack";
-      await boundedGit(REPACK, bare, kb);
-      // What it took and wrote (AFK-4453): nothing else reads afk-home's disk.
-      log.info("git-remote", `${bare} repacked in ${Date.now() - started} ms: ${packSizes(bare)}`);
-    } catch (e) {
-      const why = e instanceof Error ? e.message.split("\n").filter(Boolean).slice(-1)[0] ?? e.message : String(e);
-      holdRepack(bare, { why: `failed: ${step}: ${why.slice(0, 300)}`, holder: HOLDER, since }, kb);
-    } finally {
-      free?.();
-      rmSync(lock, { force: true });
-      repacking.locks.delete(lock);
-    }
-  });
-  repacking.queue = run.catch(() => {}).finally(() => repacking.due.delete(bare));
-  return repacking.queue;
+  const undue = () => void repacking.due.delete(bare);
+  return keptPackCount(bare).then((count) => {
+    if (count <= MOST_PACKS) return undue();
+    const run = repacking.queue.then(() => repack(bare, slots, bound));
+    repacking.queue = run.catch(() => {}).finally(undue);
+    return repacking.queue;
+  }, undue);
+}
+
+/** keepCompact's repack of one repo, in its turn on the queue. */
+async function repack(bare: string, slots: Slots, bound: number | undefined): Promise<void> {
+  const kb = bound ?? repackMemoryKb((await readCgroupMemory())?.max ?? null);
+  const held = await repackHeld(bare);
+  if (held?.bound === repackBoundKey(kb)) return;
+  const lock = path.join(/*turbopackIgnore: true*/ bare, REPACK_LOCK);
+  const taken = await takeLock(lock);
+  if (taken !== true) {
+    if (!taken) return;
+    // The hold now says what the lock did, so the lock goes.
+    await holdRepack(bare, { why: "killed", ...taken }, kb);
+    await rm(lock, { force: true });
+    return;
+  }
+  repacking.locks.add(lock);
+  const free = await slots.take(Number.POSITIVE_INFINITY);
+  const since = new Date().toISOString();
+  let step = "prune";
+  try {
+    if ((await packCount(bare)) <= MOST_PACKS) return;
+    if (held) await rm(path.join(/*turbopackIgnore: true*/ bare, REPACK_HELD), { force: true });
+    const started = Date.now();
+    // The hold names which of the two failed.
+    await boundedGit(PRUNE, bare, kb);
+    step = "repack";
+    await boundedGit(REPACK, bare, kb);
+    // What it took and wrote (AFK-4453): nothing else reads afk-home's disk.
+    log.info("git-remote", `${bare} repacked in ${Date.now() - started} ms: ${await packSizes(bare)}`);
+  } catch (e) {
+    const why = e instanceof Error ? e.message.split("\n").filter(Boolean).slice(-1)[0] ?? e.message : String(e);
+    await holdRepack(bare, { why: `failed: ${step}: ${why.slice(0, 300)}`, holder: HOLDER, since }, kb);
+  } finally {
+    free?.();
+    await rm(lock, { force: true });
+    repacking.locks.delete(lock);
+  }
 }
 
 /** How long `keptPackCount` answers from a count whose pack directory's stat hasn't moved. */
@@ -562,44 +589,36 @@ const packsKept = ((globalThis as unknown as { __afkPacksKept?: Map<string, { st
  * pod's ext4), so a pack added in the tick of the stat waits out the minute.
  * The repack's own re-check and everything else read the directory itself.
  */
-export function keptPackCount(bare: string): number {
+export async function keptPackCount(bare: string): Promise<number> {
   const now = Date.now();
-  const st = statSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "objects", "pack"), { bigint: true, throwIfNoEntry: false });
+  const st = await stat(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "objects", "pack"), { bigint: true }).catch(() => null);
   const stamp = st ? `${st.ino}:${st.mtimeNs}` : "none";
   const kept = packsKept.get(bare);
   if (kept && kept.stamp === stamp && now - kept.at < PACKS_KEPT_MS) return kept.count;
-  const count = packCount(bare);
+  const count = await packCount(bare);
   packsKept.set(bare, { stamp, at: now, count });
   return count;
 }
 
 /** How many packs a bare repo holds, from its directory: no git spawned. A killed repack's `.tmp-*` pack is not one. */
-export function packCount(bare: string): number {
-  return packFiles(bare).filter((f) => !f.startsWith(".tmp-")).length;
+export async function packCount(bare: string): Promise<number> {
+  return (await packFiles(bare)).filter((f) => !f.startsWith(".tmp-")).length;
 }
 
 /** Each pack's size, the cruft pack's marked, for the repack's log line. */
-function packSizes(bare: string): string {
+async function packSizes(bare: string): Promise<string> {
   const dir = path.join(/*turbopackIgnore: true*/ bare, "objects", "pack");
-  return packFiles(bare)
-    .filter((f) => !f.startsWith(".tmp-"))
-    .map((f) => {
-      const cruft = existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, f.replace(/\.pack$/, ".mtimes")));
-      let bytes = 0;
-      try {
-        bytes = statSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, f)).size;
-      } catch {}
-      return `${cruft ? "cruft " : ""}${bytes} bytes`;
-    })
-    .join(", ");
+  const sizes: string[] = [];
+  for (const f of (await packFiles(bare)).filter((f) => !f.startsWith(".tmp-"))) {
+    const cruft = await exists(path.join(/*turbopackIgnore: true*/ dir, f.replace(/\.pack$/, ".mtimes")));
+    const bytes = (await stat(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, f)).catch(() => null))?.size ?? 0;
+    sizes.push(`${cruft ? "cruft " : ""}${bytes} bytes`);
+  }
+  return sizes.join(", ");
 }
 
-function packFiles(bare: string): string[] {
-  try {
-    return readdirSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "objects", "pack")).filter((f) => f.endsWith(".pack"));
-  } catch {
-    return [];
-  }
+async function packFiles(bare: string): Promise<string[]> {
+  return (await readdir(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "objects", "pack")).catch(() => [] as string[])).filter((f) => f.endsWith(".pack"));
 }
 
 /**
@@ -607,15 +626,18 @@ function packFiles(bare: string): string[] {
  * process holds it, and where it is older than REPACK_LOCK_STALE_MS, the
  * dead holder it names and when it took it.
  */
-function takeLock(lock: string): true | null | { holder: string; since: string } {
-  const age = statSync(/*turbopackIgnore: true*/ lock, { throwIfNoEntry: false });
+async function takeLock(lock: string): Promise<true | null | { holder: string; since: string }> {
+  const age = await stat(/*turbopackIgnore: true*/ lock).catch(() => null);
   if (age && Date.now() - age.mtimeMs > REPACK_LOCK_STALE_MS) {
-    return { holder: (readText(lock) ?? "").trim() || "unknown", since: age.mtime.toISOString() };
+    return { holder: ((await readText(lock)) ?? "").trim() || "unknown", since: age.mtime.toISOString() };
   }
   try {
-    const fd = openSync(/*turbopackIgnore: true*/ lock, "wx");
-    writeFileSync(fd, `${HOLDER}\n`);
-    closeSync(fd);
+    const fd = await open(/*turbopackIgnore: true*/ lock, "wx");
+    try {
+      await fd.writeFile(`${HOLDER}\n`);
+    } finally {
+      await fd.close();
+    }
     return true;
   } catch {
     return null;
@@ -743,10 +765,10 @@ export function uploadPacks(): Slots {
  * answers false, and `prepareBare` asks git, so a misread
  * never freezes the mirror.
  */
-function mirrored(bare: string, dir: string, main: string): boolean {
-  if (!statSync(/*turbopackIgnore: true*/ dir, { throwIfNoEntry: false })?.isDirectory()) return false;
-  const tip = refTip(dir, main);
-  return tip !== null && refTip(bare, main) === tip;
+async function mirrored(bare: string, dir: string, main: string): Promise<boolean> {
+  if (!(await stat(/*turbopackIgnore: true*/ dir).catch(() => null))?.isDirectory()) return false;
+  const tip = await refTip(dir, main);
+  return tip !== null && (await refTip(bare, main)) === tip;
 }
 
 /**
@@ -755,8 +777,8 @@ function mirrored(bare: string, dir: string, main: string): boolean {
  * which names `refs/heads/.invalid`, is never read as a repo keeping none.
  */
 async function mainKept(bare: string): Promise<string | null> {
-  const head = headRef(bare);
-  const tip = head ? refTip(bare, head) : null;
+  const head = await headRef(bare);
+  const tip = head ? await refTip(bare, head) : null;
   if (head && tip) return keptMain(head, tip);
   const asked = await git(["symbolic-ref", "--quiet", "HEAD"], bare).catch(() => null);
   const asks = asked ? await git(["rev-parse", "--verify", "--quiet", `${asked}^{commit}`], bare).catch(() => null) : null;
@@ -764,17 +786,17 @@ async function mainKept(bare: string): Promise<string | null> {
 }
 
 /** The branch a git directory's HEAD names, or null where it names none. */
-function headRef(gitDir: string): string | null {
-  const head = readText(path.join(/*turbopackIgnore: true*/ gitDir, "HEAD"));
+async function headRef(gitDir: string): Promise<string | null> {
+  const head = await readText(path.join(/*turbopackIgnore: true*/ gitDir, "HEAD"));
   const m = head && /^ref: (refs\/heads\/\S+)\s*$/.exec(head);
   return m ? m[1] : null;
 }
 
 /** A branch's commit, from its loose ref or else `packed-refs`, or null. */
-function refTip(gitDir: string, ref: string): string | null {
-  const loose = readText(path.join(/*turbopackIgnore: true*/ gitDir, ref));
+async function refTip(gitDir: string, ref: string): Promise<string | null> {
+  const loose = await readText(path.join(/*turbopackIgnore: true*/ gitDir, ref));
   if (loose !== null) return /^[0-9a-f]{40,64}$/.test(loose.trim()) ? loose.trim() : null;
-  const packed = readText(path.join(/*turbopackIgnore: true*/ gitDir, "packed-refs"));
+  const packed = await readText(path.join(/*turbopackIgnore: true*/ gitDir, "packed-refs"));
   for (const line of packed?.split("\n") ?? []) {
     const [sha, name] = line.split(" ");
     if (name === ref && /^[0-9a-f]{40,64}$/.test(sha)) return sha;
@@ -782,12 +804,9 @@ function refTip(gitDir: string, ref: string): string | null {
   return null;
 }
 
-function readText(file: string): string | null {
-  try {
-    return readFileSync(/*turbopackIgnore: true*/ file, "utf8");
-  } catch {
-    return null;
-  }
+/** A file's text, read through `node:fs/promises` (AFK-14252), or null where it can't be read. */
+function readText(file: string): Promise<string | null> {
+  return readFile(/*turbopackIgnore: true*/ file, "utf8").catch(() => null);
 }
 
 /** Headers and body of a CGI reply, split at the first blank line. */

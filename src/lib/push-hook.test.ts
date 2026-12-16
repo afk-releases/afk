@@ -92,11 +92,11 @@ describe("the pre-receive hook", () => {
 });
 
 describe("pushes the cap lets through (AFK-4453)", () => {
-  it("lets a normal push, a new branch, a force-push, an unrelated history and a delete through", () => {
+  it("lets a normal push, a new branch, a force-push, an unrelated history and a delete through", async () => {
     const bare = path.join(scratch, "ordinary.git");
     execFileSync("git", ["init", "-q", "--bare", bare]);
     execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
-    writePushHook(bare);
+    await writePushHook(bare);
     const work = path.join(scratch, "ordinary");
     execFileSync("git", ["init", "-q", "-b", "main", work]);
     const env = { ...process.env, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
@@ -126,12 +126,12 @@ describe("pushes the cap lets through (AFK-4453)", () => {
 });
 
 describe("a push that adds a file over MOST_BLOB_BYTES (AFK-4453)", () => {
-  it("is refused, naming the file and its size, and leaves nothing of it in the repo", () => {
+  it("is refused, naming the file and its size, and leaves nothing of it in the repo", async () => {
     expect(MOST_BLOB_BYTES).toBe(100 * 1024 * 1024);
     const bare = path.join(scratch, "capped.git");
     execFileSync("git", ["init", "-q", "--bare", bare]);
     execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
-    writePushHook(bare);
+    await writePushHook(bare);
     const work = path.join(scratch, "capped");
     execFileSync("git", ["init", "-q", "-b", "main", work]);
     writeFileSync(path.join(work, "small"), "small\n");
@@ -169,11 +169,11 @@ describe("a push that adds a file over MOST_BLOB_BYTES (AFK-4453)", () => {
 });
 
 describe("writePushHook", () => {
-  it("writes the hook executable, over whatever was there", () => {
+  it("writes the hook executable, over whatever was there", async () => {
     const bare = mkdtempSync(path.join(scratch, "bare-"));
     mkdirSync(path.join(bare, "hooks"));
-    writePushHook(bare);
-    writePushHook(bare);
+    await writePushHook(bare);
+    await writePushHook(bare);
     const file = path.join(bare, "hooks", "pre-receive");
     expect(readFileSync(file, "utf8")).toBe(PRE_RECEIVE_HOOK);
     expect(statSync(file).mode & 0o7777).toBe(0o755);
@@ -189,53 +189,53 @@ describe("putHook (AFK-6447)", () => {
   // An old time, so a write in place would show as a new mtime whatever the clock's grain.
   const aged = (file: string) => utimesSync(file, 1_000_000, 1_000_000);
 
-  it("writes nothing where the hook already holds its text at its mode", () => {
+  it("writes nothing where the hook already holds its text at its mode", async () => {
     const { bare, file } = made();
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
     aged(file);
     const before = statSync(file);
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(false);
-    writePushHook(bare);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(false);
+    await writePushHook(bare);
     const after = statSync(file);
     expect([after.ino, after.mtimeMs]).toEqual([before.ino, before.mtimeMs]);
     expect(readdirSync(path.join(bare, "hooks"))).toEqual(["pre-receive"]);
   });
 
-  it("replaces an edited hook by rename, never in place", () => {
+  it("replaces an edited hook by rename, never in place", async () => {
     const { bare, file } = made();
-    writePushHook(bare);
+    await writePushHook(bare);
     writeFileSync(file, "#!/bin/sh\nexit 0\n");
     const edited = statSync(file).ino;
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
     expect(statSync(file).ino).not.toBe(edited);
     expect(readFileSync(file, "utf8")).toBe(PRE_RECEIVE_HOOK);
     expect(readdirSync(path.join(bare, "hooks"))).toEqual(["pre-receive"]);
   });
 
-  it("puts back a hook whose text holds but whose mode or kind doesn't", () => {
+  it("puts back a hook whose text holds but whose mode or kind doesn't", async () => {
     const { bare, file } = made();
-    writePushHook(bare);
+    await writePushHook(bare);
     // Not executable, git skips it, and the push passes unchecked.
     chmodSync(file, 0o644);
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
     expect(statSync(file).mode & 0o7777).toBe(0o755);
     chmodSync(file, 0o777);
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
     expect(statSync(file).mode & 0o7777).toBe(0o755);
     // A symlink to a file holding the text is replaced by the file itself.
     const elsewhere = path.join(bare, "elsewhere");
     writeFileSync(elsewhere, PRE_RECEIVE_HOOK, { mode: 0o755 });
     rmSync(file);
     symlinkSync(elsewhere, file);
-    expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
+    expect(await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toBe(true);
     expect(lstatSync(file).isFile()).toBe(true);
   });
 
-  it("leaves no temporary file where the rename fails", () => {
+  it("leaves no temporary file where the rename fails", async () => {
     const { bare, file } = made();
     // A directory at the hook's path: the rename over it throws.
     mkdirSync(path.join(file, "sub"), { recursive: true });
-    expect(() => putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).toThrow();
+    await expect(putHook(bare, "pre-receive", PRE_RECEIVE_HOOK)).rejects.toThrow();
     expect(readdirSync(path.join(bare, "hooks"))).toEqual(["pre-receive"]);
   });
 });

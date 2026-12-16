@@ -332,7 +332,7 @@ describe("a release committed into the installation's repo (AFK-2039)", () => {
     const bare = `${repo}.git`;
     try {
       execFileSync("git", ["clone", "--quiet", "--bare", repo, bare], { cwd: tmpdir(), env: { ...process.env, ...env } });
-      writePushHook(bare);
+      await writePushHook(bare);
       const clone = `${repo}-clone`;
       execFileSync("git", ["clone", "--quiet", bare, clone], { cwd: tmpdir(), env: { ...process.env, ...env } });
       try {

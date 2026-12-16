@@ -617,6 +617,7 @@
   "src/lib/await-sweep.test.ts",
   "src/lib/aws-reader.test.ts",
   "src/lib/back.test.ts",
+  "src/lib/bare-slow-volume.test.ts",
   "src/lib/bedrock-access.test.ts",
   "src/lib/bedrock-residency.test.ts",
   "src/lib/board-calendar.browser.test.ts",
@@ -2728,6 +2729,7 @@
   "src/lib/await-sweep.test.ts",
   "src/lib/aws-reader.test.ts",
   "src/lib/back.test.ts",
+  "src/lib/bare-slow-volume.test.ts",
   "src/lib/bedrock-access.test.ts",
   "src/lib/bedrock-residency.test.ts",
   "src/lib/board-calendar.browser.test.ts",
@@ -11465,6 +11467,9 @@
   "src/lib/__snapshots__/back.test.ts.snap": [
    "src/lib/back.test.ts"
   ],
+  "src/lib/__snapshots__/bare-slow-volume.test.ts.snap": [
+   "src/lib/bare-slow-volume.test.ts"
+  ],
   "src/lib/__snapshots__/bedrock-access.test.ts.snap": [
    "src/lib/bedrock-access.test.ts"
   ],
@@ -17812,6 +17817,7 @@
   "src/lib/ask-then.test.ts": [],
   "src/lib/averages-unread.test.ts": [],
   "src/lib/await-sweep-carries.test.ts": [],
+  "src/lib/bare-slow-volume.test.ts": [],
   "src/lib/browser-host.test.ts": [],
   "src/lib/by-eye.test.ts": [],
   "src/lib/carries-kept.global.test.ts": [],

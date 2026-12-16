@@ -288,7 +288,7 @@ async function headOf(product: Product, branch: string): Promise<string | null> 
   const d = await declaredEnvironment(product);
   if (!d) return null;
   try {
-    return (await exec("git", ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { cwd: gitDirOf(product, d.repo) })).stdout.trim() || null;
+    return (await exec("git", ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], { cwd: await gitDirOf(product, d.repo) })).stdout.trim() || null;
   } catch {
     return null;
   }

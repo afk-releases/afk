@@ -3,7 +3,8 @@ import { refuseUnmanaged } from "./unmanaged";
 import { declinedNext, guardrailVerdict, heldNext, holdOn, onVerdictInFlight, unacceptedStandard, type HoldVerdict } from "./guardrails/hold";
 import { GUARDRAILS_PATH } from "./guardrails/manifest";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmod, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { getDoc, listDocsFor } from "./store/bound/docs";
@@ -178,11 +179,13 @@ export const SIGNING_KEY_PATH = path.join(/*turbopackIgnore: true*/ SECRETS_DIR,
  * reads. Held to 0600 on every use, since ssh refuses a key others can read:
  * on a hub the pod's `fsGroup` has the kubelet make its volume group-writable
  * at each start, which left every landing after a hub restart failing to
- * sign (AFK-962, 17 Oct).
+ * sign (AFK-962, 17 Oct). The look and the chmod on every use go through
+ * `node:fs/promises`, since on a hub SECRETS_DIR is on the replicas' shared
+ * volume, where a new leader's first calls wait seconds (AFK-14252).
  */
 export async function ensureSigningKey(file = SIGNING_KEY_PATH): Promise<string> {
-  if (existsSync(/*turbopackIgnore: true*/ file)) {
-    chmodSync(/*turbopackIgnore: true*/ file, 0o600);
+  if (await stat(/*turbopackIgnore: true*/ file).then(() => true, () => false)) {
+    await chmod(/*turbopackIgnore: true*/ file, 0o600);
     return file;
   }
   // Made beside the key and linked into place (AFK-5105): two first uses
@@ -233,8 +236,9 @@ async function withPrivateKey<T>(key: string, sign: (copy: string) => Promise<T>
   const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ tmpdir(), "afk-signing-"));
   const copy = path.join(/*turbopackIgnore: true*/ dir, path.basename(key));
   try {
-    const mode = statSync(/*turbopackIgnore: true*/ key).mode & 0o777;
-    writeFileSync(copy, readFileSync(/*turbopackIgnore: true*/ key), { mode: 0o600 });
+    // The key is on afk-home, read off the thread (AFK-14252); the copy is on the pod's own disk.
+    const mode = (await stat(/*turbopackIgnore: true*/ key)).mode & 0o777;
+    writeFileSync(copy, await readFile(/*turbopackIgnore: true*/ key), { mode: 0o600 });
     return { value: await sign(copy), wideMode: mode === 0o600 ? null : `0${mode.toString(8)}` };
   } finally {
     // One file and its directory, never a tree's synchronous delete (2.20).
@@ -1714,7 +1718,7 @@ async function freshClone(product: Product, repo: ProductRepo, slot = 0): Promis
       mkdirSync(path.dirname(root), { recursive: true });
       await git(["clone", "--quiet", "--no-checkout", bare, root], path.dirname(root));
     }
-    pinAttributes(path.join(/*turbopackIgnore: true*/ root, ".git"));
+    await pinAttributes(path.join(/*turbopackIgnore: true*/ root, ".git"));
     await git(["fetch", "--quiet", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"], root);
     const main = (await git(["symbolic-ref", "--quiet", "HEAD"], bare)).replace(/^refs\/heads\//, "");
     const mainSha = await git(["rev-parse", `refs/remotes/origin/${main}`], root);

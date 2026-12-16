@@ -178,7 +178,7 @@ describe("a deploy key reading an unmanaged product's code (AFK-10066)", () => {
     const [state] = await mirrorProduct((await db.getProduct(product.id))!);
     expect(state).toMatchObject({ error: null, upstream: "ssh://git@127.0.0.1:2222/loyalty/points-service" });
     expect(git(["rev-parse", "refs/heads/main"], bareRepoPath(product.slug, "points-service"))).toBe(sha);
-    const [line] = mirrorViews(product, "ssh://git@127.0.0.1:2222/loyalty/points-service").map(mirrorWords);
+    const [line] = (await mirrorViews(product, "ssh://git@127.0.0.1:2222/loyalty/points-service")).map(mirrorWords);
     expect(line).toMatchObject({ text: expect.stringMatching(/^points-service: fetched /), trouble: false });
 
     const fetched = h.calls().slice(before);
@@ -214,8 +214,8 @@ describe("a deploy key reading an unmanaged product's code (AFK-10066)", () => {
       `Host key changed: 127.0.0.1 shows ed25519 ${shown}, and afk pinned ed25519 ${pinned}. Nothing is fetched until the new key is confirmed in ${acme.name}'s Settings › Connections, so check it with 127.0.0.1's administrator first.`,
     );
     expect(h.calls().length).toBe(before);
-    expect(readMirrorState(product.slug, "points-service")?.hostKey).toBe(true);
-    const [line] = mirrorViews(product, "ssh://git@127.0.0.1:2222/loyalty/points-service").map(mirrorWords);
+    expect((await readMirrorState(product.slug, "points-service"))?.hostKey).toBe(true);
+    const [line] = (await mirrorViews(product, "ssh://git@127.0.0.1:2222/loyalty/points-service")).map(mirrorWords);
     expect(line).toEqual({ text: `points-service: ${state.error}`, trouble: true });
   });
 

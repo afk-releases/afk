@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { isMap, parse as parseYaml, parseAllDocuments } from "yaml";
@@ -183,7 +183,8 @@ export const COMMIT_REF = /^(?!-)[A-Za-z0-9._/@^~-]{1,200}$/;
 
 /** What one repo declares at a commit, read from git alone: a bare repo, the lander's clone or a session's. */
 export async function readRepoShape(gitDir: string, repo: string, commit = "HEAD"): Promise<{ reading: RepoReading; items: ShapeItem[] }> {
-  if (!existsSync(/*turbopackIgnore: true*/ gitDir)) return { reading: { repo, commit: null, missing: "no repo on disk", unread: [] }, items: [] };
+  // Asked off the thread: a hub's bare repos are on the replicas' shared volume (AFK-14252).
+  if (!(await access(/*turbopackIgnore: true*/ gitDir).then(() => true, () => false))) return { reading: { repo, commit: null, missing: "no repo on disk", unread: [] }, items: [] };
   if (!COMMIT_REF.test(commit) || commit.includes("..")) return { reading: { repo, commit: null, missing: `${commit} isn't a commit or ref`, unread: [] }, items: [] };
   const sha = await run("git", ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`], gitDir);
   if (!sha.ok || !sha.stdout) return { reading: { repo, commit: null, missing: `no commit ${commit}`, unread: [] }, items: [] };

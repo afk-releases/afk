@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -19,6 +20,7 @@ import { GIT_ROOT, repoDirName } from "./repo-path";
 import { log } from "./log";
 import { removeTree } from "./remove-tree";
 import { gibWords } from "./size-words";
+import { exists } from "./exists";
 
 /**
  * An unmanaged product's repos, mirrored read-only (AFK-2651, U4 of
@@ -43,6 +45,12 @@ import { gibWords } from "./size-words";
  *
  * What a mirror holds is the team's text, untrusted: the briefings that
  * name one say so (`context.ts`).
+ *
+ * Its state, its mark and its bare repo sit under {@link GIT_ROOT}, on a hub
+ * the replicas' shared volume, where a new leader's first calls wait
+ * seconds, so every file here is read and written through
+ * `node:fs/promises` (AFK-14252), but for the marks a process gives up as it
+ * exits, which can't wait.
  */
 
 /** One repo a code connection names, and the product repo that mirrors it. */
@@ -150,9 +158,9 @@ function statePath(slug: string, name: string): string {
   return path.join(/*turbopackIgnore: true*/ GIT_ROOT, slug, `${repoDirName(name)}.mirror.json`);
 }
 
-export function readMirrorState(slug: string, name: string): MirrorState | null {
+export async function readMirrorState(slug: string, name: string): Promise<MirrorState | null> {
   try {
-    return JSON.parse(readFileSync(statePath(slug, name), "utf8")) as MirrorState;
+    return JSON.parse(await readFile(statePath(slug, name), "utf8")) as MirrorState;
   } catch {
     return null;
   }
@@ -184,22 +192,22 @@ function pidAlive(pid: number): boolean {
  * one cut short, whose server ended mid-fetch. This process's own fetches
  * never reach here, since {@link fetchMirror} joins them.
  */
-function markLeft(slug: string, name: string, now = Date.now()): "none" | "elsewhere" | "killed" {
+async function markLeft(slug: string, name: string, now = Date.now()): Promise<"none" | "elsewhere" | "killed"> {
   let mark: FetchMark;
   try {
-    mark = JSON.parse(readFileSync(markPath(slug, name), "utf8")) as FetchMark;
+    mark = JSON.parse(await readFile(markPath(slug, name), "utf8")) as FetchMark;
   } catch {
-    return existsSync(markPath(slug, name)) ? "killed" : "none";
+    return (await exists(markPath(slug, name))) ? "killed" : "none";
   }
   if (now - Date.parse(mark.at) > MIRROR_FETCH_TIMEOUT_MS + 60_000) return "killed";
   if (mark.host !== hostname()) return "elsewhere";
   return mark.pid !== process.pid && pidAlive(mark.pid) ? "elsewhere" : "killed";
 }
 
-function writeMirrorState(slug: string, name: string, state: MirrorState): void {
+async function writeMirrorState(slug: string, name: string, state: MirrorState): Promise<void> {
   const file = statePath(slug, name);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(state));
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(state));
 }
 
 /** Git against the code host, bounded where the fetch is: see `git-upstream.ts`. */
@@ -216,8 +224,8 @@ async function git(args: string[], cwd: string): Promise<string> {
 
 /** A mirror's bare repo, made where it isn't, bounded as every bare repo is, and refusing receive-pack. */
 async function prepareMirror(bare: string): Promise<void> {
-  if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD"))) {
-    mkdirSync(bare, { recursive: true });
+  if (!(await exists(path.join(/*turbopackIgnore: true*/ bare, "HEAD")))) {
+    await mkdir(bare, { recursive: true });
     await git(["init", "--quiet", "--bare", bare], bare);
   }
   await boundConfig(bare);
@@ -282,30 +290,31 @@ export function fetchMirror(product: Pick<Product, "slug">, spec: MirrorSpec, so
   const under = fetching.get(bare);
   if (under) return under;
   const run = (async (): Promise<MirrorState> => {
-    const before = readMirrorState(product.slug, spec.name);
+    const before = await readMirrorState(product.slug, spec.name);
     const bound = mirrorBoundBytes();
     const triedAt = new Date().toISOString();
     const keep = { upstream: spec.upstream, fetchedAt: before?.upstream === spec.upstream ? before.fetchedAt : null, triedAt };
-    const save = (s: MirrorState) => (writeMirrorState(product.slug, spec.name, s), s);
+    const save = async (s: MirrorState) => (await writeMirrorState(product.slug, spec.name, s), s);
     if (before?.over && before.upstream === spec.upstream && (before.bytes ?? 0) > bound) return before;
     const failures = before?.upstream === spec.upstream ? (before.failures ?? 0) : 0;
     if (before && failures > 0 && Date.parse(triedAt) - Date.parse(before.triedAt) < mirrorRetryGapMs(failures)) return before;
     const boundKey = mirrorFetchBoundKey();
     if (before?.held === boundKey) return before;
-    const left = markLeft(product.slug, spec.name);
+    const left = await markLeft(product.slug, spec.name);
     if (left === "elsewhere") return before ?? { ...keep, bytes: null, over: false, error: null };
     if (left === "killed") {
       log.error("mirror", `${product.slug}/${spec.name}: a fetch ended with its server mid-way, so afk holds the mirror until its fetch bound changes`);
-      rmSync(markPath(product.slug, spec.name), { force: true });
-      return save({ ...keep, bytes: before?.bytes ?? null, over: false, error: null, held: boundKey });
+      await rm(markPath(product.slug, spec.name), { force: true });
+      return await save({ ...keep, bytes: before?.bytes ?? null, over: false, error: null, held: boundKey });
     }
     const mark = markPath(product.slug, spec.name);
-    mkdirSync(path.dirname(mark), { recursive: true });
-    writeFileSync(mark, JSON.stringify({ host: hostname(), pid: process.pid, at: triedAt } satisfies FetchMark));
+    // Given up at exit from before its write, so an exit while the write is out leaves no mark the next server reads as killed.
     marks.add(mark);
+    await mkdir(path.dirname(mark), { recursive: true });
+    await writeFile(mark, JSON.stringify({ host: hostname(), pid: process.pid, at: triedAt } satisfies FetchMark));
     try {
       const said = source.code.sizeOf ? await source.code.sizeOf(source.ctx, spec.upstream) : null;
-      if (said !== null && said > bound) return save({ ...keep, bytes: said, over: true, error: null });
+      if (said !== null && said > bound) return await save({ ...keep, bytes: said, over: true, error: null });
       const read = await source.code.readRepo(source.ctx, spec.upstream);
       await prepareMirror(bare);
       await gitUpstream(
@@ -320,19 +329,19 @@ export function fetchMirror(product: Pick<Product, "slug">, spec: MirrorSpec, so
       if (bytes > bound) {
         await removeTree(bare);
         log.warn("mirror", `${product.slug}/${spec.name} grew to ${bytes} bytes, past its bound of ${bound}: dropped, and fetched no more`);
-        return save({ ...keep, fetchedAt: null, bytes, over: true, error: null });
+        return await save({ ...keep, fetchedAt: null, bytes, over: true, error: null });
       }
       void keepCompact(bare).catch(() => {});
-      return save({ ...keep, fetchedAt: new Date().toISOString(), bytes, over: false, error: null });
+      return await save({ ...keep, fetchedAt: new Date().toISOString(), bytes, over: false, error: null });
     } catch (e) {
       const error = whyFailed(e);
       log.warn("mirror", `fetching ${spec.upstream} into ${product.slug}/${spec.name} failed: ${error}`);
       // A host key that changed, or none pinned yet, waits on an Admin's confirm rather than a retry, and says so (AFK-10066).
-      if (e instanceof HostKeyRefused) return save({ ...keep, bytes: before?.bytes ?? null, over: false, error: e.message, failures: failures + 1, hostKey: true });
+      if (e instanceof HostKeyRefused) return await save({ ...keep, bytes: before?.bytes ?? null, over: false, error: e.message, failures: failures + 1, hostKey: true });
       const refused = source.ctx.tool === "git" && refusedCredential(error);
-      return save({ ...keep, bytes: before?.bytes ?? null, over: false, error, failures: failures + 1, ...(refused ? { refused } : {}) });
+      return await save({ ...keep, bytes: before?.bytes ?? null, over: false, error, failures: failures + 1, ...(refused ? { refused } : {}) });
     } finally {
-      rmSync(mark, { force: true });
+      await rm(mark, { force: true });
       marks.delete(mark);
     }
   })().finally(() => fetching.delete(bare));
@@ -392,7 +401,7 @@ export async function mirrorProduct(product: Product): Promise<MirrorState[]> {
  */
 export async function mirrorForRead(product: Product, repoName: string, waitMs = MIRROR_READ_WAIT_MS): Promise<string | null> {
   const there = () => mirrorFetched(product, repoName);
-  const state = readMirrorState(product.slug, repoName);
+  const state = await readMirrorState(product.slug, repoName);
   // Tried within the minute, it is read as it stands, fetched or not: a code host that fails holds no clone up twice.
   const tried = state?.triedAt && Date.now() - Date.parse(state.triedAt) < MIRROR_FRESH_MS;
   if (!tried) {
@@ -403,8 +412,8 @@ export async function mirrorForRead(product: Product, repoName: string, waitMs =
       await Promise.race([fetched, new Promise((resolve) => setTimeout(resolve, waitMs).unref?.())]);
     }
   }
-  if (there()) return null;
-  const now = readMirrorState(product.slug, repoName);
+  if (await there()) return null;
+  const now = await readMirrorState(product.slug, repoName);
   if (now?.held) return `afk stopped fetching ${product.slug}/${repoName}: a fetch ended with afk's server mid-way, so afk holds it until the fetch's memory bound changes.`;
   if (now?.over) return `afk stopped mirroring ${product.slug}/${repoName}: it is past afk's ${gibWords(mirrorBoundBytes())} bound for a mirror.`;
   if (now?.error) return `afk couldn't mirror ${product.slug}/${repoName} yet: ${now.error}`;
@@ -412,15 +421,15 @@ export async function mirrorForRead(product: Product, repoName: string, waitMs =
 }
 
 /** Whether a mirror holds a fetch to read: what a reader with no checkout to go by asks. */
-export function mirrorFetched(product: Pick<Product, "slug">, repoName: string): boolean {
-  return !!readMirrorState(product.slug, repoName)?.fetchedAt && existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bareRepoPath(product.slug, repoName), "HEAD"));
+export async function mirrorFetched(product: Pick<Product, "slug">, repoName: string): Promise<boolean> {
+  return !!(await readMirrorState(product.slug, repoName))?.fetchedAt && (await exists(path.join(/*turbopackIgnore: true*/ bareRepoPath(product.slug, repoName), "HEAD")));
 }
 
 /** The mirrors of an unmanaged product's code connection, as the Connections card shows them. */
-export function mirrorViews(product: Pick<Product, "slug">, place: string): MirrorView[] {
+export async function mirrorViews(product: Pick<Product, "slug">, place: string): Promise<MirrorView[]> {
   const bound = mirrorBoundBytes();
-  return mirrorSpecs(place).map((spec) => {
-    const state = readMirrorState(product.slug, spec.name);
+  return await Promise.all(mirrorSpecs(place).map(async (spec) => {
+    const state = await readMirrorState(product.slug, spec.name);
     return {
       name: spec.name,
       bound,
@@ -434,5 +443,5 @@ export function mirrorViews(product: Pick<Product, "slug">, place: string): Mirr
       ...(state?.refused && state.error ? { refused: true } : {}),
       ...(state?.hostKey && state.error ? { hostKey: true } : {}),
     };
-  });
+  }));
 }

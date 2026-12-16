@@ -31,7 +31,7 @@ import { log } from "./log";
 import { ZOT_READ_ENV } from "./check-zot-read";
 import { declaredEnvironment, environmentNames, namesFill } from "./environments/declared";
 import { placeOfClientNow } from "./environments/place";
-import { gitDirOf, mainOf } from "./environments/deploy";
+import { gitDirsOf, mainOf } from "./environments/deploy";
 import { buildInCell, fencedBuildWait } from "./cells/environments";
 import { environmentKey } from "./gateway/environment-token";
 import type { ReleaseBuild } from "./domain/delivery-chains";
@@ -441,7 +441,7 @@ const mainBuilds: MainBuilds = {
     const place = await placeOfClientNow(product.clientId);
     if (place.kind !== "cell") throw new Error(`its environments' images build nowhere: ${place.why}`);
     const names = environmentNames(product, MAIN_SCAN_ENV)!;
-    const gitDir = (r: ProductRepo) => gitDirOf(product, r);
+    const gitDir = await gitDirsOf(product);
     const count = Number((await promisify(execFile)("git", ["rev-list", "--count", sha], { cwd: gitDir(repo) })).stdout.trim()) || 0;
     return await buildInCell({
       product,
@@ -994,12 +994,18 @@ export async function cellSources(product: Product, targets?: DeliveryTarget[], 
   return await hubCellSources(product, cellClusters(targets ?? (await listDeliveryTargets(product.id))), hub);
 }
 
+/** The repos a product's monitor scans from afk's remote: each with a checkout, and an unmanaged product's mirrors that hold a fetch (AFK-2651), each asked at once. */
+async function scannedRepos(product: Product): Promise<ProductRepo[]> {
+  const fetched = await Promise.all(product.repos.map(async (r) => r.cloned || (product.managed === false && (await mirrorFetched(product, r.name)))));
+  return product.repos.filter((_, i) => fetched[i]);
+}
+
 /** Every source a product's monitor scans. */
 export async function productSources(product: Product): Promise<ScanSource[]> {
   const delivered = await deliveredImageSources(product);
   return [
     // An unmanaged product's repos are mirrors, scanned from afk's remote as any repo's main is (AFK-2651).
-    ...product.repos.filter((r) => r.cloned || (product.managed === false && mirrorFetched(product, r.name))).map((r) => repoSource(product, r)),
+    ...(await scannedRepos(product)).map((r) => repoSource(product, r)),
     ...delivered,
     ...(await mainBuildSources(product, delivered)),
     ...(await cellSources(product)),

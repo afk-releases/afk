@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, lstat, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -85,8 +85,8 @@ exit 1
 `;
 
 /** Put the hook into a bare repo wherever what is there differs from it (`putHook`). */
-export function writePushHook(bare: string): void {
-  putHook(bare, "pre-receive", PRE_RECEIVE_HOOK);
+export async function writePushHook(bare: string): Promise<void> {
+  await putHook(bare, "pre-receive", PRE_RECEIVE_HOOK);
 }
 
 /** The mode every hook afk writes has, exactly. */
@@ -107,30 +107,29 @@ const HOOK_MODE = 0o755;
  *
  * No fsync: the route runs `prepareBare` before every push it serves, so a
  * hook a crash left short is put back before git runs it. Returns whether it
- * wrote.
+ * wrote. Every call goes through `node:fs/promises`: on a hub the bare repos
+ * sit on the replicas' shared volume, where a new leader's first calls wait
+ * seconds (AFK-14252).
  */
-export function putHook(bare: string, name: string, text: string): boolean {
+export async function putHook(bare: string, name: string, text: string): Promise<boolean> {
   const file = path.join(/*turbopackIgnore: true*/ bare, "hooks", name);
-  const st = lstatSync(/*turbopackIgnore: true*/ file, { throwIfNoEntry: false });
+  const st = await lstat(/*turbopackIgnore: true*/ file).catch(() => null);
   if (st?.isFile() && (st.mode & 0o7777) === HOOK_MODE && st.size === Buffer.byteLength(text)) {
-    let now: string | null = null;
-    try {
-      now = readFileSync(/*turbopackIgnore: true*/ file, "utf8");
-    } catch {}
+    const now = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch(() => null);
     if (now === text) return false;
   }
   const tmp = path.join(/*turbopackIgnore: true*/ bare, "hooks", `.${name}.${randomBytes(6).toString("hex")}.tmp`);
   try {
-    const fd = openSync(/*turbopackIgnore: true*/ tmp, "wx", HOOK_MODE);
+    const fd = await open(/*turbopackIgnore: true*/ tmp, "wx", HOOK_MODE);
     try {
-      writeFileSync(fd, text);
+      await fd.writeFile(text);
     } finally {
-      closeSync(fd);
+      await fd.close();
     }
-    chmodSync(/*turbopackIgnore: true*/ tmp, HOOK_MODE);
-    renameSync(/*turbopackIgnore: true*/ tmp, file);
+    await chmod(/*turbopackIgnore: true*/ tmp, HOOK_MODE);
+    await rename(/*turbopackIgnore: true*/ tmp, file);
   } catch (e) {
-    rmSync(/*turbopackIgnore: true*/ tmp, { force: true });
+    await rm(/*turbopackIgnore: true*/ tmp, { force: true });
     throw e;
   }
   return true;

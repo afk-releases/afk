@@ -302,11 +302,11 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     await (globalThis as unknown as { __afkRepacking?: { queue: Promise<void> } }).__afkRepacking?.queue;
   });
 
-  it("makes each fragmented repo afresh, so a case's retry builds it again (AFK-5183)", () => {
+  it("makes each fragmented repo afresh, so a case's retry builds it again (AFK-5183)", async () => {
     const first = fragmented("twice", 2);
     const second = fragmented("twice", 2);
     expect(second.bare).not.toBe(first.bare);
-    expect(packCount(second.bare)).toBe(2);
+    expect(await packCount(second.bare)).toBe(2);
     expect(git(second.bare, "rev-parse", "main")).toBe(git(second.checkout, "rev-parse", "main"));
   });
 
@@ -349,7 +349,7 @@ describe("a bare repo's bounds (AFK-4244)", () => {
       cwd: checkout,
       input: `${pushed}\n^main\n`,
     });
-    expect(packCount(bare)).toBe(MOST_PACKS + 3);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 3);
 
     await keepCompact(bare, new Slots(1));
     const files = readdirSync(path.join(bare, "objects", "pack"));
@@ -371,21 +371,21 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     } finally {
       delete g.__afkLeadership;
     }
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
   });
 
   it("leaves a repo at MOST_PACKS or fewer alone", async () => {
     const { bare } = fragmented("few", MOST_PACKS);
     await keepCompact(bare, new Slots(1));
-    expect(packCount(bare)).toBe(MOST_PACKS);
+    expect(await packCount(bare)).toBe(MOST_PACKS);
   });
 
   it("doesn't repack a repo another process holds the lock on", async () => {
     const { bare } = fragmented("locked", MOST_PACKS + 1);
     writeFileSync(path.join(bare, "afk-repack.lock"), "another/1/abc\n");
     await keepCompact(bare, new Slots(1));
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
-    expect(repackHeld(bare)).toBeNull();
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await repackHeld(bare)).toBeNull();
   });
 
   it("holds a repo whose repack's server ended mid-repack, and never retries it on a loop (AFK-4407)", async () => {
@@ -397,23 +397,23 @@ describe("a bare repo's bounds (AFK-4244)", () => {
 
     // The next server finds the lock gone stale: it holds the repo rather than repack it again.
     await keepCompact(bare, new Slots(1), REPACK_MEMORY_KB);
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
     expect(existsSync(lock)).toBe(false);
-    expect(repackHeld(bare)).toMatchObject({ why: "killed", holder: "afk-hub-x/1/dead0001", bound: REPACK_BOUND_KEY });
+    expect(await repackHeld(bare)).toMatchObject({ why: "killed", holder: "afk-hub-x/1/dead0001", bound: REPACK_BOUND_KEY });
 
     // Every request after it, and every server after that, leaves it held.
     for (let i = 0; i < 3; i++) await keepCompact(bare, new Slots(1), REPACK_MEMORY_KB);
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
     expect(await repackStates(root)).toContainEqual(
       expect.objectContaining({ repo: "p/killed.git", packs: MOST_PACKS + 1, lock: null, held: expect.objectContaining({ why: "killed" }) }),
     );
 
     // Only a repack under another bound tries it again.
-    const held = repackHeld(bare)!;
+    const held = (await repackHeld(bare))!;
     writeFileSync(path.join(bare, REPACK_HELD), JSON.stringify({ ...held, bound: "an older bound" }));
     await keepCompact(bare, new Slots(1), REPACK_MEMORY_KB);
-    expect(packCount(bare)).toBe(1);
-    expect(repackHeld(bare)).toBeNull();
+    expect(await packCount(bare)).toBe(1);
+    expect(await repackHeld(bare)).toBeNull();
   });
 
   it("bounds a repack at a quarter of the server's memory limit, never under what afk's needed, and tries a held repo again under a new limit (AFK-8998)", async () => {
@@ -426,11 +426,11 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     const at4 = repackMemoryKb(4 * 1024 ** 3);
     writeFileSync(path.join(bare, REPACK_HELD), JSON.stringify({ why: "killed", holder: "h", since: "s", at: "a", bound: repackBoundKey(at4) }));
     await keepCompact(bare, new Slots(1), at4);
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
     // The hub's server given 8Gi: the bound moves with it, and the held repo is tried once more.
     await keepCompact(bare, new Slots(1), repackMemoryKb(8 * 1024 ** 3));
-    expect(packCount(bare)).toBe(1);
-    expect(repackHeld(bare)).toBeNull();
+    expect(await packCount(bare)).toBe(1);
+    expect(await repackHeld(bare)).toBeNull();
   });
 
   it.runIf(process.platform === "linux")("runs a repack inside its bound, and holds the repo where it outgrows it (AFK-4407)", async () => {
@@ -443,12 +443,12 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     // 1 MiB of heap is too little for the repack: it fails, the server and the repo's packs are untouched.
     const { bare } = fragmented("outgrown", MOST_PACKS + 1);
     await keepCompact(bare, new Slots(1), 1024);
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
     expect(existsSync(path.join(bare, "afk-repack.lock"))).toBe(false);
-    expect(repackHeld(bare)?.why).toMatch(/^failed: repack: /);
+    expect((await repackHeld(bare))?.why).toMatch(/^failed: repack: /);
     git(bare, "fsck", "--no-progress");
     await keepCompact(bare, new Slots(1), 1024);
-    expect(packCount(bare)).toBe(MOST_PACKS + 1);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 1);
   });
 
   it.runIf(process.platform === "linux")("repacks inside its bound a repo whose packs hold an unreachable object bigger than the bound (AFK-4453)", async () => {
@@ -471,7 +471,7 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     git(bare, "update-ref", "-d", "refs/heads/crashed");
     git(checkout, "checkout", "-q", "main");
     rmSync(core, { force: true });
-    expect(packCount(bare)).toBe(MOST_PACKS + 2);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 2);
 
     // And one loose, as a repo from before BARE_CONFIG holds its cores. A
     // loose object's file is mapped whole, so it fits the bound only as
@@ -482,11 +482,11 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     // A bound smaller than either object: the repack before AFK-4453 reads the packed one whole to write it out loose, and fails there.
     const kb = 64 * 1024;
     await expect(boundedGit(["repack", "-A", "-d", "-b", "-q", "--unpack-unreachable=2.weeks.ago"], bare, kb)).rejects.toThrow(/unable to force loose object/);
-    expect(packCount(bare)).toBe(MOST_PACKS + 2);
+    expect(await packCount(bare)).toBe(MOST_PACKS + 2);
 
     await keepCompact(bare, new Slots(1), kb);
-    expect(repackHeld(bare)).toBeNull();
-    expect(packCount(bare)).toBe(2);
+    expect(await repackHeld(bare)).toBeNull();
+    expect(await packCount(bare)).toBe(2);
     expect(git(bare, "cat-file", "-s", blob)).toBe(String(size));
     expect(git(bare, "cat-file", "-s", loose)).toBe(String(size));
     expect(git(bare, "count-objects")).toMatch(/^0 objects/);
@@ -510,16 +510,16 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     expect(addressBound.stderr).toMatch(/mmap failed/);
 
     await keepCompact(bare, new Slots(1), kb);
-    expect(repackHeld(bare)).toBeNull();
+    expect(await repackHeld(bare)).toBeNull();
     expect(existsSync(file)).toBe(false);
-    expect(packCount(bare)).toBe(1);
+    expect(await packCount(bare)).toBe(1);
     git(bare, "fsck", "--no-progress");
   });
 
   it("counts no killed repack's .tmp- pack as a pack, and reports it", async () => {
     const { bare, git: root } = fragmented("tmp", MOST_PACKS);
     writeFileSync(path.join(bare, "objects", "pack", ".tmp-123-pack-abc.pack"), "");
-    expect(packCount(bare)).toBe(MOST_PACKS);
+    expect(await packCount(bare)).toBe(MOST_PACKS);
     expect((await repackStates(root)).find((s) => s.repo === "p/tmp.git")).toMatchObject({ packs: MOST_PACKS, tmpPacks: 1 });
   });
 
@@ -533,7 +533,7 @@ describe("a bare repo's bounds (AFK-4244)", () => {
     expect(done).toBe(false);
     clone!();
     await repack;
-    expect(packCount(bare)).toBe(1);
+    expect(await packCount(bare)).toBe(1);
     expect(slots.load()).toEqual({ busy: 0, waiting: 0 });
   });
 });

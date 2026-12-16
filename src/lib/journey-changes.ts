@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { criteriaOfTodos } from "./store/bound/journeys";
 import { run, tool, type Ran } from "./delivery/exec";
 import { allFull, keptGit } from "./delivery/git-kept";
@@ -175,7 +175,8 @@ const MAX_DECLARATIONS = 2_000;
 async function readDeclarations(repo: string, rev: string, timeoutMs: number): Promise<DeclarationsAt> {
   const missing = { state: "unread" as const, why: `${short(rev)} isn't in afk's copy of the repo` };
   // No copy at all is no answer git could give, and no fault of git's either.
-  if (!existsSync(/*turbopackIgnore: true*/ repo)) return missing;
+  // Asked off the thread: a hub's bare repos are on the replicas' shared volume (AFK-14252).
+  if (!(await access(/*turbopackIgnore: true*/ repo).then(() => true, () => false))) return missing;
   const unanswered = { state: "unread" as const, why: `${short(rev)} couldn't be read: git gave no answer` };
   const shown = await git(repo, ["show", `${rev}:${JOURNEYS_PATH}`], [rev], timeoutMs);
   if (!shown.ok) {

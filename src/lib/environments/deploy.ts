@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { refuseUnmanaged } from "../unmanaged";
 import { addEnvironmentInstall, getEnvironment, interruptEnvironmentDeploys, listEnvironments, redeployEnvironment, removeEnvironment, settleEnvironmentInstall, startEnvironmentDeploy, updateEnvironment } from "../store/bound/environments";
 import { getProduct } from "../store/bound/products";
@@ -27,6 +26,7 @@ import { readStatus, type EnvironmentStatus } from "./troubles";
 import { takenDown } from "./taken-down";
 import type { EnvExecResult, EnvSecretArgs, EnvSecretResult } from "../cells/types";
 import { OUTPUT_TAIL } from "../output-tail";
+import { exists } from "../exists";
 
 /**
  * Deploying a product's environments (AFK-637, ADR 0063), in the cell that
@@ -92,10 +92,16 @@ export async function mainOf(product: Product, repo: ProductRepo): Promise<strin
   return r.out;
 }
 
-/** A git directory holding a product repo's commits: afk's remote, or the shared checkout where there is none (the tier's fixture). */
-export function gitDirOf(product: Product, repo: ProductRepo): string {
+/** A git directory holding a product repo's commits: afk's remote, or the shared checkout where there is none (the tier's fixture). Asked off the thread, since a hub's bare repos are on the replicas' shared volume (AFK-14252). */
+export async function gitDirOf(product: Product, repo: ProductRepo): Promise<string> {
   const bare = bareRepoPath(product.slug, repo.name);
-  return existsSync(/*turbopackIgnore: true*/ bare) ? bare : repo.localPath;
+  return (await exists(bare)) ? bare : repo.localPath;
+}
+
+/** {@link gitDirOf} for each of a product's repos, read at once, for a caller that names a repo's directory without waiting; a repo it didn't read, such as an archived one, answers its checkout. */
+export async function gitDirsOf(product: Product): Promise<(repo: ProductRepo) => string> {
+  const dirs = new Map(await Promise.all(product.repos.map(async (r) => [r.name, await gitDirOf(product, r)] as const)));
+  return (repo) => dirs.get(repo.name) ?? repo.localPath;
 }
 
 /**
@@ -130,19 +136,19 @@ function takeWorld(product: Product, repo: ProductRepo, head: string): TakeWorld
   };
   return {
     base: async () => {
-      const r = await sh("git", ["merge-base", head, await mainNow()], { cwd: gitDir });
+      const r = await sh("git", ["merge-base", head, await mainNow()], { cwd: await gitDir });
       return r.ok && /^[0-9a-f]{40}$/.test(r.out.trim()) ? r.out.trim() : null;
     },
     row: (sha) => releaseBuildOf(product.id, sha),
     built: async () => (await keptNow()).rows,
-    carried: async (sha) => (await sh("git", ["merge-base", "--is-ancestor", sha, await mainNow()], { cwd: gitDir })).ok,
+    carried: async (sha) => (await sh("git", ["merge-base", "--is-ancestor", sha, await mainNow()], { cwd: await gitDir })).ok,
     cellId: async () => (await getClient(product.clientId))?.cellId ?? null,
     kept: async () => {
       const { rows, cellId } = await keptNow();
       return keptReleases(rows, cellId);
     },
     inputs: (rev) => {
-      if (!inputs.has(rev)) inputs.set(rev, copyImageInputs(gitDir, rev));
+      if (!inputs.has(rev)) inputs.set(rev, gitDir.then((dir) => copyImageInputs(dir, rev)));
       return inputs.get(rev)!;
     },
   };
@@ -214,7 +220,7 @@ async function deployOnce(product: Product, env: EnvironmentName, rec: ProductEn
     const names = environmentNames(product, env)!;
 
     await step(`deploying ${sha.slice(0, 7)} in its cell, as ${names.host}`);
-    const count = Number((await must(sh("git", ["rev-list", "--count", sha], { cwd: gitDirOf(product, declared.repo) }), "counting commits")).trim()) || 0;
+    const count = Number((await must(sh("git", ["rev-list", "--count", sha], { cwd: await gitDirOf(product, declared.repo) }), "counting commits")).trim()) || 0;
     const chart = chartRepo ? { repo: chartRepo, sha: await mainOf(product, chartRepo) } : null;
     let prebuilt: Record<string, BuiltImage> | undefined;
     let install: Record<string, string> | undefined;
@@ -274,7 +280,7 @@ async function deployOnce(product: Product, env: EnvironmentName, rec: ProductEn
     // Ended while it got this far (AFK-10922): nothing is in its cell yet, so nothing goes there.
     await mustStand(product, env, rec);
     const record = installRecord(rec.id, sha, answer?.release?.sha ?? null, install?.["cells-toolchain-image"]);
-    const images = await deployInCell({ product, env, spec, names, fileRepo: declared.repo, sha, count, chart, step, log, gitDir: (r) => gitDirOf(product, r), runId: rec.id, prebuilt, install, installing: record.installing });
+    const images = await deployInCell({ product, env, spec, names, fileRepo: declared.repo, sha, count, chart, step, log, gitDir: await gitDirsOf(product), runId: rec.id, prebuilt, install, installing: record.installing });
     await record.settled(images);
     if (answer?.release) await releaseStillKept(product.id, answer.release.sha);
     await updateEnvironment(rec.id, { images }, { onlyAt });

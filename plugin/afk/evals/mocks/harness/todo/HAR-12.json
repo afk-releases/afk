@@ -1,0 +1,16 @@
+{
+  "ref": "HAR-12",
+  "id": "c81d4f59-2e07-4b3a-9d64-7f0a5b1e8c23",
+  "title": "Print Dovetail's digest inside Harbour's weekly pack",
+  "state": "open",
+  "outcome": null,
+  "body": "Harbour's weekly pack prints Dovetail's digest after its own pages. Its three print journeys read the digest's footer line.",
+  "creator": "human",
+  "product": "Harbour",
+  "parked": {
+    "on": "the Accept of 3 journeys, recorded 10 Dec",
+    "kind": "accepted",
+    "why": "Recorded weekly-pack-prints, weekly-pack-footer and weekly-pack-pdf at s/HAR-12/weekly-pack; waiting for Globex's people to accept them."
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

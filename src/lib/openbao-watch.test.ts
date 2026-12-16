@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const live = vi.hoisted(() => ({ nudge: vi.fn() }));
 vi.mock("./live", () => live);
 
-import { isOpenBaoOutage, setOpenBaoFetchForTests, unreachable, type OpenBaoConfig } from "./openbao";
-import { openBaoAlert, openBaoOut, readOpenBao, resetOpenBaoWatchForTests, whenOpenBaoOk } from "./openbao-watch";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { isOpenBaoOutage, loadOpenBaoConfig, openBaoConfig, setOpenBaoConfigForTests, setOpenBaoFetchForTests, unreachable, type OpenBaoConfig } from "./openbao";
+import { openBaoAlert, openBaoOut, openBaoWatchTick, readOpenBao, resetOpenBaoWatchForTests, whenOpenBaoOk } from "./openbao-watch";
 
 const CONFIG: OpenBaoConfig = { addr: "http://127.0.0.1:8299", scope: "board", key: "/nowhere" };
 const at = (s: number) => new Date(Date.parse("2026-10-19T01:00:00Z") + s * 1000);
@@ -101,5 +104,52 @@ describe("OpenBao, watched (AFK-768)", () => {
     expect(isOpenBaoOutage(unreachable(CONFIG, "sealed"))).toBe(true);
     expect(isOpenBaoOutage(unreachable(CONFIG, "sealed or unreachable, so afk's own secrets are not loaded").message)).toBe(true);
     expect(isOpenBaoOutage(new Error("POST auth/jwt-board/login: 400 role not found"))).toBe(false);
+  });
+});
+
+describe("openbao.json, read off the thread (AFK-14248)", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "afk-openbao-json-"));
+    process.env.AFK_OPENBAO = path.join(dir, "openbao.json");
+    setOpenBaoConfigForTests(undefined);
+    resetOpenBaoWatchForTests();
+    setOpenBaoFetchForTests(fakeBao);
+  });
+  afterEach(() => {
+    delete process.env.AFK_OPENBAO;
+    setOpenBaoConfigForTests(undefined);
+    setOpenBaoFetchForTests(null);
+    resetOpenBaoWatchForTests();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const write = (addr: string) => writeFileSync(process.env.AFK_OPENBAO!, JSON.stringify({ addr, scope: "board", key: "/nowhere" }));
+
+  it("answers from the reading loaded before the server leads, without the file", async () => {
+    write("http://127.0.0.1:8299");
+    expect((await loadOpenBaoConfig())?.addr).toBe("http://127.0.0.1:8299");
+    rmSync(process.env.AFK_OPENBAO!);
+    expect(openBaoConfig()?.addr).toBe("http://127.0.0.1:8299");
+  });
+
+  it("picks up at the watch's next tick a file the other replica wrote, and keeps the reading before where the file breaks", async () => {
+    write("http://127.0.0.1:8299");
+    await loadOpenBaoConfig();
+    write("http://127.0.0.1:8298");
+    expect(openBaoConfig()?.addr).toBe("http://127.0.0.1:8299");
+    await openBaoWatchTick();
+    expect(openBaoConfig()?.addr).toBe("http://127.0.0.1:8298");
+    writeFileSync(process.env.AFK_OPENBAO!, "{");
+    expect((await openBaoWatchTick())?.state).toBe("ok");
+    expect(openBaoConfig()?.addr).toBe("http://127.0.0.1:8298");
+  });
+
+  it("reads a file removed as none once read again", async () => {
+    write("http://127.0.0.1:8299");
+    await loadOpenBaoConfig();
+    rmSync(process.env.AFK_OPENBAO!);
+    expect(await loadOpenBaoConfig()).toBeNull();
+    expect(openBaoConfig()).toBeNull();
   });
 });

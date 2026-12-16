@@ -1,5 +1,6 @@
 import { createPrivateKey, createPublicKey, createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CELLS_ROOT } from "../repo-path";
 
@@ -52,6 +53,38 @@ function keyFiles() {
   return { priv: path.join(/*turbopackIgnore: true*/ CELLS_ROOT, "openbao-jwt.pem"), pub: path.join(/*turbopackIgnore: true*/ CELLS_ROOT, "openbao-jwt.pub.pem") };
 }
 
+/**
+ * Makes the key where it is missing and keeps it for {@link signingKey},
+ * through `node:fs/promises`: a hub's server calls it at boot, since
+ * `CELLS_ROOT` is on the replicas' shared volume (AFK-14248).
+ */
+export async function loadCellsJwtKey(): Promise<void> {
+  if (g.__afkCellsJwtKey) return;
+  const { priv, pub } = keyFiles();
+  let pem = await readFile(/*turbopackIgnore: true*/ priv).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (pem === null) {
+    await mkdir(CELLS_ROOT, { recursive: true, mode: 0o700 });
+    const pair = generateKeyPairSync("rsa", { modulusLength: 3072 });
+    try {
+      await writeFile(priv, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    pem = await readFile(/*turbopackIgnore: true*/ priv);
+  }
+  const key = createPrivateKey(pem);
+  try {
+    await writeFile(pub, createPublicKey(key).export({ type: "spki", format: "pem" }), { mode: 0o644, flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  g.__afkCellsJwtKey = key;
+}
+
+/** The key {@link loadCellsJwtKey} kept, or, in a process that never loaded it, read or made here. */
 function signingKey(): KeyObject {
   if (g.__afkCellsJwtKey) return g.__afkCellsJwtKey;
   const { priv, pub } = keyFiles();

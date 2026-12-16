@@ -1,6 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadOpenBaoConfig } from "./openbao";
 import { SECRETS_DIR } from "./repo-path";
 import { log } from "./log";
 
@@ -29,37 +30,50 @@ export function hubBoardKeyFiles(dir = SECRETS_DIR) {
   };
 }
 
+/** A file's text, or null where there is none. */
+async function textOf(file: string): Promise<string | null> {
+  try {
+    return await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
 /**
  * Make the key, its public half and `openbao.json` where any is missing or
  * out of date. The key is never replaced: `jwt-board` trusts it once
  * `cells.py` has run. Returns the public half, PEM, which is not a secret.
+ * Every call goes through `node:fs/promises`, since it runs as a server
+ * takes the lease and the directory is on a hub's shared volume, and ends
+ * by reading `openbao.json` again for `openBaoConfig`, whichever replica
+ * wrote it last (AFK-14248).
  */
-export function ensureHubBoardKey(env: Record<string, string | undefined> = process.env, dir = SECRETS_DIR): string | null {
+export async function ensureHubBoardKey(env: Record<string, string | undefined> = process.env, dir = SECRETS_DIR): Promise<string | null> {
   const addr = env.AFK_CELLS_OPENBAO_ADDR?.trim().replace(/\/+$/, "");
   if (!addr) return null;
   const files = hubBoardKeyFiles(dir);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (!existsSync(/*turbopackIgnore: true*/ files.priv)) {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  let priv = await textOf(files.priv);
+  if (priv === null) {
     const pair = generateKeyPairSync("rsa", { modulusLength: 3072 });
     try {
-      writeFileSync(files.priv, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
+      await writeFile(files.priv, pair.privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600, flag: "wx" });
       log.info("openbao-hub", `made the board's OpenBao signing key, ${files.priv}`);
     } catch (e) {
       // The other replica made it first: use that one.
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
+    priv = await readFile(/*turbopackIgnore: true*/ files.priv, "utf8");
   }
-  const pub = createPublicKey(createPrivateKey(readFileSync(/*turbopackIgnore: true*/ files.priv)))
-    .export({ type: "spki", format: "pem" })
-    .toString();
-  if (!existsSync(/*turbopackIgnore: true*/ files.pub) || readFileSync(/*turbopackIgnore: true*/ files.pub, "utf8") !== pub) {
-    writeFileSync(files.pub, pub, { mode: 0o644 });
-  }
+  const pub = createPublicKey(createPrivateKey(priv)).export({ type: "spki", format: "pem" }).toString();
+  if ((await textOf(files.pub)) !== pub) await writeFile(files.pub, pub, { mode: 0o644 });
   const ca = env.AFK_CELLS_OPENBAO_CA_FILE?.trim();
   const want = JSON.stringify({ addr, scope: "board", key: files.priv, ...(ca ? { ca } : {}) }, null, 2) + "\n";
-  if (!existsSync(/*turbopackIgnore: true*/ files.config) || readFileSync(/*turbopackIgnore: true*/ files.config, "utf8") !== want) {
-    writeFileSync(files.config, want, { mode: 0o600 });
+  if ((await textOf(files.config)) !== want) {
+    await writeFile(files.config, want, { mode: 0o600 });
     log.info("openbao-hub", `wrote ${files.config}: the board's OpenBao at ${addr}`);
   }
+  await loadOpenBaoConfig();
   return pub;
 }

@@ -1,7 +1,7 @@
 import type { ClockSpec } from "./clock";
 import type { InboxItem } from "./domain/activity";
 import { nudge } from "./live";
-import { bao, openBaoConfig, type OpenBaoConfig } from "./openbao";
+import { bao, loadOpenBaoConfig, openBaoConfig, type OpenBaoConfig } from "./openbao";
 import { log } from "./log";
 
 /**
@@ -146,11 +146,26 @@ export function openBaoAlert(reading: OpenBaoReading | null = openBaoReading(), 
   };
 }
 
+/**
+ * One tick: `openbao.json` read again through `node:fs/promises`, so a file
+ * the other replica wrote while it led reaches `openBaoConfig` within a
+ * period (AFK-14248), then a reading. A file that can't be read keeps the
+ * config before it, and the reading goes ahead on that.
+ */
+export async function openBaoWatchTick(): Promise<OpenBaoReading | null> {
+  try {
+    await loadOpenBaoConfig();
+  } catch (e) {
+    log.error("openbao-watch", "openbao.json could not be read again; the config read before stands", e);
+  }
+  return readOpenBao();
+}
+
 /** The watch's clock: a reading now, then every {@link OPENBAO_WATCH_MS}. One at a time, since a probe can take its 10 s timeout. */
 export const openBaoWatchClock: ClockSpec = {
   name: "OpenBao watch",
   everyMs: OPENBAO_WATCH_MS,
   first: "now",
   enabled: () => !process.env.VITEST && openBaoConfig() !== null,
-  tick: () => readOpenBao(),
+  tick: () => openBaoWatchTick(),
 };

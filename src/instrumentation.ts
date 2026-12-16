@@ -185,6 +185,15 @@ export async function register() {
   // board refuses the real ~/.afk, and nothing below may start on it.
   const { AFK_HOME } = await import("./lib/repo-path");
   log.info("boot", `home is ${AFK_HOME}`);
+  try {
+    // Read once here, before this server leads or serves, so no clock or
+    // route reads openbao.json on a hub's shared volume with the thread held
+    // (AFK-14248); the OpenBao watch reads it again each tick.
+    const { loadOpenBaoConfig } = await import("./lib/openbao");
+    await loadOpenBaoConfig();
+  } catch (e) {
+    log.error("boot", "openbao.json could not be read at boot", e);
+  }
   // A hub's two replicas (AFK-1066): only the one holding the lease boots
   // anything below, and the other stands by until it takes the lease over.
   // So what a previous leader left in flight is marked or resumed by the
@@ -342,7 +351,7 @@ async function takeOver(): Promise<void> {
     const { onHub } = await import("./lib/hub");
     if (onHub()) {
       const { ensureHubBoardKey } = await import("./lib/openbao-hub");
-      ensureHubBoardKey();
+      await ensureHubBoardKey();
     }
   } catch (e) {
     log.error("boot", "the board's OpenBao key was not made", e);
@@ -380,7 +389,8 @@ async function boot(hub: boolean): Promise<void> {
       // A hub's cells sign in to its OpenBao with JWTs this key signs
       // (AFK-811). Made now, so its public half is there for the user's
       // `deploy/hub/openbao/init.py cells` before any cell joins.
-      const { cellsJwtPublicKey } = await import("./lib/cells/openbao-jwt");
+      const { cellsJwtPublicKey, loadCellsJwtKey } = await import("./lib/cells/openbao-jwt");
+      await loadCellsJwtKey();
       cellsJwtPublicKey();
     } catch (e) {
       log.error("boot", "the cells' OpenBao key was not made", e);

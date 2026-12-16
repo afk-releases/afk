@@ -1,5 +1,6 @@
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { caFetch } from "./ca-fetch";
 import { isRealBoard } from "./session-name";
@@ -53,6 +54,8 @@ export function isOpenBaoRef(ref: string): boolean {
  */
 interface BaoState {
   configOverride: OpenBaoConfig | null | undefined;
+  /** `openbao.json` as the last awaited read found it, by the file it read (AFK-14248). */
+  configRead: { file: string; config: OpenBaoConfig | null } | null;
   fetchOverride: typeof fetch | null;
   caFetches: Map<string, typeof fetch>;
   signingKey: { file: string; key: KeyObject } | null;
@@ -66,6 +69,7 @@ const g = globalThis as unknown as { __afkOpenBao?: BaoState };
 
 const state: BaoState = (g.__afkOpenBao ??= {
   configOverride: undefined,
+  configRead: null,
   fetchOverride: null,
   caFetches: new Map(),
   signingKey: null,
@@ -78,18 +82,68 @@ const state: BaoState = (g.__afkOpenBao ??= {
 /** For tests: stand an instance on a config (or off, with null); undefined restores the default. */
 export function setOpenBaoConfigForTests(config: OpenBaoConfig | null | undefined): void {
   state.configOverride = config;
+  state.configRead = null;
   state.serverToken = null;
   state.signingKey = null;
 }
 
-/** This instance's OpenBao, or null for one that keeps its secrets in files. */
-export function openBaoConfig(): OpenBaoConfig | null {
-  if (state.configOverride !== undefined) return state.configOverride;
-  const file = process.env.AFK_OPENBAO ?? (isRealBoard() ? path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "openbao.json") : null);
-  if (!file || !existsSync(/*turbopackIgnore: true*/ file)) return null;
-  const raw = JSON.parse(readFileSync(/*turbopackIgnore: true*/ file, "utf8")) as Partial<OpenBaoConfig>;
+/** The file that names this instance's OpenBao, or null where none can. */
+function configFile(): string | null {
+  return process.env.AFK_OPENBAO ?? (isRealBoard() ? path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "openbao.json") : null);
+}
+
+function parseConfig(file: string, text: string): OpenBaoConfig {
+  const raw = JSON.parse(text) as Partial<OpenBaoConfig>;
   if (!raw.addr || !raw.scope || !raw.key) throw new Error(`${file} names no addr, scope and key`);
   return { addr: raw.addr, scope: raw.scope, key: raw.key, ...(raw.ca ? { ca: raw.ca } : {}) };
+}
+
+/**
+ * This instance's OpenBao, or null for one that keeps its secrets in files.
+ * A server answers from what {@link loadOpenBaoConfig} last read, since on a
+ * hub the file is on the replicas' shared volume, where a new leader's first
+ * synchronous call holds the thread for seconds (AFK-14248). Only a process
+ * that never loaded it, a script or a test, reads the file here.
+ */
+export function openBaoConfig(): OpenBaoConfig | null {
+  if (state.configOverride !== undefined) return state.configOverride;
+  const file = configFile();
+  if (!file) return null;
+  if (state.configRead?.file === file) return state.configRead.config;
+  if (!existsSync(/*turbopackIgnore: true*/ file)) return null;
+  return parseConfig(file, readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
+}
+
+/**
+ * Reads `openbao.json`, and the signing key it names, through
+ * `node:fs/promises` and keeps them for {@link openBaoConfig} and the
+ * sign-in: at boot before the server leads or serves, after
+ * this server writes the file, and on the OpenBao watch's tick, which
+ * picks up within its period a file the other replica wrote while it led
+ * (AFK-14248). A file that can't be read or parsed keeps the reading before,
+ * and throws.
+ */
+export async function loadOpenBaoConfig(): Promise<OpenBaoConfig | null> {
+  const file = configFile();
+  if (!file) return null;
+  let text: string | null;
+  try {
+    text = await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    text = null;
+  }
+  const config = text === null ? null : parseConfig(file, text);
+  state.configRead = { file, config };
+  // The scope's signing key too, so the first sign-in reads no file with the thread held.
+  if (config && state.signingKey?.file !== config.key) {
+    try {
+      state.signingKey = { file: config.key, key: createPrivateKey(await readFile(/*turbopackIgnore: true*/ config.key)) };
+    } catch {
+      // Not made yet on a hub's first boot: `ensureHubBoardKey` makes it, then loads again.
+    }
+  }
+  return config;
 }
 
 /** Whether this instance holds afk's own secrets (Claude tokens, the App key) in OpenBao. */

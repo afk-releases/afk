@@ -18,9 +18,9 @@ afterEach(() => {
 });
 
 describe("the hub's board key into OpenBao (AFK-2005)", () => {
-  it("makes the key, its public half and openbao.json naming the hub's OpenBao and CA", () => {
+  it("makes the key, its public half and openbao.json naming the hub's OpenBao and CA", async () => {
     const d = dir();
-    const pub = ensureHubBoardKey(HUB, d);
+    const pub = await ensureHubBoardKey(HUB, d);
     const files = hubBoardKeyFiles(d);
     expect(pub).toContain("BEGIN PUBLIC KEY");
     expect(readFileSync(files.pub, "utf8")).toBe(pub);
@@ -34,11 +34,11 @@ describe("the hub's board key into OpenBao (AFK-2005)", () => {
     });
   });
 
-  it("keeps the key it made, and brings openbao.json up to date", () => {
+  it("keeps the key it made, and brings openbao.json up to date", async () => {
     const d = dir();
-    const first = ensureHubBoardKey(HUB, d);
+    const first = await ensureHubBoardKey(HUB, d);
     const priv = readFileSync(hubBoardKeyFiles(d).priv, "utf8");
-    const again = ensureHubBoardKey({ AFK_CELLS_OPENBAO_ADDR: "http://openbao.openbao.svc:8200" }, d);
+    const again = await ensureHubBoardKey({ AFK_CELLS_OPENBAO_ADDR: "http://openbao.openbao.svc:8200" }, d);
     expect(again).toBe(first);
     expect(readFileSync(hubBoardKeyFiles(d).priv, "utf8")).toBe(priv);
     expect(JSON.parse(readFileSync(hubBoardKeyFiles(d).config, "utf8"))).toEqual({
@@ -48,23 +48,23 @@ describe("the hub's board key into OpenBao (AFK-2005)", () => {
     });
   });
 
-  it("uses a key another replica made first, and writes its public half", () => {
+  it("uses a key another replica made first, and writes its public half", async () => {
     const d = dir();
-    ensureHubBoardKey(HUB, d);
+    await ensureHubBoardKey(HUB, d);
     const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     writeFileSync(hubBoardKeyFiles(d).priv, privateKey.export({ type: "pkcs8", format: "pem" }));
-    const pub = ensureHubBoardKey(HUB, d);
+    const pub = await ensureHubBoardKey(HUB, d);
     expect(pub).toBe(publicKey.export({ type: "spki", format: "pem" }));
     expect(readFileSync(hubBoardKeyFiles(d).pub, "utf8")).toBe(pub);
   });
 
-  it("makes nothing on a hub that names no OpenBao", () => {
-    expect(ensureHubBoardKey({}, dir())).toBeNull();
+  it("makes nothing on a hub that names no OpenBao", async () => {
+    expect(await ensureHubBoardKey({}, dir())).toBeNull();
   });
 
-  it("is the config the server reads, and it signs what the public half verifies", () => {
+  it("is the config the server reads, and it signs what the public half verifies", async () => {
     const d = dir();
-    const pub = ensureHubBoardKey(HUB, d)!;
+    const pub = (await ensureHubBoardKey(HUB, d))!;
     process.env.AFK_OPENBAO = hubBoardKeyFiles(d).config;
     const config = openBaoConfig()!;
     expect(config).toMatchObject({ addr: "https://openbao.openbao.svc:8200", scope: "board", ca: "/etc/afk-internal-ca/ca.crt" });

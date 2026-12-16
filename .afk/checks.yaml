@@ -725,6 +725,7 @@ checks:
       - src/lib/environments/taken-down.ts
       - src/lib/environments/troubles.ts
       - src/lib/epic-colour.ts
+      - src/lib/exists.ts
       - src/lib/exploration-pill.ts
       - src/lib/filing-order.ts
       - src/lib/gate-kept.ts

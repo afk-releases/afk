@@ -1949,6 +1949,22 @@ describe("a start that fails before its process is up", () => {
     expect((await getTodo(todo.id))!.startFailedWhy).toMatch(/^didn't start · .*EACCES/);
   });
 
+  it("says a failed start's session and why in the server's log, on stderr (AFK-14330)", async () => {
+    const product = await createProduct(`A failing-start product ${++n}`, { clientId: PERSONAL_CLIENT_ID });
+    const todo = await createTodo(product.id, "Logged failure", BY_HUMAN);
+    spawnFails = true;
+    const lines: string[] = [];
+    const err = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => (lines.push(String(chunk)), true));
+    try {
+      await sessionStarts.startTodoSession(todo.id, undefined, "do");
+      await settled();
+    } finally {
+      err.mockRestore();
+    }
+    const session = (await listSessionsFor("todo", todo.id)).find((s) => s.mode === "do")!;
+    expect(lines.filter((l) => l.includes(`session ${session.id} didn't start: Personal's Claude token could not be read from /x (EACCES).`))).toHaveLength(1);
+  });
+
   it("leaves a hand Start's failure on the board, saying so, and a hand Start forgets the backoff", async () => {
     const product = await createProduct(`A failing-start product ${++n}`, { clientId: PERSONAL_CLIENT_ID });
     const todo = await createTodo(product.id, "Started by hand", BY_HUMAN);

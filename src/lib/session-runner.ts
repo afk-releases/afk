@@ -23,6 +23,7 @@ import { KillSwitchRefused } from "./kill-switch-refused";
 import type { LiveSessionFace, TurnRecord, UserInput } from "./live-session-face";
 import { onHub } from "./hub";
 import { log } from "./log";
+import { startErrorWords } from "./start-error";
 import { PEER_WAKE_HOOK_TIMEOUT_S, peerMessages } from "./peer-messages";
 import { planHoldHooks, QUESTION_EVENTS } from "./plan-hold";
 import { cliOwnSend } from "./peer-relay";
@@ -927,6 +928,11 @@ export class SessionRunner {
     await this.session.record("error", { message: why, ...(e instanceof NoWaitStood ? { noWait: true } : {}) });
     await this.session.setStatus("error");
     this.session.settleStart({ up: false, why });
+    // Said in the server's log too (AFK-14330), where a run with no store to
+    // read, as e2e's check output is, shows why the start failed: cut and
+    // redacted, as every line that tells a start's error is (AFK-12302).
+    // Last, so the words' await holds back nothing the start's end does.
+    log.warn("session-manager", `session ${this.session.id} didn't start: ${await startErrorWords(why)}`);
   }
 
   /** The CLI process, spawned through the adapter with everything `start` settled. */

@@ -1064,12 +1064,12 @@ describe("the context budget", () => {
     "architecture-pass": 3350,
     "ux-pass": 3350,
     // A UX pass on afk, which walks staging's board (AFK-10329).
-    "ux-pass-afk": 3350,
+    "ux-pass-afk": 3380,
     do: 6070,
     // A Do with the Click ops switch on (AFK-10228).
     "do-click-ops": 6330,
     // A Do on afk, served staging_steps and told its routes (AFK-13477).
-    "do-afk": 6530,
+    "do-afk": 6630,
     // A Verify of each kind is a seat of its own (AFK-8470).
     verify: 660,
     "plan-verify": 640,

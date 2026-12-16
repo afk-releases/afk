@@ -6,6 +6,7 @@ import { passedOnNote } from "./go-ahead-check";
 import {
   planVerifyPreamble,
   PRODUCT_BOUNDARY_RULE,
+  PARKED_ACROSS_RULE,
   rangeVerifyPreamble,
   verifyPreamble,
   credentialsLine,
@@ -108,6 +109,30 @@ const productBase = {
   archPassScheduled: false,
   context: CONTEXT,
 };
+
+describe("a parked Do on another client's todo (AFK-14265)", () => {
+  const peers = (append: string) => paragraphs(append).find((p) => p.startsWith("You are not alone in here"))!;
+
+  it("tells builders and designers whose reach crosses clients that the Do hears SendMessage by its name", () => {
+    for (const builds of [true, false]) {
+      const text = peers(productPreamble({ ...productBase, builds, commitsSinceArchPass: 0, parkedAcross: true }));
+      expect(text).toContain(PARKED_ACROSS_RULE);
+      expect(text).toContain("a Do parked on another client's todo that this product may edit (on afk's own, one an afk session filed; under an editing grant, any of the granted product's) hears `SendMessage` to `<product slug>/do/<ref>` at its next turn, though ListAgents lists no parked Do.");
+      expect(text).toContain("Message it there rather than asking anyone to Start its todo.");
+      expect(text).toContain('Only where the answer starts "Not delivered" — a todo outside that reach, such as one a person filed, or a Do that isn\'t parked (live, or ended by hand) — is a Start a person\'s to press.');
+    }
+  });
+
+  it("tells a product whose reach stays within its client nothing of it", () => {
+    for (const builds of [true, false]) {
+      for (const parkedAcross of [false, undefined]) {
+        const text = productPreamble({ ...productBase, builds, commitsSinceArchPass: 0, ...(parkedAcross === undefined ? {} : { parkedAcross }) });
+        expect(text).not.toContain(PARKED_ACROSS_RULE);
+        expect(text).not.toContain("<product slug>/do/<ref>");
+      }
+    }
+  });
+});
 
 describe("the peers paragraph's quiet line (AFK-7385)", () => {
   const QUIET =

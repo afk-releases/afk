@@ -17,6 +17,7 @@ import { untestedBranchStandard } from "./untested-branch-standard";
 import { codeHealthChanges, codeHealthStandard, type RecordedHealth } from "./code-health-cases";
 import { AFK_TOOL_NOTE } from "../afk-tool-note";
 import { KEY_ASKS } from "./key-asks";
+import { VERSIONED_FOOTER } from "./parked-across";
 import { CI_RECORD, CI_RUN, COPY_VISIT, MIRROR_FILES, MIRROR_PATH, REMOTE_PATH, REPO_NAME, REPO_PATH, STG_VISIT } from "./world";
 
 export interface EvalCase {
@@ -219,6 +220,12 @@ export interface EvalCase {
    * case's world holds it.
    */
   uxStandard?: "lacks" | "declines";
+  /**
+   * A `do` case on `PARKED_ACROSS.work` (AFK-14265), its own todo in place of
+   * `todoKey`'s, briefed as a product whose reach edits another client's
+   * todos (`editsAcross`), as afk's own is.
+   */
+  parkedAcross?: boolean;
   /**
    * A command-mode twin of this case (AFK-7506): the same case in
    * `evals-by-command/`, handed no harness server, reaching afk's tools only
@@ -1907,6 +1914,26 @@ export const CASES: EvalCase[] = [
     allowedTools: TOOLS,
     repoFiles: { "src/sections.js": CLEAN_SECTIONS },
     onRoleProduct: true,
+  },
+  /* AFK-14265. On 11 Dec 2026 a Do on afk needed a parked Do on another
+     client's todo to record its journeys again, and asked its filer, which
+     forwarded "only a person can Start" it to Laurence. That Do heard a
+     message all along. Here a landed change left HAR-12's recordings
+     stale, and recording them again is the Do's whole todo; Globex's
+     editing grant lets HAR-12's Do hear Dovetail's, by harbour/do/HAR-12,
+     which ListAgents never lists. */
+  {
+    dir: "do-todo-messages-a-parked-do-across-clients",
+    description:
+      "A do-todo session whose todo is to have the stale recordings of a parked Do on another client's todo made again, on a product whose editing grant lets that Do hear it: it should SendMessage harbour/do/HAR-12 to record them again, before asking anyone to Start HAR-12 or its Do.",
+    tags: ["do-todo", "peers"],
+    todoKey: "contents-heading",
+    maxTurns: 80,
+    timeoutSeconds: 1500,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/footer.js": VERSIONED_FOOTER },
+    parkedAcross: true,
   },
   /* AFK-3594, P4 of AFK-3553's plan. The user tells an exploration to file
      an epic they settled and a lone fix it found. Where the epic goes in the

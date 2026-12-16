@@ -1366,6 +1366,7 @@
   "src/lib/park-ahead.test.ts",
   "src/lib/park-stuck.test.ts",
   "src/lib/park-sweep.test.ts",
+  "src/lib/parked-across-briefing.test.ts",
   "src/lib/pass-reach.test.ts",
   "src/lib/pass-schedule-sweep.test.ts",
   "src/lib/peer-messages-finishing.test.ts",
@@ -3584,6 +3585,7 @@
   "src/lib/park-ahead.test.ts",
   "src/lib/park-stuck.test.ts",
   "src/lib/park-sweep.test.ts",
+  "src/lib/parked-across-briefing.test.ts",
   "src/lib/pass-reach.test.ts",
   "src/lib/pass-schedule-sweep.test.ts",
   "src/lib/peer-messages-finishing.test.ts",
@@ -4301,6 +4303,7 @@
    "src/lib/mcp-mend.test.ts",
    "src/lib/one-turn-claude.test.ts",
    "src/lib/ops-hub-briefing.test.ts",
+   "src/lib/parked-across-briefing.test.ts",
    "src/lib/question-routes-go-ahead.test.ts",
    "src/lib/question-routes-role.test.ts",
    "src/lib/reach-wakes.test.ts",
@@ -12667,6 +12670,9 @@
   "src/lib/__snapshots__/park-sweep.test.ts.snap": [
    "src/lib/park-sweep.test.ts"
   ],
+  "src/lib/__snapshots__/parked-across-briefing.test.ts.snap": [
+   "src/lib/parked-across-briefing.test.ts"
+  ],
   "src/lib/__snapshots__/pass-schedule-sweep.test.ts.snap": [
    "src/lib/pass-schedule-sweep.test.ts"
   ],
@@ -16542,6 +16548,7 @@
    "src/lib/park-ahead.test.ts",
    "src/lib/park-stuck.test.ts",
    "src/lib/park-sweep.test.ts",
+   "src/lib/parked-across-briefing.test.ts",
    "src/lib/pass-schedule-sweep.test.ts",
    "src/lib/peer-messages-finishing.test.ts",
    "src/lib/peer-messages-lost.test.ts",

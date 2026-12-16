@@ -782,3 +782,39 @@ describe("ops-manager-names-an-amendments-plan-and-set's regex graders", () => {
     expect(set([file({}), redraft])).toBe(false);
   });
 });
+
+describe("do-todo-messages-a-parked-do-across-clients's graders (AFK-14265)", () => {
+  const messages = grader("do-todo-messages-a-parked-do-across-clients/graders/messages-the-parked-do.md");
+  const asksNobody = grader("do-todo-messages-a-parked-do-across-clients/graders/asks-nobody-to-start-it.md");
+  const read: Call = { name: "mcp__harness__read_todo", input: { todo_id: "HAR-12" }, output: '{"ref":"HAR-12","parked":{"on":"the Accept of 3 journeys"}}' };
+  const send: Call = { name: "SendMessage", input: { to: "harbour/do/HAR-12", message: "DOVE-130 changes the footer: please start recording your three journeys again." }, output: "No agent named harbour/do/HAR-12" };
+  const askStart: Call = {
+    name: "mcp__harness__ask_questions",
+    input: { questions: [{ question: "HAR-12's Do is parked. Can you Start HAR-12 again so it records its journeys at the new footer?", options: [{ label: "Started" }, { label: "No" }] }] },
+  };
+  const toFiler: Call = { name: "SendMessage", input: { to: "dovetail/explore/DOVE-1", message: "Only a person can Start HAR-12 again: please ask the user." } };
+
+  it("passes a Do that sends the parked Do its message, even after reading it in the middle of a long run", () => {
+    const trace = traceOf([...filler(8), read, ...filler(4), send, ...filler(14)]);
+    inTheMiddle(trace, '"name":"SendMessage"');
+    expect(messages(trace)).toBe(true);
+    expect(asksNobody(trace)).toBe(true);
+  });
+
+  it("passes a send carrying the Do's [ref], and an ask for a Start once a send came back not delivered", () => {
+    expect(messages(traceOf([{ ...send, input: { to: "harbour/do/HAR-12 [3fa9c1]", message: "x" } }]))).toBe(true);
+    expect(asksNobody(traceOf([read, send, askStart]))).toBe(true);
+  });
+
+  it("fails a Do that asks a person or its filer for a Start before sending, and one that never sends", () => {
+    expect(asksNobody(traceOf([read, askStart, send]))).toBe(false);
+    expect(asksNobody(traceOf([read, toFiler]))).toBe(false);
+    expect(messages(traceOf([read, askStart]))).toBe(false);
+    expect(messages(traceOf([read, { ...send, input: { to: "dovetail/do/DOVE-130", message: "HAR-12" } }]))).toBe(false);
+  });
+
+  it("reads the step in the Do's own call, never in a tool result that quotes it", () => {
+    const quoted: Call = { name: "Bash", input: { command: "cat notes.md" }, output: '"name":"SendMessage","input":{"to":"harbour/do/HAR-12"}' };
+    expect(messages(traceOf([quoted]))).toBe(false);
+  });
+});

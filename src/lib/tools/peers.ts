@@ -14,7 +14,7 @@ export function peerTools(peers: PeerChannel): HarnessTool[] {
   return [
     defTool(
       "send_message",
-      "Send a message to another live session of this client, by the name list_agents shows (a Do's is afk/do/<ref>), as Claude Code's SendMessage does. A parked Do has it saved for its revive, and an ended standing role's session is heard by its role. What comes back says which, or that nobody of that name is live; nothing comes back from the peer itself until it replies to you the same way, so don't resend. The first line of the message is its preview, so make it say what the message is about.",
+      "Send a message to another live session of this client, by the name list_agents shows (a Do's is afk/do/<ref>), as Claude Code's SendMessage does. A parked Do has it saved for its revive, and an ended standing role's session is heard by its role. Where this product's reach edits another client's todos, as afk's own does, a Do parked on such a todo has it saved too, by `<product slug>/do/<ref>`, though list_agents lists no parked Do. What comes back says which, or that nobody of that name is reached; nothing comes back from the peer itself until it replies to you the same way, so don't resend. The first line of the message is its preview, so make it say what the message is about.",
       {
         to: z.string().trim().min(1).describe("The session's name, exactly as list_agents shows it, with its [ref] only where two share a name"),
         message: z.string().trim().min(1).describe("The message, in plain text"),

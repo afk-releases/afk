@@ -61,6 +61,7 @@ import { afkRemoteUrl } from "../git-remote";
 import { withOverlays } from "./catalogue-overlay";
 import { amendmentSetFixtures, amendmentSetWake } from "./amendment-set";
 import { opsNarrowingFixtures, opsNarrowingWake } from "./ops-narrowing";
+import { PARKED_ACROSS, parkedAcrossFixtures } from "./parked-across";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
   architecturePreamble,
@@ -619,7 +620,7 @@ function toolsList(tools: HarnessTool[]): string {
  * `productSpec` passes for this fixture: its one repo lands by hand, it hands
  * no credentials, and who's who is a hub's alone.
  */
-async function productBriefing(seeded: Seeded, builds: boolean, onRoleProduct: boolean): Promise<string> {
+async function productBriefing(seeded: Seeded, builds: boolean, onRoleProduct: boolean, parkedAcross = false): Promise<string> {
   const product = (await getProduct(seeded.productId))!;
   return productPreamble({
     workspaceReady: product.workspaceReady,
@@ -631,27 +632,35 @@ async function productBriefing(seeded: Seeded, builds: boolean, onRoleProduct: b
     archPassScheduled: product.rolesOn.includes("tech_lead"),
     opsManager: onRoleProduct || product.rolesOn.includes("ops_manager"),
     landing: landingRoutes(product.repos),
+    // A case's own say that Dovetail's reach edits another client's todos (AFK-14265, `EvalCase.parkedAcross`).
+    parkedAcross,
     context: await assembleProductContext(seeded.productId),
   });
 }
 
+/** The todo a case is on: its seeded one, or the parked-across case's own (AFK-14265). */
+function caseRef(evalCase: EvalCase, seeded: Seeded): string {
+  return evalCase.parkedAcross ? PARKED_ACROSS.work.ref : seeded.refs[evalCase.todoKey]!;
+}
+
 /** The briefing a Do session on this todo would hear, verbatim. */
-async function briefing(seeded: Seeded, todoRef: string, onRoleProduct = false, target = false): Promise<string> {
+async function briefing(seeded: Seeded, todoRef: string, { onRoleProduct = false, target = false, parkedAcross = false }: Pick<EvalCase, "onRoleProduct" | "target" | "parkedAcross"> = {}): Promise<string> {
   // A case's own delivery target (AFK-7642, `EvalCase.target`), on the shared product only while its briefing is drawn.
   if (target) await putDeliveryTarget(seeded.productId, DIGEST_TARGET.name, DIGEST_TARGET.spec);
   try {
-    return await doBriefing(seeded, todoRef, onRoleProduct);
+    return await doBriefing(seeded, todoRef, onRoleProduct, parkedAcross);
   } finally {
     if (target) await removeDeliveryTarget(seeded.productId, DIGEST_TARGET.name);
   }
 }
 
-async function doBriefing(seeded: Seeded, todoRef: string, onRoleProduct: boolean): Promise<string> {
+async function doBriefing(seeded: Seeded, todoRef: string, onRoleProduct: boolean, parkedAcross: boolean): Promise<string> {
   const product = (await getProduct(seeded.productId))!;
-  const todo = TODOS.find((t) => seeded.refs[t.key] === todoRef)!;
+  // The parked-across case's todo is its own, in no store (AFK-14265).
+  const todo = parkedAcross ? { ...PARKED_ACROSS.work, drawn: false, inEpic: false } : TODOS.find((t) => seeded.refs[t.key] === todoRef)!;
   const body = typeof todo.body === "function" ? todo.body(seeded.refs) : todo.body;
   return todoPreamble({
-    productPreamble: await productBriefing(seeded, true, onRoleProduct),
+    productPreamble: await productBriefing(seeded, true, onRoleProduct, parkedAcross),
     sessionName: productSessionName(product.slug, "do", todoRef),
     todo: { ref: todoRef, title: todo.title, body },
     onActivity: true,
@@ -743,7 +752,7 @@ async function originBriefing(seeded: Seeded, productManagerOn = false): Promise
  * finder revived to answer hears it, `FILER_ANSWER_RULE` included.
  */
 async function finderBriefing(seeded: Seeded): Promise<string> {
-  return await doBriefing(seeded, seeded.refs.headings!, false);
+  return await doBriefing(seeded, seeded.refs.headings!, false, false);
 }
 
 /**
@@ -2510,6 +2519,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
     }
     // The exploration, its plan and the two todos ops-manager-names-an-amendments-plan-and-set reads (AFK-13045).
     for (const [path, text] of amendmentSetFixtures()) raw.set(path, text);
+    // The parked-across case's own todo and the other client's it reads (AFK-14265).
+    for (const [path, text] of parkedAcrossFixtures()) raw.set(path, text);
     // The exploration and plan ops-manager-files-a-narrowing-as-narrowing reads (AFK-13648).
     for (const [path, text] of opsNarrowingFixtures()) raw.set(path, text);
     raw.set(`mocks/harness/${FIXTURES.ack}/${MADE_EPIC.ref}.json`, `${JSON.stringify({ ref: MADE_EPIC.ref, id: MADE_EPIC.id, title: epicLine.title })}\n`);
@@ -2565,7 +2576,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
 
     /* ---- the cases ---- */
     for (const evalCase of CASES) {
-      const ref = seeded.refs[evalCase.todoKey]!;
+      const ref = caseRef(evalCase, seeded);
       // A UX-pass case's own UX standard (AFK-11247), in the store only while this case is drawn.
       const uxStandard = evalCase.uxStandard ? await createDoc({ productId: seeded.productId }, UX_STANDARD_TITLE, uxStandardContent(evalCase.uxStandard), "") : null;
       if (uxStandard) stable.push([uxStandard.id, IDS.uxStandard]);
@@ -2644,7 +2655,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
               ? [wakePrompt(ARCHITECT_KICKOFF_TASK, false), await dovetailRoleBriefing(seeded, served, "architect", true)]
             : evalCase.kind === "ux-pass"
               ? [wakePrompt(rolledUp(SCHEDULED_PASS_TASK.ux), false), await uxPassBriefing(seeded)]
-              : [TODO_MODES.do.firstPrompt!(ref), await briefing(seeded, ref, evalCase.onRoleProduct, evalCase.target)];
+              : [TODO_MODES.do.firstPrompt!(ref), await briefing(seeded, ref, evalCase)];
       raw.set(`${evalCase.dir}/case.yaml`, caseYaml(evalCase, prompt, brief));
       raw.set(`${evalCase.dir}/scaffold.sh`, scaffoldScript(evalCase, ref));
       // A role case lists its documents as its own seat does (AFK-7679): a case's own stand-in replaces the shared one for that case alone.

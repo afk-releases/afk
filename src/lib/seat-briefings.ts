@@ -102,8 +102,12 @@ const WHOS_WHO: WhosWho = {
 
 const self = (ref: string, job: string) => ({ ref, sessionName: `${SESSION_NAME}${job}/${ref}` });
 
-/** The product half of a briefing, as `productSpec` builds it for a job that builds or designs. */
-function basePreamble(builds: boolean, context: string): string {
+/**
+ * The product half of a briefing, as `productSpec` builds it for a job that
+ * builds or designs; `parkedAcross` where its reach edits another client's
+ * todos, as afk's does (AFK-14265).
+ */
+function basePreamble(builds: boolean, context: string, parkedAcross = false): string {
   return productPreamble({
     workspaceReady: true,
     workspacePath: "/w",
@@ -116,6 +120,7 @@ function basePreamble(builds: boolean, context: string): string {
     landing: { lander: true, byHand: true },
     credentials: { vars: ["WIDGET_KEY"], job: "Do sessions" },
     whosWho: WHOS_WHO,
+    parkedAcross,
     context,
   });
 }
@@ -139,6 +144,9 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
   const probeOf = (name: string) => [...PROBES, ...PASS_PROBES].find((p) => p.surface === name)!;
   const designs = basePreamble(false, await assembleProductContext(product.id, { epics: true }));
   const builds = basePreamble(true, await assembleProductContext(product.id));
+  // afk's own sessions edit across clients, so its seats hear a parked Do there hears them (AFK-14265).
+  const designsAfk = basePreamble(false, await assembleProductContext(product.id, { epics: true }), true);
+  const buildsAfk = basePreamble(true, await assembleProductContext(product.id), true);
   const verifyFacts = { workspacePath: "/w", name: `${SESSION_NAME}verify/TODO-1`, credentials: { vars: ["WIDGET_KEY"], job: "Verify sessions" }, context: await assembleProductContext(product.id, { wikis: servesWikiTools("verify") }) };
   // A change Verify's brief quotes the parts that apply, so its policies are listed without their parts (AFK-8819).
   const changeVerifyFacts = { ...verifyFacts, context: await assembleProductContext(product.id, { policiesQuoted: true, wikis: servesWikiTools("verify") }) };
@@ -231,7 +239,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
         {
           name: "Do, on afk",
           text: todoPreamble({
-            productPreamble: builds,
+            productPreamble: buildsAfk,
             sessionName: `${SESSION_NAME}do/TODO-1`,
             todo: { ref: "TODO-1", title: "t", body: "b" },
             onActivity: true,
@@ -315,7 +323,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
         briefings: [
           {
             name: `${PASS_NOUN.ux}, on afk`,
-            text: architecturePreamble({ productPreamble: designs, self: self("TODO-3", "pass"), kind: PASS_NOUN.ux, namesSubjects: false, subjectless: null, walksStaging: true }),
+            text: architecturePreamble({ productPreamble: designsAfk, self: self("TODO-3", "pass"), kind: PASS_NOUN.ux, namesSubjects: false, subjectless: null, walksStaging: true }),
           },
         ],
         skills: JOB_PROFILE.ux.skills,

@@ -10,7 +10,7 @@ import { assembleProductContext } from "./context";
 import { draftedTodo } from "./loose-end-drafts";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { productTools } from "./harness-mcp";
-import { callerFor, grantAllows } from "./reach";
+import { callerFor, editsAcross, grantAllows } from "./reach";
 import type { HarnessTool, TextTool } from "./harness-tool";
 
 /**
@@ -135,6 +135,25 @@ describe("across clients", () => {
     expect([given, received]).toEqual([[], []]);
   });
 
+  it("edits across clients only by a product grant that edits (AFK-14265)", async () => {
+    const b = await aBoard();
+    expect(await editsAcross(b.mine.id)).toBe(false);
+    await giveGrant({ readerProductId: b.mine.id, ownerClientId: b.other.id, width: "product", productId: b.theirs.id, givenBy: "Avery" });
+    expect(await editsAcross(b.mine.id)).toBe(false);
+    const grant = await giveGrant({ readerProductId: b.mine.id, ownerClientId: b.other.id, width: "product", productId: b.theirs.id, edit: true, givenBy: "Avery" });
+    expect(await editsAcross(b.mine.id)).toBe(true);
+    expect(await editsAcross(b.theirs.id)).toBe(false);
+    await revokeGrant(grant.id, b.other.id, "Avery");
+    expect(await editsAcross(b.mine.id)).toBe(false);
+  });
+
+  it("is not across clients for a kept-apart sibling's editing grant (AFK-14265)", async () => {
+    const b = await aBoard();
+    await updateClient(b.acme.id, { productsApart: true });
+    await giveGrant({ readerProductId: b.mine.id, ownerClientId: b.acme.id, width: "product", productId: b.sibling.id, edit: true, givenBy: "Avery" });
+    expect(await editsAcross(b.mine.id)).toBe(false);
+  });
+
   it("keeps filing onto another client's list open", async () => {
     const b = await aBoard();
     const filed = JSON.parse(await call(b.tools, "add_todo", { title: "Found on the way", product_id: b.theirs.id }));
@@ -171,6 +190,10 @@ describe("afk's own sessions, under the shared hub's terms", () => {
     const log = await afkReadsOf(b.other.id);
     expect(log.map((r) => [r.kind, r.what])).toEqual([["read", `Read todo ${b.theirTodo.ref}`]]);
     expect(await afkReadsOf(b.acme.id)).toEqual([]);
+  });
+
+  it("edits across clients, so its sessions hear a parked Do there (AFK-14265)", async () => {
+    expect(await editsAcross(platform.id)).toBe(true);
   });
 
   it("edits only what an afk session filed, and logs the edit", async () => {

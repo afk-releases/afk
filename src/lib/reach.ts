@@ -96,6 +96,21 @@ export async function productReads(productId: string): Promise<Set<string>> {
 }
 
 /**
+ * Whether a product's sessions may edit another client's todos (AFK-14265),
+ * as `mayEdit` decides: afk's own, which edit what an afk session filed, or
+ * one a whole-product grant that edits opens another client's product to.
+ * Its briefing then says a parked Do there hears them (`PARKED_ACROSS_RULE`).
+ */
+export async function editsAcross(productId: string): Promise<boolean> {
+  const inputs = await reachInputs(productId);
+  if (!inputs) return false;
+  const caller = callerOf("", inputs);
+  if (caller.platform) return true;
+  const own = new Set([productId, ...inputs.siblings]);
+  return [...caller.edit].some((id) => !own.has(id));
+}
+
+/**
  * The products whose roles a product's sessions may put a question to
  * (AFK-2426): its own, and its client's others unless kept apart. A grant
  * to read is no licence to ask, so grants open none. Null for afk's own

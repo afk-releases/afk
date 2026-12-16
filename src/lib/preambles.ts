@@ -497,15 +497,30 @@ export const ARCH_PASS_NUDGE_THRESHOLD = 30;
  * A designer's own sends were useful 88% of the time because it sends only
  * when it has something, which is what the second half asks of it.
  */
-function peersParagraph(prefix: string, builds: boolean): string {
+function peersParagraph(prefix: string, builds: boolean, across = false): string {
   const who = `You are not alone in here: ListAgents names every session on this machine, whatever product or client it belongs to. This product's are named \`${prefix}<job>/…\`, and nothing else is: \`${prefix}do/…\` builds; \`${prefix}explore/…\`, \`${prefix}pass/…\` and \`${prefix}role/…\` design${builds ? "" : ", as you do"}.`;
   // A message to a parked Do is saved for its next wake: a landing's or a Verify's end, where it sleeps on one (AFK-5119).
   // One to a manager or an exploration that isn't mid-turn waits for its next turn (AFK-7385).
   const quiet = "Answer only an announcement that touches your work: each costs its reader a turn, silence means clear, and a parked Do, a manager or an exploration hears you at its next turn, not at once.";
+  const reach = across ? ` ${PARKED_ACROSS_RULE}` : "";
   return builds
-    ? `${who} Once you know what you will build and which files you will touch, SendMessage all of them a one-line plan: your intent and files; tell the builders again just before you land; and once landed, tell whoever filed your todo and drew its epic. This catches what git cannot: two sessions reshaping one file in different directions, both merging cleanly. ${quiet}`
-    : `${who} Builders send you their plans; you owe none, and message one only with something for it — two plans overlapping, or one misreading what you settled. ${quiet} Landing code yourself, announce as a builder does: your plan to every session here, and to builders again before landing.`;
+    ? `${who} Once you know what you will build and which files you will touch, SendMessage all of them a one-line plan: your intent and files; tell the builders again just before you land; and once landed, tell whoever filed your todo and drew its epic. This catches what git cannot: two sessions reshaping one file in different directions, both merging cleanly. ${quiet}${reach}`
+    : `${who} Builders send you their plans; you owe none, and message one only with something for it — two plans overlapping, or one misreading what you settled. ${quiet} Landing code yourself, announce as a builder does: your plan to every session here, and to builders again before landing.${reach}`;
 }
+
+/**
+ * A parked Do on another client's todo hears a peer whose reach edits that
+ * todo (AFK-13478's `wakesAcross`, through `mayEdit`), and the sessions that
+ * reach are told so where they weigh a message against a person (AFK-14265):
+ * on 11 Dec 2026 a Do needing such a Do to record its journeys again asked
+ * its filer, which forwarded "only a person can Start" it, and Laurence
+ * pressed Start by hand. ListAgents lists no parked Do, so the name is
+ * given. What `deliverToParked` refuses is named too, so the words claim no
+ * more than it carries: a todo outside the reach, and a Do that isn't parked.
+ * Heard only where `editsAcross` is true of the product.
+ */
+export const PARKED_ACROSS_RULE =
+  "Across clients too: a Do parked on another client's todo that this product may edit (on afk's own, one an afk session filed; under an editing grant, any of the granted product's) hears `SendMessage` to `<product slug>/do/<ref>` at its next turn, though ListAgents lists no parked Do. Message it there rather than asking anyone to Start its todo. Only where the answer starts \"Not delivered\" — a todo outside that reach, such as one a person filed, or a Do that isn't parked (live, or ended by hand) — is a Start a person's to press.";
 
 /**
  * Which landing routes a product's repos take (AFK-648), as `productPreamble`'s
@@ -708,6 +723,11 @@ export function productPreamble(facts: {
   landing?: { lander: boolean; byHand: boolean };
   /** Who's who on a hub (AFK-1038); absent off a hub. */
   whosWho?: WhosWho;
+  /**
+   * This product's reach edits another client's todos (`editsAcross`), so
+   * its sessions hear `PARKED_ACROSS_RULE` (AFK-14265). Absent reads as false.
+   */
+  parkedAcross?: boolean;
   /** In a cell, the product's setup a builder runs in its clone (AFK-4626); null or absent where it has no toolchain. */
   setup?: CellSetup | null;
   /**
@@ -752,7 +772,7 @@ export function productPreamble(facts: {
           : "",
         "Nothing makes a two-repo change atomic, so land them in dependency order.",
       ]),
-    peersParagraph(facts.peerPrefix, facts.builds),
+    peersParagraph(facts.peerPrefix, facts.builds, facts.parkedAcross),
     SPEAKER_RULE,
     CHAIN_RULE,
     THING_RULE,

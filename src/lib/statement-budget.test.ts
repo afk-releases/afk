@@ -139,8 +139,10 @@ const PATHS: Path[] = [
   /* No auto-mode settings since AFK-1010, which took its three statements away.
      AFK-9816 added three: the client's read uses, one read in each of the two
      contexts and one in the surface's wiki grant, whose client the seat carries.
-     AFK-10228 added one: the Click ops switch, which the sourcing order reads at spawn. */
-  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 39 },
+     AFK-10228 added one: the Click ops switch, which the sourcing order reads at spawn.
+     AFK-14265 added three: the product's reach (`reachInputs`: its client, its siblings
+     and its grants), which `editsAcross` reads for the peers paragraph. */
+  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 42 },
 ];
 
 /**

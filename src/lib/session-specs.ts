@@ -90,7 +90,7 @@ import type { VerifyKind } from "./verify-rounds";
 import { proofPlaceOf } from "./environments/proof-place";
 import { plansOf } from "./plans";
 import { callerSees, type Sees } from "./ref-sight";
-import { callerFor } from "./reach";
+import { callerFor, editsAcross } from "./reach";
 import { HIDDEN_TODO, needEndsFor, sessionWaitRef } from "./wait-loops";
 import { doFirstPrompt, HIDDEN_WRITER } from "./wakes";
 import type { QuestionImages } from "./asset-ingest";
@@ -380,6 +380,8 @@ async function productSpec(
           }
         : {}),
       whosWho: await whosWhoFor({ kind: "product", id: productId }, product.name, sessionId),
+      // A parked Do on another client's todo this product edits hears its sessions (AFK-14265).
+      parkedAcross: await editsAcross(productId),
       // A builder runs the product's setup in its own clone (AFK-4626).
       setup: sessionsInCells() ? await (await import("./cells/toolchains")).cellSetupOf(product) : null,
       context: await assembleProductContext(productId, { epics: listEpics }),

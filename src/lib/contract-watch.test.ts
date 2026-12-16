@@ -52,7 +52,11 @@ const { noteReleaseTool } = await import("./tools/note-release");
 const { pinWords, cameOutWords } = await import("./contract-words");
 
 const tag = () => Math.random().toString(36).slice(2, 8);
-const git = (args: string[], cwd: string) => execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd, encoding: "utf8" }).trim();
+/** Each commit dated by the test's own clock, which a moved Date runs ahead of git's. */
+const git = (args: string[], cwd: string) => {
+  const at = `${Math.floor(Date.now() / 1000)} +0000`;
+  return execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } }).trim();
+};
 
 /** A repo the code host plays: a contract file on `main`, tagged v4.2.0. */
 function upstream() {

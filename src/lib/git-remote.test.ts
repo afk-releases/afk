@@ -382,7 +382,11 @@ describe("a bare repo's bounds (AFK-4244)", () => {
 
   it("doesn't repack a repo another process holds the lock on", async () => {
     const { bare } = fragmented("locked", MOST_PACKS + 1);
-    writeFileSync(path.join(bare, "afk-repack.lock"), "another/1/abc\n");
+    const lock = path.join(bare, "afk-repack.lock");
+    writeFileSync(lock, "another/1/abc\n");
+    // Fresh by the test's own clock, which a moved Date runs ahead of the kernel's mtime.
+    const fresh = Date.now() / 1000;
+    utimesSync(lock, fresh, fresh);
     await keepCompact(bare, new Slots(1));
     expect(await packCount(bare)).toBe(MOST_PACKS + 1);
     expect(await repackHeld(bare)).toBeNull();

@@ -1,12 +1,6 @@
 {
   "known": [
     {
-      "file": "src/lib/contract-watch.test.ts",
-      "test": "note_release > records what the consumer's architect found, and moves the pin only on a commit and file that show the release",
-      "at": ["36h", "400d"],
-      "why": "a threshold, not a fixed instant: the pin's words say the release came out today, and the test's git commits carry git's real time, which is another day than the moved clock's, 36 hours ahead or more (AFK-3207's 20 Nov line)"
-    },
-    {
       "file": "src/lib/lander-scans.test.ts",
       "test": "lander work that only reads main runs beside a landing that never ends (AFK-4974) > guards a repo's whole main for scan_public while a landing is on its check, each call in a clone of its own, and removes what an ended server left",
       "at": ["36h", "400d"],

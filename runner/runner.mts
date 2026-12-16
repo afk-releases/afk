@@ -18,12 +18,13 @@
 import type { Options, SDKUserMessage, SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import { spawn } from "node:child_process";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { leave } from "../src/lib/runner-leaving.ts";
+import { sdkDir } from "../src/lib/runner-sdk.ts";
 import { miseForArch } from "../src/lib/mise-arch.ts";
 import { sessionEnv } from "../src/lib/toolchain-env.ts";
 import { removeSettingsFile, withSettingsFile } from "../src/lib/settings-file.ts";
@@ -100,22 +101,10 @@ const DRAIN_MS = UNHEARD_MS;
 /** The runner image's own tools in a pod, two levels above this file (`/opt/afk/app/runner`): its Chromium and fonts. */
 const OPT_AFK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-/**
- * The SDK, from the checkout this runner sits in. A dev checkout has it in
- * `node_modules`; a release is Next's standalone output, which keeps a
- * server external under `.next/node_modules` with a hash on its name, where
- * no bare import finds it.
- */
+/** The SDK, from the checkout this runner sits in (`sdkDir`). */
 async function loadSdk(): Promise<typeof import("@anthropic-ai/claude-agent-sdk")> {
   const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-  const candidates = [path.join(root, "node_modules", "@anthropic-ai", "claude-agent-sdk")];
-  const externals = path.join(root, ".next", "node_modules", "@anthropic-ai");
-  if (existsSync(externals)) {
-    for (const name of readdirSync(externals)) {
-      if (name.startsWith("claude-agent-sdk-")) candidates.push(path.join(externals, name));
-    }
-  }
-  const found = candidates.find((dir) => existsSync(path.join(dir, "sdk.mjs")));
+  const { found, candidates } = sdkDir(root, () => import.meta.resolve("@anthropic-ai/claude-agent-sdk"));
   if (!found) throw new Error(`no Agent SDK beside this runner (looked in ${candidates.join(", ")})`);
   return import(pathToFileURL(path.join(found, "sdk.mjs")).href);
 }

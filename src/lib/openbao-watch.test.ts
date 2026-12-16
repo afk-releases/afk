@@ -6,7 +6,8 @@ vi.mock("./live", () => live);
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { isOpenBaoOutage, loadOpenBaoConfig, openBaoConfig, setOpenBaoConfigForTests, setOpenBaoFetchForTests, unreachable, type OpenBaoConfig } from "./openbao";
+import { generateKeyPairSync } from "node:crypto";
+import { isOpenBaoOutage, loadOpenBaoConfig, openBaoConfig, setOpenBaoConfigForTests, setOpenBaoFetchForTests, signJwt, unreachable, type OpenBaoConfig } from "./openbao";
 import { openBaoAlert, openBaoOut, openBaoWatchTick, readOpenBao, resetOpenBaoWatchForTests, whenOpenBaoOk } from "./openbao-watch";
 
 const CONFIG: OpenBaoConfig = { addr: "http://127.0.0.1:8299", scope: "board", key: "/nowhere" };
@@ -151,5 +152,14 @@ describe("openbao.json, read off the thread (AFK-14248)", () => {
     rmSync(process.env.AFK_OPENBAO!);
     expect(await loadOpenBaoConfig()).toBeNull();
     expect(openBaoConfig()).toBeNull();
+  });
+
+  it("reads the signing key the file names with it, so the first sign-in reads no file", async () => {
+    const key = path.join(dir, "openbao-jwt.pem");
+    writeFileSync(key, generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }));
+    writeFileSync(process.env.AFK_OPENBAO!, JSON.stringify({ addr: "http://127.0.0.1:8299", scope: "board", key }));
+    await loadOpenBaoConfig();
+    rmSync(key);
+    expect(signJwt(openBaoConfig()!, { sub: "afk-server", kind: "server" }).split(".")).toHaveLength(3);
   });
 });

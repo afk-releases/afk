@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ensureHubBoardKey, hubBoardKeyFiles } from "./openbao-hub";
@@ -71,5 +71,13 @@ describe("the hub's board key into OpenBao (AFK-2005)", () => {
     const jwt = signJwt(config, { sub: "afk-server", kind: "server" });
     const [h, b, s] = jwt.split(".");
     expect(verify("RSA-SHA256", Buffer.from(`${h}.${b}`), createPublicKey(pub), Buffer.from(s, "base64url"))).toBe(true);
+  });
+
+  it("reads openbao.json again once written, for the server to answer from without the file (AFK-14248)", async () => {
+    const d = dir();
+    process.env.AFK_OPENBAO = hubBoardKeyFiles(d).config;
+    await ensureHubBoardKey(HUB, d);
+    rmSync(hubBoardKeyFiles(d).config);
+    expect(openBaoConfig()?.addr).toBe("https://openbao.openbao.svc:8200");
   });
 });

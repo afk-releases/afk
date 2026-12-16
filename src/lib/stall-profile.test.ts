@@ -444,4 +444,17 @@ describe("a window ended by its timer, its frames named ahead across turns", () 
     await ahead;
     expect(lines()).toHaveLength(1);
   });
+
+  it("keeps the profile a timer's window held, through fs/promises, the newest few only (AFK-14248)", async () => {
+    vi.spyOn(log, "info");
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    for (let i = 0; i < KEEP_FILES + 2; i++) writeFileSync(path.join(dir, `leader-old-${i}.cpuprofile`), "{}");
+    startServerProfile("me leads", { dir });
+    noteProfiledHold(Date.now(), Date.now() + 600);
+    await endServerProfileAhead("its window ended", { dir, pending: null });
+    const files = readdirSync(dir).filter((f) => f.endsWith(".cpuprofile"));
+    expect(files).toHaveLength(KEEP_FILES);
+    expect(files.filter((f) => !f.startsWith("leader-old-"))).toHaveLength(1);
+    expect(lines().at(-1)).toMatch(/; kept as \S+\.cpuprofile in \d+ms$/);
+  });
 });

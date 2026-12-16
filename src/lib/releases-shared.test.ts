@@ -214,6 +214,9 @@ describe("Releases, read once per product and shared (AFK-2270)", () => {
     await settled(product.id);
     const first = await countOutside(() => readMove(product.id, "chain:infra", 1));
     expect(first.value?.waiting.map((w) => w.ref)).toEqual([todos[0].ref]);
+    // The sheet asks for the range with no wait, so the first look only starts its git behind it; under load that
+    // read was still in flight at the count below, which read 0 (AFK-14276). Every later look meets it landed.
+    await keptSettled();
     const again = await countOutside(() => readMove(product.id, "chain:infra", 1));
     expect(again.value?.waiting.map((w) => w.ref)).toEqual([todos[0].ref]);
     // Who waits adds nothing: the same forks as a look with nobody waiting (what it carries, read apart).

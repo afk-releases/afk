@@ -1010,6 +1010,54 @@ describe("a role or an exploration whose act already waits in front of the perso
 });
 
 /*
+ * AFK-14266. An exploration's report on the hub, 11 Dec 2026, that a peer's
+ * landing message woke: it closes on needing nobody and on what its Inbox
+ * still holds, and read needs_you for 22 hours. Its one client name is
+ * changed.
+ */
+const INBOX_STILL_HOLDS = "Since my last update, four more pieces of the One VM epic and the sample work have landed:\n\n- **Azure identities (AFK-13698):** done. Every identity the hub uses now trusts the VM cluster's own issuer as well as AKS's issuer, and AKS keeps working on its own. You ran `apply.sh tenant` for this, the Security lead approved the hub-bootstrap delivery, and it went through at 15:32. The Do left two caveats for the empty bring-up (AFK-13699):\n  - Only the Terraform module keeps the disk driver's VM-write role on the one VM; Azure's own condition doesn't stop it being assigned more widely.\n  - The disk role may lack two read permissions. If so, the bring-up will show it, and adding them goes to the Security lead first.\n\n  I've put both caveats in AFK-13699's body.\n- **Gateway NodePorts (AFK-13879):** landed as afk 178c40f, so the VM example now turns those ports off. AFK-13699 copies the setting into the client's own values for the VM.\n- **Sample at p50 (AFK-13820):** landed as afk 02b1493. The local sample now sizes sessions from typical use (the 50th percentile) rather than near-peak use (the 95th), and AFK-13823 can now move the client's Mac onto a release that carries it.\n- **Swap in the sample's VM (AFK-13822):** landed as afk 0d999af. The Colima VM now gets swap, encrypted with a fresh key at each boot. Its Verify found one small flaw, which I checked in the code and filed as a held upkeep finding: on a rerun with a different swap size, up.sh reports the new size although the old one stays until the VM next boots.\n\nNone of this needs you. Your Inbox still holds the SSH key fingerprint and the door-IP question for making the VM (AFK-13697), and the amendments waiting for you to Accept.";
+
+describe("a report that needs nobody and names what the Inbox still holds (AFK-14266)", () => {
+  const exploration = (text: string, more: Partial<TurnEnd> = {}): TurnEnd => ({ kind: "exploration/product", user: "", tools: [], tasks: [], text, reportsBack: true, ...more });
+  const line = "Inbox awaits your SSH fingerprint, door-IP answer, and amendments to Accept";
+  const asking = { state: "needs_you", line } as const;
+  const waiting = { state: "waiting", line, said: "needs_you" } as const;
+
+  it("reads the hub's report as waiting", () => {
+    expect(guardInFront(asking, exploration(INBOX_STILL_HOLDS))).toEqual(waiting);
+    expect(guardAll(asking, exploration(INBOX_STILL_HOLDS))).toEqual(waiting);
+  });
+
+  it.each([
+    "AFK-1 landed. Your Inbox still holds AFK-2.",
+    "AFK-1 landed. Sam's Inbox has the door-IP question.",
+    "AFK-1 landed. Nothing here needs you. His Inbox now carries AFK-2 and AFK-3.",
+    "I don't need you. Your Inbox already lists the amendments waiting for you to Accept.",
+  ])("reads an Inbox that holds the item, beside a report, as waiting: %s", (text) => {
+    expect(guardInFront(asking, exploration(text))).toEqual(waiting);
+  });
+
+  it.each([
+    // Nothing placed in the Inbox: needing nobody alone doesn't move a rest here.
+    "AFK-1 landed. None of this needs you.",
+    // An act beside the Inbox.
+    "Your Inbox still holds AFK-1. I need you to rotate the key.",
+    "None of this needs you. Your Inbox still holds AFK-1. AFK-3 needs your Accept.",
+    "None of this needs you, but please rotate the key. Your Inbox still holds AFK-1.",
+    // An Inbox that will hold the item, or holds nothing.
+    "AFK-1 landed. Your Inbox will hold AFK-2 once I file it.",
+    "AFK-1 landed. Your Inbox holds nothing new. Decide whether AFK-2 goes first.",
+  ])("keeps a rest asking where it places nothing, or puts an act beside it: %s", (text) => {
+    expect(guardInFront(asking, exploration(text))).toEqual(asking);
+  });
+
+  it("leaves a Do and a session afk doesn't report back to alone", () => {
+    expect(guardInFront(asking, exploration(INBOX_STILL_HOLDS, { kind: "do/todo" }))).toEqual(asking);
+    expect(guardInFront(asking, exploration(INBOX_STILL_HOLDS, { reportsBack: false }))).toEqual(asking);
+  });
+});
+
+/*
  * AFK-14002. Rests of roles and explorations on the hub, 4 to 11 Dec 2026,
  * that the model read needs_you on a line saying nothing was asked, each
  * answered "I don't need you" at the nudge, with the names of people

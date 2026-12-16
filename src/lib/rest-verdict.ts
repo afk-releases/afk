@@ -920,7 +920,9 @@ const OPENS_ON_ACT =
  * them (AFK-13025): "AFK-12679 and AFK-12680 are still in your Inbox
  * waiting for your Accept", "It's in your Inbox to accept or decline", "ask
  * AFK-11561 is open in Sam's Inbox", "I've put ask AFK-12399 back in Sam's
- * Inbox", "the release still waits on Releases". A state word (is, sits,
+ * Inbox", "the release still waits on Releases", or, with the Inbox as
+ * the subject, "Your Inbox still holds the SSH key fingerprint"
+ * (AFK-14266). A state word (is, sits,
  * waits, still, back, now…) comes before the place, so "Accept AFK-1 in
  * your Inbox" is not one, nor is a sentence that opens on an act
  * (`OPENS_ON_ACT`), and nor is one about an item to come or not there
@@ -928,18 +930,31 @@ const OPENS_ON_ACT =
  * "There's nothing new in your Inbox").
  */
 const IN_FRONT =
-  /\b(?:is|are|['’]s|['’]re|sits?|waits?|waiting|already|still|now|back|pending|open|unanswered|parked)\b[^.;]{0,60}?\b(?:in|on) (?:your|his|her|their|the user['’]s|the|[A-Z][\w-]*(?: [A-Z][\w-]*)?['’]s) Inbox\b|\b(?:is|are|['’]s|sits?|waits?|waiting|already|still|now)\b[^.;]{0,60}?\bon (?:the )?Releases\b/i;
+  /\b(?:your|his|her|their|the user['’]s|[A-Z][\w-]*(?: [A-Z][\w-]*)?['’]s) Inbox (?:still |now |already )?(?:holds|has|carries|lists|shows)\b|\b(?:is|are|['’]s|['’]re|sits?|waits?|waiting|already|still|now|back|pending|open|unanswered|parked)\b[^.;]{0,60}?\b(?:in|on) (?:your|his|her|their|the user['’]s|the|[A-Z][\w-]*(?: [A-Z][\w-]*)?['’]s) Inbox\b|\b(?:is|are|['’]s|sits?|waits?|waiting|already|still|now)\b[^.;]{0,60}?\bon (?:the )?Releases\b/i;
 const NOT_YET = /\b(?:will|would|once|should|could|might|if|nothing|none|no new)\b|['’]ll\b|(?:\bnot|n['’]t) (?:yet |now |still )?(?:in|on)\b/i;
 
 /**
+ * A sentence's opening that says the turn needs nobody (AFK-14266): what
+ * `NEEDS_NOBODY` reads, and "None of this needs you". `PUTS_AN_ACT` reads
+ * its "needs you" as a wait on the person, so `outOfFront` takes the
+ * opening out and reads the rest of the sentence: "None of this needs
+ * you, but please rotate the key" still asks.
+ */
+const NEEDS_NOBODY_HERE = new RegExp(
+  String.raw`^\s*(?:${NEEDS_NOBODY.source.slice(1)}|(?:\*\*)?None of (?:this|that|it|these|them) (?:here |else )?needs ${PERSON})`,
+);
+
+/**
  * The final message, a sentence to a line, with each sentence that only
- * places an item in the Inbox or on Releases (`IN_FRONT`) taken out, or
- * null where no sentence does (AFK-13025).
+ * places an item in the Inbox or on Releases (`IN_FRONT`) taken out, and
+ * an opening that needs nobody (`NEEDS_NOBODY_HERE`) taken off what is
+ * left, or null where no sentence places an item (AFK-13025, AFK-14266).
  */
 function outOfFront(text: string): string | null {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/);
   const rest = sentences.filter((s) => !IN_FRONT.test(s) || NOT_YET.test(s) || OPENS_ON_ACT.test(s));
-  return rest.length === sentences.length ? null : rest.join("\n");
+  if (rest.length === sentences.length) return null;
+  return rest.map((s) => s.replace(NEEDS_NOBODY_HERE, "")).join("\n");
 }
 
 /**

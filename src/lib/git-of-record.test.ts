@@ -85,10 +85,10 @@ describe("the App's secret", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("is written at mode 600 and read back, and its public face carries no key", () => {
+  it("is written at mode 600 and read back, and its public face carries no key", async () => {
     const file = path.join(dir, "secrets", "github-app.json");
     expect(readApp(file)).toBeNull();
-    writeApp(app, file);
+    await writeApp(app, file);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
     expect(readApp(file)).toEqual(app);

@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ProductRepo } from "./domain/products";
@@ -482,19 +483,21 @@ export async function credentialOf(route: HostRoute): Promise<HostCredential> {
  * address checked; a deploy key as a mode-600 key file and the pin as a
  * known_hosts file, which ssh is pointed at with nothing else trusted. All
  * of them go once the call ends, and what git says comes back with the
- * credential taken out.
+ * credential taken out. Each file is written and removed through
+ * `node:fs/promises`, since {@link SECRETS_DIR} is on a hub's shared volume
+ * (AFK-14248).
  */
 export async function gitAsHost(route: HostRoute, remote: Remote, args: string[], cwd: string): Promise<{ stdout: string; stderr: string }> {
   const pass = await checkRouteHost(route, remote);
   const credential = await credentialOf(route);
   const dir = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "git-as-host");
-  mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true, mode: 0o700 });
+  await mkdir(/*turbopackIgnore: true*/ dir, { recursive: true, mode: 0o700 });
   const stem = path.join(/*turbopackIgnore: true*/ dir, randomBytes(8).toString("hex"));
   const files: string[] = [];
-  const put = (file: string, text: string) => {
-    writeFileSync(/*turbopackIgnore: true*/ file, text, { mode: 0o600 });
-    chmodSync(/*turbopackIgnore: true*/ file, 0o600);
+  const put = async (file: string, text: string) => {
     files.push(file);
+    await writeFile(/*turbopackIgnore: true*/ file, text, { mode: 0o600 });
+    await chmod(/*turbopackIgnore: true*/ file, 0o600);
   };
   let config: string;
   const pairs: string[] = [];
@@ -506,14 +509,14 @@ export async function gitAsHost(route: HostRoute, remote: Remote, args: string[]
   } else {
     const pin = route.pin ? keyOfLine(route.pin) : null;
     if (!pin) throw new HostKeyRefused(unpinnedWords(route));
-    put(`${stem}.key`, credential.privateKey);
+    await put(`${stem}.key`, credential.privateKey);
     // Named by the host alone, which ssh matches through HostKeyAlias whatever the port or address.
-    put(`${stem}.known_hosts`, `${remote.host} ${pin.type} ${pin.line.split(/\s+/)[2]}\n`);
+    await put(`${stem}.known_hosts`, `${remote.host} ${pin.type} ${pin.line.split(/\s+/)[2]}\n`);
     const ssh = sshCommand(`${stem}.key`, `${stem}.known_hosts`, pin.type, { host: remote.host, address: pass?.address ?? null });
     config = `[core]\n\tsshCommand = "${ssh.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"\n`;
   }
-  put(`${stem}.gitconfig`, config);
   try {
+    await put(`${stem}.gitconfig`, config);
     const env: Record<string, string | undefined> = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" };
     // Either would win over core.sshCommand.
     delete env.GIT_SSH_COMMAND;
@@ -527,7 +530,7 @@ export async function gitAsHost(route: HostRoute, remote: Remote, args: string[]
   } catch (e) {
     throw scrubbed(e, credential);
   } finally {
-    for (const f of files) rmSync(/*turbopackIgnore: true*/ f, { force: true });
+    await Promise.all(files.map((f) => rm(/*turbopackIgnore: true*/ f, { force: true })));
   }
 }
 

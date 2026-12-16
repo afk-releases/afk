@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { listAllDeliveryTargets } from "./store/bound/deliveries";
@@ -153,11 +154,11 @@ export async function writeApp(app: GitHubAppSecret, file = GITHUB_APP_PATH): Pr
     await writeAfkOwn("app/github", { json: JSON.stringify(app) });
     return;
   }
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(app, null, 2), { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  await writeFile(tmp, JSON.stringify(app, null, 2), { mode: 0o600 });
+  await chmod(tmp, 0o600);
+  await rename(tmp, file);
 }
 
 export function publicApp(app: GitHubAppSecret): GitHubAppPublic {
@@ -763,18 +764,20 @@ const exec = promisify(execFile);
  * session's token is (`cli-secret-files.ts`), and the file goes once the call
  * ends. `ps -E` in any session would otherwise print a token that can push
  * `main`. The header goes only to github.com, and no credential helper is
- * asked.
+ * asked. The file is made, written and removed through `node:fs/promises`:
+ * on a hub {@link SECRETS_DIR} is on the replicas' shared volume, where a new
+ * leader's first calls wait seconds (AFK-14248).
  */
 export async function gitAsApp(args: string[], cwd: string, token: string): Promise<{ stdout: string; stderr: string }> {
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
   const dir = path.join(/*turbopackIgnore: true*/ SECRETS_DIR, "git-as-app");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = path.join(/*turbopackIgnore: true*/ dir, `${randomBytes(8).toString("hex")}.gitconfig`);
   // A tier's stand-in for GitHub takes the App's git in GitHub's place (AFK-9812), the GitHub stand-in where its world names one (AFK-10418).
   const standIn = stubStandIn();
   const stub = standIn ? `[url "${standIn}/"]\n\tinsteadOf = https://github.com/\n[http "${standIn}/"]\n\textraHeader = Authorization: Basic ${basic}\n` : githubStubbed() ? stubGitConfig(args) : "";
-  writeFileSync(file, `[http "https://github.com/"]\n\textraHeader = Authorization: Basic ${basic}\n${stub}`, { mode: 0o600 });
-  chmodSync(file, 0o600);
+  await writeFile(file, `[http "https://github.com/"]\n\textraHeader = Authorization: Basic ${basic}\n${stub}`, { mode: 0o600 });
+  await chmod(file, 0o600);
   try {
     return await exec("git", ["-c", "credential.helper=", ...args], {
       cwd,
@@ -787,7 +790,7 @@ export async function gitAsApp(args: string[], cwd: string, token: string): Prom
       },
     }).catch(rethrowNamed);
   } finally {
-    rmSync(file, { force: true });
+    await rm(file, { force: true });
   }
 }
 

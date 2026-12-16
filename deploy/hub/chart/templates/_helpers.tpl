@@ -161,6 +161,10 @@ postgres://afk@afk-pg-rw.{{ .Release.Namespace }}.svc:5432/{{ .Values.postgres.d
 # The git remote's clones and fetches at once, where an installation names them (AFK-8989).
 - { name: AFK_UPLOAD_PACKS, value: {{ . | quote }} }
 {{- end }}
+{{- if not (kindIs "invalid" .Values.server.heapSampledHours) }}
+# How often the sampled heap is read, 0 for never, where an installation names it (AFK-14333).
+- { name: AFK_HEAP_SAMPLED_HOURS, value: {{ .Values.server.heapSampledHours | quote }} }
+{{- end }}
 {{- if .Values.internalTls.enabled }}
 # TLS to afk-pg, verified against the hub's internal CA (AFK-1063).
 - { name: AFK_PG_CA_FILE, value: /etc/afk-internal-ca/ca.crt }

@@ -356,7 +356,8 @@ function topWords(top: HoldReading["top"]): string {
  * afk's nearest own frame (`byOwnFrame`), `NAMED` of them. The stall
  * profile's window and the promote profile's tick both read so.
  */
-export function windowWords(profile: CpuProfile, wall0: number, name: Namer = nameFrame): string {
+export function windowWords(profile: CpuProfile, wall0: number, named: Namer = nameFrame): string {
+  const name = namedNow(profile, named);
   const span = (profile.endTime - profile.startTime) / 1000;
   const r = readHold(profile, wall0, wall0, wall0 + span, { name });
   const own = byOwnFrame(profile, name).slice(0, NAMED).map((o) => `${o.ms}ms ${o.frame}`).join(" | ");
@@ -383,12 +384,62 @@ export function holdLine(r: HoldReading, extra: string): string {
  * wrote one, else the module the chunk holds at that line.
  * ------------------------------------------------------------------------- */
 
-const maps = new Map<string, SourceMap | null>();
+/**
+ * The source maps kept parsed, at most, by the bytes of their JSON. Parsed, a
+ * map holds about 19.5 times its JSON: on a pinned copy on 16 Dec 2026 the
+ * build's 6,462 stripped maps, 51.2 MB of JSON, held 996 MB once all were
+ * parsed and kept, and kept with no bound they grew a server's heap with each
+ * window that named frames in chunks not yet named, 242 MB of a 604 MB heap
+ * on that copy (AFK-14333). 2 MiB of JSON holds about 40 MB parsed, some 250
+ * of the build's 8 KB average, more chunks than a hold's frames reach; a
+ * whole window names its frames chunk by chunk (`namedAhead`), so a map
+ * dropped here is parsed again at most once a naming. The oldest used goes
+ * first, and the newest always stays, however large.
+ */
+export const MAPS_JSON_BYTES = 2 * 2 ** 20;
+const maps = new Map<string, { map: SourceMap | null; bytes: number }>();
 const modules = new Map<string, { at: number; id: string }[] | null>();
 
 function pathOf(url: string): string | null {
   if (url.startsWith("file://")) return new URL(url).pathname;
   return url.startsWith("/") ? url : null;
+}
+
+/** A chunk's source map, parsed or kept, or null where it has none; what is kept stays within {@link MAPS_JSON_BYTES}. */
+function mapOf(file: string): SourceMap | null {
+  const had = maps.get(file);
+  if (had) {
+    maps.delete(file);
+    maps.set(file, had);
+    return had.map;
+  }
+  let map: SourceMap | null = null;
+  let bytes = 0;
+  try {
+    if (existsSync(`${file}.map`)) {
+      const text = readFileSync(`${file}.map`, "utf8");
+      bytes = text.length;
+      map = new SourceMap(JSON.parse(text));
+    }
+  } catch {
+    map = null;
+  }
+  maps.set(file, { map, bytes });
+  let total = 0;
+  for (const e of maps.values()) total += e.bytes;
+  for (const [k, e] of maps) {
+    if (total <= MAPS_JSON_BYTES || k === file) break;
+    maps.delete(k);
+    total -= e.bytes;
+  }
+  return map;
+}
+
+/** The maps kept parsed: their chunks, oldest used first, how many, and their JSON's bytes. For the suite. */
+export function keptMaps(): { files: string[]; count: number; jsonBytes: number } {
+  let jsonBytes = 0;
+  for (const e of maps.values()) jsonBytes += e.bytes;
+  return { files: [...maps.keys()], count: maps.size, jsonBytes };
 }
 
 /** Where afk's source has a built frame, or the frame as the build names it. */
@@ -397,17 +448,7 @@ export function nameFrame(f: CallFrame): string {
   const file = pathOf(f.url);
   const where = `${f.url}:${f.lineNumber + 1}:${f.columnNumber + 1}`;
   if (!file || !file.includes(`${path.sep}.next${path.sep}`)) return `${fn} ${where}`;
-  let map = maps.get(file);
-  if (map === undefined) {
-    map = null;
-    try {
-      if (existsSync(`${file}.map`)) map = new SourceMap(JSON.parse(readFileSync(`${file}.map`, "utf8")));
-    } catch {
-      map = null;
-    }
-    maps.set(file, map);
-  }
-  const entry = map?.findEntry(f.lineNumber, f.columnNumber);
+  const entry = mapOf(file)?.findEntry(f.lineNumber, f.columnNumber);
   if (entry && "originalSource" in entry && entry.originalSource) {
     const source = entry.originalSource.replace(/^.*?(src\/|node_modules\/)/, "$1");
     return `${(entry as { name?: string }).name ?? fn} ${source}:${entry.originalLine + 1}`;
@@ -679,22 +720,15 @@ export const NAME_AHEAD_MS = 20;
  * Every frame of a profile named once by `name`, across turns of the loop,
  * yielding once a stretch passes `NAME_AHEAD_MS`, and a namer that answers
  * from what was named: `nameFrame` parses each chunk's source map at its
- * first frame, and a window's frames reach hundreds of them.
+ * first frame, and a window's frames reach hundreds of them. It names them
+ * chunk by chunk, so a map the kept maps' bound dropped is parsed again at
+ * most once (`MAPS_JSON_BYTES`).
  */
 export async function namedAhead(profile: CpuProfile, name: Namer = nameFrame): Promise<{ name: Namer; turns: number }> {
-  const named = new Map<string, string>();
-  const namer: Namer = (f) => {
-    const key = `${f.functionName}\u0000${f.url}\u0000${f.lineNumber}\u0000${f.columnNumber}`;
-    let n = named.get(key);
-    if (n === undefined) {
-      n = name(f);
-      named.set(key, n);
-    }
-    return n;
-  };
+  const namer = remembered(name);
   let turns = 1;
   let t = performance.now();
-  for (const node of profile.nodes) {
+  for (const node of byChunk(profile)) {
     if (SPECIAL.has(node.callFrame.functionName)) continue;
     namer({ ...node.callFrame, functionName: frameFunction(node.callFrame.functionName) });
     if (performance.now() - t < NAME_AHEAD_MS) continue;
@@ -703,6 +737,38 @@ export async function namedAhead(profile: CpuProfile, name: Namer = nameFrame): 
     t = performance.now();
   }
   return { name: namer, turns };
+}
+
+/**
+ * Every frame of a profile named once by `name` now, chunk by chunk, and a
+ * namer that answers from what was named: for a reading that names a whole
+ * profile in one turn, as a promote tick's line and a window's at exit do,
+ * so the kept maps' bound never parses a map again for each of its frames
+ * (`MAPS_JSON_BYTES`, AFK-14333).
+ */
+export function namedNow(profile: CpuProfile, name: Namer = nameFrame): Namer {
+  const namer = remembered(name);
+  for (const node of byChunk(profile)) if (!SPECIAL.has(node.callFrame.functionName)) namer({ ...node.callFrame, functionName: frameFunction(node.callFrame.functionName) });
+  return namer;
+}
+
+/** `name`, remembering what it named by frame. */
+function remembered(name: Namer): Namer {
+  const named = new Map<string, string>();
+  return (f) => {
+    const key = `${f.functionName}\u0000${f.url}\u0000${f.lineNumber}\u0000${f.columnNumber}`;
+    let n = named.get(key);
+    if (n === undefined) {
+      n = name(f);
+      named.set(key, n);
+    }
+    return n;
+  };
+}
+
+/** A profile's nodes chunk by chunk, so each chunk's map is parsed at most once a naming (MAPS_JSON_BYTES). */
+export function byChunk(profile: Pick<CpuProfile, "nodes">): CpuProfile["nodes"] {
+  return [...profile.nodes].sort((a, b) => (a.callFrame.url < b.callFrame.url ? -1 : a.callFrame.url > b.callFrame.url ? 1 : 0));
 }
 
 /**
@@ -718,7 +784,7 @@ export function readWindow(
   worst: { from: number; to: number; pressure?: Pressure | null } | undefined,
   opts: { threshold: number; answers: Answer[]; name?: Namer; ahead?: string },
 ): { words: string; held: boolean } {
-  const name = opts.name ?? nameFrame;
+  const name = namedNow(profile, opts.name ?? nameFrame);
   const tw = performance.now();
   const window = windowWords(profile, wall0, name);
   const whole = `whole window${opts.ahead ?? ""}, read in ${Math.round(performance.now() - tw)}ms: ${window}`;

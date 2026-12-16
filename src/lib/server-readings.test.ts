@@ -13,6 +13,8 @@ import { Slots } from "./git-remote";
 import { gitChildEnded, gitChildStarted } from "./git-children";
 import { constants } from "node:perf_hooks";
 import { noteGc, resetLiveHeap } from "./live-heap";
+import { startHeapSampling, stopHeapSampling } from "./heap-sampled";
+import { HOLDER } from "./leader-holder";
 import {
   GIT_SLOTS_GROUP_KEY,
   GIT_SLOTS_STUCK_MS,
@@ -26,6 +28,8 @@ import {
   repackReading,
   SILENT_MS,
   takeKeeps,
+  rowKeeps,
+  serverReadingsClock,
   takeSample,
   takeWrite,
   noteLeaseFailure,
@@ -195,8 +199,49 @@ describe("the keeps (AFK-12742)", () => {
   });
 });
 
+describe("the sampled heap beside the keeps (AFK-14333)", () => {
+  it("rides every write whole, outside the keeps' cap", () => {
+    const read = Object.fromEntries(Array.from({ length: MAX_KEEPS + 10 }, (_, i) => [`__afkK${i}`, i + 1]));
+    const sampled = { "heap sampled total bytes": 9e8, "heap sampled src/lib/a.ts bytes": 1 };
+    const kept = rowKeeps("2026-12-02T00:00:00.000Z", read, sampled);
+    expect(Object.keys(kept)).toHaveLength(MAX_KEEPS + 2);
+    expect(kept).toMatchObject(sampled);
+  });
+});
+
+describe("the readings clock's tick and the sampled heap (AFK-14333)", () => {
+  afterEach(() => stopHeapSampling());
+
+  it("reads the sampler on its tick and writes what it read on that minute's row", async () => {
+    vi.stubEnv("POD_NAME", `afk-hub-sampled-${Math.random()}`);
+    startHeapSampling();
+    takeSample({ rss: GiB, heap: GiB / 2, heapLimit: 2 * GiB, cg: null });
+    await serverReadingsClock.tick(new Date("2026-01-07T10:00:00.000Z"));
+    const [kept] = (await newestServerReadings("2026-01-07T10:00:00.000Z")).filter((r) => r.holder === HOLDER);
+    expect(Object.keys(kept.keeps ?? {})).toContain("heap sampled total bytes");
+  });
+});
+
 describe("hubServerReadings", () => {
   const now = at(min(1));
+
+  it("names the sampled heap's largest files apart from the keeps in the memory group's details (AFK-14333)", () => {
+    const sampled = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`heap sampled src/lib/f${i}.ts bytes`, (i + 1) * 1e8]));
+    const keeps = { ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`__afkK${i}`, i + 1])), ...sampled, "heap sampled total bytes": 4e9 };
+    const r = byKey(hubServerReadings(both({ keeps }), [], ROLES, now, 0));
+    const details = r[memoryGroupKey("leader")].details!;
+    expect(Object.keys(details.keeps as Record<string, number>).every((k) => k.startsWith("__afkK"))).toBe(true);
+    expect(Object.keys(details.keeps as Record<string, number>)).toHaveLength(12);
+    expect(details.sampled).toEqual({
+      "heap sampled total bytes": 4e9,
+      "heap sampled src/lib/f7.ts bytes": 8e8,
+      "heap sampled src/lib/f6.ts bytes": 7e8,
+      "heap sampled src/lib/f5.ts bytes": 6e8,
+      "heap sampled src/lib/f4.ts bytes": 5e8,
+      "heap sampled src/lib/f3.ts bytes": 4e8,
+    });
+    expect(r[memoryGroupKey("standby")].details!.sampled).toBeNull();
+  });
 
   it("names the hour's largest keeps in the memory group's details (AFK-12742)", () => {
     const keeps = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`__afkK${i}`, i + 1]));

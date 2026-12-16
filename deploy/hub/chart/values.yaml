@@ -499,6 +499,12 @@ server:
   # and each slot holds one pack-objects thread. Past it, a request waits
   # for a slot, then is answered 503.
   uploadPacks: null
+  # How often each server pod reads its sampled heap, in hours, as
+  # AFK_HEAP_SAMPLED_HOURS (AFK-14333); 0 turns the sampler off. Each read
+  # holds the thread for one full collection, about 1.5 s a GB of heap.
+  # Unset, the server reads every 4 hours (READ_HOURS in
+  # src/lib/heap-sampled.ts).
+  heapSampledHours: null
   # The GitHub App (git-of-record.ts): a Secret holding github-app.json, put
   # into afk's secrets directory. Empty: no App, as on a fixture board. On
   # EKS, seed.secretsManager.githubApp may write it.

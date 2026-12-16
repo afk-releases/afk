@@ -80,3 +80,13 @@ describe.skipIf(!helm)("the git remote's upload-pack slots in the hub chart (AFK
     expect(env(render("server.uploadPacks=10")).AFK_UPLOAD_PACKS).toBe("10");
   });
 });
+
+describe.skipIf(!helm)("the sampled heap's reads in the hub chart (AFK-14333)", () => {
+  const env = (docs: any[]) => Object.fromEntries(server(docs).afk.env.map((e: any) => [e.name, e.value]));
+
+  it("hands the server no interval of its own unless the installation names one, 0 included", () => {
+    expect(env(render())).not.toHaveProperty("AFK_HEAP_SAMPLED_HOURS");
+    expect(env(render("server.heapSampledHours=2")).AFK_HEAP_SAMPLED_HOURS).toBe("2");
+    expect(env(render("server.heapSampledHours=0")).AFK_HEAP_SAMPLED_HOURS).toBe("0");
+  });
+});

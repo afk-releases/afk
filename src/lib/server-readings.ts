@@ -12,6 +12,7 @@ import { redactText, type Rules } from "./redaction";
 import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally } from "./spawn-holds";
 import { ensureHubWideSource } from "./ops-home";
 import { keepReading, liveHeapBytes, lowestReading, observeLiveHeap, type Kept } from "./live-heap";
+import { heapSampledKeeps, readHeapSampled, SAMPLED, startHeapSampling } from "./heap-sampled";
 
 /**
  * The hub's server processes, read by the ops manager (AFK-3957). A hub runs
@@ -284,8 +285,21 @@ export const MAX_KEEPS = 200;
  */
 const ALERT_KEEPS = 12;
 
-/** The hour's largest keeps on a row, for the memory group's details; null on a row that read none. */
-const alertKeeps = (r: ServerReading) => (r.keeps ? largestKeeps(r.keeps, ALERT_KEEPS) : null);
+/** The hour's largest keeps on a row, for the memory group's details, the sampled heap's left out; null on a row that read none. */
+const alertKeeps = (r: Pick<ServerReading, "keeps">) => (r.keeps ? largestKeeps(Object.fromEntries(Object.entries(r.keeps).filter(([k]) => !k.startsWith(SAMPLED))), ALERT_KEEPS) : null);
+
+/** The sampled heap's figures the memory group's details name: the total and the five largest files, as the stall line names a profile's top five frames. */
+const ALERT_SAMPLED = 6;
+
+/**
+ * The files the memory group's details name as holding the most of the
+ * sampled heap (AFK-14333), a group of their own beside the keeps, with the
+ * total sampled; null on a row that read none.
+ */
+const alertSampled = (r: Pick<ServerReading, "keeps">) => {
+  const sampled = Object.entries(r.keeps ?? {}).filter(([k]) => k.startsWith(SAMPLED));
+  return sampled.length ? largestKeeps(Object.fromEntries(sampled), ALERT_SAMPLED) : null;
+};
 
 /** The `most` largest of `peaks`, leaving out what is nothing. */
 export function largestKeeps(peaks: Record<string, number>, most: number = MAX_KEEPS): Record<string, number> {
@@ -308,6 +322,11 @@ export function takeKeeps(hour: string, read: Record<string, number>): Record<st
   k.hour = hour;
   for (const [name, n] of Object.entries(read)) k.peaks[name] = Math.max(k.peaks[name] ?? 0, n);
   return largestKeeps(k.peaks);
+}
+
+/** What a write of `hour` carries in `keeps`: the keeps as `takeKeeps` takes them, and the sampled heap's figures beside them, outside their cap (AFK-14333). */
+export function rowKeeps(hour: string, read: Record<string, number>, sampled: Record<string, number>): Record<string, number> {
+  return { ...takeKeeps(hour, read), ...sampled };
 }
 
 /** What a write that failed took, back into memory beside whatever came since. */
@@ -351,7 +370,7 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
   const { processRole } = await import("./stall-log");
   const role = extra.role ?? (await processRole());
   const { readKeeps } = await import("./heap-keeps");
-  const keeps = takeKeeps(hourOf(now), readKeeps());
+  const keeps = rowKeeps(hourOf(now), readKeeps(), heapSampledKeeps());
   const w = takeWrite(role, now, { keeps, ...extra }, await db.storeSources());
   if (!w) return;
   try {
@@ -410,6 +429,7 @@ export function startServerReadings(): void {
   state();
   countSpawnHolds();
   observeLiveHeap();
+  startHeapSampling();
   const tick = async () => {
     if (!takeSample(await sampleHere())) return;
     log.warn("server-readings", `memory past ${MEMORY_ALERT_PCT}% of its limit`);
@@ -535,6 +555,7 @@ export const serverReadingsClock: ClockSpec = {
   first: 10_000,
   enabled: () => g.__afkServerSampling === true,
   tick: async (now) => {
+    await readHeapSampled(now.getTime()).catch((e) => log.warn("heap-sampled", "the samples could not be read", e));
     await writeServerReadings(now);
     const role = state().role;
     if (role !== "leader" && role !== "hub") return;
@@ -627,6 +648,8 @@ function memoryDetails(r: ServerReading, ws: number | null, heap: number) {
     gitChildrenPeak: r.gitChildrenPeak,
     // The hour's largest keeps (AFK-12742); the row's `keeps` holds the rest.
     keeps: alertKeeps(r),
+    // What holds the sampled heap, by afk's file that made it (AFK-14333).
+    sampled: alertSampled(r),
     runbook: MEMORY_RUNBOOK,
   };
 }

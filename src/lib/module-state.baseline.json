@@ -292,7 +292,7 @@
   "src/lib/stall-log.ts __afkStallLastBeat": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/stall-log.ts __afkStallLog": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/stall-log.ts __afkStallsV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
-  "src/lib/stall-profile.ts maps": "a memo of each built chunk's parsed source map, which every copy works out alike and nothing clears",
+  "src/lib/stall-profile.ts maps": "a memo of built chunks' parsed source maps, which every copy works out alike, held to MAPS_JSON_BYTES of JSON, the oldest used dropped first (AFK-14333)",
   "src/lib/stall-profile.ts modules": "a memo of which module each built chunk holds at a line, read from the chunk files on disk, which every copy works out alike and nothing clears; only the stall profiler started from instrumentation reaches it",
   "src/lib/starter-wave.ts startersRead": "a memo of the starters' versions and texts read once from disk, which every copy works out alike and nothing clears; only the starter wave's clock, started from instrumentation, reads it",
   "src/lib/still-take.ts judged": "only the stills sweep's clock, started from instrumentation, writes and reads it (neverNamed inside sweepStills); no route reaches it",

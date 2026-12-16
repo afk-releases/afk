@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
 import { MAX_BYTES } from "./hub-log";
-import { KEEP_FILES, NAMED, NAME_AHEAD_MS, endServerProfile, endServerProfileAhead, holdLine, namedAhead, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, readWindow, startServerProfile, type CpuProfile } from "./stall-profile";
+import { KEEP_FILES, MAPS_JSON_BYTES, NAMED, NAME_AHEAD_MS, endServerProfile, byChunk, keptMaps, namedNow, windowWords, endServerProfileAhead, holdLine, namedAhead, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, readWindow, startServerProfile, type CpuProfile } from "./stall-profile";
 
 /**
  * Busy-waits `ms` on the thread, under a name the line must find. It reads
@@ -334,6 +334,106 @@ describe("a built frame named through a map stripped of its names (AFK-13722)", 
     writeFileSync(`${chunk}.map`, JSON.stringify(map));
     expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 2, columnNumber: 0 })).toBe("gather src/lib/versions-read.ts:42");
     expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 0, columnNumber: 0 })).toBe(`gather file://${chunk}:1:1`);
+  });
+});
+
+/** A frame as a namer reads it. */
+type CallFrameLike = { functionName: string; url: string; lineNumber: number };
+
+describe("the source maps kept parsed (AFK-14333)", () => {
+  /** A chunk under a fresh `.next/server/chunks` whose map names `src/lib/<name>.ts` at line 2, padded to about `bytes` of JSON. */
+  const chunkWithMap = (name: string, bytes: number) => {
+    const server = path.join(mkdtempSync(path.join(tmpdir(), "afk-stall-maps-")), ".next", "server", "chunks");
+    mkdirSync(server, { recursive: true });
+    const chunk = path.join(server, `${name}._.js`);
+    writeFileSync(chunk, `"[project]/src/lib/${name}.ts [app-route] (ecmascript)";\ncode();\n`);
+    const map = { version: 3, sources: [`turbopack:///[project]/src/lib/${name}.ts`], mappings: "AACA", x_pad: "p".repeat(bytes) };
+    writeFileSync(`${chunk}.map`, JSON.stringify(map));
+    return { functionName: "f", url: `file://${chunk}`, lineNumber: 0, columnNumber: 0 };
+  };
+
+  it("drops the map used longest ago, a map named again counting as used now", () => {
+    const share = MAPS_JSON_BYTES * 0.3;
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((n) => chunkWithMap(`maps-lru-${n}-${Math.random().toString(36).slice(2)}`, share));
+    const file = (f: { url: string }) => new URL(f.url).pathname;
+    for (const f of [a, b, c]) nameFrame(f);
+    nameFrame({ ...a, columnNumber: 1 });
+    nameFrame(d);
+    const kept = keptMaps().files;
+    expect(kept.slice(-3)).toEqual([c, a, d].map(file));
+    expect(kept).not.toContain(file(b));
+  });
+
+  it("orders a profile's nodes chunk by chunk", () => {
+    const at = (id: number, url: string) => ({ id, callFrame: { functionName: "f", url, lineNumber: id, columnNumber: 0 } });
+    const nodes = [at(1, "/b.js"), at(2, "/a.js"), at(3, "/b.js"), at(4, "/a.js"), at(5, "")];
+    expect(byChunk({ nodes }).map((n) => n.callFrame.url)).toEqual(["", "/a.js", "/a.js", "/b.js", "/b.js"]);
+  });
+
+  it("names each frame of a whole window's line once, however often its readings ask", () => {
+    const frames = [1, 2, 3].map((i) => ({ functionName: `f${i}`, url: `/app/src/lib/f${i}.ts`, lineNumber: i, columnNumber: 0 }));
+    const profile: CpuProfile = {
+      nodes: [
+        { id: 1, callFrame: { functionName: "(root)", url: "", lineNumber: 0, columnNumber: 0 }, children: [2] },
+        { id: 2, callFrame: frames[0], children: [3] },
+        { id: 3, callFrame: frames[1], children: [4] },
+        { id: 4, callFrame: frames[2] },
+      ],
+      startTime: 0,
+      endTime: 30_000,
+      samples: Array.from({ length: 30 }, (_, i) => 2 + (i % 3)),
+      timeDeltas: Array.from({ length: 30 }, () => 1_000),
+    };
+    let named = 0;
+    const count = (f: CallFrameLike) => (named++, `${f.functionName} ${f.url}:${f.lineNumber + 1}`);
+    expect(windowWords(profile, 0, count)).toMatch(/by afk's own frame/);
+    expect(named).toBe(3);
+    named = 0;
+    expect(readWindow(profile, 0, { from: 0, to: 30 }, { threshold: 1, answers: [], name: count }).held).toBe(true);
+    expect(named).toBe(3);
+  });
+
+  it("holds them to MAPS_JSON_BYTES of JSON, dropping the oldest used first and keeping the newest however large", () => {
+    const quarter = MAPS_JSON_BYTES / 4;
+    const frames = ["a", "b", "c", "d", "e"].map((n) => chunkWithMap(`maps-${n}-${Math.random().toString(36).slice(2)}`, quarter));
+    const before = keptMaps();
+    for (const f of frames) expect(nameFrame(f)).toMatch(/^f src\/lib\/maps-.*\.ts:2$/);
+    expect(keptMaps().jsonBytes).toBeLessThanOrEqual(MAPS_JSON_BYTES);
+    expect(keptMaps().count).toBeLessThan(before.count + frames.length);
+    // The first used again, then a sixth: the second goes before the first.
+    nameFrame(frames[1]);
+    nameFrame(chunkWithMap(`maps-f-${Math.random().toString(36).slice(2)}`, quarter));
+    expect(keptMaps().jsonBytes).toBeLessThanOrEqual(MAPS_JSON_BYTES);
+    const huge = chunkWithMap(`maps-huge-${Math.random().toString(36).slice(2)}`, MAPS_JSON_BYTES * 2);
+    expect(nameFrame(huge)).toMatch(/^f src\/lib\/maps-huge-.*\.ts:2$/);
+    expect(keptMaps().count).toBe(1);
+    expect(keptMaps().jsonBytes).toBeGreaterThan(MAPS_JSON_BYTES);
+    // A map dropped is parsed again, and names the same.
+    expect(nameFrame(frames[0])).toBe(`f src/lib/${path.basename(new URL(frames[0].url).pathname, "._.js")}.ts:2`);
+    expect(keptMaps().count).toBe(1);
+  });
+
+  it("names a window's frames chunk by chunk, each named as the map says, however its chunks interleave", async () => {
+    const big = MAPS_JSON_BYTES * 0.6;
+    const a = chunkWithMap(`maps-ia-${Math.random().toString(36).slice(2)}`, big);
+    const b = chunkWithMap(`maps-ib-${Math.random().toString(36).slice(2)}`, big);
+    const nodes = [a, b, a, b].map((f, i) => ({ id: i + 1, callFrame: { ...f, columnNumber: i } }));
+    const { name } = await namedAhead({ nodes, startTime: 0, endTime: 0, samples: [], timeDeltas: [] });
+    for (const n of nodes) expect(name(n.callFrame)).toMatch(/^f src\/lib\/maps-i[ab]-.*\.ts:2$/);
+    expect(keptMaps().count).toBe(1);
+  });
+
+  it("names a whole profile at once chunk by chunk, answering every frame after from what it named", () => {
+    const big = MAPS_JSON_BYTES * 0.6;
+    const a = chunkWithMap(`maps-na-${Math.random().toString(36).slice(2)}`, big);
+    const b = chunkWithMap(`maps-nb-${Math.random().toString(36).slice(2)}`, big);
+    const nodes = [a, b, a, b].map((f, i) => ({ id: i + 1, callFrame: { ...f, columnNumber: i } }));
+    let named = 0;
+    const name = namedNow({ nodes, startTime: 0, endTime: 0, samples: [], timeDeltas: [] }, (f) => (named++, nameFrame(f)));
+    expect(named).toBe(4);
+    for (const n of nodes) expect(name(n.callFrame)).toMatch(/^f src\/lib\/maps-n[ab]-.*\.ts:2$/);
+    expect(named).toBe(4);
+    expect(keptMaps().count).toBe(1);
   });
 });
 

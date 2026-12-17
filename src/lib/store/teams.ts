@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
 import type { TeamNote, TeamPerson } from "../domain/teams";
+import { makeRequests } from "./requests";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -321,6 +322,8 @@ export function makeTeams(db: PgDb) {
     removeTeam,
     fillUnmanagedTeams,
     claimTeamsToTell,
+    // A team's requests (AFK-14295), kept on their todos.
+    ...makeRequests(db),
   };
 }
 

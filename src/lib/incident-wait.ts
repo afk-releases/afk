@@ -1,3 +1,4 @@
+import { HOLD_WORD } from "./holds";
 import type { ListedTodo } from "./domain/todos";
 import { holdLine, type Hold } from "./admission";
 import { sayAwait } from "./awaits";
@@ -60,7 +61,7 @@ export function standingWait(
     case "scheduled":
       return { kind: "scheduled", line: `it is scheduled for ${todo.surfacesOn}` };
     case "held":
-      return { kind: "held", line: `it is ${todo.hold === "trust" ? "a trust change" : "an ask"}, which no Do picks up` };
+      return { kind: "held", line: `it is ${todo.hold === "trust" ? "a trust change" : HOLD_WORD[todo.hold!]}, which no Do picks up` };
     case "awaiting":
       return { kind: "awaiting", line: `it waits on ${todo.awaits ? within(sayAwait(todo.awaits)) : "a condition"}` };
     case "needs":

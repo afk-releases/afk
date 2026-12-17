@@ -253,6 +253,8 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   acceptsSaid: { seats: ["do"] },
   // The Do on the work that needs a linked todo, else the session that filed it (AFK-2656).
   upstreamAskedMessage: { seats: LANDS },
+  // The Do on each work a request's no leaves blocked (AFK-14295).
+  requestNotWantedMessage: { seats: ["do"] },
   restRevivalMessage: { seats: ["do"] },
   // Each wait met, as a Do's revival says it; a turn for room names the copy tools (AFK-5080).
   WAIT_MET_LINES: { seats: ["do"] },

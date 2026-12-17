@@ -60,6 +60,7 @@ import { useTodoPane, withWords } from "@/lib/todo-pane-client";
 import { isIced } from "@/lib/icebox";
 import { formatDay, isScheduled, untilDay } from "@/lib/scheduled";
 import TodoMenu from "./TodoMenu";
+import { RequestBody, RequestByline, RequestDetails, RequestHistory, RequestNeededBy, RequestPills } from "./RequestParts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { momentWords } from "@/lib/moment-words";
@@ -170,7 +171,7 @@ function TodoDetailRead(props: TodoDetailProps) {
  */
 function TodoDetailLoaded({
   todo,
-  reading: { classifying, session, attachments, filedBy, epic, epicHidden, needs, placing, verify, amends, agreement, outputs, sentBackOutput, revive },
+  reading: { classifying, session, attachments, filedBy, epic, epicHidden, needs, placing, verify, amends, agreement, outputs, sentBackOutput, revive, request },
   actions,
   places = false,
   onOpenEpic,
@@ -186,7 +187,7 @@ function TodoDetailLoaded({
 }: {
   todo: Todo;
   /** What is true of it beside its own row (AFK-1098): its session, files, filer, epic, needs, placing, and an ask's outputs where its pane's read carries them (AFK-10868). */
-  reading: TodoReading & Pick<TodoPane, "outputs" | "sentBackOutput">;
+  reading: TodoReading & Pick<TodoPane, "outputs" | "sentBackOutput" | "request">;
   /**
    * Every act on it, as `useTodoActions` makes them — one object, so a new
    * act is one edit here rather than one per surface (AFK-1098). A surface
@@ -660,7 +661,8 @@ function TodoDetailLoaded({
           <MilestoneNeeds todo={todo} needs={needs} onCut={closed || !steers ? undefined : onCutNeed} />
         </>
       )}
-      <div className={`${page && (asking || lead) ? "mt-4" : "mt-2"} border-t border-border pt-2`}>{body}</div>
+      {/* A request's own body (AFK-14295): its need, why and what we know, read from the request rather than its Markdown. */}
+      {request ? <div className="mt-2">{<RequestBody todo={todo} view={request} />}</div> : <div className={`${page && (asking || lead) ? "mt-4" : "mt-2"} border-t border-border pt-2`}>{body}</div>}
       {acceptance && <TodoAcceptance text={acceptance.text} fromEpic={acceptance.fromEpic} />}
     </>
   );
@@ -699,7 +701,8 @@ function TodoDetailLoaded({
       {milestonePage && <MilestoneStanding productId={todo.productId} todoRef={todo.ref} part="joined" />}
       {attachments.length > 0 && <TodoAttachments docs={attachments} />}
       <TodoDesigns todoId={todo.id} />
-      <TodoReferences todoRef={todo.ref} />
+      {/* No Do works a request, so it has no work of its own to list (AFK-14295). */}
+      {!request && <TodoReferences todoRef={todo.ref} />}
     </>
   );
 
@@ -713,11 +716,14 @@ function TodoDetailLoaded({
           header's, and its line below says where it stands. */}
       <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
         {hold && <p className="text-xs font-medium text-info">{hold}</p>}
+        {request && <RequestPills todo={todo} view={request} />}
         {(epic || pillsOwn) && <TodoPills todo={todo} epic={epic} onOpenEpic={onOpenEpic} />}
         {badges}
       </div>
       <h2 className={`mt-2 wrap-anywhere text-xl font-medium ${closed ? "text-muted-foreground" : ""}`}>{todo.title}</h2>
+      {request && <RequestByline view={request} />}
       <Byline todo={todo} filedBy={filedBy} />
+      {request && <RequestNeededBy view={request} />}
       {lines}
       {asking && <AskSentBackLine todo={todo} output={sentBackOutput} />}
     </>
@@ -733,7 +739,8 @@ function TodoDetailLoaded({
       head: (
         <>
           {headTop}
-          <TodoJourney todo={todo} reading={{ filedBy, needs, session, placing }} filedAtOnly />
+          {/* A request's page reads its position in its pills and Needed by, and has no path of a Do's (AFK-14295). */}
+          {!request && <TodoJourney todo={todo} reading={{ filedBy, needs, session, placing }} filedAtOnly />}
         </>
       ),
       main,
@@ -743,6 +750,7 @@ function TodoDetailLoaded({
           <>
             {asks}
             {lead}
+            {request && <RequestBody todo={todo} view={request} />}
             {milestonePage && <MilestoneStanding productId={todo.productId} todoRef={todo.ref} part="stands" />}
           </>
         ),
@@ -750,12 +758,15 @@ function TodoDetailLoaded({
           <>
             <SummaryGroup>
               <PathRow todo={todo} reading={{ filedBy, needs, session, placing }} />
-              <SummaryRow
-                // An ask's body is its why, and a trust todo's its reason (AFK-3452's boards).
-                label={todo.hold === "ask" ? "Why" : "Description"}
-                href={sectionHref(todo.ref, "description")}
-                preview={todo.body || "No detail — the title is the whole thought."}
-              />
+              {/* A request's body leads its summary (AFK-14295), so it takes no row of its own. */}
+              {!request && (
+                <SummaryRow
+                  // An ask's body is its why, and a trust todo's its reason (AFK-3452's boards).
+                  label={todo.hold === "ask" ? "Why" : "Description"}
+                  href={sectionHref(todo.ref, "description")}
+                  preview={todo.body || "No detail — the title is the whole thought."}
+                />
+              )}
               {acceptance && <SummaryRow label="Done when" href={sectionHref(todo.ref, "done-when")} value={criteriaCount(acceptance.text)} />}
             </SummaryGroup>
             <SummaryGroup>
@@ -811,18 +822,25 @@ function TodoDetailLoaded({
           <section aria-label="Details" className="mt-3 border-t border-border pt-2">
             <p className="text-2xs uppercase tracking-wide text-muted-foreground">Details</p>
             <dl className="mt-1.5 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
-              <dt className="text-muted-foreground">Owner</dt>
-              <dd className="min-w-0">
-                <OwnerLine owner={todo.owner} scope={{ kind: "product", id: todo.productId }} endpoint={`/api/todos/${encodeURIComponent(todo.id)}/owner`} />
-              </dd>
-              <dt className="text-muted-foreground">Runs on</dt>
-              <dd className="min-w-0">
-                <RunsOnLine todoId={todo.id} />
-              </dd>
-              <dt className="text-muted-foreground">Tools</dt>
-              <dd className="min-w-0">
-                <ToolsLine todoId={todo.id} />
-              </dd>
+              {/* A request names its holder and team in place of a Do's owner, runner and tools (AFK-14295). */}
+              {request ? (
+                <RequestDetails view={request} />
+              ) : (
+                <>
+                  <dt className="text-muted-foreground">Owner</dt>
+                  <dd className="min-w-0">
+                    <OwnerLine owner={todo.owner} scope={{ kind: "product", id: todo.productId }} endpoint={`/api/todos/${encodeURIComponent(todo.id)}/owner`} />
+                  </dd>
+                  <dt className="text-muted-foreground">Runs on</dt>
+                  <dd className="min-w-0">
+                    <RunsOnLine todoId={todo.id} />
+                  </dd>
+                  <dt className="text-muted-foreground">Tools</dt>
+                  <dd className="min-w-0">
+                    <ToolsLine todoId={todo.id} />
+                  </dd>
+                </>
+              )}
               {closed && todo.closedAt && (
                 <>
                   <dt className="text-muted-foreground">Closed</dt>
@@ -853,10 +871,20 @@ function TodoDetailLoaded({
                   <dd className="min-w-0">{amendedDocumentName(amends, agreement)}</dd>
                 </>
               )}
-              <SpendLine endpoint={`/api/todos/${encodeURIComponent(todo.id)}/spend`} verify={verify} dos={journey?.dos?.count ?? null} term />
+              {request ? (
+                <>
+                  <dt className="text-muted-foreground">Filed</dt>
+                  <dd className="min-w-0" title={momentWords(todo.createdAt)}>
+                    {journeyWhen(todo.createdAt)}
+                  </dd>
+                </>
+              ) : (
+                <SpendLine endpoint={`/api/todos/${encodeURIComponent(todo.id)}/spend`} verify={verify} dos={journey?.dos?.count ?? null} term />
+              )}
             </dl>
           </section>
           {foot}
+          {request && <RequestHistory todo={todo} view={request} filedBy={filerOf(todo, filedBy).by} />}
         </>
       ),
     });

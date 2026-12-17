@@ -8,6 +8,7 @@ import { listConnections, setIssuesSeenAt } from "../store/bound/connections";
 import { deferQuestion } from "../store/bound/deferred-questions";
 import { getProduct, listProducts, patchTodoIssue } from "../store/bound/products";
 import { setTodoState } from "../store/bound/todo-writes";
+import { moveRaisedRequests, type RequestTellers } from "../requests/close";
 import { addIssueReplies, agreementPausedAt, lastTeamReplyAt } from "../store/bound/upstream";
 import type { ConnectionRow } from "../store/connections";
 import { AGREEMENT_DEFAULTS } from "../working-agreement";
@@ -83,6 +84,8 @@ const sessionTellers: Tellers = {
 
 export interface FollowDeps extends UpstreamDeps {
   tell?: Tellers;
+  /** Who hears a request's no (AFK-14295), in tests. */
+  requestTell?: RequestTellers;
 }
 
 /** What one sweep did, for its log line and for tests. */
@@ -246,11 +249,13 @@ async function follow(conn: ConnectionRow, todo: Todo, change: IssueChange, wher
   if (change.state === "done" && todo.state === "open") {
     await setTodoState(BY_PLATFORM, todo.id, "closed", "done", "platform");
     t.closed++;
+    await moveRaisedRequests(todo, { close: { how: "answered", reason: `${change.key} closed done in ${where}` } }, deps.requestTell);
   } else if (change.state === "wont_do" && todo.state === "open") {
     const works = (await worksOf([todo])).get(todo.id) ?? [];
     await setTodoState(BY_PLATFORM, todo.id, "closed", "wont_do", "platform");
     t.closed++;
     if (ownClose) return;
+    await moveRaisedRequests(todo, { close: { how: "no", reason: change.reason ?? null } }, deps.requestTell);
     if (todo.creatorSessionId) {
       const heard = await (deps.tell ?? sessionTellers).filer(todo.creatorSessionId, issueNotWantedMessage({ linkedRef: todo.ref, key: change.key, where, reason: change.reason ?? null, work: works }));
       if (!heard) log.warn("issue-sweep", `${todo.ref} closed won't do, and the session that filed it can't hear it`);
@@ -258,6 +263,7 @@ async function follow(conn: ConnectionRow, todo: Todo, change: IssueChange, wher
   } else if (change.state === "open" && todo.state === "closed") {
     await setTodoState(BY_PLATFORM, todo.id, "open", undefined, null, null, false);
     t.reopened++;
+    await moveRaisedRequests(todo, { reopen: true });
   }
 }
 

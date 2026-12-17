@@ -1,3 +1,4 @@
+import { HOLD_WORD } from "./holds";
 import { currentDeckForProduct } from "./store/bound/decks";
 import { epicsByIds } from "./store/bound/epics";
 import { needsForTodos } from "./store/bound/needs";
@@ -145,7 +146,7 @@ export async function deferReadinessCheck(
   const row = await getTodo(input.todo);
   if (!row || row.productId !== productId) throw new Error(`no todo ${input.todo} on this product`);
   if (row.state !== "open") throw new Error(`${row.ref} is closed — only open work is checked`);
-  if (row.hold !== null) throw new Error(`${row.ref} is an ${row.hold === "ask" ? "ask" : "trust todo"}, not work — it is never checked`);
+  if (row.hold !== null) throw new Error(`${row.ref} is ${HOLD_WORD[row.hold]}, not work — it is never checked`);
   if (row.readinessCheckedAt !== null) throw new Error(`${row.ref} is already checked — nothing waits on its check to defer`);
   const needs = (await needsForTodos([row.id], [row])).get(row.id)?.needs ?? [];
   const until = await getTodo(input.until);
@@ -193,7 +194,7 @@ export async function recordReadiness(
     const row = await getTodo(todo);
     if (!row || row.productId !== productId) throw new Error(`no todo ${todo} on this product`);
     if (row.state !== "open") throw new Error(`${row.ref} is closed — only open work is checked`);
-    if (row.hold !== null) throw new Error(`${row.ref} is an ${row.hold === "ask" ? "ask" : "trust todo"}, not work — it is never checked`);
+    if (row.hold !== null) throw new Error(`${row.ref} is ${HOLD_WORD[row.hold]}, not work — it is never checked`);
     return { row, note: note?.trim() || null };
   }));
   await markReadinessChecked(todos.map((t) => t.row.id));

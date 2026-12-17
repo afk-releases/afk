@@ -1,7 +1,7 @@
 import { AGREEMENT_SUBJECT, type AmendedDocument } from "./domain/amendments";
 import { WORKING_AGREEMENT_TITLE } from "./domain/sessions";
 import { isCredentialJob } from "./domain/credentials";
-import { PROBE_PROVIDERS, type AskCheck, type AskField, type AskPaste, type AskStep, type AskThen, type AskWorking, type CredentialProbe, type Todo, type ListedTodo } from "./domain/todos";
+import { PROBE_PROVIDERS, type AskCheck, type AskField, type AskPaste, type AskStep, type AskThen, type AskWorking, type CredentialProbe, type Todo, type ListedTodo, type TodoHold } from "./domain/todos";
 import { CREDENTIAL_SCOPES, type AskKeyPaste, type CredentialScope } from "./domain/credentials";
 import { MAX_ANSWER_CHARS, takesAnswers } from "./domain/ask-ticks";
 import { WALL_LABEL } from "./walls";
@@ -28,6 +28,9 @@ import { clickOpChip } from "./click-op";
 
 type HoldEnd = Pick<ListedTodo, "hold" | "ref">;
 
+/** Each hold as a sentence names it: "an ask", "a trust todo", "a linked todo", "a request" (AFK-14295). */
+export const HOLD_WORD: Record<TodoHold, string> = { ask: "an ask", trust: "a trust todo", issue: "a linked todo", request: "a request" };
+
 /** Why Start, the sweep and Ready never put a Do on this todo, or null where it is work. */
 export function holdRefusal(todo: HoldEnd): string | null {
   if (todo.hold === "ask") {
@@ -38,6 +41,9 @@ export function holdRefusal(todo: HoldEnd): string | null {
   }
   if (todo.hold === "issue") {
     return `${todo.ref} is a linked todo — it stands for an issue afk filed in another team's tracker and waits on that team, so no Do is started on it`;
+  }
+  if (todo.hold === "request") {
+    return `${todo.ref} is a request — it asks a team outside afk for what work needs, and closes once they answer, so no Do is started on it`;
   }
   return null;
 }

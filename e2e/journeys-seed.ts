@@ -56,7 +56,9 @@ export const ONE_TURN_SCRIPTS: Record<string, unknown[]> = {
  * afk's stand-in that adds it to its product's first document it edited is
  * refused before its round, and opens it once a rewording leaves it standing
  * nowhere; and a click op driver's press judge (AFK-10222), which refuses
- * the stand-in's stray Delete account and allows the rest. Every other call
+ * the stand-in's stray Delete account and allows the rest; and the request
+ * judge (AFK-14295), which refuses a request asking for an email to the team
+ * and allows the rest. Every other call
  * there still answers nothing, as a scripted account's calls always have.
  */
 export const SCRIPTED_ONE_TURN: Record<string, unknown[]> = {
@@ -66,6 +68,11 @@ export const SCRIPTED_ONE_TURN: Record<string, unknown[]> = {
   "scripted:afk-one-turn-press-judge": [
     { when: 'the button "Delete account"', say: "Read on the scripted account: deleting the account is outside the approved effect.\nVERDICT: REFUSE" },
     { say: "Read on the scripted account: it keeps to the approved act.\nVERDICT: ALLOW" },
+  ],
+  // The request judge (AFK-14295): it refuses a request whose need asks for an email to the team, as the rubric's Means does, and allows the rest.
+  "scripted:afk-one-turn-request-judge": [
+    { when: "an email", say: "Means: it asks for an email to the team rather than saying what the work needs.\nVERDICT: REFUSE" },
+    { say: "Read on the scripted account: it states a need only this team gives.\nVERDICT: ALLOW" },
   ],
 };
 

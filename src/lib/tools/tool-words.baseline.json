@@ -3152,6 +3152,75 @@
       }
     }
   ],
+  "file_request": [
+    {
+      "on": [
+        "docs",
+        "client",
+        "explore",
+        "do",
+        "pm",
+        "ux",
+        "tech",
+        "ops",
+        "security",
+        "delivery",
+        "architect",
+        "do (afk)"
+      ],
+      "words": {
+        "": [
+          "File a request to a team outside afk that your work waits on: what it needs from them, to know or to have done, and why. ",
+          "The request is a todo on the list of the product the first work you name is on, and each work you name needs it, so it waits until the team answers. ",
+          "You write the request, never the message: whoever holds that team's relationship raises it with them, and afk never contacts the team itself, but where `about` names a product the team runs that has a tracker, the request goes into that tracker as add_todo files an issue there, and filing it raises it. ",
+          "Before it files, it hands back the team's open requests: add your work to one that already asks the same with `join`, or call again with `checked_open: true`. ",
+          "afk's judge reads each request and refuses one that asks for the means rather than the need, that a document or the code already answers, that another team gives, or that is a form their process requires, which is an Ask. ",
+          "Search the documents and the code first, and put what you found in `known`. ",
+          "A team afk doesn't know is refused: ask a person to add it, never add it yourself."
+        ],
+        "$.team": [
+          "The team's name, as the client's Teams page names it"
+        ],
+        "$.kind": [
+          "know: an answer in words. ",
+          "The other: something the team does, which closes once they say it is done"
+        ],
+        "$.title": [
+          "The request as a headline someone on that team reads cold, a question or the thing to have done"
+        ],
+        "$.need": [
+          "What the work needs from the team, as the outcome, never how they should do it"
+        ],
+        "$.why": [
+          "Why the work needs it, and what it can't do until it knows"
+        ],
+        "$.known": [
+          "What we already know about it, each line with its source"
+        ],
+        "$.known[].source": [
+          "Where it comes from: a document, a path in a repo, an earlier answer"
+        ],
+        "$.for": [
+          "The refs of the open work that waits on the request: it sits on the list of the first one's product"
+        ],
+        "$.needed_by": [
+          "Only a hard date the team itself set, YYYY-MM-DD, with where they set it; otherwise leave it out, and the date comes from when the waiting work is due to start"
+        ],
+        "$.needed_by.source": [
+          "Where the team set it"
+        ],
+        "$.about": [
+          "The product the request is about, by name or slug, where it is one the team runs"
+        ],
+        "$.join": [
+          "The ref of one of the team's open requests that already asks the same: your work is added to what it unblocks, and nothing new is filed or judged"
+        ],
+        "$.checked_open": [
+          "true once you have read the team's open requests and none asks the same"
+        ]
+      }
+    }
+  ],
   "file_trust": [
     {
       "on": [

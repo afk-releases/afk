@@ -30,7 +30,7 @@ export default async function RefSectionPage(props: PageProps<"/todos/[ref]/[sec
   if (todo) {
     if (!TODO_SECTIONS.includes(section)) notFound();
     const scope = await refScope(todo.productId);
-    const inbox = scope && todo.hold ? holdBackHref(scope.slug, await holdInboxOf(todo)) : null;
+    const inbox = scope && todo.hold && todo.hold !== "request" ? holdBackHref(scope.slug, await holdInboxOf(todo)) : null;
     return (
       <TodoAlone
         key={todo.id}

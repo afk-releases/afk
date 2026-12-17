@@ -182,6 +182,8 @@ export function readySelfBlock(
       return "it is a trust todo — it closes when its amendment is accepted, never by a Do";
     case "issue":
       return "it is a linked todo — it waits on another team's issue, never a Do";
+    case "request":
+      return "it is a request — it waits on another team's answer, never a Do";
     case "activity":
       return "it is on Activity — already started";
     case "iced":

@@ -73,6 +73,9 @@ import { answersOf } from "../domain/ask-ticks";
 import { readAskOutputs } from "../ask-answers";
 import type { ApproveUpstreamCard } from "../upstream/card";
 import { closeUpstream, commentUpstream, fileUpstream } from "../upstream/file";
+import { fileRequestTool } from "./requests";
+import { requestBeforeClose, requestsAfterClose } from "../requests/close";
+import { sessionName } from "../requests/record";
 import { TOOLS, type ConnectionTool } from "../connections/types";
 export type { TodosInFlight } from "../session-channels";
 
@@ -2013,6 +2016,9 @@ export function todoWriteTools(
         if ((outcome ?? "done") === "done") throw new Error(linkedDoneRefusal(target));
         await closeUpstream({ todo: target, sessionId: closedBy, ownProductId });
       }
+      // A request raised in a tracker follows its linked todo (AFK-14295): done is the team's to mark there, and won't do closes the issue first.
+      const closer = { actor: by, closedBy: closedBy ?? null };
+      const request = reopen ? null : await requestBeforeClose(target, outcome ?? "done", closer, (linked) => closeUpstream({ todo: linked, sessionId: closedBy, ownProductId }));
       // The dated line naming the live check, written once the close has (AFK-7642), so a refused close leaves none.
       let liveLine: string | null = null;
       if (!reopen && (outcome ?? "done") === "done" && target.state === "open" && ownTodoId && (target.id === ownTodoId || target.ref === ownTodoId)) {
@@ -2076,6 +2082,7 @@ export function todoWriteTools(
         todo = (await setTodoState(by, target.id, reopen ? "open" : "closed", outcome, reopen ? null : (closedBy ?? null), null, false))!;
       }
       if (liveLine) await appendTodoBody(by, todo.id, liveLine);
+      await requestsAfterClose({ target, todo, request, reopen: !!reopen, by: closer, byName: () => sessionName(closedBy) });
       // A plain reopen keeps what the finder saw too (AFK-12212), without the held finding's upkeep clause.
       if (reopen && seen?.trim()) todo = (await appendTodoBody(by, todo.id, await seenLine(closedBy, seen))) ?? todo;
       if (reopen) await onReopened?.(todo);
@@ -2195,6 +2202,7 @@ export function sideDoorTools(
   return [
     addTodoTool(ownProductId, sessionId, rollUpSince, approveUpstream),
     commentOnIssueTool(sessionId, ownProductId),
+    fileRequestTool(sessionId, ownProductId),
     listProductsTool(sessionId, ownProductId),
     ...todoReadTools(ownProductId, inFlight, sessionId),
     ...todoWriteTools(ownProductId, onClosed, inFlight, ownTodoId, onReopened, sessionId, onParked),

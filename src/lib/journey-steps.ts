@@ -500,11 +500,12 @@ function heldStep(todo: Todo, standing: Extract<Standing, { kind: "held" }>, now
 }
 
 /** What a hold's step says it waits on, to whom it is for and to anyone else (AFK-13961). */
-const HOLD_ACT: Record<"ask" | "trust" | "issue" | "click_op", { yours: string; theirs: string }> = {
+const HOLD_ACT: Record<"ask" | "trust" | "issue" | "request" | "click_op", { yours: string; theirs: string }> = {
   ask: { yours: "the steps are yours", theirs: "the steps are theirs" },
   click_op: { yours: "approve it", theirs: "their approval" },
   trust: { yours: "a change to trust", theirs: "a change to trust" },
   issue: { yours: "a change to trust", theirs: "a change to trust" },
+  request: { yours: "raising it with the team", theirs: "raising it with the team" },
 };
 
 /** On Activity: waiting for a slot, or in Needs you on whom it waits on (AFK-13961). */

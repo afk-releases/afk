@@ -5,7 +5,9 @@ import { needsClosure, needsForTodos } from "./store/bound/needs";
 import { askOutputs, sentBackOutput, getProduct, getTodo, listProductNames, epicMemberCounts, todosByIds } from "./store/bound/products";
 import { currentRules } from "./redaction-rules";
 import { issueRepliesFor } from "./store/bound/upstream";
-import { isConnectionTool, TOOLS } from "./connections/types";
+import type { RequestView } from "./domain/requests";
+import { requestViewFor } from "./requests/view";
+import { needIssue } from "./need-issue";
 import { getSession, sessionsByIds } from "./store/bound/sessions";
 import { verifyRoundsOf } from "./store/bound/verifications";
 import { type EpicWithMembers } from "./store/epics";
@@ -182,20 +184,6 @@ function withReplies(need: TodoNeed, replies: Map<string, IssueReply[]> | undefi
   return { ...need, issue: { ...need.issue, replies: replies.get(need.id)! } };
 }
 
-/** A linked todo's issue as the pane draws it, before its replies are read. */
-function needIssue(t: ListedTodo): NeedIssue {
-  const issue = t.issue!;
-  return {
-    key: issue.key,
-    url: issue.restricted ? null : issue.url,
-    tool: isConnectionTool(issue.tool) ? TOOLS[issue.tool].name : issue.tool,
-    raw: issue.raw ?? null,
-    movedAt: issue.movedAt ?? null,
-    restricted: issue.restricted,
-    gone: issue.gone?.why ?? null,
-    replies: [],
-  };
-}
 
 
 /** The todos this instance has a live session on — the manager's map, never rows. */
@@ -546,7 +534,7 @@ export async function productTodoMapsFor(todos: ListedTodo[]): Promise<ProductTo
  * loaded list holds opens with.
  */
 export async function todoPaneFor(todo: Todo): Promise<TodoPane> {
-  const [readings, holdInbox, outputs, sentBack] = await Promise.all([todoReadingsFor([todo]), holdInboxOf(todo), outputsOf(todo), sentBackOutputOf(todo)]);
+  const [readings, holdInbox, outputs, sentBack, request] = await Promise.all([todoReadingsFor([todo]), holdInboxOf(todo), outputsOf(todo), sentBackOutputOf(todo), requestOf(todo)]);
   return {
     todo,
     ...readings[todo.ref],
@@ -554,7 +542,13 @@ export async function todoPaneFor(todo: Todo): Promise<TodoPane> {
     ...(holdInbox ? { holdInbox } : {}),
     ...(outputs.length > 0 ? { outputs } : {}),
     ...(sentBack !== null ? { sentBackOutput: sentBack } : {}),
+    ...(request ? { request } : {}),
   };
+}
+
+/** A request's own part of its page (AFK-14295), read only for a request, so no other todo's pane sends its statements. */
+async function requestOf(todo: Todo): Promise<RequestView | null> {
+  return todo.hold === "request" ? await requestViewFor(todo) : null;
 }
 
 /**

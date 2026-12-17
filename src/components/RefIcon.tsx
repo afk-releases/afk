@@ -1,6 +1,6 @@
 "use client";
 
-import { Compass, Flag, Layers, ListChecks, MousePointerClick, Route, Scale, Shield, Ticket, UserRound } from "lucide-react";
+import { Compass, Flag, Layers, ListChecks, MessageCircleQuestion, MousePointerClick, Route, Scale, Shield, Ticket, UserRound } from "lucide-react";
 import { AGREEMENT_SUBJECT, AMENDMENT_SUBJECT, type AmendedDocument } from "@/lib/domain/amendments";
 import { ROLE_LABEL } from "@/lib/domain/jobs";
 import { type RefKind } from "@/lib/domain/journeys";
@@ -16,7 +16,8 @@ import { KindGlyph } from "./KindIcon";
  *
  * - a todo wears its kind, as `KindGlyph` draws it; an ask or a trust todo
  *   its hold's icon instead, as the Inbox draws it, and a linked todo
- *   lucide's Ticket in `--info`, or Shield for a restricted issue (AFK-2655); and a milestone the
+ *   lucide's Ticket in `--info`, or Shield for a restricted issue (AFK-2655), a
+ *   request MessageCircleQuestion in sky, the colour teams wear (AFK-14295); and a milestone the
  *   Roadmap's Flag, in mauve (AFK-3404). Neither a hold nor a milestone ever
  *   wears a kind;
  * - an epic is a solid tile in its colour, the Layers glyph in that colour's
@@ -72,6 +73,7 @@ function Glyph({ kind, muted }: { kind: Exclude<RefKind, { names: "epic" }>; mut
         const Mark = kind.restricted ? Shield : Ticket;
         return <Mark aria-hidden className={cn(fill, muted ? "text-muted-foreground" : "text-info")} />;
       }
+      if (kind.hold === "request") return <MessageCircleQuestion aria-hidden className={cn(fill, muted ? "text-muted-foreground" : "text-person-sky")} />;
       if (kind.milestone) return <Flag aria-hidden className={cn(fill, muted ? "text-muted-foreground" : "text-primary")} />;
       return <KindGlyph kind={kind.kind} muted={muted} className={fill} />;
     case "journey":
@@ -92,6 +94,7 @@ export function refKindWord(kind: RefKind): string {
       if (kind.hold === "ask") return kind.clickOp ? "Click op" : "Ask";
       if (kind.hold === "trust") return trustWord(kind);
       if (kind.hold === "issue") return kind.restricted ? "Restricted issue with another team" : "Issue with another team";
+      if (kind.hold === "request") return "Request to another team";
       if (kind.milestone) return "Milestone";
       const known = toTodoKind(kind.kind);
       return known ? capital(TODO_KIND_LABEL[known]) : "No kind yet";

@@ -26,6 +26,7 @@ export const AUDIT_KIND_LABEL: Record<AuditKind, string> = {
   still: "Stills",
   export: "Exports",
   purge: "Purges",
+  request: "Requests",
 };
 
 export const AUDIT_KINDS = Object.keys(AUDIT_KIND_LABEL) as AuditKind[];

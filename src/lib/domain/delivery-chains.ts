@@ -1287,7 +1287,9 @@ export type AuditKind =
   /** An Admin exported a product's record of changes (AFK-3776). */
   | "export"
   /** An Admin purged a deleted document's versions (AFK-6802). */
-  | "purge";
+  | "purge"
+  /** A request to a team (AFK-14295): its filing, each refusal by its judge, and its closing, by the session or part of afk that did it. */
+  | "request";
 
 /** One step of an engagement of the kill switch, and how long it took to hold (AFK-1062). */
 export interface KillSwitchStep {

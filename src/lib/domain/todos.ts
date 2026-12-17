@@ -806,12 +806,13 @@ export const REST_PURPOSE_INPUTS = ["proving", "blocked", "verifying"] as const;
 
 /**
  * What a hold todo is (AFK-525): the user's own act, an Ops policy
- * amendment, or an issue afk filed in an unmanaged product's tracker, which
- * waits on that product's team (AFK-2655).
+ * amendment, an issue afk filed in an unmanaged product's tracker, which
+ * waits on that product's team (AFK-2655), or a request to a team the work
+ * waits on (AFK-14295, `domain/requests.ts`).
  */
-export type TodoHold = "ask" | "trust" | "issue";
+export type TodoHold = "ask" | "trust" | "issue" | "request";
 
-export const TODO_HOLDS = ["ask", "trust", "issue"] as const satisfies readonly TodoHold[];
+export const TODO_HOLDS = ["ask", "trust", "issue", "request"] as const satisfies readonly TodoHold[];
 
 /**
  * The issue a linked todo stands for (AFK-2655): what afk filed in an

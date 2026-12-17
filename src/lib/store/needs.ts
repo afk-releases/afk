@@ -1,6 +1,7 @@
 import type { PgDb } from "./connection";
 import { BY_PLATFORM, bySessionOr, type AskCheck, type AskStep, type AskWorking, type LinkedIssue, type ListedTodo, type NeedAdder, type Todo, type TodoActor, type TodoFiledBy, type TodoHold, type TodoWait } from "../domain/todos";
 import type { StoredClickOp } from "../domain/click-ops";
+import type { TodoRequest } from "../domain/requests";
 import { BY_SET, byParam } from "./todo-history";
 import { fixesHolding, loopsBack, openEdges, openEdgesFrom } from "./loops";
 import { loopRefusal, sessionWaitRef, standingLoops, type StandingLoop } from "../wait-loops";
@@ -532,6 +533,11 @@ export function makeNeeds(db: PgDb, products: Products) {
     return (await needsForTodos([todo.id])).get(todo.id) ?? { needs: [], neededBy: [] };
   }
 
+  /** A request's own part (AFK-14295), written in its filing's transaction; nothing for any other hold. */
+  async function writeRequestPart(todoId: string, request: TodoRequest | null | undefined): Promise<void> {
+    if (request) await db.prepare("UPDATE todos SET request = ?::jsonb WHERE id = ? AND hold = 'request'").run(JSON.stringify(request), todoId);
+  }
+
   /**
    * File a hold and make the work need it, as one write (AFK-525): an ask, a
    * trust todo, or a linked todo with its issue (AFK-2655) on `productId`,
@@ -558,6 +564,8 @@ export function makeNeeds(db: PgDb, products: Products) {
     clickOp?: StoredClickOp | null;
     /** A linked todo's issue (AFK-2655); null on an ask or a trust todo, and on a linked todo's claim until its issue is filed. */
     issue?: LinkedIssue | null;
+    /** A request's own part (AFK-14295); null on every other hold. */
+    request?: TodoRequest | null;
     /** Run first in the filing's transaction, and throw to file nothing: a linked todo's claim re-counts its caps here (AFK-2655). */
     before?: () => Promise<void>;
     filedBy: TodoFiledBy;
@@ -579,6 +587,7 @@ export function makeNeeds(db: PgDb, products: Products) {
       const filed = await products.createTodo(args.productId, args.title, args.filedBy, args.body);
       let hold = (await products.setTodoHold(filed.id, args.hold, args.action, args.check, args.working ?? null, args.steps ?? null, args.due ?? null, args.clickOp ?? null))!;
       if (args.issue) hold = (await products.setTodoIssue(args.filedBy.part ? BY_PLATFORM : bySessionOr(args.filedBy.sessionId, args.filedBy.person), filed.id, args.issue))!;
+      await writeRequestPart(filed.id, args.request);
       // Each work todo needs the hold: one statement for them all (AFK-727),
       // added by whoever filed it (AFK-2904).
       if (work.length > 0) {

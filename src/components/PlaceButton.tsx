@@ -65,6 +65,8 @@ export function placeUnavailable(todo: ListedTodo): string | null {
       return "A trust todo — it closes when the amendment is accepted, not by a Do";
     case "issue":
       return "A linked todo — it waits on another team's issue, not on a Do";
+    case "request":
+      return "A request — it waits on another team's answer, not on a Do";
     case "iced":
       return "Iced — thaw it first (Thaw is in ⋯)";
     case "scheduled":

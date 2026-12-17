@@ -7,6 +7,7 @@ import { deferQuestion, withdrawDeferredQuestion } from "../store/bound/deferred
 import { getDoc, signedDocFor } from "../store/bound/docs";
 import { needsForTodos } from "../store/bound/needs";
 import { getTodo, linkedTodosAt, patchTodoIssue } from "../store/bound/products";
+import { requestsRaisedBy } from "../store/bound/teams";
 import { setAgreementPaused } from "../store/bound/upstream";
 import type { ConnectionRow } from "../store/connections";
 import { AGREEMENT_DEFAULTS, parseAgreement, type AgreementTerms } from "../working-agreement";
@@ -148,9 +149,18 @@ export async function worksOf(linked: readonly Todo[]): Promise<Map<string, List
     const works = (edges.get(t.id)?.neededBy ?? []).filter((w) => w.state === "open");
     const named = t.issue?.forRef ? await getTodo(t.issue.forRef) : null;
     if (named && named.state === "open" && !works.some((w) => w.id === named.id)) works.push(named);
+    for (const w of await behindRaised(t)) if (!works.some((x) => x.id === w.id)) works.push(w);
     out.set(t.id, works);
   }
   return out;
+}
+
+/** The open work that needs a request this issue raised (AFK-14295), which stands between the issue and that work, so it waits on the issue too. */
+async function behindRaised(linked: Todo): Promise<ListedTodo[]> {
+  const raised = await requestsRaisedBy({ id: linked.id, productId: linked.productId });
+  if (raised.length === 0) return [];
+  const edges = await needsForTodos(raised.map((r) => r.id));
+  return raised.flatMap((r) => (edges.get(r.id)?.neededBy ?? []).filter((w) => w.state === "open"));
 }
 
 /** Whom a card about this work goes to: its owner, or its product's steerers while it is unowned. */

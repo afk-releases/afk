@@ -663,6 +663,7 @@ const PLACE_BADGE: Record<
   ready: { text: "In your Plan", title: "In the product's Plan — a Do starts it when it reaches the top and a slot is free" },
   backlog: { text: "Not placed yet", title: "In no item of the Plan, nor in upkeep's order — nothing starts it until it is placed" },
   issue: { text: "With its team", title: "A linked todo: an issue afk filed in another team's tracker — no Do picks it up" },
+  request: { text: "With the team", title: "A request: what work needs from another team — no Do picks it up" },
 };
 
 /** What a todo waiting off Activity reads (AFK-2011), by what it waits on. */

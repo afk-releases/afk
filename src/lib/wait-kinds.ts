@@ -481,6 +481,7 @@ export const HOLD_BEHIND: Record<TodoHold, (ref: string) => string> = {
   ask: (ref) => `the ask ${ref}`,
   trust: (ref) => `the trust ${ref}`,
   issue: (ref) => `the linked todo ${ref}`,
+  request: (ref) => `the request ${ref}`,
 };
 
 /** An ask carrying a click op, as a card behind it says it (AFK-10219): `the click op on AFK-1502`. */
@@ -504,7 +505,7 @@ export function waitLabel(wait: TodoWait, whose?: string): string {
 /** A chain's end as a card's line names it (AFK-1923): `the ask AFK-1502`, `your answer on AFK-809`. */
 function behindWords(act: NonNullable<WaitChain["behind"]>["act"], ref: string, whose?: string): string {
   if (act === "click_op") return CLICK_OP_BEHIND(ref);
-  if (act === "ask" || act === "trust" || act === "issue") return HOLD_BEHIND[act](ref);
+  if (act === "ask" || act === "trust" || act === "issue" || act === "request") return HOLD_BEHIND[act](ref);
   return WAIT_KINDS[act]?.personsAct?.(ref, whose) ?? `a person's act on ${ref}`;
 }
 

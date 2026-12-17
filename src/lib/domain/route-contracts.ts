@@ -1,5 +1,6 @@
 /* ---------- route response contracts ---------- */
 
+import type { RequestView } from "./requests";
 import type { EpicColour } from "../epic-colour";
 import type { TodoReading, TodoRevive, TodoVerify } from "./activity";
 import type { AmendedDocument } from "./amendments";
@@ -200,6 +201,8 @@ export interface TodoPane extends TodoReading {
   outputs?: AskOutput[];
   /** What the command printed, where the user sent the ask back with it (AFK-10869), redacted as this read; absent unless it is sent back with one. */
   sentBackOutput?: string;
+  /** On a request, its own part of the page (AFK-14295); absent on every other todo. */
+  request?: RequestView;
 }
 
 /**

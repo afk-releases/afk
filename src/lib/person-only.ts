@@ -1,3 +1,5 @@
+import { HOLD_WORD } from "./holds";
+import type { TodoHold } from "./domain/todos";
 import { NextResponse } from "next/server";
 import { personFrom, STEPS_DRIVER } from "./sign-in";
 import { PROOF_SESSION_NAME, pressedByFrom } from "./proof-session";
@@ -38,10 +40,14 @@ export function stepsRefusal(req: Request, held: { ref: string; hold: string | n
   // Proof session, a proof's steps on a fixture board (AFK-9601), answers an ask's Done or Decline, and never a trust todo's.
   if (pressedByFrom(req)) {
     if (held.hold === "ask") return null;
-    return NextResponse.json({ error: `${held.ref} is a trust todo: trust is accepted only through its Amendment, never by ${PROOF_SESSION_NAME} closing or reopening it` }, { status: 403 });
+    const error =
+      held.hold === "trust"
+        ? `${held.ref} is a trust todo: trust is accepted only through its Amendment, never by ${PROOF_SESSION_NAME} closing or reopening it`
+        : `${held.ref} is ${HOLD_WORD[held.hold as TodoHold] ?? "a hold"}: closing or reopening it is a person's press, never ${PROOF_SESSION_NAME}'s`;
+    return NextResponse.json({ error }, { status: 403 });
   }
   if (!personFrom(req)?.startsWith(STEPS_DRIVER)) return null;
-  const what = held.hold === "ask" ? "an ask" : "a trust todo";
+  const what = HOLD_WORD[held.hold as TodoHold] ?? "a hold";
   return NextResponse.json({ error: `${held.ref} is ${what}: closing or reopening it answers an Inbox item, a person's press alone, never a proof's steps` }, { status: 403 });
 }
 

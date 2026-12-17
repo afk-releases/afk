@@ -18,4 +18,10 @@ export const {
   removeTeam,
   fillUnmanagedTeams,
   claimTeamsToTell,
+  getRequest,
+  openRequestsOfTeam,
+  requestsRaisedBy,
+  unneededRequests,
+  setRequestLinked,
+  setRequestClosed,
 } = teamsArea;

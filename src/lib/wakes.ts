@@ -2820,6 +2820,17 @@ export function issueNotWantedMessage(r: { linkedRef: string; key: string; where
   );
 }
 
+/**
+ * A request closed won't do on the team's no (AFK-14295), to the Do on each
+ * work that needs it, as `issueNotWantedMessage` tells a linked todo's filer.
+ */
+export function requestNotWantedMessage(r: { requestRef: string; team: string; reason: string | null; workRef: string }): PlatformText {
+  const why = r.reason ? `, saying ${JSON.stringify(trimmedReason(r.reason))}` : "";
+  return platformText(
+    `${r.team} said no to ${r.requestRef}${why}, so the request closed won't do, and ${r.workRef} needed it: a need closed won't do is never met, so ${r.workRef} stays blocked as it stands. Re-plan around the no: re-aim the work so it no longer needs it, file a different request with file_request where the reason points to one, or close the work, and say which in its body. Never file the same request again unchanged.`,
+  );
+}
+
 /* ---------------------------------------------------------------------------
  * The Delivery lead's wakes (moved from `delivery-lead-sweep.ts` by AFK-1635).
  * ------------------------------------------------------------------------- */

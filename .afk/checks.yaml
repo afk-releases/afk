@@ -957,6 +957,7 @@ checks:
       - src/lib/store/range-reviews.ts
       - src/lib/store/reads.ts
       - src/lib/store/release-builds.ts
+      - src/lib/store/requests.ts
       - src/lib/store/roles.ts
       - src/lib/store/scan-guard.ts
       - src/lib/store/schema-copy.ts

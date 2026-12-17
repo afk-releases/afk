@@ -40,7 +40,7 @@ export default async function TodoPage(props: PageProps<"/todos/[ref]">) {
   const todo = await getTodo(ref);
   if (todo) {
     const scope = await refScope(todo.productId);
-    const inbox = scope && todo.hold ? holdBackHref(scope.slug, await holdInboxOf(todo)) : null;
+    const inbox = scope && todo.hold && todo.hold !== "request" ? holdBackHref(scope.slug, await holdInboxOf(todo)) : null;
     return (
       <TodoAlone
         key={todo.id}

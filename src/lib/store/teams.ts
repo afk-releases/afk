@@ -179,6 +179,15 @@ export function makeTeams(db: PgDb) {
     return row ? { clientId: row.client_id, holderId: row.holder_person_id } : null;
   }
 
+  /**
+   * Whether the team is still there, its row held FOR SHARE to the end of the
+   * caller's transaction, so `removeTeam`'s FOR UPDATE waits for it: a request
+   * filing's last check of its team, inside the insert's transaction (AFK-14415).
+   */
+  async function lockTeam(id: string): Promise<boolean> {
+    return !!(await db.prepare("SELECT id FROM teams WHERE id = ? FOR SHARE").get(id));
+  }
+
   /** Add a team to a client. Refused where its name is taken or a product isn't the client's unmanaged one. */
   async function createTeam(input: {
     clientId: string;
@@ -253,10 +262,14 @@ export function makeTeams(db: PgDb) {
    * Remove a team, its people and notes. Refused while a product names it,
    * since an unmanaged product always names its team, and while it has an
    * open request, which would wait on a team nobody can raise it with
-   * (AFK-14412): the refusal names each. False where it wasn't there.
+   * (AFK-14412): the refusal names each. False where it wasn't there. The
+   * team's row is held FOR UPDATE before the reads, so a request's filing
+   * (`lockTeam`) either commits first and refuses this, or finds no team
+   * (AFK-14415).
    */
   async function removeTeam(id: string): Promise<boolean> {
     return db.transaction(async () => {
+      await db.prepare("SELECT id FROM teams WHERE id = ? FOR UPDATE").get(id);
       const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
       const open = await requests.openRequestsOfTeam(id);
       const why: string[] = [];
@@ -324,6 +337,7 @@ export function makeTeams(db: PgDb) {
     unmanagedOfClient,
     getTeam,
     teamAt,
+    lockTeam,
     createTeam,
     updateTeam,
     setTeamHolder,

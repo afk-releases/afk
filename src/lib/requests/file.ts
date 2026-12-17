@@ -10,7 +10,7 @@ import { getDoc, signedDocFor } from "../store/bound/docs";
 import { addTodoNeeds } from "../store/bound/needs";
 import { getProduct, getTodo } from "../store/bound/products";
 import { recordResearchSpend } from "../store/bound/spend";
-import { listTeams, openRequestsOfTeam } from "../store/bound/teams";
+import { listTeams, lockTeam, openRequestsOfTeam } from "../store/bound/teams";
 import { fileHold } from "../store/bound/todo-writes";
 import type { StoredRequest } from "../store/requests";
 import type { StoredTeam } from "../store/teams";
@@ -208,8 +208,9 @@ async function judgeOrRefuse(f: Filing, judged: JudgedRequest, deps: RequestDeps
   throw new RequestRefused(`afk's judge refused this request, so nothing was filed. ${said} A request says what the work needs from ${f.team.name} and why, never the means; asks only what that team alone gives; and never what a document or the code already answers. A form their process requires is an Ask, not a request.`);
 }
 
-/** File it in the tracker of the product it is about, as `add_todo` files an issue there: the linked todo that raised it. */
+/** File it in the tracker of the product it is about, as `add_todo` files an issue there, once its team is still there: the linked todo that raised it. */
 async function raiseInTracker(f: Filing, about: { id: string; name: string }, deps: RequestDeps): Promise<{ ref: string; key: string; url: string; id: string }> {
+  await refuseRemovedTeam(f);
   const up = await fileUpstream({ productId: about.id, title: f.input.title.trim(), body: `${f.input.need.trim()}\n\nWhy: ${f.input.why.trim()}`, forRef: f.works[0].ref, sessionId: f.sessionId, ownProductId: f.input.ownProductId }, deps.upstream ?? {});
   if (!up.filed) throw new RequestRefused(`${about.name}'s tracker took nothing: ${"question" in up ? "the filing went to a person's card instead" : "it waits on a person's card"}. File the request without \`about\`, and its holder raises it.`);
   return { ref: up.todo.ref, key: up.issue.key, url: up.issue.url, id: up.todo.id };
@@ -239,6 +240,16 @@ async function routeOf(f: Filing): Promise<{ about: { id: string; name: string }
   return { about, tracker: tracker && { product: about.name, agreement: tracker.agreement } };
 }
 
+/**
+ * Refuse a filing whose team went while it was read and judged (AFK-14415):
+ * run before a tracker raise, and again inside the request's insert, where
+ * `lockTeam` holds the row so a removal waits for the insert and then
+ * refuses on the open request.
+ */
+async function refuseRemovedTeam(f: Filing): Promise<void> {
+  if (!(await lockTeam(f.team.id))) throw new RequestRefused(`${f.team.name} was removed while this request was being filed, so nothing was filed. Ask a person which team the work waits on now (ask_questions).`);
+}
+
 /** File a request, add work to an open one, or hand back the team's open requests to read first. */
 export async function fileRequest(input: RequestInput, deps: RequestDeps = {}): Promise<RequestFiled> {
   const f = await filingOf(input);
@@ -257,6 +268,7 @@ export async function fileRequest(input: RequestInput, deps: RequestDeps = {}): 
     request: requestOf(f, about?.id ?? null, raised?.id ?? null),
     filedBy: { creator: "agent", sessionId: f.sessionId },
     forTodos: refsOf(f.works),
+    before: () => refuseRemovedTeam(f),
   });
   return await filed(f, hold, raised);
 }

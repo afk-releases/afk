@@ -23,11 +23,14 @@ vi.mock("../shell-env", () => ({
 // Both judges' model calls, played. The request judge refuses a request that asks the team to be emailed, as the
 // rubric's Means does, and the upstream judge allows every write.
 const judged: string[] = [];
+// Run while the request judge reads, as another request's write would land in that wait (AFK-14415).
+const duringJudge: { run: (() => Promise<void>) | null } = { run: null };
 vi.mock("../session-pick", () => ({ ownCallAccount: async () => ({ id: "judge-account", provider: "scripted" }) }));
 vi.mock("./judge", async (orig) => ({
   ...(await orig<typeof import("./judge")>()),
   requestJudgeOn: () => async (prompt: string) => {
     judged.push(prompt);
+    await duringJudge.run?.();
     return /email/i.test(prompt.slice(prompt.indexOf("<<<REQUEST"), prompt.indexOf("REQUEST>>>")))
       ? "Means: it asks someone to email the team rather than saying what the work needs.\nVERDICT: REFUSE"
       : "It states a need only this team gives.\nVERDICT: ALLOW";
@@ -46,13 +49,13 @@ vi.mock("../session-tells", async (orig) => {
 });
 
 const { createClient } = await import("../store/bound/clients");
-const { createProduct, getTodo, setTodoOnActivity, setTodoWait } = await import("../store/bound/products");
+const { createProduct, getTodo, listOpenTodosForProduct, setTodoOnActivity, setTodoWait } = await import("../store/bound/products");
 const { createSession } = await import("../store/bound/sessions");
 const { createTodo, setTodoState } = await import("../store/bound/todo-writes");
 const { needsOf, setTodoNeeds } = await import("../store/bound/needs");
 const { listDecisions } = await import("../store/bound/audit");
 const { listConnections } = await import("../store/bound/connections");
-const { createTeam, getRequest, listTeams } = await import("../store/bound/teams");
+const { createTeam, getRequest, listTeams, removeTeam, tieTeamProducts } = await import("../store/bound/teams");
 const { signInPerson } = await import("../store/bound/people");
 const { connect } = await import("../connections/connect");
 const { playedAt, playTeam, resetTestConnections } = await import("../connections/test-adapter");
@@ -174,6 +177,7 @@ const requestTell = {
 beforeEach(() => {
   resetTestConnections();
   judged.length = 0;
+  duringJudge.run = null;
   told.length = 0;
 });
 
@@ -234,6 +238,23 @@ describe("filing a request (AFK-14295)", () => {
     expect((await listDecisions({ productId: b.shop.id, kind: "request" })).map((d) => d.what)).toEqual([
       `The judge refused a request to Payments platform, "${REQUEST.title}": Means: it asks someone to email the team rather than saying what the work needs.`,
     ]);
+  });
+
+  // Every store transaction waits on one advisory lock (connection.ts), so a removal can't land inside the
+  // request's insert: the only interleaving is the judge's wait, between reading the team and filing.
+  it("refuses a request whose team an Admin removes while it is judged, leaving nothing stranded (AFK-14415)", async () => {
+    const b = await board();
+    duringJudge.run = async () => {
+      expect(await removeTeam(b.other.id)).toBe(true);
+    };
+    await expect(call(b.firstTools, "file_request", { ...REQUEST, team: "Identity", for: [b.refunds.ref] })).rejects.toThrow(
+      "Identity was removed while this request was being filed, so nothing was filed. Ask a person which team the work waits on now (ask_questions).",
+    );
+    expect(judged).toHaveLength(1);
+    expect((await listOpenTodosForProduct(b.shop.id)).filter((t) => t.hold === "request")).toEqual([]);
+    expect((await needsOf(b.refunds.id)).needs).toEqual([]);
+    expect(await getTodo(b.refunds.id)).toMatchObject({ state: "open", hold: null });
+    expect((await listDecisions({ productId: b.shop.id, kind: "request" })).map((d) => d.what)).toEqual([]);
   });
 
   it("refuses work that is closed or a hold, and a product the team doesn't run", async () => {
@@ -342,6 +363,22 @@ describe("the tracker route (AFK-14295)", () => {
     const filed = JSON.parse(await call(b.firstTools, "file_request", { ...REQUEST, kind: "have_done", title: "Allow the shop's staging callback URL", about: b.api.name, for: [b.refunds.ref] }));
     return { ...b, filed, request: (await getTodo(filed.ref))!, linked: (await getTodo(filed.raised.linked))! };
   }
+
+  it("raises nothing in the tracker when the team goes while the request is judged (AFK-14415)", async () => {
+    const b = await board({ tracker: true });
+    // The API moves to Identity, so Payments platform runs nothing and its removal goes through.
+    duringJudge.run = async () => {
+      await tieTeamProducts(b.other.id, [b.api.id]);
+      expect(await removeTeam(b.team.id)).toBe(true);
+    };
+    await expect(call(b.firstTools, "file_request", { ...REQUEST, kind: "have_done", title: "Allow the shop's staging callback URL", about: b.api.name, for: [b.refunds.ref] })).rejects.toThrow(
+      /^Payments platform was removed while this request was being filed, so nothing was filed\./,
+    );
+    // No linked todo on the API's list, so no issue went into its tracker, and no request on the shop's.
+    expect((await listOpenTodosForProduct(b.api.id)).filter((t) => t.hold === "issue")).toEqual([]);
+    expect((await listOpenTodosForProduct(b.shop.id)).filter((t) => t.hold === "request")).toEqual([]);
+    expect((await needsOf(b.refunds.id)).needs).toEqual([]);
+  });
 
   it("files the request in the product's tracker as a linked issue, raised at filing, the judge reading the agreement too", async () => {
     const b = await raised();

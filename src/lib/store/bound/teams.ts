@@ -10,6 +10,7 @@ export const {
   unmanagedOfClient,
   getTeam,
   teamAt,
+  lockTeam,
   createTeam,
   updateTeam,
   setTeamHolder,

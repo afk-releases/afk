@@ -232,6 +232,12 @@ DECLARE
     'teams',
     'team_notes',
     'team_people',
+    -- The team's Inbox item and its conversations (AFK-14296): raises,
+    -- answers in an outside team's words, and the lines the daily check put.
+    'request_events',
+    'team_conversations',
+    'conversation_teams',
+    'team_stalls',
     'tool_calls',
     'tool_writes',
     'transcript_picks',

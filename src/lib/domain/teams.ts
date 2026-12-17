@@ -1,4 +1,5 @@
 import type { Actor } from "./jobs";
+import type { ConversationHow, KnownLine, RequestEvents, RequestKind, RequestView, TodoRequest } from "./requests";
 
 /**
  * A client's teams (AFK-14294, part A of AFK-14150's plan): the teams
@@ -63,6 +64,8 @@ export interface TeamRecordView extends Team {
   notes: TeamNote[];
   /** How many notes are older than the page, so the record says how many it doesn't show. */
   notesOlder: number;
+  /** Its newest `TEAM_CONVERSATIONS_SHOWN` conversations, newest first (AFK-14296); the first is when it was last heard from. */
+  conversations?: TeamConversation[];
 }
 
 /**
@@ -127,3 +130,116 @@ export interface TeamChoices {
   candidates: HolderCandidate[];
   unmanaged?: UnmanagedChoice[];
 }
+
+/**
+ * A conversation with one or more of a client's teams (AFK-14296): when,
+ * how, the teams there, a title and notes where there are any, whether it
+ * was typed into afk or filed from a transcript or notes (part D), who
+ * recorded it, and how many answers and raises it gave.
+ */
+export interface TeamConversation {
+  id: string;
+  at: string;
+  how: ConversationHow;
+  title: string | null;
+  notes: string | null;
+  recorded: "typed" | "filed";
+  by: Actor | null;
+  teams: { id: string; name: string }[];
+  /** The answers and raises it gave, each with the request's title, oldest first. */
+  gave: { kind: "answer" | "raise"; requestId: string; requestTitle: string; productId: string; words: string | null; saidBy: string | null }[];
+}
+
+/**
+ * How many of a team's conversations its record lists: the newest 20, as
+ * `TEAM_NOTES_SHOWN` takes notes, since the record is read on every nudge.
+ * Each carries what it gave, a day's raises and answers with the answers'
+ * words, so a page of 20 stays bounded however long the team's history.
+ */
+export const TEAM_CONVERSATIONS_SHOWN = 20;
+
+/** The stall lines the daily check puts on a team's item (AFK-14296, Laurence's answer 4): their kinds. */
+export type StallKind = "not_raised" | "unanswered" | "quiet" | "kickoff";
+
+/** A stall line as the store keeps it: its key (the kind, and the request's id for a request's line) and since when. */
+export interface StoredStall {
+  key: string;
+  since: string;
+}
+
+/**
+ * A piece of work waiting on a team's request, as one reader sees it
+ * (AFK-14296; the Security standard's *Scopes*, Security lead AFK-14302's
+ * bounds): its ref and link where a role of theirs opens it; for the team's
+ * holder, its title and product as plain words, only on the products of the
+ * team's own client and never where that client keeps them apart; and
+ * otherwise nothing but the count `hidden` gives.
+ */
+export interface BriefWork {
+  ref: string | null;
+  title: string;
+  product: string;
+}
+
+/** A request as the team's item draws it, cut for one reader. */
+export interface BriefRequest {
+  id: string;
+  /** Its ref, and whether the reader opens its page. */
+  ref: string;
+  opens: boolean;
+  title: string;
+  kind: RequestKind;
+  need: string;
+  known: KnownLine[];
+  /** Raises and answers, oldest first. */
+  events: RequestEvents;
+  /** Its stall line's words, where the daily check put one on it. */
+  stall: string | null;
+  neededBy: RequestView["neededBy"];
+  /** The open work waiting on it, as the reader sees it, and how many more they can't. */
+  unblocks: BriefWork[];
+  hidden: number;
+  /** On the tracker route: the issue's key and the tracker's name. */
+  tracker: { key: string; tool: string } | null;
+  state: "open" | "closed";
+  closed: TodoRequest["closed"];
+}
+
+/** What `GET /api/teams/<id>/brief` answers: the team's item's pane, the brief that is always current. */
+export interface TeamBrief {
+  client: { id: string; slug: string; name: string };
+  team: Team;
+  lastMet: { at: string; how: ConversationHow; title: string | null } | null;
+  /** The team's own stall lines: no conversation for a while, or never met. */
+  stalls: { key: string; words: string }[];
+  /** Its open requests, the soonest needed first. */
+  requests: BriefRequest[];
+  /** Its requests answered or refused in the last 30 days, newest first. */
+  answered: BriefRequest[];
+  /** Where the client keeps its products apart, the open requests on products the reader can't open, counted. */
+  hiddenRequests: number;
+  /** Whether the reader may press: the holder, or the client's Admins while nobody holds it (the routes admit Admins always). */
+  presses: boolean;
+  holds: boolean;
+  /** Whether the reader is an Admin of the client: who names a new holder with Assign…, beside anyone who steers there. */
+  admin: boolean;
+  steers: boolean;
+  /** Whether the reader steers at the client or at any of its products: a reader who doesn't reads as a Viewer there. */
+  steersUnder: boolean;
+}
+
+/**
+ * How long an answered request stays in its team's item, folded under
+ * Answered: 30 days, twice the 14 days with no conversation that the daily
+ * check flags, so an answer that ended a stall still reads there while the
+ * holder prepares the next conversation. The design draws Answered folded
+ * and names no figure.
+ */
+export const BRIEF_ANSWERED_DAYS = 30;
+
+/**
+ * The most answered requests the brief folds, newest first: each is sent
+ * with its answers whole (`ANSWER_LIMITS`), so 50 keeps the brief's
+ * answered part near 100 KB, read on every nudge while the pane is open.
+ */
+export const BRIEF_ANSWERED_MAX = 50;

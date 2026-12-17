@@ -7,11 +7,15 @@
 // to axe.
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns/format";
 import type { RequestView } from "@/lib/domain/requests";
 import { expectAccessible } from "./test-a11y";
-import { RequestBody, RequestByline, RequestDetails, RequestHistory, RequestNeededBy, RequestPills, requestPosition } from "./RequestParts";
+vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/todos/ACME-161", useSearchParams: () => new URLSearchParams() }));
+
+const { RequestBody, RequestByline, RequestDetails, RequestHistory, RequestNeededBy, RequestPills, requestPosition } = await import("./RequestParts");
+const { SightProvider } = await import("./SightProvider");
 
 afterEach(cleanup);
 
@@ -29,9 +33,9 @@ const VIEW: RequestView = {
   closed: null,
 };
 
-const OPEN = { state: "open" as const, createdAt: "2026-12-09T10:00:00.000Z" };
+const OPEN = { id: "r1", title: "Can one refund be split across two cards?", state: "open" as const, createdAt: "2026-12-09T10:00:00.000Z" };
 
-function Page({ todo, view }: { todo: { state: "open" | "closed"; createdAt: string }; view: RequestView }) {
+function Page({ todo, view }: { todo: typeof OPEN | (Omit<typeof OPEN, "state"> & { state: "closed" }); view: RequestView }) {
   return (
     <main>
       <h1>A request</h1>
@@ -75,7 +79,7 @@ describe("a request's page before the team's Inbox item (AFK-14295)", () => {
   });
 
   it("reads each closing, What we knew before once closed, and no Needed by", () => {
-    const closed = { state: "closed" as const, createdAt: OPEN.createdAt };
+    const closed = { ...OPEN, state: "closed" as const };
     expect(requestPosition(closed, { ...VIEW, closed: { how: "no", reason: "One URL per merchant", at: "2026-12-09T12:00:00.000Z" } }).word).toBe("Closed: they said no");
     expect(requestPosition(closed, { ...VIEW, closed: { how: "unneeded", reason: null, at: "2026-12-09T12:00:00.000Z" } }).word).toBe("Closed because no work needs it");
     render(<Page todo={closed} view={{ ...VIEW, neededBy: null, closed: { how: "no", reason: "One URL per merchant", at: "2026-12-09T12:00:00.000Z" } }} />);
@@ -107,5 +111,102 @@ describe("a request's page before the team's Inbox item (AFK-14295)", () => {
     expect(document.body.textContent).toContain("payments-api’s Jira");
     expect(document.body.textContent).toContain("Raised in their Jira as PAY-1482");
     await expectAccessible(document.body, "RequestParts");
+  });
+});
+
+// AFK-14296. The pieces the team's Inbox item gives a request's page (the
+// request page design's part C): the Raised and Answered positions, the
+// amber stall line, Mark raised… and Record an answer… for whoever may press,
+// the answer and no blocks with Correct it…, and History's raise, answer and
+// correction rows.
+describe("a request's page with the team's Inbox item (AFK-14296)", () => {
+  const HOLDER: RequestView["team"] = { id: "t1", name: "Payments platform", href: "/c/acme/teams/t1", holder: "Jo Bell", holderId: "jo", clientId: "c1", holds: true, inboxHref: "/c/acme/inbox?item=team%3At1" };
+  const raise = (at: string, how: "meeting" | "teams") => ({ id: `r-${at}`, at, how, by: { id: "jo", name: "Jo Bell" }, conversationId: null });
+  const answer = { id: "a1", at: "2026-12-04T10:00:00.000Z", how: "meeting" as const, by: { id: "jo", name: "Jo Bell" }, conversationId: "c1", words: "Retries for 24 hours, backing off to hourly.", saidBy: "Dev Patel", fullness: "full" as const, corrects: null, recordedAt: "2026-12-04T11:00:00.000Z" };
+  /** Jo, a Member at a product of the client alone, who holds the team. */
+  const JO = { all: null, clients: {}, products: { p1: "member" as const } };
+  const VIEWER = { all: null, clients: { c1: "viewer" as const }, products: {} };
+
+  it("reads Not raised with Mark raised… first for its holder, and Open the team's Inbox item", () => {
+    render(
+      <SightProvider sight={JO}>
+        <Page todo={OPEN} view={{ ...VIEW, team: HOLDER, events: { raises: [], answers: [] } }} />
+      </SightProvider>,
+    );
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mark raised…", "Record an answer…"]);
+    expect(screen.getByRole("link", { name: "Open the team’s Inbox item" }).getAttribute("href")).toBe("/c/acme/inbox?item=team%3At1");
+  });
+
+  it("reads Raised with its latest raise, the amber line counted from the first, and Record an answer… first", async () => {
+    const view = { ...VIEW, team: HOLDER, events: { raises: [raise("2026-12-04T10:00:00.000Z", "meeting"), raise("2026-12-08T10:00:00.000Z", "teams")], answers: [] }, stall: "Raised 11 days ago, last on 8 Dec, no answer", nextConversationAt: "2026-12-18T10:00:00.000Z" };
+    render(
+      <SightProvider sight={JO}>
+        <Page todo={OPEN} view={view} />
+      </SightProvider>,
+    );
+    expect(screen.getByText("Raised 8 Dec on Teams")).toBeTruthy();
+    expect(document.body.textContent).toContain("Raised 11 days ago, last on 8 Dec, no answer.");
+    expect(document.body.textContent).toContain(`Next conversation with Payments platform: ${format(new Date("2026-12-18T10:00:00.000Z"), "d MMM, HH:mm")}.`);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Record an answer…", "Mark raised…"]);
+    // History lists both raises beside the filing.
+    expect(document.body.textContent).toContain("Raised at a meeting");
+    expect(document.body.textContent).toContain("Raised on Teams");
+    await expectAccessible(document.body, "RequestParts");
+  });
+
+  it("leads a closed request with the answer, its source and Correct it… for its holder, and History's answer and correction rows", async () => {
+    const corrected = { ...answer, id: "a2", words: "Retries for 48 hours.", corrects: "a1", recordedAt: "2026-12-05T11:00:00.000Z" };
+    const view = { ...VIEW, team: HOLDER, neededBy: null, closed: { how: "answered" as const, reason: null, at: "2026-12-05T11:00:00.000Z" }, events: { raises: [raise("2026-12-04T09:00:00.000Z", "meeting")], answers: [answer, corrected] } };
+    render(
+      <SightProvider sight={JO}>
+        <Page todo={{ ...OPEN, state: "closed" }} view={view} />
+      </SightProvider>,
+    );
+    expect(screen.getByText("Answered 4 Dec at a meeting")).toBeTruthy();
+    expect(screen.getByText("The answer")).toBeTruthy();
+    expect(screen.getByText("Retries for 48 hours.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Correct it…" })).toBeTruthy();
+    expect(document.body.textContent).toContain("Answered at a meeting (since corrected)");
+    expect(document.body.textContent).toContain("Corrected: Answered at a meeting");
+    await expectAccessible(document.body, "RequestParts");
+  });
+
+  it("leads a request closed on a no with their answer, and says what afk did", () => {
+    const no = { ...answer, words: "One URL per merchant; fan it out on your side.", saidBy: "Hannah Webb", fullness: "no" as const };
+    render(
+      <SightProvider sight={JO}>
+        <Page todo={{ ...OPEN, state: "closed" }} view={{ ...VIEW, team: HOLDER, neededBy: null, closed: { how: "no", reason: "One URL per merchant", at: answer.at }, events: { raises: [], answers: [no] } }} />
+      </SightProvider>,
+    );
+    expect(screen.getByText("Their answer")).toBeTruthy();
+    expect(document.body.textContent).toContain("afk told the Do on each piece of work that waited on it");
+    expect(document.body.textContent).toContain("They said no at a meeting");
+  });
+
+  it("gives a Viewer who holds no team no press, and the Viewer's line", () => {
+    render(
+      <SightProvider sight={VIEWER}>
+        <Page todo={OPEN} view={{ ...VIEW, team: { ...HOLDER, holds: false }, events: { raises: [], answers: [] } }} />
+      </SightProvider>,
+    );
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(document.body.textContent).toContain("You can read this, not change it.");
+  });
+
+  it("gives an Admin the presses only while nobody holds the team", () => {
+    const ADMIN = { all: null, clients: { c1: "admin" as const }, products: {} };
+    render(
+      <SightProvider sight={ADMIN}>
+        <Page todo={OPEN} view={{ ...VIEW, team: { ...HOLDER, holds: false, holderId: null, holder: null }, events: { raises: [], answers: [] } }} />
+      </SightProvider>,
+    );
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Mark raised…", "Record an answer…"]);
+    cleanup();
+    render(
+      <SightProvider sight={ADMIN}>
+        <Page todo={OPEN} view={{ ...VIEW, team: { ...HOLDER, holds: false }, events: { raises: [], answers: [] } }} />
+      </SightProvider>,
+    );
+    expect(screen.queryAllByRole("button")).toEqual([]);
   });
 });

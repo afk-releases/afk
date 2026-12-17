@@ -134,6 +134,7 @@ const INBOX_KIND_WORDS: Record<InboxKind, string> = {
   journey: "a changed journey",
   still: "a still to accept",
   let_through: "a failure to let through",
+  team: "a team's item",
 };
 
 /** Each card that can lead a question's item (AFK-3532) as its place's name says it, with its article. */

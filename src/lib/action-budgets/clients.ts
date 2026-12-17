@@ -7,6 +7,8 @@ import { createDesignShare, publishDesign } from "../store/bound/designs";
 import { signInPerson } from "../store/bound/people";
 import { createProduct, getProduct } from "../store/bound/products";
 import { createTeam } from "../store/bound/teams";
+import { createTodo, fileHold } from "../store/bound/todo-writes";
+import { BY_HUMAN } from "../domain/todos";
 import { giveGrant } from "../store/bound/reach";
 import { grantRole } from "../store/bound/roles";
 import { addCredential } from "../credential-files";
@@ -263,11 +265,39 @@ const ACTIONS: Record<string, ActionBudget> = {
       return { params: { id: (await budgetTeam(b)).id }, body: { productIds: [product.id] }, headers: you(b) };
     },
   },
+  // A team's Inbox item (AFK-14296): Mark raised… on two of a team's requests at a meeting, which makes a
+  // conversation, and Record an answer… in full, which closes one and makes another; each on a team made afresh.
+  "POST /api/teams/[id]/raises": {
+    arrange: async (b) => {
+      const { team, requests } = await budgetRequests(b, 2);
+      return { params: { id: team.id }, body: { requests: requests.map((r) => r.id), at: new Date().toISOString(), how: "meeting" }, headers: you(b) };
+    },
+  },
+  "POST /api/teams/[id]/answers": {
+    status: 201,
+    arrange: async (b) => {
+      const { team, requests } = await budgetRequests(b, 1);
+      return { params: { id: team.id }, body: { request: requests[0].id, words: "Yes, up to two cards.", saidBy: "Hannah Webb", at: new Date().toISOString(), how: "teams", fullness: "full" }, headers: you(b) };
+    },
+  },
   // Give to a client… (AFK-9811): a connection Another host's move found no client for, its key moved to the client's path.
   "POST /api/connections/[connectionId]/give": {
     arrange: async (b) => ({ params: { connectionId: await unclaimedConnection(b.step) }, body: { clientId: b.kept.client }, headers: you(b) }),
   },
 };
+
+/** A team of the kept client's with `n` open requests on a product of the client's, which a piece of work there needs (AFK-14296). */
+async function budgetRequests(b: Board, n: number) {
+  const team = await budgetTeam(b);
+  b.kept.teamsShop ??= (await createProduct("Budget teams' shop", { clientId: b.kept.teams })).id;
+  const work = await createTodo(b.kept.teamsShop, `Budget work ${b.step}`, BY_HUMAN, "");
+  const requests = [];
+  for (let i = 0; i < n; i++) {
+    const request = { teamId: team.id, kind: "know" as const, need: "Whether a refund can go to two cards.", why: "The work needs it.", known: [], neededBy: null, about: null, linkedTodoId: null, closed: null };
+    requests.push((await fileHold({ productId: b.kept.teamsShop, hold: "request", title: `Budget request ${b.step}.${i}`, body: "", action: null, check: null, request, filedBy: { creator: "agent", sessionId: null }, forTodos: [work.ref] })).hold);
+  }
+  return { team, requests };
+}
 
 /** A team of the kept client's, made afresh for one call (AFK-14294). */
 function budgetTeam(b: Board) {

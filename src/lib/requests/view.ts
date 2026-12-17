@@ -1,11 +1,13 @@
-import type { RequestView } from "../domain/requests";
+import type { RequestEvents, RequestView } from "../domain/requests";
 import type { ListedTodo, Todo } from "../domain/todos";
 import { needsForTodos } from "../store/bound/needs";
 import { getClient } from "../store/bound/clients";
 import { getProduct, getTodo } from "../store/bound/products";
-import { getRequest, getTeam } from "../store/bound/teams";
+import { getRequest, getTeam, requestEvents, teamStalls } from "../store/bound/teams";
+import { requestStallWords } from "./position";
 import { issueRepliesFor } from "../store/bound/upstream";
 import { needIssue } from "../need-issue";
+import type { StoredRequest } from "../store/requests";
 import { todoSchedule } from "../todo-schedule";
 
 /**
@@ -19,7 +21,7 @@ export async function requestViewFor(todo: Pick<Todo, "id" | "productId" | "hold
   const stored = await getRequest(todo.id);
   if (!stored) return null;
   const r = stored.request;
-  const [team, product, edges] = await Promise.all([getTeam(r.teamId), getProduct(todo.productId), needsForTodos([todo.id])]);
+  const [team, product, edges, part] = await Promise.all([getTeam(r.teamId), getProduct(todo.productId), needsForTodos([todo.id]), teamPart(stored, r.teamId)]);
   const waiting = (edges.get(todo.id)?.neededBy ?? []).filter((w) => w.state === "open");
   return {
     kind: r.kind,
@@ -30,13 +32,43 @@ export async function requestViewFor(todo: Pick<Todo, "id" | "productId" | "hold
     neededBy: stored.state === "open" ? await neededBy(todo.id, todo.productId, r.neededBy, waiting) : null,
     tracker: r.linkedTodoId ? await trackerOf(r.linkedTodoId) : null,
     closed: r.closed,
+    ...part,
   };
 }
 
-/** The team as the page names it: linking to its record at its client, with whoever holds it. */
-async function teamOf(team: { id: string; name: string; holder: { name: string } | null }, clientId: string | null): Promise<NonNullable<RequestView["team"]>> {
+/** What the team's Inbox item gives a request's page (AFK-14296): its raises and answers, its stall line while open, and the next conversation. */
+async function teamPart(stored: StoredRequest, teamId: string): Promise<Pick<RequestView, "events" | "stall" | "nextConversationAt">> {
+  const [events, stalls, team] = await Promise.all([requestEvents([stored.id]), teamStalls([teamId]), getTeam(teamId)]);
+  const own = events.get(stored.id) ?? { raises: [], answers: [] };
+  const stall = stored.state === "open" ? stallOn(stored, own, stalls.get(teamId) ?? []) : null;
+  return { events: own, stall, nextConversationAt: team?.nextConversationAt ?? null };
+}
+
+/** The request's stall line where the daily check put one on it (AFK-14296), in words. */
+function stallOn(stored: { id: string; createdAt: string }, events: RequestEvents, stalls: { key: string }[]): string | null {
+  for (const kind of ["not_raised", "unanswered"] as const) {
+    if (stalls.some((s) => s.key === `${kind}:${stored.id}`)) return requestStallWords(kind, { id: stored.id, createdAt: stored.createdAt, events }, new Date());
+  }
+  return null;
+}
+
+/** The team as the page names it: linking to its record and its Inbox item at its client, with whoever holds it. */
+async function teamOf(team: { id: string; name: string; holder: { id: string; name: string } | null }, clientId: string | null): Promise<NonNullable<RequestView["team"]>> {
   const client = clientId ? await getClient(clientId) : null;
-  return { id: team.id, name: team.name, href: client ? `/c/${client.slug}/teams/${team.id}` : "", holder: team.holder?.name ?? null };
+  return {
+    id: team.id,
+    name: team.name,
+    href: client ? `/c/${client.slug}/teams/${team.id}` : "",
+    holder: team.holder?.name ?? null,
+    holderId: team.holder?.id ?? null,
+    ...(clientId ? { clientId } : {}),
+    ...(client ? { inboxHref: `/c/${client.slug}/inbox?item=${encodeURIComponent(`team:${team.id}`)}` } : {}),
+  };
+}
+
+/** A request's pane cut for one reader (AFK-14296): whether they hold its team, which draws its presses. */
+export function requestFor(view: RequestView, personId: string | null): RequestView {
+  return view.team ? { ...view, team: { ...view.team, holds: personId !== null && view.team.holderId === personId } } : view;
 }
 
 /** A waiting work's ref where it sits on the request's own list, which every reader of the request reads; null elsewhere. */
@@ -50,7 +82,7 @@ function parkedOn(w: ListedTodo, requestId: string): boolean {
 }
 
 /** Now where a Do is parked on it; else the team's hard date; else Plan's earliest start for the waiting work. */
-async function neededBy(requestId: string, productId: string, hard: { date: string; source: string } | null, waiting: ListedTodo[]): Promise<RequestView["neededBy"]> {
+export async function neededBy(requestId: string, productId: string, hard: { date: string; source: string } | null, waiting: ListedTodo[]): Promise<RequestView["neededBy"]> {
   const parked = waiting.find((w) => parkedOn(w, requestId));
   if (parked) return { now: true, work: named(parked, productId) };
   if (hard) return { date: hard.date, set: "team", source: hard.source };

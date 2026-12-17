@@ -100,6 +100,7 @@ const KIND_WORD: Record<InboxKind | "click_op", [string, string]> = {
   journey: ["journey to accept", "journeys to accept"],
   still: ["still to accept", "stills to accept"],
   let_through: ["failure to let through", "failures to let through"],
+  team: ["team waiting on you", "teams waiting on you"],
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

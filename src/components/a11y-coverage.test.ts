@@ -79,6 +79,8 @@ const DRAWN_BY: Record<string, string> = {
   Splitter: "SessionPane",
   // The pieces the Teams page and a team's record share (AFK-14294).
   TeamParts: "TeamsView",
+  // The pieces of the pane of a team's Inbox item (AFK-14296), drawn whole in TeamPane's tests.
+  TeamPaneParts: "TeamPane",
   TerminalKeyBar: "TerminalSheet",
   RefColumns: "TodoAlone",
   "ui/badge": "TodoDetail",

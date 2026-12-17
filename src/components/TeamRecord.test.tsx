@@ -165,3 +165,31 @@ describe("a team's record (AFK-14294)", () => {
     expect(screen.getByRole("button", { name: "Reading older notes…" })).toBeTruthy();
   });
 });
+
+// AFK-14296: the record's Conversations list reads the conversation record.
+describe("a team's conversations (AFK-14296)", () => {
+  it("says when they were last heard from, lists each conversation, and opens one onto what it gave", async () => {
+    page.payload = record({
+      team: {
+        ...payments,
+        conversations: [
+          { id: "c2", at: "2026-12-11T10:00:00.000Z", how: "teams", title: null, notes: null, recorded: "typed", by: { id: "jo", name: "Jo Bell" }, teams: [{ id: "t1", name: "Payments platform" }], gave: [{ kind: "answer", requestId: "r1", requestTitle: "Can one refund be split across two cards?", productId: "p1", words: "Yes, up to two cards.", saidBy: "Hannah Webb" }] },
+          { id: "c1", at: "2026-12-04T10:00:00.000Z", how: "meeting", title: null, notes: null, recorded: "typed", by: { id: "jo", name: "Jo Bell" }, teams: [{ id: "t1", name: "Payments platform" }], gave: [{ kind: "raise", requestId: "r2", requestTitle: "Which refund API version stays after March?", productId: "p1", words: null, saidBy: null }] },
+        ],
+      },
+    });
+    show(VIEWER);
+    expect(screen.getByText("Last heard from 11 Dec on Teams")).toBeTruthy();
+    const rows = screen.getAllByRole("button", { expanded: false });
+    expect(rows.map((r) => r.textContent)).toEqual(["11 DecTeamsTyped in afk by Jo Bell1 answer", "4 DecMeetingTyped in afk by Jo Bell1 raised"]);
+    fireEvent.click(rows[0]);
+    expect(screen.getByText(/Yes, up to two cards\./)).toBeTruthy();
+    await expectAccessible(document.body, "TeamRecord: its conversations");
+  });
+
+  it("says a team never met is never met", () => {
+    page.payload = record({ team: { ...payments, conversations: [] } });
+    show(VIEWER);
+    expect(document.body.textContent).toContain("Never met.");
+  });
+});

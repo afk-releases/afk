@@ -96,6 +96,14 @@ export interface AppStatus {
      * (`inboxItemAt`) in the switcher and the rail.
      */
     clients?: (string | null)[];
+    /**
+     * Where each item also lists, keyed as `keys` is (AFK-14296): a team's
+     * item at each product of its client its requests are about, cut to the
+     * products the reader sees; empty for every other item.
+     */
+    places?: string[][];
+    /** A team's item's client's products, keyed as `keys` is (AFK-14296): read by the server's cut, and never sent to a hub's person. */
+    under?: string[][];
     /** Each item's kind, keyed as `keys` is (AFK-2031): read by the server's cut beside `people`, and never sent to a hub's person. */
     kinds?: InboxKind[];
     /** Whom each is assigned to, keyed as `keys` is (AFK-13843): read by the server's cut beside `people`, and never sent to a hub's person. */

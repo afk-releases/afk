@@ -10,6 +10,7 @@ export { AmendmentRead } from "./InboxAmendmentPane";
 import { AheadLine, StoppedLine, StuckActions, StuckBody } from "./InboxStuckPane";
 import { ByEyeBody, clockOf } from "./InboxByEyePane";
 import { AlertBody, CredentialBody, LimitBody, ReadyBody, ResetBody } from "./InboxNoticeBodies";
+import { TeamPane } from "./TeamPane";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -38,6 +39,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   TriangleAlert,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import { beingSetUp, newestFirstItems, ownerScopeOf, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type LeanInboxItem, type InboxSettled } from "@/lib/domain/activity";
@@ -128,6 +130,8 @@ const GLYPH: Record<InboxKind, { icon: LucideIcon; label: string; word: string; 
   journey: { icon: Route, label: "Journey", word: "Journey", className: "text-warning" },
   still: { icon: ImageIcon, label: "Still", word: "Still", className: "text-warning" },
   let_through: { icon: RouteOff, label: "Let-through", word: "Let-through", className: "text-destructive" },
+  // A team's item (AFK-14296): UsersRound in sky, the colour a request wears.
+  team: { icon: UsersRound, label: "Team", word: "Team", className: "text-person-sky" },
 };
 
 /**
@@ -1089,6 +1093,8 @@ function ItemPaneBody({ item, left, readOnly, onActed, back }: { item: LeanInbox
   }
   // A notice's is its own (AFK-7227): the change, the judge's line, the why, and Undo….
   if (item.notice && item.product) return <NoticePane item={item} onActed={onActed} back={back} />;
+  // A team's item is its own pane (AFK-14296), with its own Assign…, which names a new holder.
+  if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} />;
   const Own = ownPaneOf(item);
   if (Own) {
     return <WithAssign item={item} left={left}><Own item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} /></WithAssign>;
@@ -1611,6 +1617,7 @@ const CHIP: Record<InboxKind, string> = {
   journey: "Journey",
   still: "Still",
   let_through: "Let-through",
+  team: "Team",
 };
 
 function PaneHead({ item }: { item: LeanInboxItem }) {

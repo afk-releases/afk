@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+//
+// AFK-14296. A team's Inbox item's pane (the team's Inbox item design,
+// ba5c7c0b version 5): the brief for its holder, Mark raised… first while a
+// request is not raised and Record an answer… once all are, the requests in
+// the order the brief gives with what each unblocks and its stall line,
+// Answered folded with Correct it…, the dialogs' sends, and a reader who may
+// not press reading it with the foot that says who acts.
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LeanInboxItem } from "@/lib/domain/activity";
+import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import type { Sight } from "@/lib/sight";
+import { expectAccessible } from "./test-a11y";
+
+const page: { brief: TeamBrief | null } = { brief: null };
+const sent: { url: string; method?: string; body?: unknown }[] = [];
+vi.mock("@/lib/client-data", () => ({
+  useDetail: () => ({ data: page.brief, failure: null, missing: false, refresh: async () => {} }),
+  useReadOnce: () => ({ data: { candidates: [{ id: "sam", name: "Sam Okafor", role: "Admin at Acme Ltd" }] }, missing: false, failure: null }),
+  mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
+    sent.push({ url, ...opts });
+    return { ok: true, status: 200, data: {} };
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/c/acme/inbox", useSearchParams: () => new URLSearchParams() }));
+vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
+
+const { TeamPane } = await import("./TeamPane");
+const { SightProvider } = await import("./SightProvider");
+const { InboxReadOnly, readOnlyLine } = await import("./inbox-read-only");
+
+afterEach(() => {
+  cleanup();
+  sent.length = 0;
+});
+
+const request = (over: Partial<BriefRequest>): BriefRequest => ({
+  id: "r1",
+  ref: "ACME-161",
+  opens: true,
+  title: "Can one refund be split across two cards?",
+  kind: "know",
+  need: "Whether a refund can go back to two cards.",
+  known: [{ line: "Their refund call takes one card per refund today.", source: "payments-api reference" }],
+  events: { raises: [], answers: [] },
+  stall: null,
+  neededBy: { date: "2026-12-19T09:00:00.000Z", set: "plan", work: "ACME-131" },
+  unblocks: [{ ref: "ACME-131", title: "Take refunds after 30 days as store credit", product: "acme-shop" }],
+  hidden: 0,
+  tracker: null,
+  state: "open",
+  closed: null,
+  ...over,
+});
+
+const BRIEF: TeamBrief = {
+  client: { id: "c1", slug: "acme", name: "Acme Ltd" },
+  team: {
+    id: "t1",
+    clientId: "c1",
+    name: "Payments platform",
+    people: [
+      { name: "Dev Patel", role: "Tech lead" },
+      { name: "Hannah Webb", role: "Product owner" },
+    ],
+    holder: { id: "jo", name: "Jo Bell" },
+    products: [{ id: null, name: "payments-api", slug: null, opens: false }],
+    nextConversationAt: "2026-12-18T10:00:00.000Z",
+    createdAt: "2026-11-27T10:00:00.000Z",
+  },
+  lastMet: { at: "2026-12-04T10:00:00.000Z", how: "meeting", title: "weekly sync" },
+  stalls: [],
+  requests: [
+    request({ id: "r0", ref: "ACME-160", title: "Which refund API version stays supported after March?", events: { raises: [{ id: "e1", at: "2026-12-04T10:00:00.000Z", how: "meeting", by: { id: "jo", name: "Jo Bell" }, conversationId: "c" }], answers: [] }, stall: "Raised 12 days ago, no answer" }),
+    request({ stall: "Not raised for 6 days", unblocks: [{ ref: null, title: "Show the refund window on the site", product: "acme-site" }], hidden: 1 }),
+  ],
+  answered: [
+    request({
+      id: "r9",
+      ref: "ACME-158",
+      title: "Confirm the refund webhook's retry window",
+      state: "closed",
+      closed: { how: "answered", reason: null, at: "2026-12-04T11:00:00.000Z" },
+      events: { raises: [], answers: [{ id: "a1", at: "2026-12-04T10:30:00.000Z", how: "meeting", by: null, conversationId: "c", words: "Retries for 24 hours, backing off to hourly.", saidBy: "Dev Patel", fullness: "full", corrects: null, recordedAt: "2026-12-04T11:00:00.000Z" }] },
+    }),
+  ],
+  hiddenRequests: 0,
+  presses: true,
+  holds: true,
+  admin: false,
+  steers: false,
+  steersUnder: true,
+};
+
+const ITEM = {
+  key: "team:t1",
+  kind: "team",
+  ref: null,
+  title: "Payments platform",
+  product: null,
+  client: { id: "c1", name: "Acme Ltd" },
+  from: { lead: "Payments platform", trail: null },
+  subject: "2 open requests",
+  snippet: "2 todos waiting · oldest 12 days · last met 4 Dec",
+  count: 1,
+  at: "2026-12-16T09:12:00.000Z",
+  due: null,
+  unblocks: [],
+  behind: 0,
+  unread: false,
+  settled: null,
+  why: "Waiting on you · you hold this relationship",
+  team: { id: "t1", holder: { id: "jo", name: "Jo Bell" }, places: ["p1"], under: ["p1", "p2"], requests: 2, waiting: 2, oldestAt: new Date(Date.now() - 12 * 86_400_000).toISOString(), lastMet: null, news: "a new request" },
+} as unknown as LeanInboxItem;
+
+/** Whether a press is drawn as the pane's primary one: the system's filled variant. */
+const primary = (name: string) => /(^|\s)bg-primary(\s|$)/.test(screen.getByRole("button", { name }).className);
+
+/** Jo, a Member at acme-shop alone, who holds the team. */
+const JO: Sight = { all: null, clients: {}, products: { p1: "member" } };
+
+function Pane({ sight, readOnly = null, item = ITEM }: { sight: Sight; readOnly?: string | null; item?: LeanInboxItem }) {
+  return (
+    <SightProvider sight={sight}>
+      <InboxReadOnly value={readOnly}>
+        <TeamPane item={item} readOnly={readOnly !== null} onActed={async () => {}} />
+      </InboxReadOnly>
+    </SightProvider>
+  );
+}
+
+describe("a team's Inbox item (AFK-14296)", () => {
+  it("draws the brief for its holder: its people, the next conversation, Mark raised… first, each request with what it unblocks and its stall line", async () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("Dev Patel, tech lead · Hannah Webb, product owner · Runs payments-api");
+    expect(document.body.textContent).toContain("Last met 4 Dec, weekly sync");
+    const presses = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(presses.slice(0, 3)).toEqual(["Change…", "Mark raised…", "Record an answer…"]);
+    // Mark raised… is the primary press while a request is not raised.
+    expect([primary("Mark raised…"), primary("Record an answer…")]).toEqual([true, false]);
+    expect(document.body.textContent).toContain("Open requests · 2");
+    // In the brief's order, the raised one with its raises, the other with its stall line.
+    const titles = screen.getAllByText(/Which refund API|Can one refund/).map((n) => n.textContent);
+    expect(titles).toEqual(["Which refund API version stays supported after March?", "Can one refund be split across two cards?"]);
+    expect(document.body.textContent).toContain("Raised 4 Dec at a meeting, by you");
+    expect(document.body.textContent).toContain("Raised 12 days ago, no answer");
+    expect(document.body.textContent).toContain("Not raised for 6 days");
+    // Work Jo can't open: its title and product as plain words, and a count past it.
+    expect(document.body.textContent).toContain("Show the refund window on the site (acme-site), 1 more you can't open");
+    expect(document.body.textContent).toContain("Waiting on you · you hold this relationship; waiting 12 days.");
+    await expectAccessible(document.body, "TeamPane");
+  });
+
+  it("puts Record an answer… first once every request is raised, and folds Answered with Correct it…", () => {
+    page.brief = { ...BRIEF, requests: [BRIEF.requests[0]] };
+    render(<Pane sight={JO} />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent).slice(1, 3)).toEqual(["Mark raised…", "Record an answer…"]);
+    expect([primary("Mark raised…"), primary("Record an answer…")]).toEqual([false, true]);
+    fireEvent.click(screen.getByRole("button", { name: /Answered · 1/ }));
+    expect(screen.getByText("Retries for 24 hours, backing off to hourly.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Correct it…" })).toBeTruthy();
+  });
+
+  it("marks two requests raised on Teams today, and records an answer in part, through the team's routes", async () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    fireEvent.click(screen.getByRole("button", { name: "Mark raised…" }));
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Mark 2 raised" }));
+    await waitFor(() => expect(sent.map((s) => [s.method, s.url])).toEqual([["POST", "/api/teams/t1/raises"]]));
+    expect(sent[0].body).toMatchObject({ requests: ["r0", "r1"], how: "teams" });
+    fireEvent.click(screen.getByRole("button", { name: "Record an answer…" }));
+    fireEvent.change(screen.getByLabelText("Their answer, in their words"), { target: { value: "Yes, up to two cards per refund." } });
+    fireEvent.change(screen.getByLabelText("Who said it"), { target: { value: "Hannah Webb, product owner" } });
+    fireEvent.click(screen.getByRole("radio", { name: /In part/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { request: "r0", words: "Yes, up to two cards per refund.", saidBy: "Hannah Webb, product owner", how: "teams", fullness: "part" } });
+  });
+
+  it("reads in Others' with no press and readOnlyLine's foot, and a Viewer's foot for a Viewer", () => {
+    const why = "Waiting on Jo Bell · holds this relationship";
+    page.brief = { ...BRIEF, presses: false, holds: false };
+    const others = { ...ITEM, why, onlyReads: true } as LeanInboxItem;
+    render(<Pane sight={{ all: null, clients: {}, products: { p2: "member" } }} readOnly={readOnlyLine(why)} item={others} />);
+    expect(screen.queryByRole("button", { name: "Mark raised…" })).toBeNull();
+    expect(document.body.textContent).toContain("Waiting on Jo Bell · holds this relationship. You can read it here; only they can act on it.");
+    cleanup();
+    page.brief = { ...BRIEF, presses: false, holds: false, steersUnder: false };
+    render(<Pane sight={{ all: null, clients: { c1: "viewer" }, products: {} }} readOnly={readOnlyLine(why)} item={others} />);
+    expect(document.body.textContent).toContain("You can read this, not change it.");
+    expect(screen.queryByRole("button", { name: "Record an answer…" })).toBeNull();
+  });
+
+  it("offers a kick-off with Set a date… for a team never met, and Assign… to whoever steers at the client", () => {
+    page.brief = { ...BRIEF, lastMet: null, stalls: [{ key: "kickoff", words: "You haven't met Payments platform yet. Book a kick-off?" }], team: { ...BRIEF.team, nextConversationAt: null } };
+    render(<Pane sight={{ all: null, clients: { c1: "member" }, products: {} }} />);
+    expect(document.body.textContent).toContain("You haven't met Payments platform yet. Book a kick-off?");
+    expect(document.body.textContent).toContain("Never met");
+    expect(screen.getAllByRole("button", { name: "Set a date…" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    expect(screen.getByRole("dialog", { name: "Who holds it" })).toBeTruthy();
+  });
+});

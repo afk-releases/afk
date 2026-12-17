@@ -49,7 +49,7 @@ import { createTodo, fileHold, setTodoState } from "./store/bound/todo-writes";
 import { putDeclaredPlatform } from "./store/bound/click-op-platforms";
 import { PERSONAL_CLIENT_ID } from "./store/clients";
 import { writeDeliverySecret } from "./delivery/secrets";
-import { addTeamNote, createTeam, listTeams } from "./store/bound/teams";
+import { addTeamNote, createTeam, listTeams, recordEvents } from "./store/bound/teams";
 import { bareRepoPath, prepareBare } from "./git-remote";
 import { REF_KINDS_MAX } from "./domain/journeys";
 import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, PRODUCT_DETAIL_LEAN } from "./domain/route-contracts";
@@ -694,6 +694,10 @@ async function unmanagedBeside(productId: string, workRef: string): Promise<stri
   await addIssueReplies(answered.id, [{ author: "Dana", body: "On it.", at: new Date().toISOString(), byAfk: false, forRef: null }]);
   const done = await linked("A header to accept", "API-3", []);
   await setTodoState(BY_PLATFORM, done.id, "closed", "done");
+  // A request to the team that the hub todo waits on (AFK-14296), raised at a meeting, so the team has an Inbox item and its brief a request and a conversation.
+  const request = { teamId: heldTeam, kind: "know" as const, need: "Whether a refund can go to two cards.", why: "The work needs it.", known: [{ line: "A refund names one payment.", source: "the API's docs" }], neededBy: null, about: null, linkedTodoId: null, closed: null };
+  const asked = (await fileHold({ productId, hold: "request", title: "Can one refund be split across two cards?", body: "", action: null, check: null, request, filedBy: BY_HUMAN, forTodos: [workRef] })).hold;
+  await recordEvents({ id: heldTeam, clientId }, [{ kind: "raise", requestId: asked.id, at: new Date(Date.now() - 86_400_000).toISOString(), how: "meeting" }], null);
   return api.id;
 }
 
@@ -1273,6 +1277,8 @@ const BUDGETS: Record<string, Budget> = {
   // Off a hub there is no terminal (AFK-2282).
   // A team's record (AFK-14294): the team Personal's unmanaged product runs under.
   "/api/teams/[id]": { params: () => ({ id: heldTeam }) },
+  // The same team's Inbox item's brief (AFK-14296), with its request the hub todo waits on.
+  "/api/teams/[id]/brief": { params: () => ({ id: heldTeam }) },
   "/api/terminal": { status: 409 },
   "/api/todos/[id]": { perUnit: { bytes: 150, of: "neededBy", each: 0.5 } },
   "/api/todos/[id]/account": {},
@@ -2078,8 +2084,20 @@ async function nobodysOn(b: Board) {
  */
 const TEAM_RECORD: Record<string, RegExp> = {
   "/api/clients/[id]/teams": /^\$\.teams\[\d+\]\.(name|products\[\d+\]\.name)$/,
-  "/api/teams/[id]": /^\$\.team\.(name|products\[\d+\]\.name)$/,
+  "/api/teams/[id]": /^\$\.team\.(name|products\[\d+\]\.name|conversations\[\d+\]\.teams\[\d+\]\.name)$/,
+  // The team's Inbox item's brief (AFK-14296), which names the team as its record does.
+  "/api/teams/[id]/brief": /^\$\.team\.(name|products\[\d+\]\.name)$/,
 };
+
+/**
+ * A team's Inbox item names its team (AFK-14296), which anyone with a role
+ * under its client reads by *Scopes*, as its record does: the item's title
+ * and its From, and nothing else, on an item whose kind is `team`.
+ */
+function teamItemName(pattern: string, at: string, body: string): boolean {
+  const m = pattern === "/api/inbox" ? /^\$\.items\[(\d+)\]\.(title|from\.lead)$/.exec(at) : null;
+  return m !== null && (JSON.parse(body) as { items: { kind: string }[] }).items[Number(m[1])]?.kind === "team";
+}
 
 async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[]; unwalked: string[]; called: number }> {
   const lookups = { scopeOf: scopeOfThing, home: homeOf, clientOf: clientOfProduct };
@@ -2104,10 +2122,11 @@ async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[
       if (!(await decide("GET", new URL(url, "http://x"), reader.sight, lookups)).ok) continue;
       reached.add(pattern);
       called++;
-      const hits = hitsIn(await (await call(b, key, { url, headers, params })).text(), markers);
+      const text = await (await call(b, key, { url, headers, params })).text();
+      const hits = hitsIn(text, markers);
       // A route marked `{ leaks }` names its todo's fields, which are that todo's until it lands; the rest of its answer is walked.
       const marked = typeof rule.rows === "object" ? rule.rows.at : [];
-      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)) && !TEAM_RECORD[pattern]?.test(h.path));
+      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)) && !TEAM_RECORD[pattern]?.test(h.path) && !teamItemName(pattern, h.path, text));
       if (leaked.length > 0) {
         leaks.push(`${key} as ${reader.name}: ${leaked.map((h) => `${h.path} names ${h.marker.what} (${h.marker.value})`).join("; ")}`);
       }

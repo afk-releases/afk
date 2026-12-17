@@ -61,6 +61,15 @@ export async function closeRequest(request: StoredRequest, closing: Closing, by:
  */
 export async function requestClosed(request: StoredRequest, closing: Closing, tell: RequestTellers = sessionTellers): Promise<void> {
   await setRequestClosed(request.id, { how: closing.how, reason: closing.reason, at: new Date().toISOString() });
+  await requestClosedTold(request, closing, tell);
+}
+
+/**
+ * What a request's closing tells once it is written (AFK-14296): Audit's
+ * row, and on a no the Do on each open work that needs it. A press that
+ * writes the closing in its own transaction calls this after the commit.
+ */
+export async function requestClosedTold(request: StoredRequest, closing: Closing, tell: RequestTellers = sessionTellers): Promise<void> {
   await recordRequest({ productId: request.productId, on: request.ref, by: closing.by, what: `Closed ${request.ref}: ${CLOSED_WORDS[closing.how]}${closing.reason ? ` (${closing.reason})` : ""}` });
   if (closing.how === "no") await tellNo(request, closing.reason, tell);
 }

@@ -30,7 +30,7 @@ export function InboxProvider({ children, scope }: { children: ReactNode; scope?
   // The same object until the Inbox or the scope changes (AFK-718).
   const value = useMemo(() => {
     const products = key === null ? null : new Set(key.split(",").filter(Boolean));
-    const inbox = data && products ? { ...data, items: data.items.filter((i) => inboxItemAt(i.product?.id ?? null, i.client?.id ?? null, products, at)) } : data;
+    const inbox = data && products ? { ...data, items: data.items.filter((i) => inboxItemAt(i.product?.id ?? null, i.client?.id ?? null, products, at, i.team?.places)) } : data;
     return { inbox, failure, refresh };
   }, [data, failure, refresh, key, at]);
   return <InboxContext.Provider value={value}>{children}</InboxContext.Provider>;

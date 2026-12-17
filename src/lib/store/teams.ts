@@ -3,6 +3,7 @@ import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
 import type { TeamNote, TeamPerson } from "../domain/teams";
 import { makeRequests } from "./requests";
+import { makeTeamItem } from "./team-item";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -164,6 +165,12 @@ export function makeTeams(db: PgDb) {
 
   async function listTeams(clientId: string): Promise<StoredTeam[]> {
     return whole((await db.prepare(`SELECT ${TEAM} WHERE t.client_id = ? ORDER BY lower(t.name)`).all(clientId)) as TeamRow[]);
+  }
+
+  /** Teams by id, each read whole, in three statements whatever their number (AFK-14296); a team not there is left out. */
+  async function teamsByIds(ids: readonly string[]): Promise<StoredTeam[]> {
+    if (ids.length === 0) return [];
+    return whole((await db.prepare(`SELECT ${TEAM} WHERE t.id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY lower(t.name)`).all(JSON.stringify(ids))) as TeamRow[]);
   }
 
   async function getTeam(id: string): Promise<StoredTeam | null> {
@@ -336,6 +343,7 @@ export function makeTeams(db: PgDb) {
     teamNotes,
     unmanagedOfClient,
     getTeam,
+    teamsByIds,
     teamAt,
     lockTeam,
     createTeam,
@@ -348,6 +356,8 @@ export function makeTeams(db: PgDb) {
     claimTeamsToTell,
     // A team's requests (AFK-14295), kept on their todos.
     ...requests,
+    // Their raises and answers, conversations and stall lines (AFK-14296).
+    ...makeTeamItem(db),
   };
 }
 

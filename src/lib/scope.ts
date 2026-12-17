@@ -240,47 +240,64 @@ export function clientAt(scope: Scope): string | null {
  * Where an Inbox item shows and counts (AFK-2031), decided once for the
  * Inbox's list and History, the rail's count, the switcher and Overview: a
  * product's at All clients and every scope holding that product; a client's
- * own, which no product holds, at All clients and at that client alone; and
- * one nothing owns (an install, a sealed OpenBao) at every scope.
- * `products` and `clientId` are the scope's, null at All clients.
+ * own, which no product holds, at All clients and at that client, and, for a
+ * team's item, at each scope holding one of its `places` too (AFK-14296):
+ * the client's products its requests are about; and one nothing owns (an
+ * install, a sealed OpenBao) at every scope. `products` and `clientId` are
+ * the scope's, null at All clients.
  */
-export function inboxItemAt(productId: string | null, clientId: string | null, products: Set<string> | null, at: string | null): boolean {
+export function inboxItemAt(productId: string | null, clientId: string | null, products: Set<string> | null, at: string | null, places: readonly string[] = []): boolean {
   if (products === null) return true;
   if (productId) return products.has(productId);
-  return clientId ? clientId === at : true;
+  if (!clientId) return true;
+  return clientId === at || places.some((p) => products.has(p));
 }
+
+/** The chrome's open items as their counts read them: each one's product, its client where a client owns it, and where a team's item lists too. */
+type CountedItems = { products: (string | null)[]; clients?: (string | null)[]; places?: (readonly string[] | null)[] };
 
 /**
  * The Inbox's open items, as the chrome's read carries them, counted for the
  * scope (`inboxItemAt`): what the Inbox lists there, unowned items included.
  */
-export function inboxCountAt(inbox: { products: (string | null)[]; clients?: (string | null)[] }, products: Set<string> | null, at: string | null = null): number {
-  return inbox.products.filter((p, i) => inboxItemAt(p, inbox.clients?.[i] ?? null, products, at)).length;
+export function inboxCountAt(inbox: CountedItems, products: Set<string> | null, at: string | null = null): number {
+  return inbox.products.filter((p, i) => inboxItemAt(p, inbox.clients?.[i] ?? null, products, at, inbox.places?.[i] ?? [])).length;
 }
 
 /**
  * The switcher's counts (AFK-829): each product its own items, each client
- * its products' total and its own items (AFK-2031), and All every item,
- * those with no product included. A row counts what is owned there, so an
- * install never lights up every row.
+ * its products' items and its own (AFK-2031), and All every item, those
+ * with no product included. A row counts what is owned or listed there,
+ * each item once however many of its places the row holds (AFK-14296), so
+ * a team's item listed at three of a client's products counts once on the
+ * client's row, once on each of those products' rows and once on All, and
+ * an install never lights up every row.
  */
-export function switcherCounts(inbox: { products: (string | null)[]; clients?: (string | null)[] }, nav: NavTree): {
+export function switcherCounts(inbox: CountedItems, nav: NavTree): {
   all: number;
   clients: Map<string, number>;
   products: Map<string, number>;
 } {
+  const clientOf = new Map(nav.clients.flatMap((c) => c.products.map((p) => [p.id, c.id] as const)));
   const products = new Map<string, number>();
-  const own = new Map<string, number>();
-  inbox.products.forEach((p, i) => {
-    const c = inbox.clients?.[i] ?? null;
-    if (p !== null) products.set(p, (products.get(p) ?? 0) + 1);
-    else if (c !== null) own.set(c, (own.get(c) ?? 0) + 1);
+  const clients = new Map<string, number>(nav.clients.map((c) => [c.id, 0]));
+  const bump = (m: Map<string, number>, id: string) => m.set(id, (m.get(id) ?? 0) + 1);
+  inbox.products.forEach((_, i) => {
+    const { at, rows } = rowsOf(inbox, i, clientOf);
+    for (const id of at) bump(products, id);
+    for (const c of rows) if (clients.has(c)) bump(clients, c);
   });
-  const clients = new Map<string, number>();
-  for (const c of nav.clients) {
-    clients.set(c.id, c.products.reduce((n, p) => n + (products.get(p.id) ?? 0), own.get(c.id) ?? 0));
-  }
   return { all: inbox.products.length, clients, products };
+}
+
+/** The product rows and client rows one item counts on, each once: its product's, or a client's own item's places, and the clients of those and its own. */
+function rowsOf(inbox: CountedItems, i: number, clientOf: Map<string, string>): { at: Set<string>; rows: Set<string> } {
+  const p = inbox.products[i];
+  const own = p === null ? (inbox.clients?.[i] ?? null) : null;
+  const at = new Set(p !== null ? [p] : own !== null ? (inbox.places?.[i] ?? []) : []);
+  const rows = new Set([...at].flatMap((id) => (clientOf.has(id) ? [clientOf.get(id)!] : [])));
+  if (own !== null) rows.add(own);
+  return { at, rows };
 }
 
 type Search = Record<string, string | string[] | undefined>;

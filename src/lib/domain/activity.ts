@@ -534,6 +534,28 @@ export interface InboxItem {
    * versions, conversation, boards — from the proposal's own route.
    */
   proposal?: { id: string; version: number; versions: number; designId: string | null; state: ProposalState; fromJob?: ProposalSender };
+  /**
+   * A team's item (AFK-14296): one a team with an open request, its
+   * client's own, addressed to its holder or, with none, to the client's
+   * Admins. `places` are the client's products whose list holds one of its
+   * open requests or whose open work needs one, where it lists too;
+   * `under` every product of its client, whose readers read the team
+   * (Laurence's answer 6). Its row's figures, and what its newest arrival
+   * was, which a push says. The pane reads the brief from
+   * `GET /api/teams/<id>/brief` as it opens.
+   */
+  team?: {
+    id: string;
+    holder: Actor | null;
+    places: string[];
+    under: string[];
+    requests: number;
+    waiting: number;
+    oldestAt: string;
+    lastMet: { at: string; title: string | null } | null;
+    /** "a new request", or the newest stall line's words. */
+    news: string;
+  };
   /** What to place next (AFK-1952): what its row draws. The pane reads its list from its own route. */
   placeNext?: { id: string; version: number; rows: number; runOutAt: string | null; state: PlaceNextState };
   /**
@@ -1270,6 +1292,9 @@ export type InboxStayRow = Pick<InboxItem, "kind" | "ref" | "title" | "product" 
   /** Its client where a client owns it and no product does (AFK-8606, AFK-2031); absent on a row with neither, and on one from before. */
   client?: InboxItem["client"];
   toPeople?: string[];
+  /** A team's item's places and its client's products (AFK-14296), which History lists and cuts its row by, as the live Inbox does. */
+  places?: string[];
+  under?: string[];
 };
 
 export interface InboxPush {

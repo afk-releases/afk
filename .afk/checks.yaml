@@ -971,6 +971,7 @@ checks:
       - src/lib/store/settings.ts
       - src/lib/store/siem.ts
       - src/lib/store/spend-history.ts
+      - src/lib/store/team-item.ts
       - src/lib/store/teams.ts
       - src/lib/store/todo-history.ts
       - src/lib/store/tool-pictures.ts

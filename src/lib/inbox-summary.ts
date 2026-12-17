@@ -62,6 +62,10 @@ export interface InboxSummary {
   /** Each item's client where a client owns it and no product does (AFK-2031): with `products`, the scope `itemReaches` reads. */
   clients: (string | null)[];
   people: string[][];
+  /** Where each also lists, a team's item at the products its requests are about (AFK-14296); empty for every other. */
+  places: string[][];
+  /** A team's item's client's products, a role at any of which reads it (AFK-14296); empty for every other. */
+  under: string[][];
   /** Whom each is assigned to, by id, or null (AFK-13843): an item assigned to someone else counts for nobody else. */
   assigned: (string | null)[];
   stuck: string[];
@@ -112,6 +116,8 @@ export function summaryOf(inbox: InboxPayload): InboxSummary {
     products: open.map((i) => i.product?.id ?? null),
     clients: open.map((i) => (i.product ? null : (i.client?.id ?? null))),
     people: open.map((i) => i.to?.people ?? []),
+    places: open.map((i) => i.team?.places ?? []),
+    under: open.map((i) => i.team?.under ?? []),
     assigned: open.map((i) => i.to?.assigned?.person.id ?? null),
     stuck: inbox.items.flatMap((i) => (i.stuck?.sessionId ? [i.stuck.sessionId] : [])),
     todos: [

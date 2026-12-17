@@ -45,6 +45,7 @@ import { demoReader } from "./inbox/demos";
 import { byEyeReader, journeyReader, letThroughReader, stillReader } from "./inbox/looks";
 import { proposalReader, placeNextReader } from "./inbox/proposals";
 import { alertReader, limitReader } from "./inbox/alerts";
+import { teamReader } from "./inbox/teams";
 
 /**
  * The Inbox (AFK-685, part I3 of AFK-683's plan): everything that needs the
@@ -159,6 +160,7 @@ export const INBOX_READERS: Record<InboxKind, InboxReader> = {
   journey: journeyReader,
   still: stillReader,
   let_through: letThroughReader,
+  team: teamReader,
 };
 
 /** Each kind's History reader, by the prefix its items' keys start with. */

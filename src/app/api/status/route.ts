@@ -114,8 +114,10 @@ const read = readRoute(async (req?: Request) => {
       products: inbox.products,
       // A client's own item's client (AFK-2031), which the switcher counts it at.
       clients: inbox.clients,
-      // Who each is for (AFK-1040), its kind (AFK-2031) and whom it is assigned to (AFK-13843), read by a hub person's cut below.
-      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds, assigned: inbox.assigned } : {}),
+      // Where a team's item lists too (AFK-14296).
+      places: inbox.places,
+      // Who each is for (AFK-1040), its kind (AFK-2031) and whom it is assigned to (AFK-13843), read by a hub person's cut below, with who reads a team's item (AFK-14296).
+      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds, assigned: inbox.assigned, under: inbox.under } : {}),
     },
     explorationsWaiting,
     ...(onHub() ? { explorationsWaitingTo: waiting.map((w) => w.to) } : {}),
@@ -190,10 +192,12 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
   // (AFK-2031): the badge, the tab's title and the phone's bubble count
   // their Yours and Unclaimed, as `countsFor` reads them (AFK-13843).
   const me = personIdOf(personFrom(req));
-  const { products, clients, kinds, people, assigned } = status.inbox;
+  const { products, clients, kinds, people, assigned, places, under } = status.inbox;
   const open = status.inbox.keys.map((key, i) => ({
     key,
     product: products[i],
+    places: (places?.[i] ?? []).filter((p) => seesProduct(sight, p)),
+    under: under?.[i] ?? [],
     people: people?.[i] ?? [],
     assigned: assigned?.[i] ?? null,
     kind: kinds?.[i] ?? "question",
@@ -213,6 +217,7 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
       products: forYou.map((i) => i.product),
       // A client's own item counts at its client (`inboxItemAt`, AFK-2031).
       clients: forYou.map((i) => i.client),
+      places: forYou.map((i) => i.places),
       groupKeys: mine.filter((i) => !forYou.includes(i)).map((i) => i.key),
     },
     explorationsWaiting: waiting,

@@ -128,6 +128,8 @@ export function stayRow(item: InboxItem): string {
     ...(item.session ? { session: item.session } : {}),
     // A held setting reaches its Guardrail approvers alone, wherever they hold a role, so History's cut reads them (AFK-2032, AFK-2031).
     ...(item.kind === "held" && item.to ? { toPeople: item.to.people } : {}),
+    // A team's item lists at its places and reaches its client's products' readers (AFK-14296), so History keeps both.
+    ...(item.team ? { places: item.team.places, under: item.team.under } : {}),
   };
   return JSON.stringify(row);
 }
@@ -151,6 +153,8 @@ function appearanceOf(item: InboxItem): string | null {
 const APPEARANCE: Partial<Record<InboxItem["kind"], (item: InboxItem) => string | null>> = {
   // A proposal redrawn, or answered in its pane, arrives anew (AFK-1951).
   proposal: (item) => item.at,
+  // A team's item with a new request or a new stall line (AFK-14296): nothing else moves its time.
+  team: (item) => item.at,
   // So does What to place next, prepared again after a Redirect (AFK-1952).
   place_next: (item) => item.at,
   // An ask raised again after it was sent back is a new arrival (AFK-864).
@@ -256,6 +260,8 @@ function sentence(text: string): string {
 
 /** One item's push, as its row reads (AFK-760): From as the title, then "Subject: snippet". */
 export function itemPush(item: InboxItem): { title: string; body: string } {
+  // A team's says what arrived (AFK-14296): "Payments platform: a new request".
+  if (item.team) return { title: fromLine(item), body: clip(`${item.title}: ${item.team.news}`) };
   // A device check back from its set-up says how it came back (AFK-11897).
   const setUp = item.byEye?.setUp?.state;
   if (setUp === "ready") return { title: fromLine(item), body: clip(`Ready to check: ${item.subject}`) };
@@ -320,6 +326,8 @@ export function itemPhrase(item: InboxItem): string {
       return `${item.ref ?? "a change"}'s held change on ${item.product?.name ?? "afk"}, which nothing can judge while its Security lead is off`;
     case "held":
       return `${item.held?.askedByName ?? "someone"} asking for ${item.title.charAt(0).toLowerCase()}${item.title.slice(1)}`;
+    case "team":
+      return `${item.title}: ${item.team?.news ?? item.subject}`;
   }
 }
 

@@ -1,0 +1,209 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { format } from "date-fns/format";
+import { UsersRound } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useDetail } from "@/lib/client-data";
+import type { LeanInboxItem } from "@/lib/domain/activity";
+import type { RoleScope } from "@/lib/domain/jobs";
+import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import Loading, { ReadFailed } from "./Loading";
+import PressRefusal from "./PressRefusal";
+import { HolderPicker, NOBODY } from "./TeamParts";
+import { useChoices, useTeamWrite } from "./TeamDialogs";
+import { Answered, Foot, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
+import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
+import { useInboxReadOnly } from "./inbox-read-only";
+import { useWrite } from "./useWrite";
+
+/* ---------------------------------------------------------------------------
+ * A team's Inbox item's pane (AFK-14296, the team's Inbox item design): the
+ * brief that is always current, read from `GET /api/teams/<id>/brief` as it
+ * opens. Who the team's people are and what it runs; the next conversation
+ * with Change… and when it was last met; the team's own stall lines; Mark
+ * raised… and Record an answer… for whoever may press (its holder, or the
+ * client's Admins while nobody holds it); its open requests, the soonest
+ * needed first, each with what it unblocks, its raises, what we know and its
+ * stall line; Answered, folded, with Correct it…; and the foot, saying who
+ * it waits on, with Assign… naming a new holder. A reader who may not press
+ * reads it with the foot saying who acts.
+ * ------------------------------------------------------------------------- */
+
+const VIEWER_LINE = "You can read this, not change it.";
+
+/** Which of the pane's dialogs is open, and what it opens on. */
+type PaneDialog = { kind: "raise" } | { kind: "answer"; picked: string | null; correcting?: BriefRequest["events"]["answers"][number] } | { kind: "next" } | { kind: "assign" };
+
+export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxItem; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
+  const { data, missing, failure, refresh } = useDetail<TeamBrief>(`/api/teams/${encodeURIComponent(item.team!.id)}/brief`);
+  const [dialog, setDialog] = useState<PaneDialog | null>(null);
+  const backRow = back && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">{back}</div>;
+  if (!data) return <PaneWaiting backRow={backRow} failure={failure} missing={missing} />;
+  const done = async () => {
+    setDialog(null);
+    await refresh();
+    await onActed();
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {backRow}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+        <p className="px-1 text-xs text-muted-foreground">{data.client.name}</p>
+        <Brief item={item} data={data} presses={data.presses && !readOnly && !item.settled} onDialog={setDialog} />
+      </div>
+      {dialog && <PaneDialogs dialog={dialog} data={data} onClose={() => setDialog(null)} onDone={done} />}
+    </div>
+  );
+}
+
+/** The pane while its brief is on its way, gone, or couldn't be read. */
+function PaneWaiting({ backRow, failure, missing }: { backRow: ReactNode; failure: string | null; missing: boolean }) {
+  const words = missing ? "This team is gone." : "Opening the team's item…";
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {backRow}
+      {failure && !missing ? <ReadFailed failure={failure} name="This team's item" className="p-4" /> : <p className="p-4 text-sm text-muted-foreground">{words}</p>}
+    </div>
+  );
+}
+
+/** Whoever holds the team, as the raises lines name the reader "you". */
+const meOf = (data: TeamBrief): string | null => (data.holds ? (data.team.holder?.id ?? null) : null);
+
+/** The brief: who they are, the next conversation, the team's stall lines, the presses, the open requests, Answered and the foot. */
+function Brief({ item, data, presses, onDialog }: { item: LeanInboxItem; data: TeamBrief; presses: boolean; onDialog: (d: PaneDialog) => void }) {
+  const foot = useInboxReadOnly();
+  const me = meOf(data);
+  // A reader who steers nowhere under the client reads a Viewer's foot (the plan's Viewer arm).
+  const readLine = foot && (!data.steersUnder && !data.holds ? VIEWER_LINE : foot);
+  return (
+    <article className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 pt-3 pb-4">
+      <BriefHead item={item} data={data} />
+      <NextLine data={data} presses={presses} onChange={() => onDialog({ kind: "next" })} />
+      {data.stalls.map((s) => (
+        <StallLine key={s.key} words={s.words} press={presses && s.key === "kickoff" ? <Button size="sm" variant="secondary" onClick={() => onDialog({ kind: "next" })}>Set a date…</Button> : null} />
+      ))}
+      {presses && data.requests.length > 0 && <Presses data={data} onDialog={onDialog} />}
+      <OpenRequests data={data} me={me} />
+      {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
+      <Foot item={item} data={data} readLine={readLine} onAssign={() => onDialog({ kind: "assign" })} />
+    </article>
+  );
+}
+
+/** The pane's head: the Team chip and the why, the team's name, and its people and what it runs. */
+function BriefHead({ item, data }: { item: LeanInboxItem; data: TeamBrief }) {
+  const tone = item.onlyReads ? "border-border text-muted-foreground" : "border-primary/40 text-primary";
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <UsersRound aria-hidden className="size-3.5 text-person-sky" />
+        <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">Team</span>
+        {item.why && !item.settled && <span className={`w-fit rounded-full border px-2 py-0.5 text-2xs ${tone}`}>{item.why}</span>}
+      </div>
+      <h2 className="text-[15px] font-medium leading-snug">{data.team.name}</h2>
+      <p className="text-xs text-muted-foreground">{peopleLine(data)}</p>
+    </div>
+  );
+}
+
+/** Mark raised… and Record an answer…, the first of them Mark raised… while any request is not raised. */
+function Presses({ data, onDialog }: { data: TeamBrief; onDialog: (d: PaneDialog) => void }) {
+  const anyUnraised = data.requests.some((r) => r.events.raises.length === 0 && !r.tracker);
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant={anyUnraised ? "default" : "outline"} onClick={() => onDialog({ kind: "raise" })}>
+        Mark raised…
+      </Button>
+      <Button variant={anyUnraised ? "outline" : "default"} onClick={() => onDialog({ kind: "answer", picked: null })}>
+        Record an answer…
+      </Button>
+    </div>
+  );
+}
+
+/** The open requests, the soonest needed first, and a count of those on products a client keeps apart. */
+function OpenRequests({ data, me }: { data: TeamBrief; me: string | null }) {
+  const hidden = data.hiddenRequests;
+  return (
+    <section aria-label="Open requests" className="flex flex-col gap-2">
+      <p className="text-2xs uppercase tracking-wide text-muted-foreground">
+        Open requests · {data.requests.length + hidden} <span className="ml-1 normal-case tracking-normal">needed soonest first</span>
+      </p>
+      {data.requests.map((r) => (
+        <RequestRow key={r.id} r={r} me={me} />
+      ))}
+      {hidden > 0 && (
+        <p className="text-xs text-muted-foreground">
+          And {hidden} on {hidden === 1 ? "a product" : "products"} of {data.client.name} you can&rsquo;t open.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The dialog the pane opened, each sending as the team's holder or an Admin of its client. */
+function PaneDialogs({ dialog, data, onClose, onDone }: { dialog: PaneDialog; data: TeamBrief; onClose: () => void; onDone: () => void }) {
+  const at: RoleScope = { kind: "client", id: data.client.id };
+  const team: PressTeam = { id: data.team.id, name: data.team.name, people: data.team.people, at, holds: data.holds };
+  const open: PressRequest[] = data.requests.map((r) => ({ id: r.id, title: r.title, line: positionLine(r, meOf(data)), tracker: r.tracker !== null }));
+  if (dialog.kind === "raise") return <MarkRaisedDialog team={team} requests={open.filter((r) => !r.tracker)} picked={[]} onClose={onClose} onDone={onDone} />;
+  if (dialog.kind === "next") return <NextDialog data={data} at={at} onClose={onClose} onDone={onDone} />;
+  if (dialog.kind === "assign") return <AssignDialog data={data} at={at} onClose={onClose} onDone={onDone} />;
+  const corrected = dialog.correcting && [...data.requests, ...data.answered].filter((r) => r.id === dialog.picked).map((r) => ({ id: r.id, title: r.title, line: "", tracker: r.tracker !== null }));
+  return <RecordAnswerDialog team={team} requests={corrected || open} picked={dialog.picked} correcting={dialog.correcting} onClose={onClose} onDone={onDone} />;
+}
+
+/** Change… on the next conversation: a date and time, or blank for none, through the record's own route. */
+function NextDialog({ data, at, onClose, onDone }: { data: TeamBrief; at: RoleScope; onClose: () => void; onDone: () => void }) {
+  const send = useWrite("PATCH", `/api/teams/${encodeURIComponent(data.team.id)}`, at, { holds: data.holds });
+  const { saving, error, save } = useTeamWrite(send, onDone);
+  const next = data.team.nextConversationAt;
+  const [day, setDay] = useState(next ? format(new Date(next), "yyyy-MM-dd'T'HH:mm") : "");
+  return (
+    <SmallDialog title="Next conversation" description={`When you next meet or talk with ${data.team.name}. Leave it blank for none.`} saving={saving} error={error} onSave={() => save({ nextConversationAt: day ? new Date(day).toISOString() : null })} onClose={onClose}>
+      <Input type="datetime-local" aria-label="Next conversation" value={day} onChange={(e) => setDay(e.target.value)} />
+    </SmallDialog>
+  );
+}
+
+/** Assign… names a new holder, from those who hold a role at the client or at one of its products (Laurence's answer 2). */
+function AssignDialog({ data, at, onClose, onDone }: { data: TeamBrief; at: RoleScope; onClose: () => void; onDone: () => void }) {
+  const send = useWrite("PUT", `/api/teams/${encodeURIComponent(data.team.id)}/holder`, at);
+  const { saving, error, save } = useTeamWrite(send, onDone);
+  const read = useChoices(data.client.id);
+  const was = data.team.holder?.id ?? NOBODY;
+  const [holder, setHolder] = useState(was);
+  return (
+    <SmallDialog title="Who holds it" description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.`} saving={saving} error={error} disabled={holder === was} onSave={() => save({ holderId: holder === NOBODY ? null : holder })} onClose={onClose}>
+      {read.data ? <HolderPicker candidates={read.data.candidates} value={holder} onChange={setHolder} /> : <Loading failure={read.failure} name="Who may hold it" />}
+    </SmallDialog>
+  );
+}
+
+/** A small dialog's frame, its press reading Saving… from the press until afk answers. */
+function SmallDialog(props: { title: string; description: string; saving: boolean; error: string | null; disabled?: boolean; onSave: () => void; onClose: () => void; children: ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent showCloseButton={false} className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{props.title}</DialogTitle>
+          <DialogDescription>{props.description}</DialogDescription>
+        </DialogHeader>
+        {props.children}
+        <PressRefusal line={props.error} />
+        <DialogFooter>
+          <Button variant="ghost" onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button onClick={props.onSave} disabled={props.saving || props.disabled} focusableWhenDisabled>
+            {props.saving ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

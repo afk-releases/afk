@@ -2777,6 +2777,26 @@ const STAND_IN_INBOX = 12;
     perDay: 150,
     sessionId: null,
   });
+  // A team's item (AFK-14296): a team of the stand-in's client, held by nobody yet, so its client's Admins
+  // have it, with two requests the stand-in's own work waits on, one raised at a meeting, which is a conversation.
+  const payments = await store.createTeam({ clientId: platformStandIn.clientId, name: "Payments platform", people: [{ name: "Dev Patel", role: "Tech lead" }, { name: "Hannah Webb", role: "Product owner" }], holderPersonId: null, productIds: [], by: null });
+  const fileRequestOf = async (title: string, need: string) =>
+    (
+      await store.fileHold({
+        productId: platformStandIn.id,
+        hold: "request",
+        title,
+        body: `**What we need:** ${need}`,
+        action: null,
+        check: null,
+        request: { teamId: payments.id, kind: "know", need, why: "The stand-in's own work can't plan its refunds until it knows.", known: [{ line: "A refund names one payment.", source: "Refunds in the payments API's docs" }], neededBy: null, about: null, linkedTodoId: null, closed: null },
+        filedBy: { creator: "agent", sessionId: null },
+        forTodos: [platformTodo.ref],
+      })
+    ).hold;
+  const splitRefunds = await fileRequestOf("Can one refund be split across two cards?", "Whether a refund can go back to two cards, when the order was paid with two.");
+  await fileRequestOf("Which refund API version stays supported after March?", "Whether v2 of the refund API keeps taking card refunds after March.");
+  await store.recordEvents({ id: payments.id, clientId: platformStandIn.clientId }, [{ kind: "raise", requestId: splitRefunds.id, at: new Date(Date.now() - 2 * 86_400_000).toISOString(), how: "meeting" }], null);
   // A changed journey (AFK-1862): complete, recorded once with three named steps, and answered by nobody.
   const journey = await store.addJourney({ productId: platformStandIn.id, title: "An idea explored and filed as a todo", roles: ["Admin"], why: "Most of afk's work starts as a conversation." });
   await store.completeJourneys(platformStandIn.id, [journey.ref]);

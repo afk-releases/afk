@@ -37,7 +37,7 @@ export async function readHistory(
     const page = stays.slice(0, limit);
     for (const stay of page) {
       const item = historyItem(stay);
-      if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client) || !seenBy(stay, reader)) continue;
+      if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client, stay.row?.places) || !seenBy(stay, reader)) continue;
       items.push(item);
       if (items.length === limit) {
         const more = stay !== page.at(-1) || stays.length > limit;
@@ -63,7 +63,7 @@ export async function readHistory(
 export async function readHistoryStay(id: string, products: Set<string> | null = null, reader: HistoryReader | null = null, client: string | null = null): Promise<InboxItem | null> {
   const stay = await getInboxStay(id);
   const item = stay ? historyItem(stay) : null;
-  if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client) || !seenBy(stay!, reader)) return null;
+  if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client, stay!.row?.places) || !seenBy(stay!, reader)) return null;
   // A notice's row reads as it stands now (AFK-7227): Written · Undo available, Written, or Undone.
   await settleNoticeRows([item]);
   return item;
@@ -88,7 +88,7 @@ function seenBy(stay: InboxStay, reader: HistoryReader | null): boolean {
   if (!reader) return true;
   const row = stay.row;
   if (!row) return seesOwner(reader.sight, null);
-  return itemReaches({ kind: row.kind, owner: ownerScopeOf(row), people: row.kind === "held" ? (row.toPeople ?? null) : null }, reader.personId, reader.sight);
+  return itemReaches({ kind: row.kind, owner: ownerScopeOf(row), people: row.kind === "held" ? (row.toPeople ?? null) : null, ...(row.under ? { under: row.under } : {}) }, reader.personId, reader.sight);
 }
 
 function parseCursor(cursor: string | null): { goneAt: string; id: string } | null {
@@ -105,7 +105,7 @@ function parseCursor(cursor: string | null): { goneAt: string; id: string } | nu
 export function historyItem(stay: InboxStay): InboxItem | null {
   if (!stay.row || !stay.goneAt) return null;
   // Its addressees are for the cut alone (AFK-2032).
-  const { toPeople: _toPeople, ...row } = stay.row;
+  const { toPeople: _toPeople, places: _places, under: _under, ...row } = stay.row;
   return {
     ...row,
     client: row.client ?? null,

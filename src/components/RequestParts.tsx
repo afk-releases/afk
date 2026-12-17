@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { format } from "date-fns/format";
-import { Calendar, CircleCheck, CircleDashed, CircleDot, CircleX, FileText, MessageCircleQuestion } from "lucide-react";
+import { useState } from "react";
+import { Calendar, CircleCheck, CircleDashed, CircleDot, CircleX, FileText, Inbox, MessageCircleQuestion, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { REQUEST_KIND_WORD, type RequestView } from "@/lib/domain/requests";
+import { HOW_WORDS, REQUEST_KIND_WORD, type RequestAnswer, type RequestClosing, type RequestView } from "@/lib/domain/requests";
 import type { Todo } from "@/lib/domain/todos";
 import { formatDay } from "@/lib/scheduled";
 import { journeyWhen } from "@/lib/journey-steps";
 import { momentWords } from "@/lib/moment-words";
+import { answeredLine, dayOf, eventRows, latestAnswer, raisedPill } from "@/lib/requests/words";
 import IssueThread from "./IssueThread";
 import RefText from "./RefText";
+import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam } from "./RequestPresses";
 
 /**
  * A request's own pieces of its page (AFK-14295, part B of the request page
@@ -19,17 +23,22 @@ import RefText from "./RefText";
  * naming its team and holder, Needed by, What we need, Why and What we
  * already know, a tracker request's `IssueThread` lines, its Details rows
  * and History's rows. `TodoDetail` draws them in the places it gives every
- * hold's own part. The Raised and Answered positions, the holder's presses
- * and the amber stall line come with the team's Inbox item (part C).
+ * hold's own part. With the team's Inbox item (AFK-14296, part C) it gains
+ * the Raised and Answered positions, Mark raised… and Record an answer… at
+ * its foot, the answer and no blocks with Correct it…, the amber stall line,
+ * and History's raise, answer and correction rows.
  */
 
 /** A request's position, as its pill says it. */
 export function requestPosition(todo: Pick<Todo, "state">, view: RequestView): Position {
-  if (todo.state === "closed") return closedPosition(view.closed);
+  if (todo.state === "closed") return answeredPosition(view) ?? closedPosition(view.closed);
   if (view.tracker) {
     const issue = view.tracker.need.issue!;
     return { word: `Raised ${journeyWhen(view.tracker.filedAt)} in their ${issue.tool} as ${issue.key}`, tone: "info", title: `afk filed it in ${view.tracker.need.productName}'s ${issue.tool}, which raised it` };
   }
+  // Raised by whoever holds the team (AFK-14296): the latest raise.
+  const latest = [...(view.events?.raises ?? [])].sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  if (latest) return { word: raisedPill(latest), tone: "info", title: "Raised with the team; no answer in full yet" };
   return { word: "Not raised", tone: "muted", title: "Nobody has raised it with the team yet" };
 }
 
@@ -41,6 +50,14 @@ function closedPosition(closed: RequestView["closed"]): Position {
   if (closed?.how === "unneeded") return { word: "Closed because no work needs it", tone: "muted", title: "No open work needed it any more, so it closed by itself" };
   if (closed?.how === "withdrawn") return { word: "Closed: withdrawn", tone: "muted", title: "Withdrawn: afk closed the issue it had filed in the team's tracker" };
   return { word: closed ? `Answered ${journeyWhen(closed.at)}` : "Closed", tone: "success", title: closed?.reason ?? "Answered in full" };
+}
+
+/** A closed request's pill where its answer is recorded (AFK-14296): "Answered 4 Dec at a meeting". */
+function answeredPosition(view: RequestView): Position | null {
+  const a = latestAnswer(view.events);
+  if (view.closed?.how !== "answered") return null;
+  if (!a || a.fullness !== "full") return null;
+  return { word: `Answered ${dayOf(a.at)} ${HOW_WORDS[a.how]}`, tone: "success", title: answeredLine(a) };
 }
 
 const TONE: Record<Position["tone"], string> = {
@@ -92,8 +109,18 @@ export function RequestByline({ view }: { view: RequestView }) {
 /** A plan start as the line says it: "19 Dec". */
 const startWords = (iso: string): string => format(new Date(iso), "d MMM");
 
-/** Needed by, in the scheduled line's place and colour: now, a date the team set, or Plan's start for the waiting work. */
+/** Needed by, in the scheduled line's place and colour: now, a date the team set, or Plan's start for the waiting work; and under it the daily check's amber line (AFK-14296). */
 export function RequestNeededBy({ view }: { view: RequestView }) {
+  return (
+    <>
+      <NeededByLine view={view} />
+      <RequestStall view={view} />
+    </>
+  );
+}
+
+/** Needed by's own line. */
+function NeededByLine({ view }: { view: RequestView }) {
   const by = view.neededBy;
   if (!by) return null;
   const [lead, rest] =
@@ -112,15 +139,31 @@ export function RequestNeededBy({ view }: { view: RequestView }) {
   );
 }
 
+/** The daily check's amber line on it (AFK-14296), with the next conversation where its holder set one. */
+export function RequestStall({ view }: { view: RequestView }) {
+  if (!view.stall) return null;
+  const next = view.nextConversationAt ? ` Next conversation with ${view.team?.name ?? "the team"}: ${format(new Date(view.nextConversationAt), "d MMM, HH:mm")}.` : "";
+  return (
+    <p className="mt-2 flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs">
+      <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+      <span>
+        <span className="font-medium text-warning">{view.stall}.</span>
+        {next && <span className="text-muted-foreground">{next}</span>}
+      </span>
+    </p>
+  );
+}
+
 /** A section's small heading, as the page's others read. */
 function Heading({ children }: { children: string }) {
   return <p className="text-2xs uppercase tracking-wide text-muted-foreground">{children}</p>;
 }
 
 /** The request's body: its tracker lines where it has them, then What we need, Why and What we already know. */
-export function RequestBody({ todo, view }: { todo: Pick<Todo, "state">; view: RequestView }) {
+export function RequestBody({ todo, view }: { todo: Pick<Todo, "id" | "state" | "title">; view: RequestView }) {
   return (
     <div className="flex flex-col gap-3">
+      {todo.state === "closed" && <AnswerBlock todo={todo} view={view} />}
       {view.tracker && (
         <section aria-label="In their tracker" className="border-t border-border pt-2">
           <Heading>In their tracker</Heading>
@@ -159,7 +202,142 @@ export function RequestBody({ todo, view }: { todo: Pick<Todo, "state">; view: R
           </ul>
         )}
       </section>
+      <RequestFoot todo={todo} view={view} />
     </div>
+  );
+}
+
+/** Where a request's presses go: its team at its client, for its holder too (`addressed`); null where it has no team. */
+function pressTeamOf(view: RequestView): PressTeam | null {
+  const t = view.team;
+  if (!t?.clientId) return null;
+  return { id: t.id, name: t.name, people: [], at: { kind: "client", id: t.clientId }, holds: t.holds === true };
+}
+
+/** Whether the reader may press: the team's holder, or, while nobody holds it, an Admin of its client, as on the team's item. */
+function usePresses(view: RequestView) {
+  const team = pressTeamOf(view);
+  // Hooks run whatever the team, so one with none asks for a press at a team that is no one's, which nothing draws.
+  const sends = useRequestPresses(team ?? { id: "none", at: { kind: "all" }, holds: false });
+  const mayPress = !!team && (team.holds || !view.team?.holderId);
+  return { team, raise: mayPress ? sends.raise : null, answer: mayPress ? sends.answer : null };
+}
+
+/**
+ * The foot of an open request's page (AFK-14296): Mark raised… and Record
+ * an answer… for whoever may press, and Open the team's Inbox item.
+ */
+function RequestFoot({ todo, view }: { todo: Pick<Todo, "id" | "state" | "title">; view: RequestView }) {
+  const { team, raise, answer } = usePresses(view);
+  const [open, setOpen] = useState<"raise" | "answer" | null>(null);
+  if (todo.state !== "open" && !view.team?.inboxHref) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+      {todo.state === "open" && <FootPresses view={view} raise={raise !== null} answer={answer !== null} onOpen={setOpen} />}
+      <InboxLink href={view.team?.inboxHref} />
+      {team && open && <FootDialog kind={open} team={team} todo={todo} view={view} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** The dialog a foot's press opened, on this request alone; afk's nudge after the write reads the page again. */
+function FootDialog({ kind, team, todo, view, onClose }: { kind: "raise" | "answer"; team: PressTeam; todo: Pick<Todo, "id" | "title">; view: RequestView; onClose: () => void }) {
+  const one = [{ id: todo.id, title: todo.title, line: isRaised(view) ? "Raised" : "Not raised", tracker: view.tracker !== null }];
+  if (kind === "raise") return <MarkRaisedDialog team={team} requests={one} picked={[todo.id]} onClose={onClose} onDone={onClose} />;
+  return <RecordAnswerDialog team={team} requests={one} picked={todo.id} onClose={onClose} onDone={onClose} />;
+}
+
+/** Raised by its holder, or by filing it in a tracker. */
+const isRaised = (view: RequestView): boolean => (view.events?.raises.length ?? 0) > 0 || view.tracker !== null;
+
+/**
+ * The foot's presses, Mark raised… first while it is not raised and Record
+ * an answer… first once it is; a request raised in a tracker takes no Mark
+ * raised…. A reader who may press neither reads the Viewer's line.
+ */
+function FootPresses({ view, raise, answer, onOpen }: { view: RequestView; raise: boolean; answer: boolean; onOpen: (kind: "raise" | "answer") => void }) {
+  if (!raise && !answer) return <ReadOnlyFoot view={view} />;
+  const raised = isRaised(view);
+  const presses = [
+    answer && <FootPress key="answer" primary={raised} label="Record an answer…" onPress={() => onOpen("answer")} />,
+    raise && !view.tracker && <FootPress key="raise" primary={!raised} label="Mark raised…" onPress={() => onOpen("raise")} />,
+  ];
+  return <>{raised ? presses : presses.reverse()}</>;
+}
+
+function FootPress({ primary, label, onPress }: { primary: boolean; label: string; onPress: () => void }) {
+  return (
+    <Button variant={primary ? "default" : "outline"} onClick={onPress}>
+      {label}
+    </Button>
+  );
+}
+
+/** What a reader who may press neither reads in the presses' place, where the request has a team. */
+function ReadOnlyFoot({ view }: { view: RequestView }) {
+  return view.team ? <p className="text-xs text-muted-foreground">You can read this, not change it.</p> : null;
+}
+
+/** Open the team's Inbox item, where the request's team has one. */
+function InboxLink({ href }: { href: string | undefined }) {
+  if (!href) return null;
+  return (
+    <Link href={href} className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium hover:underline">
+      <Inbox aria-hidden className="size-3.5" />
+      Open the team&rsquo;s Inbox item
+    </Link>
+  );
+}
+
+/** How the block says each closing on the team's word: its heading, and what afk did with it. */
+const ANSWER_WORDS: Record<"answered" | "no", { head: string; after: string }> = {
+  answered: { head: "The answer", after: "The work that waited on it no longer waits on this request." },
+  no: { head: "Their answer", after: "afk told the Do on each piece of work that waited on it, so it re-plans without it." },
+};
+
+/** Whether a request closed on the team's word: answered, or their no. */
+const closedOnWord = (how: RequestClosing | undefined): how is "answered" | "no" => how === "answered" || how === "no";
+
+/**
+ * A closed request's answer or the team's no, in their words, who said it
+ * and where, who recorded it, and Correct it… for whoever may press
+ * (AFK-14296); then what afk did with it.
+ */
+function AnswerBlock({ todo, view }: { todo: Pick<Todo, "id" | "state" | "title">; view: RequestView }) {
+  const a = latestAnswer(view.events);
+  const { team, answer } = usePresses(view);
+  const [correcting, setCorrecting] = useState<RequestAnswer | null>(null);
+  const how = view.closed?.how;
+  if (!a || !closedOnWord(how)) return null;
+  const words = ANSWER_WORDS[how];
+  const press = answer && team;
+  return (
+    <section aria-label={words.head} className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5">
+      <p className="text-2xs uppercase tracking-wide text-muted-foreground">{words.head}</p>
+      <blockquote className="border-l-2 border-border pl-3 text-sm italic">{a.words}</blockquote>
+      <div className="flex flex-wrap items-end gap-2">
+        <AnswerSource a={a} />
+        {press && (
+          <Button variant="outline" size="sm" onClick={() => setCorrecting(a)}>
+            Correct it…
+          </Button>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">{words.after}</p>
+      {press && correcting && (
+        <RecordAnswerDialog team={team} requests={[{ id: todo.id, title: todo.title, line: "", tracker: view.tracker !== null }]} picked={todo.id} correcting={correcting} onClose={() => setCorrecting(null)} onDone={() => setCorrecting(null)} />
+      )}
+    </section>
+  );
+}
+
+/** Who said an answer, how and when, and who recorded it. */
+function AnswerSource({ a }: { a: RequestAnswer }) {
+  return (
+    <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+      <span className="font-medium text-foreground/80">{a.saidBy}</span> · {HOW_WORDS[a.how]}, {dayOf(a.at)}
+      {a.by && <span className="block">Recorded by {a.by.name}</span>}
+    </p>
   );
 }
 
@@ -196,10 +374,12 @@ const CLOSED_ROW: Record<NonNullable<RequestView["closed"]>["how"], string> = { 
 
 /** History: the filing, a tracker's raise, and the closing, newest first. */
 export function RequestHistory({ todo, view, filedBy }: { todo: Pick<Todo, "createdAt" | "state">; view: RequestView; filedBy: string | null }) {
-  const rows: { at: string; what: string; by: string | null }[] = [{ at: todo.createdAt, what: view.tracker ? "Filed" : "Filed, not raised", by: filedBy ? `by ${filedBy}` : null }];
+  const rows: { at: string; what: string; by: string | null }[] = [{ at: todo.createdAt, what: view.tracker || view.events?.raises.length ? "Filed" : "Filed, not raised", by: filedBy ? `by ${filedBy}` : null }];
   if (view.tracker) rows.push({ at: view.tracker.filedAt, what: `Raised in their ${view.tracker.need.issue!.tool} as ${view.tracker.need.issue!.key}`, by: "afk filed it" });
+  // Each raise, answer and correction (AFK-14296), with who recorded it.
+  if (view.events) rows.push(...eventRows(view.events, null));
   if (todo.state === "closed" && view.closed) rows.push({ at: view.closed.at, what: CLOSED_ROW[view.closed.how], by: view.closed.reason });
-  rows.reverse();
+  rows.sort((a, b) => b.at.localeCompare(a.at));
   return (
     <section aria-label="History" className="mt-3 border-t border-border pt-2">
       <p className="text-2xs uppercase tracking-wide text-muted-foreground">

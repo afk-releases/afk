@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useDetail, useReadOnce } from "@/lib/client-data";
 import type { RoleScope } from "@/lib/domain/jobs";
+import { HOW_LABEL, HOW_WORDS } from "@/lib/domain/requests";
 import type { Team, TeamNote, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
 import { useWrite } from "./useWrite";
 
@@ -90,12 +91,65 @@ function Record({ data, parent, setData }: { data: TeamPayload; parent: { href: 
             <Card head="Next conversation" action={press("next", "Change…")}>
               <p className="text-sm">{nextWords(team.nextConversationAt)}</p>
             </Card>
+            <Card head="Conversations">
+              <Conversations team={team} />
+            </Card>
           </div>
         </div>
         {!data.edits && <p className="mx-auto mt-4 max-w-5xl text-xs text-muted-foreground">You can read this, not change it.</p>}
       </div>
       {open && <TeamDialog kind={open} data={data} at={at} onClose={() => setOpen(null)} onSaved={saved} />}
     </div>
+  );
+}
+
+/**
+ * The team's conversations (AFK-14296), newest first: when, how, how it
+ * reached afk and who recorded it, and what it gave, each opening onto the
+ * answers and raises it recorded. The first says when they were last heard
+ * from.
+ */
+function Conversations({ team }: { team: TeamRecordView }) {
+  const talks = team.conversations ?? [];
+  const [open, setOpen] = useState<string | null>(null);
+  if (talks.length === 0) return <p className="text-sm text-muted-foreground">Never met. A conversation shows here once an answer is recorded or a request is raised at a meeting or on a call.</p>;
+  const last = talks[0];
+  return (
+    <>
+      <p className="text-sm">
+        Last heard from {format(new Date(last.at), "d MMM")} {HOW_WORDS[last.how]}
+      </p>
+      <ul className="flex flex-col divide-y divide-border">
+        {talks.map((c) => {
+          const answers = c.gave.filter((g) => g.kind === "answer").length;
+          const raises = c.gave.length - answers;
+          const shown = open === c.id;
+          return (
+            <li key={c.id} className="py-1.5">
+              <Button variant="ghost" aria-expanded={shown} onClick={() => setOpen(shown ? null : c.id)} className="grid h-auto min-h-11 w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-1 text-left font-normal whitespace-normal lg:min-h-8">
+                <span className="text-muted-foreground">{format(new Date(c.at), "d MMM")}</span>
+                <span className="min-w-0">
+                  {HOW_LABEL[c.how]}
+                  {c.title ? ` · ${c.title}` : ""}
+                  <span className="block text-xs text-muted-foreground">{c.recorded === "typed" ? "Typed in afk" : "Filed"}{c.by ? ` by ${c.by.name}` : ""}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">{[answers ? `${answers} ${answers === 1 ? "answer" : "answers"}` : "", raises ? `${raises} raised` : ""].filter(Boolean).join(" · ")}</span>
+              </Button>
+              {shown && (
+                <ul className="mt-1 ml-[4.25rem] flex flex-col gap-1.5 text-xs">
+                  {c.gave.map((g, i) => (
+                    <li key={i}>
+                      <span className="font-medium">{g.kind === "answer" ? "Answered" : "Raised"}</span> {g.requestTitle}
+                      {g.words && <span className="block text-muted-foreground">&ldquo;{g.words}&rdquo;{g.saidBy ? ` · ${g.saidBy}` : ""}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

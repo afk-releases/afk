@@ -1,0 +1,204 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import { format } from "date-fns/format";
+import { CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, MessageCircleQuestion } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { HOW_WORDS, REQUEST_KIND_WORD } from "@/lib/domain/requests";
+import type { LeanInboxItem } from "@/lib/domain/activity";
+import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import { answeredLine, dayOf, latestAnswer, raisesLine, roleWords } from "@/lib/requests/words";
+import RefText from "./RefText";
+import { useMay } from "./SightProvider";
+
+/* ---------------------------------------------------------------------------
+ * The pieces of the pane of a team's Inbox item (AFK-14296), which `TeamPane`
+ * lays out: the people line, the next conversation and when they were last
+ * met, a stall line, a request's row with its chip, what it unblocks and
+ * when it is needed, Answered folded with Correct it…, and the foot.
+ * ------------------------------------------------------------------------- */
+
+/** "Dev Patel, tech lead · Hannah Webb, product owner · Runs payments-api". */
+export function peopleLine(data: TeamBrief): ReactNode {
+  const people = data.team.people.map((p) => (p.role ? `${p.name}, ${roleWords(p.role)}` : p.name));
+  const runs = data.team.products.map((p) => p.name);
+  const parts = [...people, ...(runs.length > 0 ? [`Runs ${runs.join(", ")}`] : [])];
+  return parts.length > 0 ? parts.join(" · ") : "No people named yet";
+}
+
+/** The next conversation and when they were last met: "Next conversation Fri 18 Dec, 10:00 · Change… · Last met 4 Dec, weekly sync". */
+export function NextLine({ data, presses, onChange }: { data: TeamBrief; presses: boolean; onChange: () => void }) {
+  const next = data.team.nextConversationAt;
+  const last = data.lastMet;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+      <CalendarDays aria-hidden className="size-3.5" />
+      {next ? (
+        <span>
+          Next conversation <span className="font-medium text-foreground">{format(new Date(next), "EEE d MMM, HH:mm")}</span>
+        </span>
+      ) : (
+        <span>No next conversation set</span>
+      )}
+      {presses && (
+        <Button variant="link" size="sm" className="h-auto min-h-11 px-0 text-xs lg:min-h-0" onClick={onChange}>
+          {next ? "Change…" : "Set a date…"}
+        </Button>
+      )}
+      <span aria-hidden>·</span>
+      <span>{last ? `Last met ${dayOf(last.at)}${last.title ? `, ${last.title}` : ` ${HOW_WORDS[last.how]}`}` : "Never met"}</span>
+    </p>
+  );
+}
+
+/** An amber stall line the daily check put, with a press beside it where it offers one. */
+export function StallLine({ words, press }: { words: string; press?: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2 rounded-md bg-warning-soft px-3 py-1.5 text-xs text-warning">
+      <Clock aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">{words}</span>
+      {press}
+    </p>
+  );
+}
+
+/** Where a request stands, as the Mark raised… list and its row's chip say it. */
+export function positionLine(r: BriefRequest, me: string | null): string {
+  if (r.tracker) return `Raised in their ${r.tracker.tool} as ${r.tracker.key}`;
+  return r.events.raises.length > 0 ? raisesLine(r.events.raises, me) : "Not raised";
+}
+
+/** A request's chip: Not raised, Raised, Answered or Closed: they said no. */
+function Chip({ r }: { r: BriefRequest }) {
+  const raised = r.events.raises.length > 0 || r.tracker !== null;
+  const [Icon, word, tone] =
+    r.state === "closed"
+      ? r.closed?.how === "no"
+        ? [CircleX, "Closed: they said no", "bg-destructive-soft text-destructive"]
+        : [CircleCheck, "Answered", "bg-success-soft text-success"]
+      : raised
+        ? [CircleDot, "Raised", "bg-info-soft text-info"]
+        : [CircleDashed, "Not raised", "border border-border text-muted-foreground"];
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs ${tone}`}>
+      <Icon aria-hidden className="size-3" />
+      {word}
+    </span>
+  );
+}
+
+/** What a request unblocks: the refs a reader opens, the titles and products its holder reads, and a count of the rest. */
+function Unblocks({ r }: { r: BriefRequest }) {
+  const named = r.unblocks.map((w) => (w.ref ? w.ref : `${w.title} (${w.product})`));
+  const words = [...named, ...(r.hidden > 0 ? [`${r.hidden} more you can't open`] : [])];
+  if (words.length === 0) return null;
+  return (
+    <span className="min-w-0 text-2xs text-muted-foreground">
+      Unblocks <RefText text={words.join(", ")} />
+    </span>
+  );
+}
+
+function neededWords(r: BriefRequest): string | null {
+  const by = r.neededBy;
+  if (!by) return null;
+  return "now" in by ? "Needed now" : `Needed by ${dayOf(by.date)}`;
+}
+
+export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
+  const needed = neededWords(r);
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <MessageCircleQuestion aria-hidden className="size-3.5 text-person-sky" />
+        <span className="text-2xs text-muted-foreground">{REQUEST_KIND_WORD[r.kind]}</span>
+        <Chip r={r} />
+        <span className="ml-auto flex flex-wrap items-center gap-x-2">
+          <Unblocks r={r} />
+          {needed && <span className="text-2xs text-muted-foreground">· {needed}</span>}
+        </span>
+      </div>
+      <p className="text-sm font-medium">{r.opens ? <Link href={`/todos/${encodeURIComponent(r.ref)}`} className="hover:underline">{r.title}</Link> : r.title}</p>
+      {(r.events.raises.length > 0 || r.tracker) && <p className="text-xs text-muted-foreground">{positionLine(r, me)}</p>}
+      {latestAnswer(r.events) && (
+        <p className="text-xs text-muted-foreground">
+          So far: &ldquo;{latestAnswer(r.events)!.words}&rdquo; · {answeredLine(latestAnswer(r.events)!)}
+        </p>
+      )}
+      {r.known.length > 0 && (
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
+          <span className="text-2xs uppercase tracking-wide text-muted-foreground">What we know</span>
+          <ul className="flex flex-col gap-0.5">
+            {r.known.map((k, i) => (
+              <li key={i}>
+                {k.line} <span className="text-muted-foreground">· <RefText text={k.source} /></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {r.stall && <StallLine words={r.stall} />}
+    </div>
+  );
+}
+
+/** Answered, folded: each answer or no with its source and the team's words, and Correct it… for whoever may press. */
+export function Answered({ data, me, presses, onCorrect }: { data: TeamBrief; me: string | null; presses: boolean; onCorrect: (r: BriefRequest, a: BriefRequest["events"]["answers"][number]) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label="Answered" className="flex flex-col gap-2">
+      <Button variant="ghost" size="sm" className="w-fit px-1 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+        Answered · {data.answered.length}
+      </Button>
+      {open &&
+        data.answered.map((r) => {
+          const a = latestAnswer(r.events);
+          return (
+            <div key={r.id} className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip r={r} />
+                <span className="min-w-0 flex-1 text-sm">{r.title}</span>
+                {r.unblocks[0]?.ref && <span className="text-2xs text-muted-foreground">For <RefText text={r.unblocks[0].ref} /></span>}
+              </div>
+              {a ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {answeredLine(a)}
+                    {a.by ? ` · recorded by ${a.by.id === me ? "you" : a.by.name}` : ""}
+                  </p>
+                  <blockquote className="border-l-2 border-border pl-2 text-sm">{a.words}</blockquote>
+                  {presses && (
+                    <Button variant="link" size="sm" className="h-auto min-h-11 w-fit px-0 text-xs lg:min-h-0" onClick={() => onCorrect(r, a)}>
+                      Correct it…
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">{r.closed?.reason ?? "Closed"}</p>
+              )}
+            </div>
+          );
+        })}
+    </section>
+  );
+}
+
+/** The foot: who it waits on, for how long, and Assign… where the reader names holders; or, read only, who acts. */
+export function Foot({ item, data, readLine, onAssign }: { item: LeanInboxItem; data: TeamBrief; readLine: string | null; onAssign: () => void }) {
+  // Naming a holder needs steer at the client (Laurence's answer 2); its dialog sends it.
+  const assign = useMay("steer", { kind: "client", id: data.client.id });
+  const days = item.team ? Math.max(0, Math.floor((Date.now() - Date.parse(item.team.oldestAt)) / 86_400_000)) : 0;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground">{readLine ?? `${item.why ?? "Waiting on whoever holds the team"}; waiting ${days} ${days === 1 ? "day" : "days"}.`}</p>
+      {assign && !item.settled && (
+        <Button variant="outline" size="sm" onClick={onAssign}>
+          Assign…
+        </Button>
+      )}
+    </div>
+  );
+}
+

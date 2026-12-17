@@ -228,6 +228,28 @@ describe("the Inbox by scope", () => {
     expect(inboxCountAt(withClients, scopeProductIds(product, nav), clientAt(product))).toBe(1);
   });
 
+  // AFK-14296: a team's item, its client's own, lists too at each of the client's products its requests are about.
+  const withTeam = { products: ["p-shop", null, null], clients: [null, "c-acme", "c-acme"], places: [null, ["p-web", "p-shop"], []] };
+  const shopOnly = { kind: "product" as const, id: "p-shop", slug: "acme-shop", name: "acme-shop", clientId: "c-acme", clientName: "Acme Limited" };
+
+  it("lists a team's item at its client and at each product it is about, and nowhere else", () => {
+    expect(inboxItemAt(null, "c-acme", scopeProductIds(shopOnly, nav), clientAt(shopOnly), ["p-web", "p-shop"])).toBe(true);
+    expect(inboxItemAt(null, "c-acme", scopeProductIds(product, nav), clientAt(product), ["p-web", "p-shop"])).toBe(false);
+    expect(inboxItemAt(null, "c-acme", scopeProductIds(client, nav), clientAt(client), ["p-web", "p-shop"])).toBe(true);
+    // The client's own item that lists nowhere else stays at its client alone.
+    expect(inboxCountAt(withTeam, scopeProductIds(shopOnly, nav), clientAt(shopOnly))).toBe(2);
+    expect(inboxCountAt(withTeam, scopeProductIds(client, nav), clientAt(client))).toBe(3);
+  });
+
+  it("counts a team's item once on each row that lists it, its client's included, however many of its products it is about", () => {
+    const counts = switcherCounts(withTeam, nav);
+    expect(counts.all).toBe(3);
+    expect(counts.clients.get("c-acme")).toBe(3);
+    expect(counts.products.get("p-shop")).toBe(2);
+    expect(counts.products.get("p-web")).toBe(1);
+    expect(counts.clients.get("personal")).toBe(0);
+  });
+
   it("counts a client's own item on its client's row, and on no product's", () => {
     const counts = switcherCounts(withClients, nav);
     expect(counts.all).toBe(4);

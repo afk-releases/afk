@@ -19,6 +19,9 @@ import { stepsRefusal } from "@/lib/person-only";
 import { pressedByFrom } from "@/lib/proof-session";
 import { writtenAt } from "@/lib/written-at";
 import { requestPressed } from "@/lib/requests/press";
+import { requestFor } from "@/lib/requests/view";
+import { personFrom, personIdOf } from "@/lib/sign-in";
+import type { TodoPane } from "@/lib/domain/route-contracts";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +37,12 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
   const todo = await getTodo(id);
   if (!todo) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json(await todoPaneFor(todo));
-}, { memo: true, sight: paneFor });
+}, { memo: true, sight: async (pane: TodoPane, sight, req) => requestPane(await paneFor(pane, sight), personIdOf(personFrom(req))) });
+
+/** A request's pane says whether the reader holds its team (AFK-14296), which draws its presses. */
+function requestPane(pane: TodoPane, personId: string | null): TodoPane {
+  return pane.request ? { ...pane, request: requestFor(pane.request, personId) } : pane;
+}
 
 export async function PATCH(req: Request, { params }: Params) {
   const { id } = await params;

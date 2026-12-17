@@ -67,11 +67,25 @@ export interface ReachFacts {
   owner: RoleScope | null;
   /** Its addressees; null or absent where it is addressed to nobody in particular. */
   people?: readonly string[] | null;
+  /** A team's item (AFK-14296): every product of its client, a role at any of which reads the team (Laurence's answer 6). */
+  under?: readonly string[];
 }
 
 /** What `itemReaches` reads of a live item. */
-export function reachFactsOf(item: Pick<InboxItemBase, "kind" | "product" | "client" | "to">): ReachFacts {
-  return { kind: item.kind, owner: ownerScopeOf(item), people: item.to?.people ?? null };
+export function reachFactsOf(item: Pick<InboxItemBase, "kind" | "product" | "client" | "to" | "team">): ReachFacts {
+  return { kind: item.kind, owner: ownerScopeOf(item), people: item.to?.people ?? null, ...(item.team ? { under: item.team.under } : {}) };
+}
+
+/**
+ * Whether a reader reads an item's scope: its owner's, or, for a team's
+ * item, any product of its client too (AFK-14296, the Security standard's
+ * *Scopes*: anyone with a role at a client or at any of its products reads
+ * its teams). Nothing else a client owns reaches a reader whose roles are
+ * only at its products.
+ */
+function readsScopeOf(item: ReachFacts, sight: Sight): boolean {
+  if (seesOwner(sight, item.owner)) return true;
+  return item.kind === "team" && !!item.under?.some((id) => seesOwner(sight, { kind: "product", id }));
 }
 
 /**
@@ -92,7 +106,7 @@ export function itemReaches(item: ReachFacts, personId: string | null, sight: Si
   const addressee = !!personId && !!item.people?.includes(personId);
   if (item.kind === "held") return item.people ? addressee : seesAll(sight);
   if (item.people && !addressee) return false;
-  return seesOwner(sight, item.owner);
+  return readsScopeOf(item, sight);
 }
 
 /**
@@ -105,6 +119,12 @@ function askAddress(facts: AddressFacts, scope: RoleScope): Address {
   if (!owner || !facts.world) return { kind: "admins", scope };
   return isAdminAt(facts.world, owner.id, scope) ? { kind: "owner", owner } : { kind: "admins", scope };
 }
+
+/** What a team's holder holds, as "you hold …" and "holds …" say it (AFK-14296). */
+export const TEAM_HELD = "this relationship";
+
+/** How a team's item with no holder says so, ahead of who it waits on meanwhile (AFK-14296). */
+export const NO_HOLDER = "No holder in afk yet";
 
 /** How an item is addressed, from its kind and its work's owner. */
 export function addressOf(item: InboxItem, facts: AddressFacts): Address {
@@ -121,6 +141,9 @@ export function addressOf(item: InboxItem, facts: AddressFacts): Address {
       return { kind: "admins", scope };
     case "ask":
       return askAddress(facts, scope);
+    // A team's item waits on whoever holds the relationship, or on its client's Admins while nobody does (AFK-14296).
+    case "team":
+      return item.team?.holder ? { kind: "holder", holder: item.team.holder, account: TEAM_HELD } : { kind: "admins", scope };
     // Only an Admin at All clients may add or switch an account (AFK-1040).
     case "limit":
     // A held change behind a Security lead that is off (AFK-2863): only an Admin of the product switches it on.
@@ -321,6 +344,7 @@ function yoursWhy(item: InboxItemBase): string {
   // A question that names its person (AFK-13842).
   if (to.kind === "named") return to.owner ? `Waiting on you · from ${to.owner.name}'s ${ref}` : `Waiting on you · ${ref} asks you`;
   if (to.kind === "holder") return `Waiting on you · you hold ${to.account ?? "it"}`;
+  if (to.kind === "admins" && item.kind === "team") return `${NO_HOLDER} · waiting on you, an Admin of ${to.scope}`;
   if (to.kind === "admins") return `Waiting on you · only an Admin of ${to.scope} can do it`;
   if (to.kind === "group" && to.unheld) return `No ${group} at ${to.scope}${item.held ? ` but ${item.held.askedByName}, who asked` : ""} · add one on People`;
   if (to.kind === "group" && item.held) return `Waiting on you · the only Guardrail approver but ${item.held.askedByName}, who asked`;
@@ -349,6 +373,7 @@ function waitingOn(item: InboxItemBase, personId: string): string {
   const listed = names ? `: ${names}` : "";
   const group = to.group ? ROLE_OR_GROUP_LABEL[to.group] : "";
   if (to.kind === "owner" && to.ownerAway) return `Waiting on Admins of ${to.scope}${listed} · ${to.owner?.name ?? "Its owner"} owns ${item.ref ?? "it"} but holds no role there`;
+  if (to.kind === "admins" && item.kind === "team") return `${NO_HOLDER} · waiting on Admins of ${to.scope}${listed}`;
   if (to.kind === "admins" || to.kind === "owner" || to.kind === "holder" || to.kind === "named") return `Waiting on Admins of ${to.scope}${listed}`;
   if (to.kind === "group" && to.unheld) return `No ${group} at ${to.scope}${item.held ? ` but ${item.held.askedByName}, who asked` : ""} · add one on People${names ? ` · ${names}` : ""}`;
   if (to.kind === "group" && item.held) return `Waiting on Guardrail approvers but ${item.held.askedByName}${listed}`;
@@ -388,7 +413,7 @@ export function countsFor(people: readonly string[], assignee: string | null, pe
 export function itemShows(item: ReachFacts, personId: string | null, sight: Sight): boolean {
   if (itemReaches(item, personId, sight)) return true;
   if (!personId || !item.people) return false;
-  return seesOwner(sight, item.owner);
+  return readsScopeOf(item, sight);
 }
 
 /**

@@ -100,6 +100,8 @@ export interface NeedsYouItem {
   productId: string | null;
   /** Its client, where a client owns it and no product does (AFK-2031). */
   clientId?: string | null;
+  /** Where a team's item lists too (AFK-14296): the client's products its requests are about. */
+  places?: string[];
   /** The sessions it is from: asking you, stuck, or its pane. */
   sessions: string[];
 }
@@ -112,7 +114,7 @@ export interface NeedsYouItem {
  * (null) are every one.
  */
 export function needsYouItems(
-  summary: Pick<InboxSummary, "kinds" | "at" | "products" | "clients" | "people" | "sessions" | "addressed"> & Partial<Pick<InboxSummary, "clickOps" | "assigned">>,
+  summary: Pick<InboxSummary, "kinds" | "at" | "products" | "clients" | "people" | "sessions" | "addressed"> & Partial<Pick<InboxSummary, "clickOps" | "assigned" | "places" | "under">>,
   reader: string | null,
   sight: Sight = EVERYTHING,
 ): NeedsYouItem[] {
@@ -124,10 +126,18 @@ export function needsYouItems(
     // The one rule every reader of the Inbox reads (AFK-2031). `sight` is
     // everything where the route's scope gate has already held the reader
     // to a scope they read; a Mac's reader (null) is everyone.
-    const facts = { kind, owner: ownerOfIds(productId, clientId), people: reader !== null && summary.addressed[n] ? people : null };
+    const { under, places } = teamFacts(summary, n);
+    const facts = { kind, owner: ownerOfIds(productId, clientId), people: reader !== null && summary.addressed[n] ? people : null, ...under };
     if (reader !== null && !itemReaches(facts, reader, sight)) return [];
-    return [{ kind, ...(summary.clickOps?.[n] ? { clickOp: true as const } : {}), at: summary.at[n], productId, ...(clientId ? { clientId } : {}), sessions: summary.sessions[n] ?? [] }];
+    return [{ kind, ...(summary.clickOps?.[n] ? { clickOp: true as const } : {}), at: summary.at[n], productId, ...(clientId ? { clientId } : {}), ...places, sessions: summary.sessions[n] ?? [] }];
   });
+}
+
+/** A team's item's products that read it and where it lists (AFK-14296), each only where it has any. */
+function teamFacts(summary: Partial<Pick<InboxSummary, "places" | "under">>, n: number): { under: { under?: string[] }; places: { places?: string[] } } {
+  const under = summary.under?.[n] ?? [];
+  const places = summary.places?.[n] ?? [];
+  return { under: under.length > 0 ? { under } : {}, places: places.length > 0 ? { places } : {} };
 }
 
 /** The sessions the Inbox holds an open item from: asking you, stuck, or its pane. */
@@ -236,7 +246,7 @@ export async function buildOverview(deps: OverviewDeps, opts: { scope: OverviewS
 
   /* ---- Now ---- */
   // Where an item counts is `inboxItemAt`'s (AFK-2031): a client's own item at All clients and its client.
-  const items = inbox.filter((i) => inboxItemAt(i.productId, i.clientId ?? null, held, scope?.kind === "client" ? scope.clientId : null));
+  const items = inbox.filter((i) => inboxItemAt(i.productId, i.clientId ?? null, held, scope?.kind === "client" ? scope.clientId : null, i.places));
   const explorations = waiting.filter((e) => {
     if (!scope) return true;
     if (e.altitude === "product") return held!.has(e.attachId);
@@ -297,7 +307,8 @@ export async function buildOverview(deps: OverviewDeps, opts: { scope: OverviewS
     const mine = new Set(productIds);
     return {
       // A row counts what is owned there (`switcherCounts`): an unowned item lights no row, and a client's own item its client's (AFK-2031).
-      needsYou: inbox.filter((i) => (i.productId !== null ? mine.has(i.productId) : clientId !== null && i.clientId === clientId)).length,
+      // A team's item counts too on each product row it lists at (AFK-14296), and once on its client's.
+      needsYou: inbox.filter((i) => (i.productId !== null ? mine.has(i.productId) : clientId !== null ? i.clientId === clientId : !!i.places?.some((p) => mine.has(p)))).length,
       // The tile's working sessions, by where each runs (AFK-1336): a client's row
       // counts its client-wide ones too, a product's row only its own.
       working: workingNow.filter((w) => (clientId ? w.clientId === clientId : w.productId !== null && mine.has(w.productId))).length,

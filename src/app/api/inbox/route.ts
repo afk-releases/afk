@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { INBOX_SETTLE_MS, sharedInbox } from "@/lib/inbox";
 import { readRoute } from "@/lib/read-memo";
-import { productOwner, seesOwner, type Sight } from "@/lib/sight";
+import { productOwner, seesOwner, seesProduct, type Sight } from "@/lib/sight";
 import { inboxItemsFor } from "@/lib/ref-sight";
 import { leanInboxItem, type InboxItem, type InboxPayload, type InboxRead, type LeanInboxPayload } from "@/lib/domain/activity";
 import { inboxFor, itemReaches, itemShows, reachFactsOf } from "@/lib/inbox-address";
@@ -58,7 +58,17 @@ async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sigh
   const mine = new Map([...reads].flatMap(([key, by]) => (by.has(me) ? [[key, by.get(me)!] as const] : [])));
   const placed = inboxFor({ items: items.map((i) => withSeenBy(i, reads.get(i.key))) }, me, mine, (i) => !itemReaches(reachFactsOf(i), me, sight));
   // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131).
-  return { ...inbox, items: await inboxItemsFor(placed.items, sight), ...(notices ? { notices } : {}) };
+  return { ...inbox, items: (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)), ...(notices ? { notices } : {}) };
+}
+
+/**
+ * A team's item as one reader is sent it (AFK-14296): the products of its
+ * client that decide who reads it stay on the server, and where it lists is
+ * cut to the products the reader sees.
+ */
+function teamCut<T extends Pick<InboxItem, "team">>(item: T, sight: Sight): T {
+  if (!item.team) return item;
+  return { ...item, team: { ...item.team, under: [], places: item.team.places.filter((p) => seesProduct(sight, p)) } };
 }
 
 /** A shared item nobody is assigned, with who of those it waits on has opened it since it arrived (AFK-13843); any other as it is. */

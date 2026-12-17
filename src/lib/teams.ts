@@ -1,4 +1,4 @@
-import { TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
+import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
 import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
 import type { ClockSpec } from "./clock";
 import type { StoredTeam } from "./store/teams";
@@ -13,7 +13,7 @@ import type { StoredTeam } from "./store/teams";
 type Agreements = Map<string, { docId: string; acceptedAt: string | null } | null>;
 
 /** A team as its whole answer holds it, before a reader's cut: every product it runs open, with its Working agreement where read. */
-function whole(team: StoredTeam, agreements?: Agreements): Team {
+export function wholeTeam(team: StoredTeam, agreements?: Agreements): Team {
   return { ...team, products: team.products.map((p) => ({ ...p, opens: true, ...(agreements ? { agreement: agreements.get(p.id) ?? null } : {}) })) };
 }
 
@@ -61,7 +61,7 @@ type ClientOf = { id: string; slug: string; name: string; productsApart: boolean
  */
 export async function teamsPayload(client: ClientOf): Promise<TeamsPayload> {
   const { listTeams } = await import("./store/bound/teams");
-  const teams = (await listTeams(client.id)).map((t) => whole(t));
+  const teams = (await listTeams(client.id)).map((t) => wholeTeam(t));
   return { client: { id: client.id, slug: client.slug, name: client.name }, teams, apart: client.productsApart, steers: true, admin: true };
 }
 
@@ -73,9 +73,9 @@ export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
 
 /** A team's record as its answers carry it: the team, its products' Working agreements, and a page of its notes, the newest or those before the note `before`. */
 export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
-  const { teamNotes } = await import("./store/bound/teams");
-  const [agreements, page] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before)]);
-  return { ...whole(team, agreements), notes: page.notes, notesOlder: page.older };
+  const { teamNotes, teamConversations } = await import("./store/bound/teams");
+  const [agreements, page, conversations] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN)]);
+  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations };
 }
 
 /** A team's record's whole answer, remembered once for every reader and cut for each (`recordCut`). */
@@ -88,14 +88,26 @@ export function recordCut(body: TeamPayload, sight: Sight, personId: string | nu
   const at = { kind: "client" as const, id: body.client.id };
   const steers = may(sight, "steer", at);
   const holds = body.team.holder !== null && body.team.holder.id === personId;
-  return { ...body, steers, admin: may(sight, "admin", at), holds, edits: steers || holds, team: teamFor(body.team, sight, body.apart) };
+  return { ...body, steers, admin: may(sight, "admin", at), holds, edits: steers || holds, team: { ...teamFor(body.team, sight, body.apart), ...conversationsFor(body.team, sight, body.apart) } };
+}
+
+/**
+ * A record's conversations as one reader sees them (AFK-14296): where the
+ * client keeps its products apart, what each gave on a request of a product
+ * the reader can't open is left out, as the item leaves those requests out.
+ */
+function conversationsFor(team: TeamRecordView, sight: Sight, apart: boolean): Pick<TeamRecordView, "conversations"> {
+  if (!team.conversations) return {};
+  if (!apart) return { conversations: team.conversations };
+  return { conversations: team.conversations.map((c) => ({ ...c, gave: c.gave.filter((g) => seesProduct(sight, g.productId)) })) };
 }
 
 /** A team as a write's answer carries it to the person who pressed: its record, cut for them. */
 export async function writtenRecord(team: StoredTeam, sight: Sight): Promise<TeamRecordView> {
   const { getClient } = await import("./store/bound/clients");
   const apart = (await getClient(team.clientId))?.productsApart === true;
-  return teamFor(await teamRecord(team), sight, apart);
+  const record = await teamRecord(team);
+  return { ...teamFor(record, sight, apart), ...conversationsFor(record, sight, apart) };
 }
 
 /**

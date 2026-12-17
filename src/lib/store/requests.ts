@@ -63,10 +63,44 @@ export function makeRequests(db: PgDb) {
       ORDER BY t.created_at, t.ref`,
   );
 
+  // Every open request on the board, through the partial index on open holds (AFK-14296): what the team items and the daily check read.
+  const allOpen = db.prepare(
+    `SELECT ${COLUMNS} FROM todos t WHERE t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'request' AND t.request IS NOT NULL ORDER BY t.created_at, t.ref`,
+  );
+
+  /** Every open request on the board, oldest first. */
+  async function openRequests(): Promise<StoredRequest[]> {
+    return ((await allOpen.all()) as Row[]).map(toRequest);
+  }
+
+  /**
+   * One request by its todo's id, its row locked until the transaction it
+   * is read in ends (AFK-14296): a press reads what it decides by here, so
+   * a second press on the same request waits for the first to commit and
+   * then reads what that one wrote. Null where that todo is no request.
+   */
+  async function lockRequest(todoId: string): Promise<StoredRequest | null> {
+    const r = (await db.prepare(`SELECT ${COLUMNS} FROM todos t WHERE t.id = ? AND t.hold = 'request' AND t.request IS NOT NULL FOR UPDATE`).get(todoId)) as Row | undefined;
+    return r ? toRequest(r) : null;
+  }
+
   /** One request by its todo's id, or null where that todo is no request. */
   async function getRequest(todoId: string): Promise<StoredRequest | null> {
     const r = (await one.get(todoId)) as Row | undefined;
     return r ? toRequest(r) : null;
+  }
+
+  // A team's requests closed since a time, newest first: what its item folds under Answered (AFK-14296).
+  const closedOfTeam = db.prepare(
+    `SELECT ${COLUMNS} FROM todos t
+      WHERE t.product_id IN (SELECT p.id FROM products p JOIN teams m ON m.client_id = p.client_id WHERE m.id = ?)
+        AND t.hold = 'request' AND t.state = 'closed' AND t.request->>'teamId' = ? AND t.closed_at >= ?::timestamptz
+      ORDER BY t.closed_at DESC, t.ref LIMIT ?`,
+  );
+
+  /** A team's requests closed since `since`, newest first, at most `limit`. */
+  async function closedRequestsOfTeamSince(teamId: string, since: string, limit: number): Promise<StoredRequest[]> {
+    return ((await closedOfTeam.all(teamId, teamId, since, limit)) as Row[]).map(toRequest);
   }
 
   /** A team's open requests, oldest first. */
@@ -98,5 +132,5 @@ export function makeRequests(db: PgDb) {
     await db.prepare("UPDATE todos SET request = jsonb_set(request, '{closed}', ?::jsonb) WHERE id = ? AND hold = 'request'").run(JSON.stringify(closed), todoId);
   }
 
-  return { getRequest, openRequestsOfTeam, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed };
+  return { getRequest, lockRequest, openRequests, openRequestsOfTeam, closedRequestsOfTeamSince, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed };
 }

@@ -498,6 +498,22 @@ describe("whether an Inbox item reaches a reader (itemReaches)", () => {
     expect(itemShows({ kind: "question", owner: { kind: "product", id: "web" }, people: null }, "productOnly", reader)).toBe(false);
   });
 
+  // AFK-14296: a team's item is the one thing the client owns that a holder with a role only at its products finds there.
+  it("lists a holder whose role is only at a client's product their team's item, beside none of the client's other own items", () => {
+    const reader = sights.productOnly;
+    const items: [string, ReachFacts, readonly string[]][] = [
+      ["their team's item", { kind: "team", owner: atClient, people: ["productOnly"], under: ["till", "web"] }, ["till"]],
+      ["another team's item, read in Others'", { kind: "team", owner: atClient, people: ["owner"], under: ["till", "web"] }, ["web"]],
+      ["a client session's stuck row naming them", { kind: "stuck", owner: atClient, people: ["productOnly"] }, []],
+    ];
+    const listed = items.filter(([, facts, places]) => itemShows(facts, "productOnly", reader) && inboxItemAt(null, "acme", new Set(["till"]), "acme", places)).map(([what]) => what);
+    expect(listed).toEqual(["their team's item", "another team's item, read in Others'"]);
+    // Only their own team's counts for them; the other waits on its holder.
+    expect(items.map(([, facts]) => itemReaches(facts, "productOnly", reader))).toEqual([true, false, false]);
+    // A team of a client none of whose products they hold reaches them not at all.
+    expect(itemShows({ kind: "team", owner: { kind: "client", id: "globex" }, people: ["productOnly"], under: ["g1"] }, "productOnly", reader)).toBe(false);
+  });
+
   it("reaches nobody signed in as no person where it is addressed", () => {
     expect(itemReaches({ kind: "stuck", owner: atClient, people: ["owner"] }, null, sights.atAll)).toBe(false);
     expect(itemReaches({ kind: "held", owner: null, people: ["approver"] }, null, sights.atAll)).toBe(false);

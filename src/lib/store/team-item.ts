@@ -1,0 +1,230 @@
+import { randomUUID } from "node:crypto";
+import type { PgDb } from "./connection";
+import type { Actor } from "../domain/jobs";
+import type { AnswerFullness, ConversationHow, RequestAnswer, RequestEvents, RequestRaise } from "../domain/requests";
+import type { StoredStall, TeamConversation } from "../domain/teams";
+
+/**
+ * What the team's Inbox item keeps (AFK-14296, part C of AFK-14150's plan):
+ * each raise of a request and each answer to it (`request_events`), the
+ * conversations a client's teams had with its people (`team_conversations`,
+ * the teams there in `conversation_teams`), and the stall lines the daily
+ * check put on a team (`team_stalls`).
+ */
+
+type EventRow = {
+  id: string;
+  request_id: string;
+  kind: "raise" | "answer";
+  at: string | Date;
+  how: ConversationHow;
+  words: string | null;
+  said_by: string | null;
+  fullness: AnswerFullness | null;
+  corrects: string | null;
+  conversation_id: string | null;
+  by_person_id: string | null;
+  by_person_name: string | null;
+  recorded_at: string | Date;
+};
+
+type ConversationRow = {
+  id: string;
+  at: string | Date;
+  how: ConversationHow;
+  title: string | null;
+  notes: string | null;
+  recorded: "typed" | "filed";
+  by_person_id: string | null;
+  by_person_name: string | null;
+};
+
+const iso = (v: string | Date): string => (v instanceof Date ? v : new Date(v)).toISOString();
+
+/** Who an event or conversation names as recording it: a person, or nobody where none is kept. */
+const byOf = (id: string | null, name: string | null): { id: string | null; name: string } | null => (name === null ? null : { id, name });
+
+function raiseOf(r: EventRow): RequestRaise {
+  return { id: r.id, at: iso(r.at), how: r.how, by: byOf(r.by_person_id, r.by_person_name), conversationId: r.conversation_id };
+}
+
+function answerOf(r: EventRow): RequestAnswer {
+  return { ...raiseOf(r), words: r.words ?? "", saidBy: r.said_by ?? "", fullness: r.fullness ?? "part", corrects: r.corrects, recordedAt: iso(r.recorded_at) };
+}
+
+/** An event to write: a raise, or an answer with its words. */
+export type NewEvent =
+  | { kind: "raise"; requestId: string; at: string; how: ConversationHow }
+  | { kind: "answer"; requestId: string; at: string; how: ConversationHow; words: string; saidBy: string; fullness: AnswerFullness; corrects: string | null };
+
+/** The day a time falls on, in UTC: what a conversation joins another by. */
+const dayOf = (at: string): string => at.slice(0, 10);
+
+const IDS = "(SELECT value FROM json_array_elements_text(?::json) AS value)";
+
+export function makeTeamItem(db: PgDb) {
+  const eventsOf = db.prepare(`SELECT * FROM request_events WHERE request_id IN ${IDS} ORDER BY seq`);
+  // A conversation of the team that this one joins: the same how, typed into afk, on the same day.
+  const sameDay = db.prepare(
+    `SELECT c.id FROM team_conversations c JOIN conversation_teams t ON t.conversation_id = c.id
+      WHERE t.team_id = ? AND c.how = ? AND c.recorded = 'typed' AND c.at >= ?::timestamptz AND c.at < ?::timestamptz + interval '1 day'
+      ORDER BY c.at LIMIT 1`,
+  );
+  const lastOf = db.prepare(
+    `SELECT DISTINCT ON (t.team_id) t.team_id, c.id, c.at, c.how, c.title FROM conversation_teams t JOIN team_conversations c ON c.id = t.conversation_id
+      WHERE t.team_id IN ${IDS} ORDER BY t.team_id, t.at DESC`,
+  );
+  const conversationsOf = db.prepare(
+    `SELECT c.* FROM conversation_teams t JOIN team_conversations c ON c.id = t.conversation_id WHERE t.team_id = ? ORDER BY t.at DESC LIMIT ?`,
+  );
+  const teamsThere = db.prepare(
+    `SELECT t.conversation_id, m.id, m.name FROM conversation_teams t JOIN teams m ON m.id = t.team_id WHERE t.conversation_id IN ${IDS} ORDER BY lower(m.name)`,
+  );
+  const gaveOf = db.prepare(
+    `SELECT e.conversation_id, e.kind, e.request_id, d.title, d.product_id, e.words, e.said_by FROM request_events e JOIN todos d ON d.id = e.request_id
+      WHERE e.conversation_id IN ${IDS} ORDER BY e.seq`,
+  );
+  const stallsOf = db.prepare(`SELECT team_id, key, since FROM team_stalls WHERE team_id IN ${IDS} ORDER BY team_id, since, key`);
+
+  /** Each request's raises and answers, oldest first, in one read whatever their number. */
+  async function requestEvents(requestIds: readonly string[]): Promise<Map<string, RequestEvents>> {
+    const out = new Map<string, RequestEvents>(requestIds.map((id) => [id, { raises: [], answers: [] }]));
+    if (requestIds.length === 0) return out;
+    for (const r of (await eventsOf.all(JSON.stringify(requestIds))) as EventRow[]) {
+      const events = out.get(r.request_id)!;
+      if (r.kind === "raise") events.raises.push(raiseOf(r));
+      else events.answers.push(answerOf(r));
+    }
+    return out;
+  }
+
+  /**
+   * The conversation a press joins or makes: the team's conversation of the
+   * same how, typed into afk on the same day, or a new one recorded by `by`.
+   * Called inside the press's transaction.
+   */
+  async function conversationFor(team: { id: string; clientId: string }, at: string, how: ConversationHow, by: Actor | null): Promise<string> {
+    const found = (await sameDay.get(team.id, how, `${dayOf(at)}T00:00:00Z`, `${dayOf(at)}T00:00:00Z`)) as { id: string } | undefined;
+    if (found) return found.id;
+    const id = randomUUID();
+    await db
+      .prepare("INSERT INTO team_conversations (id, client_id, at, how, recorded, by_person_id, by_person_name) VALUES (?, ?, ?, ?, 'typed', ?, ?)")
+      .run(id, team.clientId, at, how, by?.id ?? null, by?.name ?? null);
+    await db.prepare("INSERT INTO conversation_teams (conversation_id, team_id, at) VALUES (?, ?, ?)").run(id, team.id, at);
+    return id;
+  }
+
+  /**
+   * Record raises and answers of one team's requests, in one transaction
+   * with what the press decides by and writes beside them: `gate` runs
+   * first, where the press locks the requests it names and refuses by what
+   * they hold now, and `then` after the inserts, where it moves the request.
+   * Both are the store's alone, since the transaction may run more than
+   * once. A raise at a meeting or on a call is a conversation
+   * (AFK-14150's answer of 17 Dec 2026), and every answer is one: each joins
+   * or makes the team's conversation of its how on its day. Returns the
+   * events' ids.
+   */
+  async function recordEvents(team: { id: string; clientId: string }, events: readonly NewEvent[], by: Actor | null, around: { gate?: () => Promise<void>; then?: () => Promise<void> } = {}): Promise<string[]> {
+    return db.transaction(async () => {
+      if (around.gate) await around.gate();
+      const ids: string[] = [];
+      for (const e of events) ids.push(await insertEvent(team, e, by));
+      if (around.then) await around.then();
+      return ids;
+    })();
+  }
+
+  /** One raise or answer, in the team's conversation of its how that day where it is one (an answer, or a raise at a meeting or on a call). */
+  async function insertEvent(team: { id: string; clientId: string }, e: NewEvent, by: Actor | null): Promise<string> {
+    const talked = e.kind === "answer" || e.how === "meeting" || e.how === "call";
+    const conversationId = talked ? await conversationFor(team, e.at, e.how, by) : null;
+    const id = randomUUID();
+    await db
+      .prepare(
+        `INSERT INTO request_events (id, request_id, team_id, kind, at, how, words, said_by, fullness, corrects, conversation_id, by_person_id, by_person_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, e.requestId, team.id, e.kind, e.at, e.how, ...answerColumns(e), conversationId, ...byColumns(by));
+    return id;
+  }
+
+  /** Each team's newest conversation: when, how and its title, by team id; a team never met has none. */
+  async function lastConversations(teamIds: readonly string[]): Promise<Map<string, { id: string; at: string; how: ConversationHow; title: string | null }>> {
+    if (teamIds.length === 0) return new Map();
+    const rows = (await lastOf.all(JSON.stringify(teamIds))) as { team_id: string; id: string; at: string | Date; how: ConversationHow; title: string | null }[];
+    return new Map(rows.map((r) => [r.team_id, { id: r.id, at: iso(r.at), how: r.how, title: r.title }]));
+  }
+
+  /** A team's newest conversations, newest first, each with the teams there and what it gave. */
+  async function teamConversations(teamId: string, limit: number): Promise<TeamConversation[]> {
+    const rows = (await conversationsOf.all(teamId, limit)) as ConversationRow[];
+    if (rows.length === 0) return [];
+    const ids = JSON.stringify(rows.map((r) => r.id));
+    const [there, gave] = await Promise.all([teamsThere.all(ids), gaveOf.all(ids)]);
+    const teams = groupBy(there as { conversation_id: string; id: string; name: string }[]);
+    const given = groupBy(gave as { conversation_id: string; kind: "raise" | "answer"; request_id: string; title: string; product_id: string; words: string | null; said_by: string | null }[]);
+    return rows.map((r) => ({
+      id: r.id,
+      at: iso(r.at),
+      how: r.how,
+      title: r.title,
+      notes: r.notes,
+      recorded: r.recorded,
+      by: r.by_person_name === null ? null : { id: r.by_person_id ?? "", name: r.by_person_name },
+      teams: (teams.get(r.id) ?? []).map((t) => ({ id: t.id, name: t.name })),
+      gave: (given.get(r.id) ?? []).map((g) => ({ kind: g.kind, requestId: g.request_id, requestTitle: g.title, productId: g.product_id, words: g.words, saidBy: g.said_by })),
+    }));
+  }
+
+  /** The stall lines on each team, by team id, oldest first. */
+  async function teamStalls(teamIds: readonly string[]): Promise<Map<string, StoredStall[]>> {
+    const out = new Map<string, StoredStall[]>();
+    if (teamIds.length === 0) return out;
+    for (const r of (await stallsOf.all(JSON.stringify(teamIds))) as { team_id: string; key: string; since: string | Date }[]) {
+      (out.get(r.team_id) ?? out.set(r.team_id, []).get(r.team_id)!).push({ key: r.key, since: iso(r.since) });
+    }
+    return out;
+  }
+
+  /**
+   * Set a team's stall lines to `keep`: lines it lacks are put at `now`,
+   * lines no longer in it are taken away, and lines it already has keep
+   * their `since`. With `addNone`, as a press calls it, nothing is put. The
+   * keys put, so the check pushes each once.
+   */
+  async function setStalls(teamId: string, keep: readonly string[], now: string, opts: { addNone?: boolean } = {}): Promise<string[]> {
+    return db.transaction(async () => {
+      const had = new Set(((await db.prepare("SELECT key FROM team_stalls WHERE team_id = ?").all(teamId)) as { key: string }[]).map((r) => r.key));
+      const want = new Set(keep);
+      for (const key of had) if (!want.has(key)) await db.prepare("DELETE FROM team_stalls WHERE team_id = ? AND key = ?").run(teamId, key);
+      if (opts.addNone) return [];
+      const put = keep.filter((k) => !had.has(k));
+      for (const key of put) await db.prepare("INSERT INTO team_stalls (team_id, key, since) VALUES (?, ?, ?)").run(teamId, key, now);
+      return put;
+    })();
+  }
+
+  /** The teams the daily check has put a stall line on. */
+  async function teamsWithStalls(): Promise<string[]> {
+    return ((await db.prepare("SELECT DISTINCT team_id FROM team_stalls").all()) as { team_id: string }[]).map((r) => r.team_id);
+  }
+
+  return { requestEvents, recordEvents, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls };
+}
+
+/** An event's answer columns, words, who said them, how far they answer and what they correct: null on a raise. */
+function answerColumns(e: NewEvent): [string | null, string | null, AnswerFullness | null, string | null] {
+  return e.kind === "answer" ? [e.words, e.saidBy, e.fullness, e.corrects] : [null, null, null, null];
+}
+
+/** Who recorded it, by id and name, or nobody. */
+const byColumns = (by: Actor | null): [string | null, string | null] => (by ? [by.id, by.name] : [null, null]);
+
+function groupBy<T extends { conversation_id: string }>(rows: T[]): Map<string, T[]> {
+  const m = new Map<string, T[]>();
+  for (const r of rows) (m.get(r.conversation_id) ?? m.set(r.conversation_id, []).get(r.conversation_id)!).push(r);
+  return m;
+}
+
+export type TeamItemStore = ReturnType<typeof makeTeamItem>;

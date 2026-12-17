@@ -200,6 +200,10 @@ const PENDING_IN: Record<string, Covers[]> = {
   "src/components/TeamDialogs.tsx ChangeHolder": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["PUT /api/teams/[id]/holder"] }],
   "src/components/TeamDialogs.tsx TieProduct": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["POST /api/teams/[id]/products"] }],
   "src/components/TeamRecord.tsx Notes": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["POST /api/teams/[id]/notes"] }],
+  // A team's Inbox item's presses (AFK-14296): its dialogs hand their senders to useTeamWrite or useSend, each setting its busy word before it sends.
+  "src/components/TeamPane.tsx NextDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PATCH /api/teams/[id]"] }],
+  "src/components/TeamPane.tsx AssignDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PUT /api/teams/[id]/holder"] }],
+  "src/components/RequestPresses.tsx useRequestPresses": [{ why: "Mark raised… and Record an answer… hand its senders to useSend, whose `go` sets `busy` before it sends; the press reads Marking… or Saving… until afk answers.", writes: ["POST /api/teams/[id]/raises", "POST /api/teams/[id]/answers"] }],
   // End, handed on only where the role's sender is (`onEnd={endSession ? end : undefined}`): the header reads Ending….
   "src/components/RoleTab.tsx RoleSessionView": [{ by: "src/components/SessionChrome.tsx SessionHeader", calls: ["onEnd"], writes: ["POST /api/sessions/[id]/end"] }],
   // End on a todo's card and a session's own page, handed on the same way (AFK-2771).

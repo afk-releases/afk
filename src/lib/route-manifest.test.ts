@@ -694,14 +694,35 @@ describe("a client's teams, its Inbox and the `addressed` need (AFK-14294)", () 
     }
   });
 
+  // AFK-14296: the team's Inbox item's presses are its holder's whatever their role, and an Admin's of its client, nobody else's.
+  it("lets a team's holder and its client's Admins raise and answer its requests, and nobody else", async () => {
+    for (const path of ["/api/teams/t-globex/raises", "/api/teams/t-globex/answers"]) {
+      const ok = async (sight: Sight, person: string | null, at = path) => (await ask("POST", at, sight, person)).ok === true;
+      // Jo holds it with a role only at Globex's product; a Viewer at the client holding it; an Admin; then a Member
+      // at the client who holds nothing, a Viewer who holds nothing, no person, and the holder on another team.
+      const got = [
+        await ok(JO, "jo"),
+        await ok(CLIENT_VIEWER, "jo"),
+        await ok(CLIENT_ADMIN, null),
+        await ok(CLIENT_MEMBER, "tom"),
+        await ok(CLIENT_VIEWER, "tom"),
+        await ok(CLIENT_VIEWER, null),
+        await ok(JO, "jo", path.replace("t-globex", "t-other")),
+      ];
+      expect([path, got]).toEqual([path, [true, true, true, false, false, false, false]]);
+    }
+    // The brief reads as the team does: a role at any of the client's products, and nobody at another client.
+    expect([(await ask("GET", "/api/teams/t-globex/brief", TOM)).ok, (await ask("GET", "/api/teams/t-other/brief", TOM)).ok]).toEqual([true, false]);
+  });
+
   it("keeps `under` to the client's Teams and Inbox, and `addressed` to a team's own routes", () => {
     const under = [
       ...Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.under).map(([m]) => `${m} ${p}`)),
       ...Object.entries(PAGES).filter(([, r]) => r.under).map(([p]) => p),
     ];
-    expect(under.sort()).toEqual(["/c/[client]/teams", "/c/[client]/teams/[team]", "GET /api/clients/[id]/teams", "GET /api/inbox/history", "GET /api/teams/[id]"]);
+    expect(under.sort()).toEqual(["/c/[client]/teams", "/c/[client]/teams/[team]", "GET /api/clients/[id]/teams", "GET /api/inbox/history", "GET /api/teams/[id]", "GET /api/teams/[id]/brief"]);
     const addressed = Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.addressed).map(([m, r]) => ({ at: `${m} ${p}`, where: r.where.at })));
-    expect(addressed.map((a) => a.at).sort()).toEqual(["PATCH /api/teams/[id]", "POST /api/teams/[id]/notes"]);
+    expect(addressed.map((a) => a.at).sort()).toEqual(["PATCH /api/teams/[id]", "POST /api/teams/[id]/answers", "POST /api/teams/[id]/notes", "POST /api/teams/[id]/raises"]);
     for (const a of addressed) {
       expect(a.where).toBe("team");
       expect(PERSON_ONLY_ROUTES).toContain(a.at.split(" ")[1]);

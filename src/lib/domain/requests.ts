@@ -61,8 +61,18 @@ export interface RequestView {
   need: string;
   why: string;
   known: KnownLine[];
-  /** Its team, with the path of the team's record and who holds it; null where the team has been removed. */
-  team: { id: string; name: string; href: string; holder: string | null } | null;
+  /**
+   * Its team, with the path of the team's record and who holds it, by name
+   * and id, and its client; null where the team has been removed. `holds`
+   * says the reader holds it, cut for each reader (AFK-14296).
+   */
+  team: { id: string; name: string; href: string; holder: string | null; holderId?: string | null; clientId?: string; holds?: boolean; inboxHref?: string } | null;
+  /** Its raises and answers, oldest first (AFK-14296); absent from a server before part C. */
+  events?: RequestEvents;
+  /** The daily check's stall line on it, in words, where there is one (AFK-14296). */
+  stall?: string | null;
+  /** The next conversation with its team, where its holder set one (AFK-14296). */
+  nextConversationAt?: string | null;
   /**
    * When it is needed: now where a Do on waiting work is parked on it, else
    * a hard date the team set, else the earliest start Plan's schedule gives
@@ -74,3 +84,73 @@ export interface RequestView {
   tracker: { need: TodoNeed; filedAt: string } | null;
   closed: TodoRequest["closed"];
 }
+
+/**
+ * How a request was raised, an answer came, or a conversation was had
+ * (AFK-14296): at a meeting, on Teams, by email, on a call, or typed into
+ * afk by the team itself. A tracker's answer comes through the linked
+ * todo's route (AFK-14295), never as one of these.
+ */
+export type ConversationHow = "meeting" | "teams" | "email" | "call" | "typed";
+
+export const CONVERSATION_HOWS = ["meeting", "teams", "email", "call", "typed"] as const satisfies readonly ConversationHow[];
+
+/** The ways a holder raises a request: never typed into afk, which only the team itself does. */
+export const RAISE_HOWS = ["meeting", "teams", "email", "call"] as const satisfies readonly ConversationHow[];
+
+/** Each how as a pill and a History row say it: "at a meeting", "on Teams". */
+export const HOW_WORDS: Record<ConversationHow, string> = { meeting: "at a meeting", teams: "on Teams", email: "by email", call: "on a call", typed: "typed in afk" };
+
+/** Each how as a press's segment names it. */
+export const HOW_LABEL: Record<ConversationHow, string> = { meeting: "Meeting", teams: "Teams", email: "Email", call: "Call", typed: "Typed in afk" };
+
+/** Whether an answer answers the request: in full closes it done, in part keeps it open, a no closes it won't do. */
+export type AnswerFullness = "full" | "part" | "no";
+
+export const ANSWER_FULLNESS = ["full", "part", "no"] as const satisfies readonly AnswerFullness[];
+
+/** A raise of a request: when, how and by whom; the conversation it was part of, where it was one. */
+export interface RequestRaise {
+  id: string;
+  at: string;
+  how: ConversationHow;
+  by: { id: string | null; name: string } | null;
+  conversationId: string | null;
+}
+
+/**
+ * An answer to a request, in the team's words: who said them, when, how,
+ * whether it answers in full, in part or is a no, who recorded it, the
+ * conversation it was, and the earlier answer it corrects, if any.
+ */
+export interface RequestAnswer extends RequestRaise {
+  words: string;
+  saidBy: string;
+  fullness: AnswerFullness;
+  corrects: string | null;
+  recordedAt: string;
+}
+
+/** A request's raises and answers, oldest first: what its position, its page and its History read. */
+export interface RequestEvents {
+  raises: RequestRaise[];
+  answers: RequestAnswer[];
+}
+
+/**
+ * The longest an answer in the team's words may be, and who said it. Every
+ * answer standing on a request is sent whole in the team's brief and on the
+ * request's page, so the words are a note's few paragraphs, 2,000
+ * characters, as `TEAM_NOTE_MAX` holds a team's note: the brief's folded
+ * answers (`BRIEF_ANSWERED_MAX` of them) then stay near 100 KB at most.
+ * Who said it is a team person's name and role, two `TEAM_PERSON_MAX`s.
+ */
+export const ANSWER_LIMITS = { words: 2000, saidBy: 160 } as const;
+
+/**
+ * The most requests one Mark raised… takes: each costs the press about four
+ * statements in its one transaction (the lock, the insert, joining the day's
+ * conversation, Audit's row), so 50 keeps a press near 200 statements while
+ * holding every request a team has open at once, which runs to a dozen or so.
+ */
+export const RAISE_BATCH_MAX = 50;

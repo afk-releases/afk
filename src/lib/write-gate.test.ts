@@ -69,8 +69,9 @@ describe("whether a control is drawn", () => {
   // AFK-14294: an `addressed` route draws its press for the team's holder whatever their role, and only an `addressed` one.
   it("draws a team's record's presses for its holder whatever their role, and nothing else for holding it", () => {
     const client: RoleScope = { kind: "client", id: "c1" };
-    const writes: [string, string][] = [["PATCH", "/api/teams/t1"], ["POST", "/api/teams/t1/notes"], ["PUT", "/api/teams/t1/holder"], ["DELETE", "/api/teams/t1"], ["POST", "/api/teams/t1/products"]];
-    expect(writes.map(([method, url]) => [method, url, addressedWrite(method, url)])).toEqual(writes.map(([method, url], i) => [method, url, i < 2]));
+    // The team's Inbox item's raises and answers too (AFK-14296).
+    const writes: [string, string][] = [["PATCH", "/api/teams/t1"], ["POST", "/api/teams/t1/notes"], ["POST", "/api/teams/t1/raises"], ["POST", "/api/teams/t1/answers"], ["PUT", "/api/teams/t1/holder"], ["DELETE", "/api/teams/t1"], ["POST", "/api/teams/t1/products"]];
+    expect(writes.map(([method, url]) => [method, url, addressedWrite(method, url)])).toEqual(writes.map(([method, url], i) => [method, url, i < 4]));
     // Below steer, holding no team draws nothing; a steerer names the holder.
     expect([mayWrite(at("member"), "PATCH", "/api/teams/t1", client), mayWrite({ all: null, clients: { c1: "member" }, products: {} }, "PUT", "/api/teams/t1/holder", client)]).toEqual([false, true]);
   });

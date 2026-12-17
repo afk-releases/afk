@@ -1,8 +1,8 @@
-**Test shape** (starter version 4)
+**Test shape** (starter version 5)
 
 A test pays for what it reaches. These rules keep the suite quick and cheap as the product grows, without making change dear.
 
-**Measures.** These rules serve two measures, which the codebase pass reads and this product's Quality register targets: the share of the suite's time that the median landing's change reaches through imports, and the share of the suite's time spent loading modules. Beside them stand the check times the register sets. Rules 2 to 4 keep the first small, since a test that goes through a stand-in reaches only the logic it tests. Rules 4 and 6 keep the second small, since a test loads only what it needs.
+**Measures.** These rules serve two measures, which the codebase pass reads and this product's Quality register targets: the share of the suite's time that the median landing's change reaches through imports, and the share of the suite's time spent loading modules. Beside them stand the check times the register sets, and the suite's cost a test: its files' summed time over its tests, never its wall time, which falls whenever capacity is added. Rules 2 to 4 keep the first small, since a test that goes through a stand-in reaches only the logic it tests. Rules 4 and 6 keep the second small, since a test loads only what it needs.
 
 **Edges.** An edge is anything a test pays to reach: time (a database, git, a build), scarce hardware (a Mac, a simulator, a device), money (a paid API, a cloud account) or flakiness (the network, a real clock). This product's edges are those its architecture's views mark, each with the seam in front of it and where the edge's own tests run.
 
@@ -38,11 +38,11 @@ Push a test down to its seam only once that seam has stopped moving, meaning its
 
 A test that needs an expensive edge runs where the edge is, and holds only what needs it. Logic that runs on a Mac only because its file imports a macOS framework is split out.
 
-### 7. New tests follow these rules, and a listed file is never made worse
+### 7. New tests follow these rules, and a check holds a listed file to never being made worse
 
-> New tests follow these rules, whatever the file around them does, and a file on the list of files not yet meeting them is never made worse.
+> New tests follow these rules, whatever the file around them does, and a file on the list of files not yet meeting them is never made worse, which a check holds on every landing rather than review alone.
 
-New tests follow these rules, whatever the file around them does. A file on the list of files not yet meeting them is never made worse.
+New tests follow these rules, whatever the file around them does. A file on the list of files not yet meeting them is never made worse. A check holds this on every landing, not review alone: it fails a new test that takes longer than the bound the product sets, and a change that adds to the time or the asserted calls of a listed file, unless the change says why, for its review to read.
 
 ### 8. No gate is cut to save cost
 

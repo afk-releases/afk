@@ -27,7 +27,8 @@ vi.mock("./shell-env", () => ({
 
 const db = { ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/ops")), ...(await import("./store/bound/products")), ...(await import("./store/bound/release-builds")), ...(await import("./store/bound/todo-writes")), ...(await import("./store/bound/chains")) };
 const { startRepos, world, SPAWN_HEAVY_BOUND, noLines } = await import("./proposed-deliveries-testing");
-const { prepareDue, preparedStagingDue, proposalsDue } = await import("./proposed-deliveries");
+const { proposalsDue } = await import("./proposed-deliveries");
+const { prepareDue, preparedStagingDue } = await import("./proposed-deliveries-prepare");
 const { dropReleaseHold, incidentSubject, putReleaseHold, readReleaseHold, restoreReleaseHold, storedReleaseHold } = await import("./release-hold");
 const { opsManagerTools } = await import("./tools/ops-manager");
 const { releasePrep } = await import("./release-target");

@@ -26,7 +26,7 @@ vi.mock("../store/bound/ops", async (original) => ({
     stamps.add(subject);
     const id = ++nextRow;
     rows.set(id, subject);
-    const { afkPrepareFailed } = await import("../proposed-deliveries");
+    const { afkPrepareFailed } = await import("../proposed-deliveries-prepare");
     reads.push({ at: `after stamping ${subject}`, failed: await afkPrepareFailed(build, woken) });
     return { id };
   },
@@ -40,7 +40,7 @@ vi.mock("../release-train", async (original) => ({
   ...(await original<typeof import("../release-train")>()),
   // The prepare's own reads before it sets its step, then the step, as prepareRelease runs them.
   prepareRelease: async (id: string, _who: unknown, opts: { heldBack?: (hold: Hold) => Promise<void> } = {}) => {
-    const [{ afkPrepareFailed }, { releasePrep }] = await Promise.all([import("../proposed-deliveries"), import("../release-target")]);
+    const [{ afkPrepareFailed }, { releasePrep }] = await Promise.all([import("../proposed-deliveries-prepare"), import("../release-target")]);
     reads.push({ at: `prepareRelease(${id}) before its step`, failed: await afkPrepareFailed(build, woken) });
     if (id === "refused") throw new Error("a release is already being prepared");
     releasePrep().step = "writing afk-deploy";
@@ -63,7 +63,7 @@ vi.mock("../store/bound/deliveries", async (original) => ({
 }));
 
 const { platformPromoteWorld } = await import("./promote");
-const { afkPrepareFailed } = await import("../proposed-deliveries");
+const { afkPrepareFailed } = await import("../proposed-deliveries-prepare");
 const { releasePrep } = await import("../release-target");
 
 describe("afk's prepare claims its build before its stamp (AFK-9441)", () => {

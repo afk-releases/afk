@@ -29,7 +29,7 @@ vi.mock("./shell-env", () => ({
 
 const db = { ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/release-builds")), ...(await import("./store/bound/chains")), ...(await import("./store/bound/docs")), ...(await import("./store/bound/place-readings")), ...(await import("./store/bound/soak-events")), ...(await import("./store/bound/resoaks")) };
 const { startRepos, world } = await import("./proposed-deliveries-testing");
-const { afkPrepareDue } = await import("./proposed-deliveries");
+const { afkPrepareDue } = await import("./proposed-deliveries-prepare");
 const { stagingHold, stagingStepFor } = await import("./delivery/candidates");
 const { soakEvidence } = await import("./delivery/soak");
 const { resoakCandidate } = await import("./delivery/staging-rounds");

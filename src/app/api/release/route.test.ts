@@ -40,8 +40,8 @@ vi.mock("@/lib/releases-read", async (importOriginal) => {
       ),
   };
 });
-vi.mock("@/lib/proposed-deliveries", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/proposed-deliveries")>();
+vi.mock("@/lib/proposed-deliveries-prepare", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/proposed-deliveries-prepare")>();
   return { ...real, preparedStaging: async () => state.staging };
 });
 vi.mock("@/lib/actor", async (importOriginal) => {

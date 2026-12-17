@@ -10,6 +10,7 @@ export const {
   getJourney,
   journeysByRefs,
   journeysOnProduct,
+  productsWithCompleteJourneys,
   addJourney,
   updateJourney,
   retireJourney,

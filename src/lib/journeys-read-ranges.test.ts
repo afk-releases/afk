@@ -18,6 +18,9 @@ const stand = vi.hoisted(() => ({
   began: [] as string[],
   /** While set, a range read waits on it before it answers. */
   held: null as Promise<void> | null,
+  /** How long a reading of main's declarations takes, and of each range. */
+  declaredMs: 0,
+  rangeMs: 0,
 }));
 
 vi.mock("./git-head", async (importOriginal) => {
@@ -33,6 +36,7 @@ vi.mock("./journey-changes", async (importOriginal) => {
     declarationsAt: async (repo: string, rev: string, timeoutMs?: number) => {
       const c = stand.checkouts.get(repo);
       if (!c) return real.declarationsAt(repo, rev, timeoutMs);
+      if (stand.declaredMs > 0) await new Promise((r) => setTimeout(r, stand.declaredMs));
       const journeys = c.refs.map((ref) => ({ ref, test: { file: "e2e/a.spec.ts", name: ref }, fast: "e2e", slow: "x", surfaces, waiting: [], onCopy: false }));
       return { state: "read" as const, file: { journeys, baseUrl: null, copy: null, roomWaits: null } };
     },
@@ -41,6 +45,7 @@ vi.mock("./journey-changes", async (importOriginal) => {
       if (!c) return real.rangeChanges(repo, from, to);
       stand.began.push(from);
       if (stand.held) await stand.held;
+      if (stand.rangeMs > 0) await new Promise((r) => setTimeout(r, stand.rangeMs));
       const reason: JourneyReason = { kind: "test", file: "e2e/a.spec.ts" };
       return { changes: new Map((c.changed.get(from) ?? []).map((ref) => [ref, [reason]])), unread: [] };
     },
@@ -52,8 +57,11 @@ const { createProduct, createProductRepo, getProduct } = await import("./store/b
 const { signInPerson } = await import("./store/bound/people");
 const { endRecording, markJourneysChanged, openRecordings, startRecording } = await import("./store/bound/journey-recordings");
 const { productRepoPath } = await import("./repo-path");
-const { keptKeys, keptReadsOf, keptSettled } = await import("./releases-kept");
+const { forgetKept, keptKeys, keptReadsOf, keptSettled } = await import("./releases-kept");
 const { readJourneyPage, readJourneys } = await import("./journeys-read");
+const { forgetKeptWarm, platformJourneysWarm, WARM_READ_MS, warmKeptOnce } = await import("./releases-warm");
+const { withRequestNote } = await import("./request-note");
+type RequestNote = import("./request-note").RequestNote;
 
 const conn = () => (globalThis as unknown as { __afkConnection: Connection }).__afkConnection;
 const sha = (c: string) => c.repeat(40);
@@ -156,5 +164,73 @@ describe("the Journeys pages' ranges (AFK-14047)", () => {
       stand.held = null;
       release();
     }
+  });
+});
+
+describe("the Journeys pages' read ahead (AFK-14385)", () => {
+  /** The keeps a look at the list waited on, as its slow line names them. */
+  async function lookWaits(productId: string) {
+    const note: RequestNote = { statements: 0, bytes: null };
+    const list = await withRequestNote(note, () => readJourneys(productId));
+    return { list: list!, waits: [...(note.keeps?.values() ?? [])].map((k) => `${k.kind} ${k.why}${k.cold ? " cold" : ""}`).sort() };
+  }
+
+  /** A product with two journeys accepted at two commits, one changed since: two ranges. */
+  async function accepted() {
+    const w = await world(2);
+    const [one, two] = w.journeys;
+    await w.accept(one.id, sha("a"));
+    await w.accept(two.id, sha("b"));
+    w.checkout.changed.set(sha("b"), [two.ref]);
+    return { ...w, one, two };
+  }
+
+  it("lists the products with a complete journey, and none whose journeys are all being built", async () => {
+    const w = await accepted();
+    // A product whose only journey is still being built reads no git on its Journeys page's first look.
+    const bare = await createProduct(`ranges-${Math.random().toString(36).slice(2, 8)}`);
+    await addJourney({ productId: bare.id, title: "Being built", roles: ["Guest"], why: "It matters." });
+    const listed = await platformJourneysWarm.products();
+    expect(listed).toContain(w.product.id);
+    expect(listed).not.toContain(bare.id);
+  });
+
+  it("leaves the list's first look its ranges and declarations kept, where without it the look waits for them cold", async () => {
+    const w = await accepted();
+    forgetKept();
+    expect((await lookWaits(w.product.id)).waits).toEqual(["journeys-declared never-read cold", "journeys-range never-read cold"]);
+
+    // The warm-up's own read ahead, Releases' and then Journeys', as a server starting reads it.
+    forgetKept();
+    forgetKeptWarm();
+    await warmKeptOnce();
+    const look = await lookWaits(w.product.id);
+    expect(look.waits).toEqual([]);
+    expect(look.list.journeys.map((j) => [j.ref, j.standing.kind])).toEqual([
+      [w.one.ref, "accepted"],
+      [w.two.ref, "changed"],
+    ]);
+  });
+
+  it("reads the ranges ahead where main's declarations and a range each take longer than a look's cold wait", async () => {
+    const w = await accepted();
+    await w.accept(w.one.id, sha("b"));
+    forgetKept();
+    // One range, so the read ahead waits a declarations' reading and a range's, each past a look's cold wait, set to 50 ms here.
+    const seam = globalThis as unknown as { __afkJourneysColdWaitMs?: number };
+    seam.__afkJourneysColdWaitMs = 50;
+    stand.declaredMs = 100;
+    stand.rangeMs = 100;
+    try {
+      await platformJourneysWarm.read(w.product.id, WARM_READ_MS);
+    } finally {
+      stand.declaredMs = 0;
+      stand.rangeMs = 0;
+      delete seam.__afkJourneysColdWaitMs;
+    }
+    const look = await lookWaits(w.product.id);
+    expect(look.waits).toEqual([]);
+    expect(look.list.journeys.map((j) => j.standing.kind)).toEqual(["accepted", "changed"]);
+    expect(keptKeys(`journeys-range:${w.product.id}`)).toEqual([`journeys-range:${w.product.id}:app:${sha("b")}`]);
   });
 });

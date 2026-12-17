@@ -20,7 +20,7 @@ describe("Releases read ahead, across bundles", () => {
     expect(leader.warmKeptOnce).not.toBe(standby.warmKeptOnce);
     standby.forgetKeptWarm();
     const read: string[] = [];
-    const world = { products: async () => ["p1"], read: async (id: string) => void read.push(id), now: () => 0, log: () => {} };
+    const world = { what: "Releases", products: async () => ["p1"], read: async (id: string) => void read.push(id), now: () => 0, log: () => {} };
     await standby.warmKeptOnce(world);
     await leader.warmKeptOnce(world);
     expect(read).toEqual(["p1"]);

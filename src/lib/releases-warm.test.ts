@@ -13,6 +13,7 @@ function aWorld(products: string[], read: KeptWarmWorld["read"] = async () => {}
   const lines: string[] = [];
   const order: string[] = [];
   const world: KeptWarmWorld = {
+    what: "Releases",
     products: async () => products,
     read: async (id, waitMs) => {
       order.push(`start ${id} ${waitMs}`);
@@ -60,6 +61,17 @@ describe("Releases read ahead (AFK-13204)", () => {
     await warmKeptOnce(w.world);
     await warmKeptOnce(w.world);
     expect(w.order).toEqual([`start p1 ${WARM_READ_MS}`, "end p1"]);
+  });
+
+  it("reads Releases, then Journeys, once a process, and names each in its own line (AFK-14385)", async () => {
+    const releases = aWorld(["p1"]);
+    const journeys = aWorld(["p1", "p2"]);
+    journeys.world.what = "Journeys";
+    const order: string[] = [];
+    releases.world.log = journeys.world.log = (line) => void order.push(line);
+    await warmKeptOnce(releases.world, journeys.world);
+    await warmKeptOnce(releases.world, journeys.world);
+    expect(order).toEqual(["read Releases ahead for 1 products in 0 ms", "read Journeys ahead for 2 products in 0 ms"]);
   });
 
   it("leaves a product's first look a reading kept, where without it the look waits for one cold", async () => {

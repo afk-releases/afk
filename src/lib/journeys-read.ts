@@ -22,11 +22,16 @@ import type { Product } from "./domain/products";
 import { recordingsKept } from "./journey-keep";
 
 /**
- * How long a look waits for the first reading of main's declarations: a
- * `git show` per repo takes milliseconds, so the first look has them, and the
- * route's memo never keeps an answer still reading them.
+ * How long a look waits for the first reading of main's declarations, and
+ * of each range: a `git show` per repo takes milliseconds, so the first look
+ * has them, and the route's memo never keeps an answer still reading them.
+ * The read ahead (`releases-warm.ts`, AFK-14385) waits longer, so a server's
+ * first look finds both kept.
  */
 const COLD_WAIT_MS = 3000;
+
+/** A look's cold wait: `COLD_WAIT_MS`, unless a test sets `__afkJourneysColdWaitMs` to wait less, so its stand-ins outwait a look in milliseconds (AFK-14385). */
+const lookColdWaitMs = () => (globalThis as unknown as { __afkJourneysColdWaitMs?: number }).__afkJourneysColdWaitMs ?? COLD_WAIT_MS;
 
 /* ---------------------------------------------------------------------------
  * The Journeys pages' reads (AFK-1856, P21 of AFK-1826's plan): a product's
@@ -48,6 +53,9 @@ const COLD_WAIT_MS = 3000;
  * - **What it runs on and its test** are main's `.afk/journeys.yaml`, read
  *   from each repo's workspace checkout and kept (`releases-kept.ts`) until
  *   a checkout's main moves, so a look forks nothing.
+ * - **Both are read ahead** once a server starts, for each product with a
+ *   complete journey (`releases-warm.ts`, AFK-14385), so its first look
+ *   serves them kept rather than waiting on git cold.
  *
  * - **Its runs** are its test's results at landing (`journey_runs`,
  *   AFK-1852): the newest on main that passed only on a retry reads *passed
@@ -91,14 +99,14 @@ async function readDeclared(product: Product): Promise<Record<string, JourneyDec
  * again behind the page once one moves, or after the longest a kept reading
  * stands. Null until the first reading is in.
  */
-async function declaredOn(product: Product): Promise<Record<string, JourneyDeclared> | null> {
+async function declaredOn(product: Product, coldWaitMs = lookColdWaitMs()): Promise<Record<string, JourneyDeclared> | null> {
   const heads = await Promise.all(product.repos.map((r) => checkoutHead(productRepoPath(product.slug, r.name))));
   const kept = await keep({
     key: `journeys-declared:${product.id}`,
     ttlMs: KEPT_MAX_MS,
     read: () => readDeclared(product),
     beside: heads.join(" "),
-  }, KEPT_WAIT_MS, COLD_WAIT_MS);
+  }, KEPT_WAIT_MS, coldWaitMs);
   return kept?.value ?? null;
 }
 
@@ -143,7 +151,7 @@ function inTurn<T>(productId: string, read: () => Promise<T>): Promise<T> {
  * read a minute rather than each forking it again. Null until the first
  * reading is in.
  */
-async function rangeRead(product: Product, repo: string, version: string, head: string): Promise<Record<string, string[]> | null> {
+async function rangeRead(product: Product, { repo, version, head, coldWaitMs }: { repo: string; version: string; head: string; coldWaitMs: number }): Promise<Record<string, string[]> | null> {
   const path = productRepoPath(product.slug, repo);
   const kept = await keep({
     key: `journeys-range:${product.id}:${repo}:${version}`,
@@ -164,7 +172,7 @@ async function rangeRead(product: Product, repo: string, version: string, head: 
         return Object.fromEntries([...range.changes.keys()].map((ref) => [ref, rangeLines(range, ref)]));
       }),
     beside: head,
-  }, KEPT_WAIT_MS, COLD_WAIT_MS);
+  }, KEPT_WAIT_MS, coldWaitMs);
   return kept?.value ?? null;
 }
 
@@ -175,7 +183,7 @@ async function rangeRead(product: Product, repo: string, version: string, head: 
  * runs one range at a time. A journey whose range isn't read yet reads
  * unchanged.
  */
-async function changedSince(product: Product, accepted: AcceptedAt[]): Promise<Record<string, string[]>> {
+async function changedSince(product: Product, accepted: AcceptedAt[], coldWaitMs = lookColdWaitMs()): Promise<Record<string, string[]>> {
   if (accepted.length === 0) return {};
   const heads = new Map(await Promise.all(product.repos.map(async (r) => [r.name, await checkoutHead(productRepoPath(product.slug, r.name))] as const)));
   const ranges = new Map<string, AcceptedAt[]>();
@@ -184,7 +192,7 @@ async function changedSince(product: Product, accepted: AcceptedAt[]): Promise<R
     [...ranges.values()].map(async (group) => {
       const { repo, version } = group[0];
       const head = heads.get(repo);
-      const lines = head ? await rangeRead(product, repo, version, head) : null;
+      const lines = head ? await rangeRead(product, { repo, version, head, coldWaitMs }) : null;
       return lines ? group.map((a) => [a.ref, lines[a.ref] ?? []] as const) : [];
     }),
   );
@@ -266,13 +274,18 @@ export function replayFailed(r: Pick<JourneyReplay, "state" | "place" | "failedS
   return { place: r.place, step: n ? Number(n[1]) : null };
 }
 
-/** A product's journeys, by row; null where there is no such product. */
-export async function readJourneys(productId: string): Promise<JourneysPayload | null> {
+/**
+ * A product's journeys, by row; null where there is no such product. A cold
+ * reading of main's declarations or of a range is waited for up to
+ * `coldWaitMs`, a look's own (`lookColdWaitMs`) unless the read ahead names
+ * its own.
+ */
+export async function readJourneys(productId: string, opts: { coldWaitMs?: number } = {}): Promise<JourneysPayload | null> {
   const product = await getProduct(productId);
   if (!product) return null;
   const journeys = await journeysOnProduct(product.id);
-  const [{ changes, acceptances, retried, waitingSince, failed }, declared] = await Promise.all([evidence(product, journeys), declaredOn(product)]);
-  const changed = await changedSince(product, acceptedAt(journeys, acceptances, declared, waitingSince));
+  const [{ changes, acceptances, retried, waitingSince, failed }, declared] = await Promise.all([evidence(product, journeys), declaredOn(product, opts.coldWaitMs)]);
+  const changed = await changedSince(product, acceptedAt(journeys, acceptances, declared, waitingSince), opts.coldWaitMs);
   const rows: JourneyRow[] = journeys.map((j) => {
     const named = changes.get(j.ref) ?? [];
     const decl = declared?.[j.ref];

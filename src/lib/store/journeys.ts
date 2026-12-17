@@ -99,6 +99,12 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
     return rows.map(toJourney);
   }
 
+  /** The products with a complete journey, whose Journeys pages read git: what the read ahead reads (AFK-14385). */
+  async function productsWithCompleteJourneys(): Promise<string[]> {
+    const rows = (await db.prepare("SELECT DISTINCT product_id FROM journeys WHERE state = 'complete' ORDER BY product_id").all()) as { product_id: string }[];
+    return rows.map((r) => r.product_id);
+  }
+
   /** Add a journey on a product, minting its ref. It starts being built: its test is not on yet. */
   // Roles go as JSON and are unpacked in SQL: the Postgres driver sends a
   // JS array as a comma-joined string, which `text[]` refuses, where PGlite
@@ -540,7 +546,7 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
     return rows.map((r) => ({ journeyId: r.journey_id, version: r.version, recording: r.recording, at: iso(r.accepted_at), personId: r.person_id, personName: r.person_name }));
   }
 
-  return { getJourney, journeysByRefs, journeysOnProduct, addJourney, updateJourney, retireJourney, addSlideJourneys, addPlaceNextJourneys, journeysAddedOnYes, journeysOfSlides, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
+  return { getJourney, journeysByRefs, journeysOnProduct, productsWithCompleteJourneys, addJourney, updateJourney, retireJourney, addSlideJourneys, addPlaceNextJourneys, journeysAddedOnYes, journeysOfSlides, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
 }
 
 export type Journeys = ReturnType<typeof makeJourneys>;

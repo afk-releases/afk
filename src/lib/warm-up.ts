@@ -24,10 +24,10 @@ import { WARM_ROUTES, WARM_UP_HEADER, warmUpKey } from "./warm-up-key";
  *   (`waitForWarmUp`), so `/api/version`, a copy's health, answers only
  *   once afk is warm.
  *
- * - **Releases' kept readings are read after it,** once a process, off the
- *   gate and outside readiness (`releases-warm.ts`, AFK-13204): no route
- *   above reads them, and a product's first look at Releases would
- *   otherwise wait for them cold.
+ * - **Releases' and Journeys' kept readings are read after it,** once a
+ *   process, off the gate and outside readiness (`releases-warm.ts`,
+ *   AFK-13204, AFK-14385): no route above reads them, and a product's first
+ *   look at Releases or Journeys would otherwise wait for them cold.
  *
  * Every warm-up stops at its bound, `WARM_HOLD_MS` at most, and what it
  * held is served then, warm or not: a stuck warm-up never keeps anyone
@@ -141,7 +141,7 @@ export function warmsHere(): boolean {
  * `until`. Where `holds` is false, as on a leader whose standby pre-warm
  * ended (AFK-10628), it warms without holding anyone: those routes are warm
  * already, and the requests the handover held were let through at serving.
- * Then `ahead` starts the read ahead of Releases (AFK-13204,
+ * Then `ahead` starts the read ahead of Releases and Journeys (AFK-13204,
  * `readReleasesAhead` in `releases-warm.ts`, which every caller passes,
  * since this module is read where the store's modules aren't), once the
  * gate is let go, and nothing waits on it.

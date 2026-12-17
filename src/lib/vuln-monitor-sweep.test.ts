@@ -28,6 +28,9 @@ import {
   mainBuildError,
   mainBuildSources,
   notInZot,
+  IMAGE_GONE,
+  prunedRelease,
+  TRIVY_NO_IMAGE,
   storedMainAt,
   productSources,
   type MainBuilds,
@@ -207,6 +210,43 @@ describe("Trivy's output", () => {
     const clean = sh(env);
     expect(clean.status).toBe(0);
     expect(scanResult({ state: "passed", output: clean.stdout })).toEqual({ readings: [] });
+  });
+
+  it("passes a scan of an image the registry no longer holds, saying so, and fails one Trivy couldn't read otherwise (AFK-14343)", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-trivy-"));
+    onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
+    // A Trivy whose database fetch succeeds, and whose image scan fails with ANSWER as the registry's, in Trivy 0.76.0's words read from the hub's check runs.
+    writeFileSync(
+      path.join(bin, "trivy"),
+      `#!/bin/sh\ncase "$*" in *--download-db-only*) exit 0;; esac\n[ -n "$NO_WORDS" ] && { echo "FATAL failed to read a layer: $ANSWER" >&2; exit 1; }\nprintf '%s\\n' "FATAL\tFatal error\trun error: image scan error: scan error: unable to initialize a scan service: unable to initialize artifact: unable to initialize container image: ${TRIVY_NO_IMAGE} \\"zot.example.com/afk/runner:4da86cef8b68@sha256:${"d".repeat(64)}\\" in [\\"remote\\"]: 1 error occurred:" "\t* remote error: GET https://zot.example.com/v2/afk/runner/manifests/sha256:${"d".repeat(64)}: $ANSWER" >&2\nexit 1\n`,
+    );
+    chmodSync(path.join(bin, "trivy"), 0o755);
+    // trivySpec as cellImageSpec wraps it: bash reads the apostrophe in that spec's `${AFK_CELL_ZOT:?…}` as a quote, where the Trivy image's busybox sh doesn't.
+    const command = trivySpec("image-scan", `image --image-src remote {flags} zot.example.com/afk/runner@sha256:${"d".repeat(64)}`).command;
+    const sh = (answer: string) => spawnSync("bash", ["-c", command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: answer }, encoding: "utf8", timeout: 30_000 });
+
+    const manifest = sh("MANIFEST_UNKNOWN: manifest unknown; map[description:This error is returned when the manifest, identified by name and tag is unknown to the repository.]");
+    expect({ status: manifest.status, gone: manifest.stdout.split("\n").filter((l) => l.startsWith(IMAGE_GONE)), block: manifest.stdout.includes("[afk] findings") }).toEqual({ status: 0, gone: [`${IMAGE_GONE} MANIFEST_UNKNOWN`], block: false });
+    if (PEAK_FILES.some((f) => existsSync(f))) expect(peakOf(manifest.stdout)).toBeGreaterThan(0);
+    const read = scanResult({ state: "passed", output: manifest.stdout + manifest.stderr });
+    // Never a clean scan: nothing open on the source is taken as fixed, a main-build: source asks a build, and a pod's afk/ release is said gone.
+    expect(read).toEqual({ readings: [], error: "the registry holds no such image, so nothing was scanned: it answered MANIFEST_UNKNOWN" });
+    expect(notInZot(read.error!)).toBe(true);
+    expect(prunedRelease(`zot.example.com/afk/runner:4da86cef8b68@sha256:${"d".repeat(64)}`, read).error).toMatch(/^afk\/runner:4da86cef8b68 is gone from the cell's Zot, /);
+
+    const repository = sh("NAME_UNKNOWN: repository name not known to registry");
+    expect({ status: repository.status, gone: repository.stdout.includes(`${IMAGE_GONE} NAME_UNKNOWN`) }).toEqual({ status: 0, gone: true });
+    expect(prunedRelease(`zot.example.com/afk/runner:4da86cef8b68@sha256:${"d".repeat(64)}`, scanResult({ state: "passed", output: repository.stdout })).error).toMatch(/^afk\/runner:4da86cef8b68 is gone from the cell's Zot, [\s\S]*NAME_UNKNOWN$/);
+
+    // A registry's code alone, without Trivy's words for an image it couldn't find, is some other failure.
+    const layer = spawnSync("bash", ["-c", command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: "MANIFEST_UNKNOWN: manifest unknown", NO_WORDS: "1" }, encoding: "utf8", timeout: 30_000 });
+    expect({ failed: layer.status !== 0, gone: layer.stdout.includes(IMAGE_GONE) }).toEqual({ failed: true, gone: false });
+
+    // Trivy says it couldn't find the image for any remote failure: a refusal or a timeout still fails the scan.
+    for (const answer of ["UNAUTHORIZED: authentication required", "dial tcp 10.0.0.1:443: i/o timeout"]) {
+      const failed = sh(answer);
+      expect({ answer, failed: failed.status !== 0, gone: failed.stdout.includes(IMAGE_GONE) }).toEqual({ answer, failed: true, gone: false });
+    }
   });
 
   it("fetches Trivy's database from GitHub's registry where Google's mirror is refused, and scans with it as fetched (AFK-11033)", () => {
@@ -945,7 +985,8 @@ describe("main's images, where no target has delivered an image (AFK-10394)", ()
       release: async () => opts.release ?? null,
       scan: async (_product, ref) => {
         scanned.push(ref);
-        if (!zot.has(ref) && !ref.includes("@")) return { error: `the scan failed: MANIFEST_UNKNOWN: manifest unknown; map[Tag:${ref.split(":").pop()}]` };
+        // An image the Zot doesn't hold as the scan reads it, passed and saying so (AFK-14343).
+        if (!zot.has(ref) && !ref.includes("@")) return scanResult({ state: "passed", output: `${IMAGE_GONE} MANIFEST_UNKNOWN` });
         return { readings: [reading({ advisory: "CVE-2026-18963", severity: "CRITICAL", package: "org.keycloak:keycloak-services", target: ref })] };
       },
     };

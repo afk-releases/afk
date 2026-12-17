@@ -120,6 +120,12 @@ export const TRIVY_DB_REPOSITORIES = ["mirror.gcr.io/aquasec/trivy-db:2", "ghcr.
 export const TRIVY_JAVA_DB_REPOSITORIES = ["mirror.gcr.io/aquasec/trivy-java-db:1", "ghcr.io/aquasecurity/trivy-java-db:1"];
 /** What Trivy 0.76.0 says as it fails on a JAR with `--skip-java-db-update` and no Java DB in its cache, read live. */
 export const TRIVY_JAVA_DB_FIRST = "'--skip-java-db-update' cannot be specified on the first run";
+/** What Trivy 0.76.0 says as it fails to read an image from a remote registry, whatever stopped it: a refusal and a timeout are said this way too. */
+export const TRIVY_NO_IMAGE = "unable to find the specified image";
+/** The codes and words a registry answers with where it holds no such manifest or repository: an extended regex, read case-insensitively by `notInZot` and the scan's shell alike. */
+export const NOT_IN_ZOT = "MANIFEST_UNKNOWN|NAME_UNKNOWN|manifest unknown|repository name not known";
+/** The line a scan of an image the registry no longer holds says, with the code it answered, in place of findings (AFK-14343). */
+export const IMAGE_GONE = "[afk] image gone, the registry answered:";
 /** One line per finding: advisory|severity|package|installed|fixed|target. */
 const TRIVY_TEMPLATE = `{{range .}}{{$t := .Target}}{{range .Vulnerabilities}}{{.VulnerabilityID}}|{{.Severity}}|{{.PkgName}}|{{.InstalledVersion}}|{{.FixedVersion}}|{{$t}}{{"\\n"}}{{end}}{{end}}`;
 /** The lines that hold a scan's findings, gzipped and base64'd, between them. */
@@ -165,13 +171,18 @@ const run = promisify(execFile);
 /**
  * The scan spec for a Trivy command over `/work`: its findings come out
  * compressed between the markers, and a failed Trivy fails the scan
- * (`pipefail`, which the image's busybox sh has).
+ * (`pipefail`, which the image's busybox sh has), but for an image the
+ * registry holds no such manifest or repository for (AFK-14343): that scan
+ * passes, saying `IMAGE_GONE` and the code the registry answered with, and
+ * prints no findings block.
  */
 export function trivySpec(name: string, args: string): ScanSpec {
   const trivy = `trivy ${args.replace("{flags}", `${TRIVY_FLAGS} --template '${TRIVY_TEMPLATE}'`)}`;
   // A fresh database in the cache is kept, and none of the repositories is asked. Its lines go to stderr, apart from the findings.
   const fetch = (only: string, flag: string, repositories: string[]) => `for r in ${repositories.join(" ")}; do trivy image --quiet ${TRIVY_CACHE} ${only} ${flag} "$r" >&2 && break; done`;
   const fail = `{ s=$?; ${SAY_PEAK}; exit $s; }`;
+  // An image the registry holds no such manifest for, in Trivy's words and a registry's code both: anything else Trivy can't reach fails as ever (AFK-14343).
+  const imageGone = `grep -qF "${TRIVY_NO_IMAGE}" $e && c=$(grep -m 1 -oiE "${NOT_IN_ZOT}" $e | head -n 1) && { echo "${IMAGE_GONE} $c"; ${SAY_PEAK}; exit 0; }`;
   return {
     name,
     image: TRIVY_IMAGE,
@@ -183,7 +194,7 @@ export function trivySpec(name: string, args: string): ScanSpec {
       // Trivy's own words kept, to read whether it met a JAR with no Java DB to read it by.
       `scan() { ${trivy} 2> $e | sort -t '|' -k2,2 > $f; s=$?; cat $e >&2; return $s; }`,
       // Its pod's peak said as it ends, passed or failed, which the scan's check run keeps (AFK-9922).
-      `scan || { s=$?; grep -qF "${TRIVY_JAVA_DB_FIRST}" $e || { ${SAY_PEAK}; exit $s; }; ${fetch("--download-java-db-only", "--java-db-repository", TRIVY_JAVA_DB_REPOSITORIES)} && scan; } || ${fail}`,
+      `scan || { s=$?; ${imageGone}; grep -qF "${TRIVY_JAVA_DB_FIRST}" $e || { ${SAY_PEAK}; exit $s; }; ${fetch("--download-java-db-only", "--java-db-repository", TRIVY_JAVA_DB_REPOSITORIES)} && scan; } || ${fail}`,
       `m=$(wc -l < $f); n=$m`,
       `while [ $n -gt 0 ] && [ $(head -n $n $f | gzip -9 | base64 | wc -c) -gt ${FINDINGS_BLOCK_CHARS} ]; do n=$((n / 2)); done`,
       `echo "${FINDINGS_KEPT} $n of $m"; echo '${FINDINGS_BEGIN}'; head -n $n $f | gzip -9 | base64; s=$?; echo '${FINDINGS_END}'; ${SAY_PEAK}; exit $s`,
@@ -249,6 +260,13 @@ export function findingsKept(output: string): { kept: number; found: number } | 
   return m ? { kept: Number(m[1]), found: Number(m[2]) } : null;
 }
 
+/** Why a passed scan's output holds no whole findings block, as its error says. */
+function unreadBlock(output: string, read: { text: string } | { tooLarge: boolean }): string {
+  if (!output.includes(FINDINGS_BEGIN)) return output.startsWith("…") ? "were longer than its output tail" : "never began";
+  if ("tooLarge" in read && read.tooLarge) return `would unzip past the ${FINDINGS_MAX_BYTES / 1024 ** 2} MiB afk reads of a block`;
+  return "were cut short, broken or not gzip";
+}
+
 /**
  * A scan's outcome as what the store records: its readings, and an error
  * where it failed or its findings didn't arrive whole — in which case what
@@ -256,7 +274,8 @@ export function findingsKept(output: string): { kept: number; found: number } | 
  * are read only from their compressed block, which is whole wherever it
  * unzips, whatever came before it in the output. A scan that passed with no
  * whole block is an error, never a clean scan, since a clean scan resolves
- * every finding open on its source.
+ * every finding open on its source; so is one that passed saying
+ * `IMAGE_GONE`, which read nothing (AFK-14343).
  */
 export function scanResult(outcome: Pick<ScanOutcome, "state" | "output" | "killed">): { readings?: VulnerabilityReading[]; error?: string } {
   const read = readBlock(outcome.output);
@@ -264,14 +283,10 @@ export function scanResult(outcome: Pick<ScanOutcome, "state" | "output" | "kill
   const readings = block === null ? [] : parseTrivyLines(block);
   // A scan killed at its memory limit says so first, naming the limit (AFK-8998).
   if (outcome.state !== "passed") return { readings, error: `the scan ${outcome.state}${outcome.killed ? `: ${outcome.killed}` : ""}: ${outcome.output.slice(-1500)}` };
-  if (block === null) {
-    const why = !outcome.output.includes(FINDINGS_BEGIN)
-      ? outcome.output.startsWith("…") ? "were longer than its output tail" : "never began"
-      : "tooLarge" in read && read.tooLarge
-        ? `would unzip past the ${FINDINGS_MAX_BYTES / 1024 ** 2} MiB afk reads of a block`
-        : "were cut short, broken or not gzip";
-    return { readings, error: `the scan's findings ${why}, so nothing it read is recorded: ${outcome.output.slice(-500)}` };
-  }
+  // An image the registry no longer holds passed with nothing read, so nothing open on it is taken as fixed (AFK-14343).
+  const gone = outcome.output.split("\n").find((l) => l.startsWith(IMAGE_GONE));
+  if (gone !== undefined) return { readings: [], error: `the registry holds no such image, so nothing was scanned: it answered ${gone.slice(IMAGE_GONE.length).trim()}` };
+  if (block === null) return { readings, error: `the scan's findings ${unreadBlock(outcome.output, read)}, so nothing it read is recorded: ${outcome.output.slice(-500)}` };
   // The worst it found are recorded; the rest are unread, so nothing open on the source is taken as fixed.
   const kept = findingsKept(outcome.output);
   if (kept && kept.kept < kept.found) {
@@ -541,7 +556,7 @@ function askMainBuild(product: Product, repo: ProductRepo, names: string[], sha:
 
 /** Whether a scan failed because the Zot holds no such image: never pushed (its repository too, on a first build), or gone past the 10 tags its repository keeps. */
 export function notInZot(error: string): boolean {
-  return /MANIFEST_UNKNOWN|NAME_UNKNOWN|manifest unknown|repository name not known/i.test(error);
+  return new RegExp(NOT_IN_ZOT, "i").test(error);
 }
 
 /**
@@ -874,7 +889,7 @@ export function inCellImageSpec(ref: string): ScanSpec {
  */
 export function prunedRelease(ref: string, r: { readings?: VulnerabilityReading[]; error?: string }): { readings?: VulnerabilityReading[]; error?: string } {
   const afk = /^zot\.[^/]+\/(afk\/[a-z0-9-]+):([A-Za-z0-9._-]+)@sha256:[0-9a-f]{64}$/.exec(ref);
-  if (!afk || !r.error || !/MANIFEST_UNKNOWN/.test(r.error)) return r;
+  if (!afk || !r.error || !notInZot(r.error)) return r;
   return {
     ...r,
     error: `${afk[1]}:${afk[2]} is gone from the cell's Zot, which keeps only its newest afk/ tags, and from the hub's, which it syncs them from: a pod made before then runs it from its node's image cache, which no scan reads. ${r.error}`,

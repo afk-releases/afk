@@ -3,7 +3,8 @@ import type { Product } from "../domain/products";
 import type { OpsPolicyReading } from "../ops-wakes-types";
 import type { OpsSchedule } from "../ops-schedule-types";
 import type { DeliveryRule } from "../ops-schedule-types";
-import type { AfkPrepare, DueProposal } from "../proposed-deliveries";
+import type { DueProposal } from "../proposed-deliveries";
+import type { AfkPrepare } from "../proposed-deliveries-prepare";
 import type { Promotion, StaleStagingFence } from "./candidates";
 import { AFK_PROMOTION, AFK_PROMOTION_JOB, type DeliveryAsker, type personsReasons, type VerdictAsk, type VerdictStanding } from "./gate";
 
@@ -404,11 +405,12 @@ async function liveMidTurn(): Promise<(sessionId: string) => boolean> {
 
 /** The world afk's promotion runs in: the store, the proposals and promotions as the ops wake sweep reads them, and `deliver.ts`. */
 export async function platformPromoteWorld(): Promise<PromoteWorld> {
-  const [deliveries, deliver, ops, proposed, candidates, opsWakes, staging, { targetRepo }, { releasePrep, releaseTarget }, verdicts, { outsideCall }, { outsideRequest }, { outsideCount }, { spawnsAs }] = await Promise.all([
+  const [deliveries, deliver, ops, proposed, prepares, candidates, opsWakes, staging, { targetRepo }, { releasePrep, releaseTarget }, verdicts, { outsideCall }, { outsideRequest }, { outsideCount }, { spawnsAs }] = await Promise.all([
     import("../store/bound/deliveries"),
     import("./deliver"),
     import("../store/bound/ops"),
     import("../proposed-deliveries"),
+    import("../proposed-deliveries-prepare"),
     import("./candidates"),
     import("../ops-wakes"),
     import("./staging-rounds"),
@@ -441,12 +443,12 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
       const { trainBuilds } = await import("../store/bound/release-builds");
       const train = releaseTarget();
       // afk has no session, so the mid-turn grace reads only the sessions that prepared or staged before it; afk wakes nobody, so nothing is woken.
-      const due = train && (await proposed.preparedStagingDue(product, await trainBuilds(product.id), async () => false, await liveMidTurn()));
+      const due = train && (await prepares.preparedStagingDue(product, await trainBuilds(product.id), async () => false, await liveMidTurn()));
       return due && train ? { commit: due.commit, targets: due.targets, release: train.target } : null;
     },
     prepareDue: async (product, lines) => {
       const { trainBuilds } = await import("../store/bound/release-builds");
-      return await proposed.afkPrepareDue(product, await trainBuilds(product.id), lines, { woken: (subject, since) => ops.opsWokenFor(product.id, "prepare", subject, since), refused: staging.roundsRefused, midTurn: await liveMidTurn() });
+      return await prepares.afkPrepareDue(product, await trainBuilds(product.id), lines, { woken: (subject, since) => ops.opsWokenFor(product.id, "prepare", subject, since), refused: staging.roundsRefused, midTurn: await liveMidTurn() });
     },
     prepare: async (product, due) => {
       const [{ afkPrepareSubject }, { incidentSubject }, { prepareRelease }] = await Promise.all([import("../afk-jobs"), import("../release-hold"), import("../release-train")]);
@@ -464,7 +466,7 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
         // Stamped before the call, so a prepare refused at once, or one that fails later, is a try the ops manager's wake takes back.
         await stamp(afkPrepareSubject(id));
         for (const p of due.pastHold?.incidents ?? []) await stamp(incidentSubject(p));
-        for (const p of due.superseding ?? []) await stamp(proposed.afkSupersedeSubject(p));
+        for (const p of due.superseding ?? []) await stamp(prepares.afkSupersedeSubject(p));
         // A hold met only at the prepare's evaluation isn't a try (AFK-9992): its rows go, and `afkPrepareDue` offers the build again once the hold ends.
         await prepareRelease(id, AFK_PROMOTION, {
           heldBack: async () => {

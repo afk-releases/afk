@@ -727,7 +727,7 @@ export async function prepareRelease(buildId: string, who: Requester, opts: { he
   // Whatever would refuse the evaluation refuses the prepare first, before it supersedes or writes anything (AFK-4489): a
   // running delivery, a tool's call, and a card on the hub or on a mate in its cluster (AFK-2419). A card on a release
   // prepared before isn't read, since the prepare supersedes that evaluation, and its card with it.
-  const { prepareHold } = await import("./proposed-deliveries");
+  const { prepareHold } = await import("./proposed-deliveries-prepare");
   const held = await prepareHold(ctx.product, ctx.targetName, build.id, who);
   if (held) throw new Error(`${held.says}: prepare once it ends`);
   if (who.job) await refuseUnderHold(ctx.product, ctx.targetName, build.sha);

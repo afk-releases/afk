@@ -91,7 +91,7 @@ const stepLine = (e: EvidenceItem) => e.key === "step" && !e.overridable;
 async function stagingOf(product: Product, prepared: PreparedOnHub, unmet: EvidenceItem[]): Promise<PreparedStaging | null> {
   if (!unmet.some(stepLine)) return null;
   try {
-    const [{ preparedStaging }, { opsWokenFor }, { chains, targets }] = await Promise.all([import("@/lib/proposed-deliveries"), import("@/lib/store/bound/ops"), keptChainsAndTargets(product.id)]);
+    const [{ preparedStaging }, { opsWokenFor }, { chains, targets }] = await Promise.all([import("@/lib/proposed-deliveries-prepare"), import("@/lib/store/bound/ops"), keptChainsAndTargets(product.id)]);
     return await preparedStaging(product, prepared, chains, targets, (id) => opsWokenFor(product.id, "prepare", id));
   } catch (e) {
     log.warn("release", `reading where staging has got to failed: ${(e as Error).message}`);

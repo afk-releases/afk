@@ -362,7 +362,7 @@ export async function tellFixedReviews(productId: string | null = null): Promise
     const product = await getProduct(r.productId);
     if (!product) continue;
     // Whether afk prepares past it, read once at the tell (AFK-10653); a read that fails says the role's.
-    const afkPrepares = await import("./proposed-deliveries").then((m) => m.afkPreparesPast(product, r)).catch(() => false);
+    const afkPrepares = await import("./proposed-deliveries-prepare").then((m) => m.afkPreparesPast(product, r)).catch(() => false);
     const said = rangeReviewFixedMessage(r, rangeWords(r), afkPrepares);
     const event = { type: "range_review_fixed" as const, payload: { review: r.id, target: r.target, fixes: r.fixTodos } };
     await tellAskerAndOps(product, r, { said, event, key: `range_review_fixed:${r.id}`, wakeLabel: `Release Verify's fixes closed: ${r.target}` }).catch((e) =>

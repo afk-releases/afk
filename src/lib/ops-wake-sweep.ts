@@ -38,7 +38,8 @@ import type { RollbackAct } from "./delivery/rollback";
 import { promoteSince, promotionSubject, stalledSubject, type Promotion, type StaleStagingFence } from "./delivery/candidates";
 import { FREES_BACK, freedSubject, type StepFrees } from "./delivery/staging-frees";
 import { AFK_PROMOTION_JOB, afkLines, FAILED_TRY, promoteTry, PROMOTE_TRIES } from "./afk-jobs";
-import type { ConfirmUnderWay, DueProposal, HeldCall, LiveAsking, SpentHeld } from "./proposed-deliveries";
+import type { ConfirmUnderWay, DueProposal, HeldCall, LiveAsking } from "./proposed-deliveries";
+import type { SpentHeld } from "./proposed-deliveries-prepare";
 import { incidentSubject, type PastHold, type ReleaseHold, type ReleaseHoldLift } from "./release-hold-words";
 import type { InstallFailure } from "./release-train";
 import type { OpsSchedule } from "./ops-schedule-types";
@@ -311,7 +312,7 @@ const managerWorld: OpsWakeSweepWorld = {
   unmarkProposalWoken,
   prepareDue: async (product) => {
     const [{ prepareDue }, { evidenceItemsNow }, { roundsRefused }, releaseBuilds, deliveries, ops] = await Promise.all([
-      import("./proposed-deliveries"),
+      import("./proposed-deliveries-prepare"),
       import("./delivery/deliver"),
       import("./delivery/staging-rounds"),
       import("./store/bound/release-builds"),
@@ -336,7 +337,7 @@ const managerWorld: OpsWakeSweepWorld = {
   },
   preparedStagingDue: async (product) => {
     const [{ preparedStagingDue }, { trainBuilds }, { opsWokenFor }] = await Promise.all([
-      import("./proposed-deliveries"),
+      import("./proposed-deliveries-prepare"),
       import("./store/bound/release-builds"),
       import("./store/bound/ops"),
     ]);
@@ -355,12 +356,12 @@ const managerWorld: OpsWakeSweepWorld = {
     return afkPreparesHub(lines, await listDeliveryChains(product.id), await listDeliveryTargets(product.id), train.target);
   },
   afkPrepareFailed: async (product, buildId) => {
-    const [{ afkPrepareFailed }, { getReleaseBuild }, { opsWokenFor }] = await Promise.all([import("./proposed-deliveries"), import("./store/bound/release-builds"), import("./store/bound/ops")]);
+    const [{ afkPrepareFailed }, { getReleaseBuild }, { opsWokenFor }] = await Promise.all([import("./proposed-deliveries-prepare"), import("./store/bound/release-builds"), import("./store/bound/ops")]);
     const build = await getReleaseBuild(buildId);
     return !!build && (await afkPrepareFailed(build, (subject) => opsWokenFor(product.id, "prepare", subject)));
   },
   spentHeld: async (product, lines, now) => {
-    const [{ afkSpentHeld }, { trainBuilds }] = await Promise.all([import("./proposed-deliveries"), import("./store/bound/release-builds")]);
+    const [{ afkSpentHeld }, { trainBuilds }] = await Promise.all([import("./proposed-deliveries-prepare"), import("./store/bound/release-builds")]);
     return await afkSpentHeld(product, await trainBuilds(product.id), lines, now.getTime());
   },
   installFailed: async (product) => await (await import("./release-train")).installFailure(product),

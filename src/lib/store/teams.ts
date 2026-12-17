@@ -76,6 +76,7 @@ const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_na
  * transaction interleaves with (`connection.ts`).
  */
 export function makeTeams(db: PgDb) {
+  const requests = makeRequests(db);
   const people = db.prepare("SELECT team_id, name, role FROM team_people WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY team_id, position");
   // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
   // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
@@ -248,13 +249,22 @@ export function makeTeams(db: PgDb) {
     return getTeam(id);
   }
 
-  /** Remove a team, its people and notes. Refused while a product names it, since an unmanaged product always names its team. False where it wasn't there. */
+  /**
+   * Remove a team, its people and notes. Refused while a product names it,
+   * since an unmanaged product always names its team, and while it has an
+   * open request, which would wait on a team nobody can raise it with
+   * (AFK-14412): the refusal names each. False where it wasn't there.
+   */
   async function removeTeam(id: string): Promise<boolean> {
     return db.transaction(async () => {
       const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
-      if (runs.length > 0) {
-        throw new TeamRefused(`This team runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`);
+      const open = await requests.openRequestsOfTeam(id);
+      const why: string[] = [];
+      if (runs.length > 0) why.push(`This team runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`);
+      if (open.length > 0) {
+        why.push(`${why.length > 0 ? "It" : "This team"} has open requests: ${open.map((r) => `${r.ref} ${r.title}`).join(", ")}. Close each, or move the work waiting on it to another team's request, first.`);
       }
+      if (why.length > 0) throw new TeamRefused(why.join(" "));
       await db.prepare("DELETE FROM team_people WHERE team_id = ?").run(id);
       await db.prepare("DELETE FROM team_notes WHERE team_id = ?").run(id);
       return (await db.prepare("DELETE FROM teams WHERE id = ?").run(id)).changes > 0;
@@ -323,7 +333,7 @@ export function makeTeams(db: PgDb) {
     fillUnmanagedTeams,
     claimTeamsToTell,
     // A team's requests (AFK-14295), kept on their todos.
-    ...makeRequests(db),
+    ...requests,
   };
 }
 

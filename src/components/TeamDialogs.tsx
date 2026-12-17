@@ -221,7 +221,7 @@ function RemoveTeam({ data, at, onClose }: DialogProps) {
   return (
     <DialogFrame
       title={`Remove ${data.team.name}`}
-      description="The team's people and notes go with it. A team that runs a product stays until another team runs that product."
+      description="The team's people and notes go with it. A team that runs a product stays until another team runs that product, and one with an open request until the request is closed or the waiting work moves to another team."
       onClose={onClose}
       error={error}
       press={<Press busy={removing} word="Removing…" label="Remove" destructive onPress={remove} />}

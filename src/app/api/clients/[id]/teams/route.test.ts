@@ -6,6 +6,8 @@ import { createClient, updateClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { grantRole } from "@/lib/store/bound/roles";
 import { getTeam, teamNotes } from "@/lib/store/bound/teams";
+import { createTodo, fileHold, setTodoState } from "@/lib/store/bound/todo-writes";
+import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import type { Sight } from "@/lib/sight";
 import type { TeamChoices, TeamPayload, TeamsPayload } from "@/lib/domain/teams";
 import { GET, POST } from "./route";
@@ -191,5 +193,42 @@ describe("a client's teams' routes (AFK-14294)", () => {
     expect((await DELETE(send("DELETE", `/api/teams/${spare.id}`, { sight: b.sights.sam, person: b.sam.id }), ctx(spare.id))).status).toBe(200);
     expect(await getTeam(spare.id)).toBeNull();
     expect((await PATCH(send("PATCH", `/api/teams/${spare.id}`, { sight: b.sights.sam, person: b.sam.id }, { name: "Back" }), ctx(spare.id))).status).toBe(404);
+  });
+
+  it("refuses removing a team while it has an open request, naming it, and removes it once the request closes (AFK-14412)", async () => {
+    const b = await board();
+    const sam = { sight: b.sights.sam, person: b.sam.id };
+    const { team } = (await (await POST(send("POST", `/api/clients/${b.client.id}/teams`, sam, { name: "Payments platform" }), ctx(b.client.id))).json()) as { team: { id: string } };
+    const work = await createTodo(b.shop.id, "Take refunds as store credit", BY_HUMAN, "");
+    const { hold } = await fileHold({
+      productId: b.shop.id,
+      hold: "request",
+      title: "Say whether refunds past 30 days may be store credit",
+      body: "",
+      action: null,
+      check: null,
+      request: { teamId: team.id, kind: "know", need: "Whether refunds past 30 days may be store credit", why: "The refund flow waits on it", known: [], neededBy: null, about: null, linkedTodoId: null, closed: null },
+      filedBy: BY_HUMAN,
+      forTodos: [work.id],
+    });
+
+    const refused = await DELETE(send("DELETE", `/api/teams/${team.id}`, sam), ctx(team.id));
+    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([
+      400,
+      `This team has open requests: ${hold.ref} Say whether refunds past 30 days may be store credit. Close each, or move the work waiting on it to another team's request, first.`,
+    ]);
+    expect(await getTeam(team.id)).not.toBeNull();
+    // Where it runs a product too, the refusal names both.
+    await TIE(send("POST", `/api/teams/${team.id}/products`, sam, { productIds: [b.api.id] }), ctx(team.id));
+    const both = await DELETE(send("DELETE", `/api/teams/${team.id}`, sam), ctx(team.id));
+    expect(((await both.json()) as { error: string }).error).toBe(
+      `This team runs ${b.api.name}. Give each another team first. It has open requests: ${hold.ref} Say whether refunds past 30 days may be store credit. Close each, or move the work waiting on it to another team's request, first.`,
+    );
+    const { team: other } = (await (await POST(send("POST", `/api/clients/${b.client.id}/teams`, sam, { name: "Card platform" }), ctx(b.client.id))).json()) as { team: { id: string } };
+    await TIE(send("POST", `/api/teams/${other.id}/products`, sam, { productIds: [b.api.id] }), ctx(other.id));
+
+    await setTodoState(BY_PLATFORM, hold.id, "closed", "done");
+    expect((await DELETE(send("DELETE", `/api/teams/${team.id}`, sam), ctx(team.id))).status).toBe(200);
+    expect(await getTeam(team.id)).toBeNull();
   });
 });

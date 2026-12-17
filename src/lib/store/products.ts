@@ -25,6 +25,7 @@ import { isRoleJob, OPERATIONS_PASS_DAYS } from "../domain/sessions";
 import { type NeedAdder, type TodoActor, type TodoPeople, type Todo, type ListedTodo, type ClosedTodoFilter, type ClosedTodoCursor, type ClosedTodoCounts, TODO_KINDS, toTodoKind, toTodoSize, type TodoKindAnswer, type TodoCreator, type TodoFiledBy, type TodoFilingPart, type TodoKind, type TodoOutcome, type TodoSearchHit, type AskCheck, type AskOutput, type AskStep, type AskTick, type AskTicksRewrite, type AskHandBackBy, type AskWorking, type TodoHold, type LinkedIssue, type TodoWait, type TodoAwait, type TodoWaitState, type RestPurpose, type WaitReading, RETIRED_WAIT_EVENTS } from "../domain/todos";
 import type { ClickOp, ClickOpApproval, StoredClickOp } from "../domain/click-ops";
 import { PERSONAL_CLIENT_ID } from "./clients";
+import { teamForNewProduct } from "./teams";
 import { likeContains } from "./connection";
 import type { Identity } from "./identity";
 import { loopsBack } from "./loops";
@@ -773,6 +774,12 @@ export function makeProducts(
       creatorSessionId?: string | null;
       /** False for a product another team runs (AFK-2647): it takes no goals. Managed where absent. */
       managed?: boolean;
+      /**
+       * The team that runs an unmanaged product (AFK-14294), one of its
+       * client's; absent, a new team of the product's name, with no holder.
+       * Never on a managed product.
+       */
+      teamId?: string;
     } = {},
   ): Promise<Product> {
     const managed = opts.managed !== false;
@@ -797,6 +804,7 @@ export function makeProducts(
         managed,
       );
       if (prefix) await seedRefCounter(prefix);
+      await teamForNewProduct(db, { id, name: name.trim(), clientId: opts.clientId ?? PERSONAL_CLIENT_ID, managed, teamId: opts.teamId });
       return (await getProduct(id))!;
     })();
   }

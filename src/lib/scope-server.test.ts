@@ -1,13 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createClient } from "./store/bound/clients";
 import { addJourney } from "./store/bound/journeys";
 import { createProduct } from "./store/bound/products";
 import { decide, type Lookups } from "./route-manifest";
 import { clientOfProduct, homeOf, scopeOfThing } from "./scope-of";
-import { readScope } from "./scope-server";
+import { clientScope, readScope } from "./scope-server";
+import { SIGHT_HEADER } from "./sight-header";
 import type { Sight } from "./sight";
 
 const tag = () => Math.random().toString(36).slice(2);
+
+/** The sight the proxy carried to the page, which `clientScope` reads (AFK-14294). */
+const carried = vi.hoisted(() => ({ sight: null as string | null }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(carried.sight ? { "x-afk-sight": carried.sight } : {}) }));
 const store: Lookups = { scopeOf: scopeOfThing, home: homeOf, clientOf: clientOfProduct };
 
 /**
@@ -85,3 +90,21 @@ describe("a journey's ref is at its product", async () => {
     expect(await gate(`/todos/${other.ref}`)).toBe(false);
   });
 });
+
+/* AFK-14294: a client's pages hold only the products a person whose roles are only at them holds, so its Inbox names no other. */
+describe("a client's scope for a person whose roles are only at its products", () => {
+  it("holds the products they hold, and every live product for a role at the client", async () => {
+    const client = await createClient(`Acme ${tag()}`);
+    const shop = await createProduct(`Shop ${tag()}`, { clientId: client.id });
+    const api = await createProduct(`Api ${tag()}`, { clientId: client.id });
+    carried.sight = JSON.stringify({ all: null, clients: {}, products: { [shop.id]: "member" } });
+    expect((await clientScope(client.slug)).productIds).toEqual([shop.id]);
+    carried.sight = JSON.stringify({ all: null, clients: { [client.id]: "viewer" }, products: { [shop.id]: "viewer", [api.id]: "viewer" } });
+    expect((await clientScope(client.slug)).productIds?.sort()).toEqual([shop.id, api.id].sort());
+    // A Mac's one person, whom the proxy names no sight, holds everything.
+    carried.sight = null;
+    expect((await clientScope(client.slug)).productIds?.sort()).toEqual([shop.id, api.id].sort());
+    expect(SIGHT_HEADER).toBe("x-afk-sight");
+  });
+});
+

@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+//
+// AFK-14294. A team's record (the team record design, 9901a8d7 version 5):
+// its presses for whoever steers at the client or holds the team, naming its
+// holder for a steerer, tying products and removing it for an Admin, and a
+// reader who may do none of it reads it with no press, as a Viewer's foot says.
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TeamChoices, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
+import type { Sight } from "@/lib/sight";
+import { expectAccessible } from "./test-a11y";
+import { SightProvider } from "./SightProvider";
+
+const page: { payload: TeamPayload | null } = { payload: null };
+const sent: { url: string; method?: string; body?: unknown }[] = [];
+/** What the record's dialogs' choices read answers, as one opens. */
+let choices: TeamChoices | null = null;
+const asked: string[] = [];
+/** What each page of older notes answers, by its URL (`?before=`); a URL with none reads as still waiting. */
+const older = new Map<string, TeamPayload>();
+vi.mock("@/lib/client-data", () => ({
+  useReadOnce: (url: string | null) => {
+    if (url?.includes("?before=")) asked.push(url);
+    const data = url === null ? null : url.includes("?before=") ? (older.get(url) ?? null) : choices;
+    return { data, missing: false, failure: data || url === null ? null : "afk couldn't be reached." };
+  },
+  useDetail: (url: string) => {
+    asked.push(url);
+    return { data: page.payload, setData: (next: (had: TeamPayload | null) => TeamPayload | null) => (page.payload = next(page.payload)), failure: null, missing: false };
+  },
+  mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
+    sent.push({ url, ...opts });
+    return { ok: true, status: 200, data: { team: page.payload!.team } };
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/c/acme/teams/t1", useSearchParams: () => new URLSearchParams() }));
+vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
+vi.mock("./PageHeader", () => ({
+  default: ({ title, controls }: { title: string; controls?: React.ReactNode }) => (
+    <header>
+      <h1>{title}</h1>
+      {controls}
+    </header>
+  ),
+}));
+
+const { default: TeamRecord } = await import("./TeamRecord");
+
+afterEach(() => {
+  cleanup();
+  sent.length = 0;
+});
+
+const note1 = { id: "n1", text: "Prefers requests batched for the Thursday sync.", by: { id: "jo", name: "Jo Bell" }, at: "2026-12-04T10:00:00.000Z" };
+
+const payments: TeamRecordView = {
+  id: "t1",
+  clientId: "c1",
+  name: "Payments platform",
+  people: [{ name: "Dev Patel", role: "Tech lead" }, { name: "Hannah Webb", role: "Product owner" }],
+  holder: { id: "jo", name: "Jo Bell" },
+  products: [{ id: "p2", name: "payments-api", slug: "payments-api", opens: false }],
+  nextConversationAt: null,
+  notes: [{ id: "n1", text: "Prefers requests batched for the Thursday sync.", by: { id: "jo", name: "Jo Bell" }, at: "2026-12-04T10:00:00.000Z" }],
+  notesOlder: 0,
+  createdAt: "2026-11-27T10:00:00.000Z",
+};
+
+const record = (over: Partial<TeamPayload> = {}): TeamPayload => ({ client: { id: "c1", slug: "acme", name: "Acme Ltd" }, team: payments, apart: false, steers: false, admin: false, edits: false, holds: false, ...over });
+
+/** As `sightIn` gives them: a Viewer at the client, Jo with a role only at acme-shop, and an Admin of the client. */
+const VIEWER: Sight = { all: null, clients: { c1: "viewer" }, products: { p1: "viewer", p2: "viewer" } };
+const JO: Sight = { all: null, clients: {}, products: { p1: "member" } };
+const ADMIN: Sight = { all: null, clients: { c1: "admin" }, products: { p1: "admin", p2: "admin" } };
+
+const show = (sight: Sight) =>
+  render(
+    <SightProvider sight={sight}>
+      <TeamRecord teamId="t1" clientSlug="acme" />
+    </SightProvider>,
+  );
+
+describe("a team's record (AFK-14294)", () => {
+  it("draws no press for a reader who neither steers nor holds it, and says they can read it", async () => {
+    page.payload = record();
+    show(VIEWER);
+    expect(screen.getByRole("heading", { name: "Payments platform" })).toBeTruthy();
+    expect(screen.getByText("Jo Bell")).toBeTruthy();
+    expect(screen.getByText("Prefers requests batched for the Thursday sync.")).toBeTruthy();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("You can read this, not change it.")).toBeTruthy();
+    await expectAccessible(document.body, "TeamRecord");
+  });
+
+  it("lets its holder edit the record and add a note, but neither name its holder, tie a product nor remove it", async () => {
+    page.payload = record({ edits: true, holds: true });
+    show(JO);
+    expect(screen.getByText("Jo Bell (you)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Rename…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tie a product…" })).toBeNull();
+    // Who holds it is a steerer's to change, never the holder's as such.
+    expect(screen.getAllByRole("button", { name: "Change…" })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("A note on how they work"), { target: { value: "Dev answers anything about the API." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    await waitFor(() => expect(sent).toEqual([{ url: "/api/teams/t1/notes", method: "POST", body: { text: "Dev answers anything about the API." } }]));
+    expect(screen.queryByText("You can read this, not change it.")).toBeNull();
+    await expectAccessible(document.body, "TeamRecord: its holder's");
+  });
+
+  it("gives an Admin of the client every press, the products they run with their Working agreements", async () => {
+    page.payload = record({
+      edits: true,
+      steers: true,
+      admin: true,
+      team: { ...payments, products: [{ id: "p2", name: "payments-api", slug: "payments-api", opens: true, agreement: { docId: "d1", acceptedAt: "2026-11-03T10:00:00.000Z" } }] },
+    });
+    choices = { candidates: [{ id: "jo", name: "Jo Bell", role: "Member at acme-shop" }], unmanaged: [{ id: "p2", name: "payments-api", teamId: "t1" }, { id: "p4", name: "ledger", teamId: "t9" }] };
+    show(ADMIN);
+    expect(screen.getByRole("link", { name: "payments-api" }).getAttribute("href")).toBe("/p/payments-api");
+    expect(screen.getByRole("link", { name: "Working agreement" }).getAttribute("href")).toBe("/docs/d1");
+    expect(screen.getByText(/accepted 3 Nov/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Change…" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Tie a product…" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Tie it" }));
+    await waitFor(() => expect(sent).toEqual([{ url: "/api/teams/t1/products", method: "POST", body: { productIds: ["p4"] } }]));
+  });
+
+  it("reads older notes a page at a time by the oldest shown, focuses the first drawn, and keeps them when a note is added", async () => {
+    const note = (i: number) => ({ id: `n${i}`, text: `Note ${i}`, by: null, at: `2026-12-04T10:${String(i).padStart(2, "0")}:00.000Z` });
+    const notes = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => note(from + k));
+    // 45 notes: the newest 20 shown, then two pages before them, the second of 5.
+    page.payload = record({ edits: true, steers: true, team: { ...payments, notes: notes(26, 45), notesOlder: 25 } });
+    older.set("/api/teams/t1?before=n26", record({ team: { ...payments, notes: notes(6, 25), notesOlder: 5 } }));
+    older.set("/api/teams/t1?before=n6", record({ team: { ...payments, notes: notes(1, 5), notesOlder: 0 } }));
+    asked.length = 0;
+    // The note that holds focus, by its text.
+    const focused = () => (document.activeElement?.tagName === "LI" ? document.activeElement.querySelector("p")?.textContent : null);
+    show(ADMIN);
+    expect(asked).toEqual(["/api/teams/t1"]);
+    fireEvent.click(screen.getByRole("button", { name: "Show older (25)" }));
+    await waitFor(() => expect(focused()).toBe("Note 6"));
+    expect(asked).toContain("/api/teams/t1?before=n26");
+    fireEvent.click(screen.getByRole("button", { name: "Show older (5)" }));
+    await waitFor(() => expect(focused()).toBe("Note 1"));
+    expect(screen.queryByRole("button", { name: /Show older/ })).toBeNull();
+    const shown = () => screen.getAllByText(/^Note \d+$/).map((p) => p.textContent);
+    expect(shown()).toEqual(notes(1, 45).map((n) => n.text));
+    // A note added answers with the newest page alone, and the older ones stay above it.
+    page.payload = { ...page.payload!, team: { ...payments, notes: notes(27, 46), notesOlder: 26 } };
+    fireEvent.change(screen.getByLabelText("A note on how they work"), { target: { value: "Note 46" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
+    await waitFor(() => expect(shown()).toEqual(notes(1, 46).map((n) => n.text)));
+  });
+
+  it("says why older notes couldn't be read", async () => {
+    page.payload = record({ team: { ...payments, notes: [note1], notesOlder: 3 } });
+    show(VIEWER);
+    fireEvent.click(screen.getByRole("button", { name: "Show older (3)" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Older notes couldn't be read/);
+    expect(screen.getByRole("button", { name: "Reading older notes…" })).toBeTruthy();
+  });
+});

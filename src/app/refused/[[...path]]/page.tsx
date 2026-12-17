@@ -4,11 +4,12 @@ import NotAtScope from "@/components/NotAtScope";
 import RefusedPage from "@/components/RefusedPage";
 import { sightFrom } from "@/lib/access";
 import type { RoleScope } from "@/lib/domain/jobs";
-import { refusedHeader, isManagerPage, reachedLead, reachedPages, refusalLine, sidebarLabel } from "@/lib/refused-page";
+import { refusedHeader, isManagerPage, reachedLead, reachedPages, refusalLine, sidebarLabel, underLine, underPages } from "@/lib/refused-page";
 import { decide } from "@/lib/route-manifest";
 import { ALL, pageHref, type Scope } from "@/lib/scope";
 import { clientOfProduct, homeOf, scopeOfThing } from "@/lib/scope-of";
-import { roleIn } from "@/lib/sight";
+import { onlyAtProducts, roleIn, type Need, type Sight } from "@/lib/sight";
+import type { ScopeRole } from "@/lib/domain/delivery-chains";
 import { listClients } from "@/lib/store/bound/clients";
 import { listProductNames } from "@/lib/store/bound/products";
 import { tabTitle } from "@/lib/tab-title";
@@ -53,15 +54,42 @@ export default async function Refused(props: PageProps<"/refused/[[...path]]">) 
       </div>
     );
   }
-  return (
-    <RefusedPage
-      title={header.title}
-      parent={header.parent}
-      line={refusalLine(header.title, decision.need ?? "read", at ?? { kind: "all" }, scope && scope.scope.kind !== "all" ? scope.scope.name : null, scope ? role : null)}
-      lead={scope ? reachedLead(scope.scope) : null}
-      links={scope ? reachedPages(scope.scope, scope.managed, role, header.page).map((page) => ({ href: pageHref(page, scope.scope), label: sidebarLabel(page) })) : []}
-    />
-  );
+  const refusal: Refusal = { sight, header, need: decision.need ?? "read", at, role, scope };
+  return <RefusedPage title={header.title} parent={header.parent} {...((await underWords(refusal)) ?? roleWords(refusal))} />;
+}
+
+/** What the refused page is worked out from: who asks, the page, what it needed and where, and the role they hold there with its scope named. */
+type Refusal = {
+  sight: Sight;
+  header: ReturnType<typeof refusedHeader>;
+  need: Need;
+  at: RoleScope | null;
+  role: ScopeRole | null;
+  scope: { scope: Scope; managed: boolean } | null;
+};
+
+/** The words for a role at the scope, or for none: which role the page needs there, and the pages they reach. */
+function roleWords({ header, need, at, role, scope }: Refusal): { line: string; lead: string | null; links: { href: string; label: string }[] } {
+  if (!scope) return { line: refusalLine(header.title, need, at ?? { kind: "all" }, null, null), lead: null, links: [] };
+  return {
+    line: refusalLine(header.title, need, at ?? { kind: "all" }, scope.scope.kind !== "all" ? scope.scope.name : null, role),
+    lead: reachedLead(scope.scope),
+    links: reachedPages(scope.scope, scope.managed, role, header.page).map((page) => ({ href: pageHref(page, scope.scope), label: sidebarLabel(page) })),
+  };
+}
+
+/**
+ * The words for a person whose roles are only at this client's products
+ * (AFK-14294, UX manager AFK-14301): who the page is for at the client, and
+ * the two pages they open there, Inbox and Teams. Null for anyone else.
+ */
+async function underWords({ sight, header, need, at, role }: Refusal): Promise<{ line: string; lead: string; links: { href: string; label: string }[] } | null> {
+  if (role || at?.kind !== "client") return null;
+  const client = await named(at);
+  const products = (await listProductNames()).filter((p) => p.clientId === at.id).map((p) => p.id);
+  if (client?.scope.kind !== "client" || !onlyAtProducts(sight, at.id, products)) return null;
+  const scope = client.scope;
+  return { line: underLine(header.title, need, scope.name), lead: reachedLead(scope), links: underPages(header.page).map((page) => ({ href: pageHref(page, scope), label: sidebarLabel(page) })) };
 }
 
 /** A role's scope with its names, as the switcher shows it, and whether a product is one afk manages. */

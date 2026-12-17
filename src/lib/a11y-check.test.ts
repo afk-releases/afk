@@ -29,6 +29,7 @@ const ALL: A11yThings = {
   kept: "doc-3",
   keptBy: "s-2",
   unmanaged: "fixture-api",
+  team: "t-1",
   inbox: { ...Object.fromEntries(INBOX_KINDS.map((k) => [k, `${k === "question" ? "questions" : k}:i-1`])), ...Object.fromEntries(INBOX_LEADS.map((l) => [l, `questions:${l}-1`])) },
 };
 

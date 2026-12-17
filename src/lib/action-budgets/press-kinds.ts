@@ -212,6 +212,13 @@ export const SAYS: readonly string[] = [
   "src/components/StillPane.tsx StillPane POST /api/products/[id]/stills/[stillId]/accept",
   "src/components/StillPane.tsx StillPane POST /api/products/[id]/stills/[stillId]/redirect",
   "src/components/Switcher.tsx CreateClient POST /api/clients",
+  "src/components/TeamDialogs.tsx ChangeHolder PUT /api/teams/[id]/holder",
+  "src/components/TeamDialogs.tsx RemoveTeam DELETE /api/teams/[id]",
+  "src/components/TeamDialogs.tsx TieProduct POST /api/teams/[id]/products",
+  "src/components/TeamDialogs.tsx usePatch PATCH /api/teams/[id]",
+  "src/components/TeamDialogs.tsx useTeamWrite send",
+  "src/components/TeamRecord.tsx Notes POST /api/teams/[id]/notes",
+  "src/components/TeamsView.tsx AddTeam POST /api/clients/[id]/teams",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider DELETE /api/terminal/[id]",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider POST /api/terminal",
   "src/components/ToolsLine.tsx ChangeTools send",
@@ -249,6 +256,10 @@ export const SAYS: readonly string[] = [
  * word holds until the result shows is read in its render test instead.
  */
 export const UNJUDGED_WORD: Record<string, string> = {
+  "src/components/TeamDialogs.tsx usePatch PATCH /api/teams/[id]": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
+  "src/components/TeamDialogs.tsx ChangeHolder PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
+  "src/components/TeamDialogs.tsx TieProduct POST /api/teams/[id]/products": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
+  "src/components/TeamRecord.tsx Notes POST /api/teams/[id]/notes": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/ActivitySession.tsx ActivitySession POST /api/sessions/[id]/end": "End is handed to SessionHeader as `onEnd`, which reads Ending… until the read after it lands.",
   "src/components/AllConnectionsCard.tsx Unclaimed POST /api/connections/[connectionId]/give": "Its sender is handed to GiveDialog, which says the act's word and is judged under its own entry.",
   "src/components/AppsAndIntegrationsCard.tsx ReadVercel POST /api/vercel/integration": "Its sender is handed to AddVercelDialog, which says the act's word and is judged under its own entry.",

@@ -1,7 +1,7 @@
 import type { ScopeRole } from "./domain/delivery-chains";
 import type { RoleScope } from "./domain/jobs";
 import { pageNeed } from "./route-manifest";
-import { MANAGER_PAGES, pageAtScope, pageOnProduct, scopeOfPath, type ManagerPage, type Scope, type SidebarPage } from "./scope";
+import { MANAGER_PAGES, pageAtScope, pageOnProduct, scopeOfPath, UNDER_CLIENT_PAGES, type ManagerPage, type Scope, type SidebarPage } from "./scope";
 import { meets, type Need } from "./sight";
 import { PAGE_TITLE } from "./tab-title";
 
@@ -29,6 +29,7 @@ export const SIDEBAR_ORDER: readonly SidebarPage[] = [
   "explorations",
   "journeys",
   "docs",
+  "teams",
   "todos",
   ...MANAGER_PAGES,
   "spend",
@@ -93,6 +94,21 @@ export function refusalLine(title: string, need: Need, at: RoleScope, scopeName:
   const who = need === "steer" || need === "read" ? "a Member or an Admin" : "an Admin";
   const where = at.kind === "all" || need === "adminAll" ? "at All clients" : `of ${scopeName}`;
   return `${title} is for ${who} ${where}, and you're ${A_ROLE[role]} there.`;
+}
+
+/**
+ * The line for a person whose roles are only at the client's products
+ * (AFK-14294, UX manager AFK-14301): who the page is for at the client, by
+ * what it needs, and that they hold a role only at its products.
+ */
+export function underLine(title: string, need: Need, clientName: string): string {
+  const who = need === "read" ? "anyone with a role at" : need === "steer" ? "a Member or an Admin of" : "an Admin of";
+  return `${title} is for ${who} ${clientName}, and you hold a role only at its products.`;
+}
+
+/** The pages such a person opens at the client, the refused one left out: Inbox and Teams. */
+export function underPages(refused: SidebarPage | null): SidebarPage[] {
+  return UNDER_CLIENT_PAGES.filter((page) => page !== refused);
 }
 
 /** What the links are headed with: the scope, as the switcher names it. */

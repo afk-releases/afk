@@ -42,7 +42,7 @@ import { may, seesAll, type Need, type Sight } from "./sight";
  */
 
 /** A thing a route names by id, whose scope is looked up. */
-export type Thing = "product" | "client" | "todo" | "session" | "design" | "epic" | "asset" | "question" | "slide" | "doc" | "byEye" | "landing";
+export type Thing = "product" | "client" | "todo" | "session" | "design" | "epic" | "asset" | "question" | "slide" | "doc" | "byEye" | "landing" | "team";
 
 export type Where =
   | { at: "all" }
@@ -87,7 +87,26 @@ export type Rows = "scope" | "cut" | { leaks: string; at: string[] };
  * own scope, which its sight holds only at fixture clients. The proxy asks
  * for it only where it names Proof session (`namesProofSession`).
  */
-export type Rule = { need: Need | "byPage"; where: Where; rows?: Rows; fixture?: Rule };
+export type Rule = {
+  need: Need | "byPage";
+  where: Where;
+  rows?: Rows;
+  fixture?: Rule;
+  /**
+   * At a client's scope, a `read` also admits a person whose roles are only
+   * at that client's products (AFK-14294, the Security standard's *Routes*
+   * and *Scopes*): the client's Teams, and its Inbox, which list such a
+   * person only what *Scopes* lets them read. No other route takes it.
+   */
+  under?: true;
+  /**
+   * Beside the need it keeps for everyone else, also admits the person who
+   * holds the team the path names, whatever their role (the `addressed`
+   * need, AFK-14291), read from the store at each call. Only on a route
+   * whose scope is a team; every such route is in `PERSON_ONLY_ROUTES`.
+   */
+  addressed?: true;
+};
 
 /** A GET's rule: a machine's, or a person's read, which says what its rows are. */
 export type ReadRule = (Rule & { where: { at: "machine" } }) | (Rule & { rows: Rows });
@@ -107,6 +126,11 @@ const client = (param = "id"): Where => ({ at: "client", param });
 const todo = (param = "id"): Where => ({ at: "todo", param });
 const session = (param = "id"): Where => ({ at: "session", param });
 const design = (param = "id"): Where => ({ at: "design", param });
+const team = (param = "id"): Where => ({ at: "team", param });
+/** A read that also admits a person whose roles are only at the client's products (AFK-14294). */
+const under = <R extends Rule>(rule: R): R => ({ ...rule, under: true });
+/** A write that also admits the team's holder, whatever their role (`addressed`, AFK-14291). */
+const addressed = <R extends Rule>(rule: R): R => ({ ...rule, addressed: true });
 
 function r(need: Need, where: Where): Rule;
 function r(need: Need, where: Where, rows: Rows): Rule & { rows: Rows };
@@ -201,6 +225,10 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/clients/[id]/grants/[grant]": { DELETE: r("admin", client()) },
   "/api/clients/[id]/reach": { GET: r("admin", client(), "cut") },
   "/api/clients/[id]/landscape": { GET: r("read", client(), "cut") },
+  // A client's teams (AFK-14294): read by anyone with a role at the client or any of its products; added by whoever steers there.
+  "/api/clients/[id]/teams": { GET: under(r("read", client(), "cut")), POST: r("steer", client()) },
+  // What a team's dialogs choose from (AFK-14294): who may hold a team, to whoever steers there, and its unmanaged products to an Admin.
+  "/api/clients/[id]/teams/choices": { GET: r("steer", client(), "cut") },
   // GitHub's callback after a person installs afk's reader App (AFK-2650): the route checks the state is this person's own.
   "/api/connections/github/callback": { GET: r("read", ANYONE, "scope") },
   // GitHub's callback after a person installs afk's GitHub App (AFK-9812): the state names the person and client it was issued to.
@@ -250,7 +278,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // Assigning an approval or an ask (AFK-13841, the Security standard's *Routes*): anyone who steers at the item's scope, which the route holds the item to.
   "/api/inbox/assigned": { GET: r("steer", { at: "queryScope", query: "scope" }, "scope"), PATCH: r("steer", { at: "queryScope", query: "scope" }) },
   "/api/inbox/asker": { GET: r("read", { at: "byQuery", thing: "question", query: "question" }, "scope") },
-  "/api/inbox/history": { GET: r("read", QUERY, "cut") },
+  // A client's History also opens to a person whose roles are only at its products (AFK-14294), cut to what they read.
+  "/api/inbox/history": { GET: under(r("read", QUERY, "cut")) },
   "/api/inbox/opened": { POST: r("read", ANYONE) },
   "/api/inbox/seen": { POST: r("read", ANYONE) },
   "/api/kill-switch": { GET: r("read", ALL, "scope"), POST: r("adminAll", ALL) },
@@ -482,6 +511,13 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/todos/[id]/journey/released": { GET: r("read", todo(), "cut") },
   "/api/todos/[id]/spend": { GET: r("read", todo(), "scope") },
   "/api/todos/bulk": { POST: r("steer", BODY) },
+  // A team's record (AFK-14294): read as its client's teams are; its name, people,
+  // notes and next conversation by whoever steers at its client or holds it;
+  // its holder at steer alone; the products it runs and removing it an Admin's.
+  "/api/teams/[id]": { GET: under(r("read", team(), "cut")), PATCH: addressed(r("steer", team())), DELETE: r("admin", team()) },
+  "/api/teams/[id]/notes": { POST: addressed(r("steer", team())) },
+  "/api/teams/[id]/holder": { PUT: r("steer", team()) },
+  "/api/teams/[id]/products": { POST: r("admin", team()) },
   "/api/usage": { GET: r("adminAll", ALL, "scope"), POST: r("read", ANYONE) },
   "/api/version": { GET: r("read", ANYONE, "scope") },
   // A person's own clone or fetch, with no session's token; a push takes one.
@@ -537,6 +573,12 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   "/api/todos/[id]/tick",
   // Turning click ops on or off, which licenses every click op's act (AFK-10220).
   "/api/click-ops",
+  // A client's teams (AFK-14294): adding one, and every act on one, a person's alone, the `addressed` need's included (AFK-14291).
+  "/api/clients/[id]/teams",
+  "/api/teams/[id]",
+  "/api/teams/[id]/notes",
+  "/api/teams/[id]/holder",
+  "/api/teams/[id]/products",
 ];
 
 export const PAGES: Record<string, Rule> = {
@@ -548,6 +590,8 @@ export const PAGES: Record<string, Rule> = {
   "/docs": r("read", ALL),
   "/todos": r("read", ALL),
   "/journeys": r("read", ALL),
+  // Not a page at All: teams belong to a client (AFK-14294).
+  "/teams": r("read", ALL),
   "/plan": r("read", ALL),
   // Redirects to /plan (AFK-3592).
   "/roadmap": r("read", ALL),
@@ -573,6 +617,9 @@ export const PAGES: Record<string, Rule> = {
   "/link": r("read", ANYONE),
   "/c/[client]": r("read", client("client")),
   "/c/[client]/[page]": { need: "byPage", where: client("client") },
+  // The client's Teams (AFK-14294), and a team's record, which name their client by its slug.
+  "/c/[client]/teams": under(r("read", client("client"))),
+  "/c/[client]/teams/[team]": under(r("read", client("client"))),
   "/c/[client]/settings/[[...level]]": r("steer", { at: "settings", param: "client" }),
   // New product for another team's product (AFK-2647): a product is its client's Admin's to make, as POST /api/products says.
   "/c/[client]/products/new": r("admin", client("client")),
@@ -583,6 +630,8 @@ export const PAGES: Record<string, Rule> = {
   "/p/[product]/todos": r("read", product("product")),
   "/p/[product]/todos/[ref]": r("read", product("product")),
   "/p/[product]/journeys": r("read", product("product")),
+  // Teams at a product, which names its client's Teams (AFK-14294).
+  "/p/[product]/teams": r("read", product("product")),
   "/p/[product]/journeys/[ref]": r("read", product("product")),
   "/products/[id]": r("read", product()),
   "/sessions/[id]": r("read", session()),
@@ -596,7 +645,14 @@ export const PAGES: Record<string, Rule> = {
 };
 
 /** The pages a Viewer reads at a scope; every other `[page]` is a Member's. */
-const VIEWER_PAGES = new Set(["inbox", "backlog", "plan", "roadmap", "releases", "deployments", "activity", "explorations", "docs", "todos", "journeys"]);
+const VIEWER_PAGES = new Set(["inbox", "backlog", "plan", "roadmap", "releases", "deployments", "activity", "explorations", "docs", "todos", "journeys", "teams"]);
+
+/**
+ * The `[page]`s at a client that also open to a person whose roles are only
+ * at its products (AFK-14294, the Security standard's *Routes*): its Inbox,
+ * which lists them only what *Scopes* lets them read. Teams has pages of its own.
+ */
+const UNDER_PAGES = new Set(["inbox"]);
 
 /** What a sidebar page needs at its scope (Overview, by its own path, a Viewer's): what the refused page lists by (AFK-5740). */
 export function pageNeed(page: string): Need {
@@ -620,6 +676,8 @@ export type Decision =
 export interface Lookups {
   /** A thing's scope, by what its route names; null where it names nothing. */
   scopeOf(kind: Thing, key: string): Promise<RoleScope | null>;
+  /** Whether the person asking holds this team, read from the store (`addressed`, AFK-14291); absent for anyone who isn't a person. */
+  holds?(teamId: string): Promise<boolean>;
   /** Where a person who holds no role at All clients lands instead of an All page: their first scope's path. */
   home(sight: Sight): Promise<string | null>;
   /** A product's client, for its Settings' client level. */
@@ -655,6 +713,48 @@ function one(v: string | string[] | undefined): string {
 function needOf(rule: Rule, params: Record<string, string | string[]>): Need {
   if (rule.need !== "byPage") return rule.need;
   return VIEWER_PAGES.has(one(params.page)) ? "read" : "steer";
+}
+
+/** Whether a rule admits, at a client's scope, a person whose roles are only at its products to read: its own `under`, or a client's `[page]` among `UNDER_PAGES`. */
+function admitsUnder(rule: Rule, params: Record<string, string | string[]>, need: Need): boolean {
+  if (need !== "read") return false;
+  if (rule.under === true) return true;
+  return rule.need === "byPage" && UNDER_PAGES.has(one(params.page));
+}
+
+/** What one request's gate decides by: who asks, what the route needs, and the lookups. */
+type Gate = { sight: Sight; need: Need; rule: Rule; params: Record<string, string | string[]>; lookups: Lookups };
+
+/**
+ * Whether the gate lets a request through at a scope: its need met there;
+ * else, at a client, a read `under` for a person whose roles are only at its
+ * products, or an `addressed` act by the holder of the team the path names
+ * (AFK-14294). Each is asked only where the need itself refuses.
+ */
+async function admitted(g: Gate, scope: RoleScope | null, thing?: Thing, key?: string): Promise<boolean> {
+  if (may(g.sight, g.need, scope ?? { kind: "all" })) return true;
+  if (scope?.kind !== "client") return false;
+  if (admitsUnder(g.rule, g.params, g.need) && (await reachesUnder(g.sight, scope.id, g.lookups))) return true;
+  return holdsTheTeam(g, thing, key);
+}
+
+/** Whether an `addressed` rule's team, the one the path names, is the asker's, read from the store by the lookup a person's request alone carries. */
+async function holdsTheTeam(g: Gate, thing: Thing | undefined, key: string | undefined): Promise<boolean> {
+  if (!g.rule.addressed || thing !== "team") return false;
+  return key && g.lookups.holds ? g.lookups.holds(key) : false;
+}
+
+/**
+ * Whether the person reaches this client through a role at one of its
+ * products alone (AFK-14294): their sight's products, each product's client
+ * read through the lookup. Someone who holds a role at the client is
+ * decided by `may` before this is asked.
+ */
+async function reachesUnder(sight: Sight, clientId: string, lookups: Lookups): Promise<boolean> {
+  for (const productId of Object.keys(sight.products)) {
+    if ((await lookups.clientOf(productId)) === clientId) return true;
+  }
+  return false;
 }
 
 function words(need: Need): string {
@@ -694,7 +794,7 @@ export async function decide(
   // clients, so that the route gives its own 404. Anyone else is refused: a
   // key the lookup can't find (an id encoded twice, say) mustn't reach a
   // route that would find it (AFK-1155).
-  const at = (scope: RoleScope | null): Decision => (may(sight, need, scope ?? { kind: "all" }) ? { ok: true } : refusedAt(scope));
+  const at = async (scope: RoleScope | null, thing?: Thing, key?: string): Promise<Decision> => ((await admitted({ sight, need, rule, params, lookups }, scope, thing, key)) ? { ok: true } : refusedAt(scope));
   const w = rule.where;
   switch (w.at) {
     case "anyone":
@@ -728,7 +828,7 @@ export async function decide(
       for (const n of named) {
         const scope = await lookups.scopeOf(n.kind, n.id);
         // A scope that names nothing would widen to All clients: refused, not widened.
-        if (!scope || !may(sight, need, scope)) return refuse;
+        if (!scope || (await at(scope)).ok !== true) return refuse;
       }
       return { ok: true };
     }
@@ -771,6 +871,6 @@ export async function decide(
       return at(slug ? await lookups.scopeOf("product", slug) : null);
     }
     default:
-      return at(await lookups.scopeOf(w.at, one(params[w.param])));
+      return at(await lookups.scopeOf(w.at, one(params[w.param])), w.at, one(params[w.param]));
   }
 }

@@ -250,7 +250,7 @@ async function gate(req: NextRequest, csp: string, requestHeaders: Headers) {
     // What each person can reach (AFK-1039): every page, route and stream,
     // and the git remote, checked against the route manifest at the scope
     // it touches. The route reads the same sight to cut what it lists.
-    const held = await heldTo(req, headers, roles.sightIn(world, who.person.id), requestHeaders.get(ID_TOKEN_HEADER));
+    const held = await heldTo(req, headers, roles.sightIn(world, who.person.id), requestHeaders.get(ID_TOKEN_HEADER), { personId: who.person.id });
     if (held) return held;
   }
   // An environment's driver (AFK-1367): a Member everywhere; on a pinned
@@ -278,7 +278,7 @@ async function gate(req: NextRequest, csp: string, requestHeaders: Headers) {
     }
     // Steps carrying their session's ref answer as Proof session on the routes sign-in.ts names (AFK-9601), held to a rule's `fixture` where it has one (AFK-13307).
     const asProofSession = pressesAsProofSession(who, req);
-    const held = await heldTo(req, headers, sight, null, asProofSession);
+    const held = await heldTo(req, headers, sight, null, { fixture: asProofSession });
     if (held) return held;
     // Each such press is recorded with that ref first.
     if (asProofSession && who.session) {
@@ -312,24 +312,34 @@ const DRIVER_SIGHT: Sight = { all: "member", clients: {}, products: {} };
  * or null where it passes. `token` is the person's verified ID token, which
  * a refused page's rewrite keeps.
  */
-async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: string | null = null, fixture = false): Promise<NextResponse | null> {
+async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: string | null = null, as: { fixture?: boolean; personId?: string } = {}): Promise<NextResponse | null> {
   headers.set(SIGHT_HEADER, JSON.stringify(sight));
   const path = req.nextUrl.pathname;
   if (path.startsWith("/_next/") || STATIC_FILE.test(path)) return null;
   const { decide } = await import("@/lib/route-manifest");
-  const { clientOfProduct, homeOf, scopeOfThing } = await import("@/lib/scope-of");
+  const { clientOfProduct, holdsTeam, homeOf, scopeOfThing } = await import("@/lib/scope-of");
   const { keptUntilWritten } = await import("@/lib/gate-kept");
   // Each kept until a table it read is written (AFK-3913): a page's every request asks again.
   const decision = await decide(req.method, req.nextUrl, sight, {
     scopeOf: (kind, key) => keptUntilWritten(`scope of ${kind} ${key}`, () => scopeOfThing(kind, key)),
     home: (s) => keptUntilWritten(`home of ${JSON.stringify(s)}`, () => homeOf(s)),
     clientOf: (id) => keptUntilWritten(`client of ${id}`, () => clientOfProduct(id)),
-  }, fixture);
+    ...holdsFor(as.personId, holdsTeam),
+  }, as.fixture);
   if (decision.ok === "redirect") return NextResponse.redirect(new URL(`${decision.to}${req.nextUrl.search}`, req.url));
   if (!decision.ok) return refusedPage(req, headers, token) ?? refuse(req, decision.reason);
   // The refused page's rewrite, come through again: it answers 403, which the rewrite's own status doesn't carry past this pass.
   if (path === REFUSED_PATH || path.startsWith(`${REFUSED_PATH}/`)) return NextResponse.next({ request: { headers }, status: 403 });
   return null;
+}
+
+/**
+ * Whether the person holds a team (`addressed`, AFK-14291), for the gate's
+ * lookups: only a person holds one, read at each call, never kept, so a
+ * change of holder admits the new one at once.
+ */
+function holdsFor(personId: string | undefined, holdsTeam: (teamId: string, personId: string) => Promise<boolean>): { holds?: (teamId: string) => Promise<boolean> } {
+  return personId ? { holds: (teamId) => holdsTeam(teamId, personId) } : {};
 }
 
 /**

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Scope } from "@/lib/scope";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import NavRail from "./NavRail";
+import { SightProvider } from "./SightProvider";
 import { StatusFailureContext } from "./useStatusFailure";
 import { YouProvider } from "./you-context";
 import { stubViewport } from "./test-viewport";
@@ -150,6 +151,34 @@ describe("NavRail", () => {
     scope = { kind: "all" };
     rail();
     expect(screen.getByRole("link", { name: "Releases" }).getAttribute("href")).toBe("/releases");
+  });
+
+  // A client's teams (AFK-14294, UX manager AFK-14301).
+  it("shows Teams after Docs at a client alone, and Inbox and Teams alone to someone whose roles are only at its products", () => {
+    scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };
+    rail();
+    const titles = screen.getAllByRole("link").map((a) => a.getAttribute("title"));
+    expect(titles.indexOf("Teams")).toBe(titles.indexOf("Docs") + 1);
+    expect(screen.getByRole("link", { name: "Teams" }).getAttribute("href")).toBe("/c/personal/teams");
+    cleanup();
+    render(
+      <YouProvider you={{ id: "p-1", name: "Jo Bell", signIn: "jo@github", signOut: null }}>
+        <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+          <SidebarProvider defaultOpen>
+            <NavRail />
+          </SidebarProvider>
+        </SightProvider>
+      </YouProvider>,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("title"))).toEqual(["Inbox", "Teams"]);
+    cleanup();
+    scope = AFK;
+    rail();
+    expect(screen.queryByRole("link", { name: "Teams" })).toBeNull();
+    cleanup();
+    scope = { kind: "all" };
+    rail();
+    expect(screen.queryByRole("link", { name: "Teams" })).toBeNull();
   });
 
   // Journeys belong to a product (AFK-1856): hidden at a client and at All, as Todos are.

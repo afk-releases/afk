@@ -1,0 +1,327 @@
+import { randomUUID } from "node:crypto";
+import type { PgDb } from "./connection";
+import type { Actor } from "../domain/jobs";
+import type { TeamNote, TeamPerson } from "../domain/teams";
+
+/** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
+export interface StoredTeam {
+  id: string;
+  clientId: string;
+  name: string;
+  people: TeamPerson[];
+  holder: Actor | null;
+  products: { id: string; name: string; slug: string }[];
+  nextConversationAt: string | null;
+  createdAt: string;
+}
+
+/** A team write the store refuses, with words for the person who asked: a name taken, a product that isn't the client's to give. */
+export class TeamRefused extends Error {}
+
+interface TeamRow {
+  id: string;
+  client_id: string;
+  name: string;
+  holder_person_id: string | null;
+  holder_name: string | null;
+  next_conversation_at: string | Date | null;
+  created_at: string | Date;
+}
+
+/** `name`, or the first of `name (2)`, `name (3)`… no team of the client has: a new unmanaged product's team (`createProduct`). */
+export async function freeTeamNameIn(db: PgDb, clientId: string, name: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? name : `${name} (${n})`;
+    if (!(await db.prepare("SELECT 1 FROM teams WHERE client_id = ? AND lower(name) = lower(?)").get(clientId, candidate))) return candidate;
+  }
+}
+
+/**
+ * An unmanaged product's team, in its making's transaction (AFK-14294):
+ * the client's team `teamId` names, or a new one of the product's name (the
+ * first free one), with no holder. A managed product names none, and one
+ * named for it is refused.
+ */
+export async function teamForNewProduct(db: PgDb, p: { id: string; name: string; clientId: string; managed: boolean; teamId?: string }): Promise<void> {
+  if (p.managed) {
+    if (p.teamId) throw new TeamRefused("A product afk runs names no team: only a product another team runs does.");
+    return;
+  }
+  const teamId = p.teamId ?? randomUUID();
+  if (p.teamId) await refuseOtherClients(db, p.teamId, p.clientId);
+  else await db.prepare("INSERT INTO teams (id, client_id, name) VALUES (?, ?, ?)").run(teamId, p.clientId, await freeTeamNameIn(db, p.clientId, p.name));
+  await db.prepare("UPDATE products SET team_id = ? WHERE id = ?").run(teamId, p.id);
+}
+
+/** Refuses a team that isn't the client's own. */
+async function refuseOtherClients(db: PgDb, teamId: string, clientId: string): Promise<void> {
+  const team = (await db.prepare("SELECT client_id FROM teams WHERE id = ?").get(teamId)) as { client_id: string } | undefined;
+  if (team?.client_id !== clientId) throw new TeamRefused("A product is run only by a team of the client the product belongs to.");
+}
+
+const iso = (v: string | Date): string => (typeof v === "string" ? v : v.toISOString());
+
+type NoteRow = { id: string; text: string; by_person_id: string | null; by_person_name: string | null; at: string | Date };
+
+/** The team columns every read takes, its holder named from `people` at the read. */
+const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_name, t.next_conversation_at, t.created_at
+  FROM teams t LEFT JOIN people p ON p.id = t.holder_person_id`;
+
+/**
+ * A client's teams (AFK-14294): the record of each outside team its work
+ * waits on, its people by name and role, its holder, the unmanaged
+ * products it runs (`products.team_id`) and how it works. A name is unique
+ * within its client, checked inside the write's transaction, which no other
+ * transaction interleaves with (`connection.ts`).
+ */
+export function makeTeams(db: PgDb) {
+  const people = db.prepare("SELECT team_id, name, role FROM team_people WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY team_id, position");
+  // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
+  // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
+  const BEFORE = "(at, seq) < (SELECT at, seq FROM team_notes WHERE id = ? AND team_id = ?)";
+  const NOTE = "SELECT id, text, by_person_id, by_person_name, at FROM team_notes WHERE team_id = ?";
+  const newestNotes = db.prepare(`${NOTE} ORDER BY at DESC, seq DESC LIMIT ?`);
+  const notesBefore = db.prepare(`${NOTE} AND ${BEFORE} ORDER BY at DESC, seq DESC LIMIT ?`);
+  const notesCount = db.prepare("SELECT count(*) AS n FROM team_notes WHERE team_id = ?");
+  const countBefore = db.prepare(`SELECT count(*) AS n FROM team_notes WHERE team_id = ? AND ${BEFORE}`);
+  const products = db.prepare(
+    `SELECT id, name, slug, team_id FROM products
+      WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY lower(name)`,
+  );
+  const nameTaken = db.prepare("SELECT id FROM teams WHERE client_id = ? AND lower(name) = lower(?) AND id <> ?");
+
+  /** Rows read whole: each with its people and products, in two statements whatever their number. Notes are the record's alone (`teamNotes`). */
+  async function whole(rows: TeamRow[]): Promise<StoredTeam[]> {
+    if (rows.length === 0) return [];
+    const ids = JSON.stringify(rows.map((r) => r.id));
+    const [ps, prs] = await Promise.all([people.all(ids), products.all(ids)]);
+    const by = <T extends { team_id: string }>(list: T[]) => {
+      const m = new Map<string, T[]>();
+      for (const x of list) (m.get(x.team_id) ?? m.set(x.team_id, []).get(x.team_id)!).push(x);
+      return m;
+    };
+    const peopleOf = by(ps as { team_id: string; name: string; role: string }[]);
+    const productsOf = by(prs as { team_id: string; id: string; name: string; slug: string }[]);
+    return rows.map((r) => ({
+      id: r.id,
+      clientId: r.client_id,
+      name: r.name,
+      people: (peopleOf.get(r.id) ?? []).map((p) => ({ name: p.name, role: p.role })),
+      // A holder whose person row went names nobody.
+      holder: r.holder_person_id && r.holder_name !== null ? { id: r.holder_person_id, name: r.holder_name } : null,
+      products: (productsOf.get(r.id) ?? []).map((p) => ({ id: p.id, name: p.name, slug: p.slug })),
+      nextConversationAt: r.next_conversation_at ? iso(r.next_conversation_at) : null,
+      createdAt: iso(r.created_at),
+    }));
+  }
+
+  async function refuseTakenName(clientId: string, name: string, except: string): Promise<void> {
+    if (await nameTaken.get(clientId, name, except)) throw new TeamRefused(`${name} is already a team of this client. Pick another name.`);
+  }
+
+  async function writePeople(teamId: string, list: TeamPerson[]): Promise<void> {
+    await db.prepare("DELETE FROM team_people WHERE team_id = ?").run(teamId);
+    for (const [i, p] of list.entries()) {
+      await db.prepare("INSERT INTO team_people (team_id, position, name, role) VALUES (?, ?, ?, ?)").run(teamId, i, p.name, p.role);
+    }
+  }
+
+  /** Tie each product to the team: only the client's unmanaged products, each moving off any team it ran under. */
+  async function tieProducts(teamId: string, clientId: string, productIds: readonly string[]): Promise<void> {
+    for (const id of productIds) {
+      const row = (await db.prepare("SELECT name, client_id, managed FROM products WHERE id = ?").get(id)) as
+        | { name: string; client_id: string; managed: boolean }
+        | undefined;
+      if (!row || row.client_id !== clientId) throw new TeamRefused("A team runs only its own client's products.");
+      if (row.managed !== false) throw new TeamRefused(`${row.name} is managed: afk runs it, so no outside team does.`);
+      await db.prepare("UPDATE products SET team_id = ? WHERE id = ?").run(teamId, id);
+    }
+  }
+
+  /** A client's unmanaged products, live and archived, with the team each runs under: what an Admin ties to a team. */
+  async function unmanagedOfClient(clientId: string): Promise<{ id: string; name: string; teamId: string | null }[]> {
+    const rows = (await db
+      .prepare("SELECT id, name, team_id FROM products WHERE client_id = ? AND managed = false ORDER BY lower(name)")
+      .all(clientId)) as { id: string; name: string; team_id: string | null }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, teamId: r.team_id }));
+  }
+
+  /**
+   * A page of a team's notes, oldest first: its newest `limit`, or the
+   * `limit` before the note `before`, and how many are older than the page,
+   * bounded whatever the team's history.
+   */
+  async function teamNotes(teamId: string, limit: number, before: string | null = null): Promise<{ notes: TeamNote[]; older: number }> {
+    const [rows, count] = await Promise.all([
+      (before ? notesBefore.all(teamId, before, teamId, limit) : newestNotes.all(teamId, limit)) as Promise<NoteRow[]>,
+      (before ? countBefore.get(teamId, before, teamId) : notesCount.get(teamId)) as Promise<{ n: number | string }>,
+    ]);
+    const notes = rows.reverse().map((n) => ({ id: n.id, text: n.text, by: n.by_person_id ? { id: n.by_person_id, name: n.by_person_name ?? "" } : null, at: iso(n.at) }));
+    return { notes, older: Number(count.n) - notes.length };
+  }
+
+  async function listTeams(clientId: string): Promise<StoredTeam[]> {
+    return whole((await db.prepare(`SELECT ${TEAM} WHERE t.client_id = ? ORDER BY lower(t.name)`).all(clientId)) as TeamRow[]);
+  }
+
+  async function getTeam(id: string): Promise<StoredTeam | null> {
+    const row = (await db.prepare(`SELECT ${TEAM} WHERE t.id = ?`).get(id)) as TeamRow | undefined;
+    return row ? (await whole([row]))[0] : null;
+  }
+
+  /** A team's client and holder, by its id alone: what the gate reads at each call (the Security standard's `addressed`). */
+  async function teamAt(id: string): Promise<{ clientId: string; holderId: string | null } | null> {
+    const row = (await db.prepare("SELECT client_id, holder_person_id FROM teams WHERE id = ?").get(id)) as
+      | { client_id: string; holder_person_id: string | null }
+      | undefined;
+    return row ? { clientId: row.client_id, holderId: row.holder_person_id } : null;
+  }
+
+  /** Add a team to a client. Refused where its name is taken or a product isn't the client's unmanaged one. */
+  async function createTeam(input: {
+    clientId: string;
+    name: string;
+    people: TeamPerson[];
+    holderPersonId: string | null;
+    productIds: readonly string[];
+    by: Actor | null;
+  }): Promise<StoredTeam> {
+    const id = randomUUID();
+    await db.transaction(async () => {
+      await refuseTakenName(input.clientId, input.name, "");
+      await db
+        .prepare("INSERT INTO teams (id, client_id, name, holder_person_id, created_by_person_id) VALUES (?, ?, ?, ?, ?)")
+        .run(id, input.clientId, input.name, input.holderPersonId, input.by?.id ?? null);
+      await writePeople(id, input.people);
+      await tieProducts(id, input.clientId, input.productIds);
+    })();
+    return (await getTeam(id))!;
+  }
+
+  /** Change a team's name, people or next conversation's date: each only where given. Null where the team isn't there. */
+  async function updateTeam(
+    id: string,
+    patch: { name?: string; people?: TeamPerson[]; nextConversationAt?: string | null },
+  ): Promise<StoredTeam | null> {
+    const found = await db.transaction(async () => {
+      const at = await teamAt(id);
+      if (!at) return false;
+      if (patch.name !== undefined) {
+        await refuseTakenName(at.clientId, patch.name, id);
+        await db.prepare("UPDATE teams SET name = ? WHERE id = ?").run(patch.name, id);
+      }
+      if (patch.people) await writePeople(id, patch.people);
+      if (patch.nextConversationAt !== undefined) {
+        await db.prepare("UPDATE teams SET next_conversation_at = ? WHERE id = ?").run(patch.nextConversationAt, id);
+      }
+      return true;
+    })();
+    return found ? getTeam(id) : null;
+  }
+
+  async function setTeamHolder(id: string, personId: string | null): Promise<StoredTeam | null> {
+    const { changes } = await db.prepare("UPDATE teams SET holder_person_id = ? WHERE id = ?").run(personId, id);
+    return changes > 0 ? getTeam(id) : null;
+  }
+
+  /**
+   * Move products onto a team: each one of its client's unmanaged products,
+   * off the team it ran under. A product never runs under no team, so none
+   * leaves a team but by moving to another.
+   */
+  async function tieTeamProducts(id: string, productIds: readonly string[]): Promise<StoredTeam | null> {
+    const found = await db.transaction(async () => {
+      const at = await teamAt(id);
+      if (!at) return false;
+      await tieProducts(id, at.clientId, productIds);
+      return true;
+    })();
+    return found ? getTeam(id) : null;
+  }
+
+  async function addTeamNote(id: string, text: string, by: Actor | null): Promise<StoredTeam | null> {
+    if (!(await teamAt(id))) return null;
+    await db
+      .prepare("INSERT INTO team_notes (id, team_id, text, by_person_id, by_person_name, at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), id, text, by?.id ?? null, by?.name ?? null, new Date().toISOString());
+    return getTeam(id);
+  }
+
+  /** Remove a team, its people and notes. Refused while a product names it, since an unmanaged product always names its team. False where it wasn't there. */
+  async function removeTeam(id: string): Promise<boolean> {
+    return db.transaction(async () => {
+      const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
+      if (runs.length > 0) {
+        throw new TeamRefused(`This team runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`);
+      }
+      await db.prepare("DELETE FROM team_people WHERE team_id = ?").run(id);
+      await db.prepare("DELETE FROM team_notes WHERE team_id = ?").run(id);
+      return (await db.prepare("DELETE FROM teams WHERE id = ?").run(id)).changes > 0;
+    })();
+  }
+
+  /**
+   * A team for each unmanaged product that runs under none, of the
+   * product's own name (suffixed where the client already has a team of
+   * that name), with no holder, as the step that made teams did for those
+   * made before it: a product the release before made meanwhile. Marked
+   * made for its product, so the client's Admins are told. How many it made.
+   */
+  async function fillUnmanagedTeams(): Promise<number> {
+    return db.transaction(async () => {
+      const bare = (await db.prepare("SELECT id, name, client_id FROM products WHERE managed = false AND team_id IS NULL").all()) as {
+        id: string;
+        name: string;
+        client_id: string;
+      }[];
+      for (const p of bare) {
+        const name = await freeName(p.client_id, p.name);
+        const id = randomUUID();
+        await db.prepare("INSERT INTO teams (id, client_id, name, made_for_product_id) VALUES (?, ?, ?, ?)").run(id, p.client_id, name, p.id);
+        await db.prepare("UPDATE products SET team_id = ? WHERE id = ?").run(id, p.id);
+      }
+      return bare.length;
+    })();
+  }
+
+  function freeName(clientId: string, name: string): Promise<string> {
+    return freeTeamNameIn(db, clientId, name);
+  }
+
+  /**
+   * Claim the teams made for unmanaged products whose client's Admins
+   * haven't been told: stamps `told_at` on each before anything is sent, so
+   * a crash or a second boot never tells twice. Each client's claimed team
+   * names, by client id.
+   */
+  async function claimTeamsToTell(): Promise<Map<string, string[]>> {
+    const rows = (await db
+      .prepare(
+        `UPDATE teams SET told_at = ? WHERE made_for_product_id IS NOT NULL AND told_at IS NULL
+          RETURNING client_id, name`,
+      )
+      .all(new Date().toISOString())) as { client_id: string; name: string }[];
+    const out = new Map<string, string[]>();
+    for (const r of rows) (out.get(r.client_id) ?? out.set(r.client_id, []).get(r.client_id)!).push(r.name);
+    for (const names of out.values()) names.sort((a, b) => a.localeCompare(b));
+    return out;
+  }
+
+  return {
+    listTeams,
+    teamNotes,
+    unmanagedOfClient,
+    getTeam,
+    teamAt,
+    createTeam,
+    updateTeam,
+    setTeamHolder,
+    tieTeamProducts,
+    addTeamNote,
+    removeTeam,
+    fillUnmanagedTeams,
+    claimTeamsToTell,
+  };
+}
+
+export type Teams = ReturnType<typeof makeTeams>;

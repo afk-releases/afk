@@ -80,7 +80,9 @@ export function makeA11yChecks(db: PgDb) {
        ${KEPT.replace("d.id", "d.session_id")} AS kept_by,
        (SELECT slug FROM products WHERE managed = false AND status = 'active'
             AND client_id = (SELECT client_id FROM products WHERE id = @product)
-         ORDER BY created_at, id LIMIT 1) AS unmanaged`,
+         ORDER BY created_at, id LIMIT 1) AS unmanaged,
+       (SELECT id FROM teams WHERE client_id = (SELECT client_id FROM products WHERE id = @product)
+         ORDER BY lower(name), id LIMIT 1) AS team`,
   );
 
   return {
@@ -130,6 +132,7 @@ export function makeA11yChecks(db: PgDb) {
         kept: row.kept,
         keptBy: row.kept_by,
         unmanaged: row.unmanaged,
+        team: row.team,
         inbox: {},
       };
     },

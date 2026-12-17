@@ -59,6 +59,7 @@ export const PAGE_TITLE: Record<Exclude<SidebarPage, "overview">, string> = {
   docs: "Docs",
   todos: "Todos",
   journeys: "Journeys",
+  teams: "Teams",
   settings: "Settings",
   ...MANAGER_LABEL,
 };

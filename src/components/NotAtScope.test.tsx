@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/todos", useSearchParams
 vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "all" } }) }));
 vi.mock("./LimitGauge", () => ({ default: () => null }));
 
-const { default: NotAtScope } = await import("./NotAtScope");
+const { default: NotAtScope, TeamsNotAtScope } = await import("./NotAtScope");
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -48,5 +48,18 @@ describe("NotAtScope", () => {
     render(<SidebarProvider>{await NotAtScope({ page: "docs", scope })}</SidebarProvider>);
     expect(screen.getByRole("link", { name: "Acme" })).toBeTruthy();
     await expectAccessible(document.body, "NotAtScope docs");
+  });
+
+  // AFK-14294: teams belong to a client, so a product names its client and All lists them.
+  it("says where Teams are at a product and at All clients, linking each client's", async () => {
+    const shop = { kind: "product" as const, id: "p2", slug: "fixture-shop", name: "Fixture shop", clientId: "c1", clientName: "Acme" };
+    render(<SidebarProvider>{await TeamsNotAtScope({ scope: shop })}</SidebarProvider>);
+    expect(screen.getByText("Teams belong to a client. Fixture shop is Acme's.")).toBeTruthy();
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/c/acme/teams"]);
+    await expectAccessible(document.body, "Teams at a product");
+    cleanup();
+    render(<SidebarProvider>{await TeamsNotAtScope({ scope: { kind: "all" } })}</SidebarProvider>);
+    expect(screen.getByText("Teams belong to a client. Pick one.")).toBeTruthy();
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/c/acme/teams", "/c/fixture-client/teams"]);
   });
 });

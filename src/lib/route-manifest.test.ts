@@ -618,3 +618,93 @@ describe("a rule's fixture, Proof session's in its place", () => {
     }
   });
 });
+
+/* ---------------------------------------------------------------------------
+ * A client's teams (AFK-14294, the Security standard's *Routes* and *Scopes*
+ * as AFK-14291 amended them). Jo holds a role only at Globex's product; a
+ * team is its client's, and "t-globex" is held by Jo, "t-other" by nobody.
+ * ------------------------------------------------------------------------- */
+
+describe("a client's teams, its Inbox and the `addressed` need (AFK-14294)", () => {
+  // Each client and team by its key: Globex's team is held by Jo.
+  const CLIENTS: Record<string, RoleScope> = {
+    "client:globex": { kind: "client", id: GLOBEX_CLIENT },
+    [`client:${GLOBEX_CLIENT}`]: { kind: "client", id: GLOBEX_CLIENT },
+    "client:acme": { kind: "client", id: OTHER_CLIENT },
+    [`client:${OTHER_CLIENT}`]: { kind: "client", id: OTHER_CLIENT },
+    "team:t-globex": { kind: "client", id: GLOBEX_CLIENT },
+    "team:t-other": { kind: "client", id: OTHER_CLIENT },
+  };
+  const teamLookups = (person: string | null): Lookups => ({
+    ...lookups,
+    scopeOf: async (kind: Thing, key: string) => CLIENTS[`${kind}:${key}`] ?? lookups.scopeOf(kind, key),
+    ...(person ? { holds: async (teamId: string) => `${person}:${teamId}` === "jo:t-globex" } : {}),
+  });
+  const ask = (method: string, path: string, sight: Sight, person: string | null = null) =>
+    decide(method, new URL(`http://afk.test${path}`), sight, teamLookups(person));
+  const CLIENT_VIEWER: Sight = { all: null, clients: { [GLOBEX_CLIENT]: "viewer" }, products: {} };
+  const CLIENT_MEMBER: Sight = { all: null, clients: { [GLOBEX_CLIENT]: "member" }, products: {} };
+  const CLIENT_ADMIN: Sight = { all: null, clients: { [GLOBEX_CLIENT]: "admin" }, products: {} };
+
+  it("opens a client's Teams, each record and its Inbox to a role at any of its products, and none of its other pages", async () => {
+    for (const path of ["/c/globex/teams", "/c/globex/teams/t-globex", "/c/globex/inbox"]) {
+      expect([path, (await ask("GET", path, TOM)).ok]).toEqual([path, true]);
+    }
+    for (const path of ["/api/clients/globex/teams", "/api/teams/t-globex", `/api/inbox/history?client=${GLOBEX_CLIENT}&product=${GLOBEX}`]) {
+      expect([path, (await ask("GET", path, TOM)).ok]).toEqual([path, true]);
+    }
+    for (const path of ["/c/globex", "/c/globex/activity", "/c/globex/explorations", "/c/globex/docs", "/c/globex/releases", "/c/globex/spend", "/c/globex/settings", "/api/clients/globex", "/api/clients/globex/landscape"]) {
+      expect([path, (await ask("GET", path, JO)).ok]).toEqual([path, false]);
+    }
+    // Another client's, where no role of theirs is, stays shut.
+    for (const path of ["/c/acme/teams", "/c/acme/inbox", "/api/clients/acme/teams", "/api/teams/t-other", `/api/inbox/history?client=${OTHER_CLIENT}`]) {
+      expect([path, (await ask("GET", path, TOM)).ok]).toEqual([path, false]);
+    }
+  });
+
+  it("refuses a product-only reader a client's History that names a product of the client they don't hold", async () => {
+    expect((await ask("GET", `/api/inbox/history?client=${GLOBEX_CLIENT}&product=${GLOBEX},${OTHER}`, TOM)).ok).toBe(false);
+  });
+
+  it("lets whoever steers at the client add a team and name its holder, an Admin alone remove one or tie its products", async () => {
+    const asks: [string, string, Sight, string | null, boolean][] = [
+      ["POST", "/api/clients/globex/teams", CLIENT_MEMBER, null, true],
+      ["POST", "/api/clients/globex/teams", CLIENT_VIEWER, null, false],
+      ["POST", "/api/clients/globex/teams", JO, "jo", false],
+      ["PUT", "/api/teams/t-globex/holder", CLIENT_MEMBER, null, true],
+    ];
+    const answers = await Promise.all(asks.map(async ([method, path, sight, person]) => (await ask(method, path, sight, person)).ok === true));
+    expect(answers).toEqual(asks.map((a) => a[4]));
+    for (const [method, path] of [["DELETE", "/api/teams/t-globex"], ["POST", "/api/teams/t-globex/products"]]) {
+      expect([method, (await ask(method, path, CLIENT_MEMBER)).ok, (await ask(method, path, CLIENT_ADMIN)).ok]).toEqual([method, false, true]);
+    }
+  });
+
+  it("lets a team's holder edit its record whatever their role, and nobody else below steer", async () => {
+    for (const [method, path] of [["PATCH", "/api/teams/t-globex"], ["POST", "/api/teams/t-globex/notes"]]) {
+      const ok = async (sight: Sight, person: string | null, at = path) => (await ask(method, at, sight, person)).ok === true;
+      // Jo holds it with a role only at Globex's product, and a Viewer at the client holds it too where the store says so;
+      // a Viewer who holds no team, anyone the proxy named no person, and the holder on another team are refused.
+      const got = [await ok(JO, "jo"), await ok(CLIENT_VIEWER, "jo"), await ok(CLIENT_VIEWER, "tom"), await ok(CLIENT_VIEWER, null), await ok(JO, "jo", path.replace("t-globex", "t-other"))];
+      expect([path, got]).toEqual([path, [true, true, false, false, false]]);
+    }
+    // Naming its holder, tying its products and removing it are never the holder's as such.
+    for (const [method, path] of [["PUT", "/api/teams/t-globex/holder"], ["POST", "/api/teams/t-globex/products"], ["DELETE", "/api/teams/t-globex"]]) {
+      expect([method, path, (await ask(method, path, JO, "jo")).ok]).toEqual([method, path, false]);
+    }
+  });
+
+  it("keeps `under` to the client's Teams and Inbox, and `addressed` to a team's own routes", () => {
+    const under = [
+      ...Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.under).map(([m]) => `${m} ${p}`)),
+      ...Object.entries(PAGES).filter(([, r]) => r.under).map(([p]) => p),
+    ];
+    expect(under.sort()).toEqual(["/c/[client]/teams", "/c/[client]/teams/[team]", "GET /api/clients/[id]/teams", "GET /api/inbox/history", "GET /api/teams/[id]"]);
+    const addressed = Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.addressed).map(([m, r]) => ({ at: `${m} ${p}`, where: r.where.at })));
+    expect(addressed.map((a) => a.at).sort()).toEqual(["PATCH /api/teams/[id]", "POST /api/teams/[id]/notes"]);
+    for (const a of addressed) {
+      expect(a.where).toBe("team");
+      expect(PERSON_ONLY_ROUTES).toContain(a.at.split(" ")[1]);
+    }
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reachedLead, reachedPages, refusalLine, refusedHeader } from "./refused-page";
+import { reachedLead, reachedPages, refusalLine, refusedHeader, underLine, underPages } from "./refused-page";
 import type { Scope } from "./scope";
 
 const fixture: Scope = { kind: "product", id: "p1", slug: "fixture", name: "Fixture", clientId: "c1", clientName: "Personal" };
@@ -48,12 +48,21 @@ describe("the refused page's words (AFK-5740)", () => {
     expect(reachedPages(fixture, true, "viewer", "settings")).toEqual([
       "overview", "inbox", "plan", "activity", "releases", "deployments", "explorations", "journeys", "docs", "todos",
     ]);
-    expect(reachedPages(personal, true, "viewer", "settings")).toEqual(["overview", "inbox", "activity", "releases", "deployments", "explorations", "docs"]);
+    // Teams is a client's (AFK-14294).
+    expect(reachedPages(personal, true, "viewer", "settings")).toEqual(["overview", "inbox", "activity", "releases", "deployments", "explorations", "docs", "teams"]);
     // A Member refused New product reaches the managers and Settings too.
     const member = reachedPages(fixture, true, "member", null);
     expect(member.slice(-5)).toEqual(["architect", "spend", "metrics", "audit", "settings"]);
     expect(member).toContain("product-manager");
     // A product another team runs lists only what applies to it (AFK-2647).
     expect(reachedPages(fixture, false, "viewer", "settings")).toEqual(["overview", "inbox", "explorations", "docs"]);
+  });
+
+  // AFK-14294 (UX manager AFK-14301): a person whose roles are only at the client's products.
+  it("tells someone whose roles are only at a client's products who the page is for, and offers Inbox and Teams", () => {
+    expect(underLine("Overview", "read", "Acme Ltd")).toBe("Overview is for anyone with a role at Acme Ltd, and you hold a role only at its products.");
+    expect(underLine("Spend", "steer", "Acme Ltd")).toBe("Spend is for a Member or an Admin of Acme Ltd, and you hold a role only at its products.");
+    expect(underPages("overview")).toEqual(["inbox", "teams"]);
+    expect(underPages("inbox")).toEqual(["teams"]);
   });
 });

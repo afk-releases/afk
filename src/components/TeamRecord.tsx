@@ -1,0 +1,225 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { format } from "date-fns/format";
+import PageHeader from "./PageHeader";
+import Loading, { ReadFailed } from "./Loading";
+import PressRefusal from "./PressRefusal";
+import { PEOPLE_NOTE, RunsList, holderWords, nextWords } from "./TeamParts";
+import { TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useDetail, useReadOnce } from "@/lib/client-data";
+import type { RoleScope } from "@/lib/domain/jobs";
+import type { Team, TeamNote, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
+import { useWrite } from "./useWrite";
+
+/* ---------------------------------------------------------------------------
+ * A team's record (AFK-14294, the board *Payments platform's record* of the
+ * team record design, 9901a8d7 version 5): who holds it, their people by
+ * name and role, how they work, what they run, and the next conversation.
+ * A team is a record, never work: no Start, no stages.
+ *
+ * Whoever steers at the client edits it, and so does whoever holds the team,
+ * whatever their role (`addressed`); naming its holder is a steerer's, and
+ * tying a product to it or removing it an Admin's. A reader who may do none
+ * of it reads it with no presses, and the foot says so, as a Viewer's does.
+ * The open requests and conversations the design draws are later parts'.
+ * ------------------------------------------------------------------------- */
+
+export default function TeamRecord({ teamId, clientSlug }: { teamId: string; clientSlug: string }) {
+  const { data, failure, missing, setData } = useDetail<TeamPayload>(`/api/teams/${encodeURIComponent(teamId)}`);
+  const parent = { href: `/c/${encodeURIComponent(clientSlug)}/teams`, label: "Teams" };
+  if (data) return <Record data={data} parent={parent} setData={setData} />;
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <PageHeader parent={parent} title="Team" />
+      <div className="px-4 py-4 lg:px-6">
+        {missing ? <p className="text-sm text-muted-foreground">This team is no longer there.</p> : <Loading failure={failure} name="The team" />}
+      </div>
+    </div>
+  );
+}
+
+/** Which of the record's dialogs a reader is offered, by what they may do (`TeamPayload`). */
+function offered(data: TeamPayload): Record<TeamDialogKind, boolean> {
+  return { rename: data.edits, people: data.edits, next: data.edits, holder: data.steers, tie: data.admin, remove: data.admin };
+}
+
+/** The team as it now stands, in the read it was drawn from: afk's answer to a press, drawn at once. */
+function withTeam(had: TeamPayload | null, next: TeamRecordView): TeamPayload | null {
+  return had && { ...had, team: next };
+}
+
+function Record({ data, parent, setData }: { data: TeamPayload; parent: { href: string; label: string }; setData: (next: (had: TeamPayload | null) => TeamPayload | null) => void }) {
+  const [open, setOpen] = useState<TeamDialogKind | null>(null);
+  const { team } = data;
+  const at: RoleScope = { kind: "client", id: data.client.id };
+  const may = offered(data);
+  const saved = (next: TeamRecordView) => {
+    setData((had) => withTeam(had, next));
+    setOpen(null);
+  };
+  const press = (what: TeamDialogKind, label: string) =>
+    may[what] && (
+      <Button variant="ghost" size="sm" className="text-primary" onClick={() => setOpen(what)}>
+        {label}
+      </Button>
+    );
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <PageHeader parent={parent} title={team.name} controls={(may.rename || may.remove) && <span className="flex gap-2">{press("rename", "Rename…")}{press("remove", "Remove…")}</span>} />
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6">
+        <div className="mx-auto grid max-w-5xl gap-4 @min-[860px]:grid-cols-2">
+          <div className="flex flex-col gap-4">
+            <Card head="Who holds it" action={press("holder", "Change…")}>
+              <p className="text-sm">{holderWords(team, data.holds)}</p>
+              <p className="text-xs text-muted-foreground">Raises what we need with them, and records what comes back.</p>
+            </Card>
+            <Card head="Their people" action={press("people", "Edit…")}>
+              <PeopleList team={team} />
+            </Card>
+            <Notes team={team} at={at} holds={data.holds} onSaved={(next) => setData((had) => withTeam(had, next))} />
+            <Card head="Runs" action={press("tie", "Tie a product…")}>
+              <div className="text-sm">
+                <RunsList products={team.products} hidden={team.hiddenProducts} withAgreement />
+              </div>
+            </Card>
+          </div>
+          <div className="flex flex-col gap-4">
+            <Card head="Next conversation" action={press("next", "Change…")}>
+              <p className="text-sm">{nextWords(team.nextConversationAt)}</p>
+            </Card>
+          </div>
+        </div>
+        {!data.edits && <p className="mx-auto mt-4 max-w-5xl text-xs text-muted-foreground">You can read this, not change it.</p>}
+      </div>
+      {open && <TeamDialog kind={open} data={data} at={at} onClose={() => setOpen(null)} onSaved={saved} />}
+    </div>
+  );
+}
+
+/** A team's people, a name and a role to a row, and the words that say that is all afk keeps. */
+function PeopleList({ team }: { team: Team }) {
+  return (
+    <>
+      {team.people.length === 0 ? (
+        <p className="text-sm text-muted-foreground">None yet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {team.people.map((p, i) => (
+            <li key={i} className="flex flex-wrap gap-x-2 py-1.5 text-sm">
+              <span>{p.name}</span>
+              {p.role && <span className="text-muted-foreground">{p.role}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-muted-foreground">{PEOPLE_NOTE}</p>
+    </>
+  );
+}
+
+/** A section of the record, under the page's uppercase card head, with its press at the right. */
+function Card({ head, action, children }: { head: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">{head}</h2>
+        {action || null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The notes a record shows: the newest page as each read and write answers
+ * it, and, once Show older is pressed, each page before the oldest shown,
+ * read by its cursor (`?before=<note id>`) and kept above. Notes are only
+ * ever added, so a newer page that meets those kept adds its new ones below;
+ * one that doesn't, after more than a page was added elsewhere, starts again
+ * from itself.
+ */
+function useOlderNotes(team: TeamRecordView) {
+  const [kept, setKept] = useState<{ notes: TeamNote[]; older: number } | null>(null);
+  const [before, setBefore] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState<string | null>(null);
+  const page = useReadOnce<TeamPayload>(before && `/api/teams/${encodeURIComponent(team.id)}?before=${encodeURIComponent(before)}`);
+  const ids = new Set(kept?.notes.map((n) => n.id));
+  const meets = kept !== null && (team.notes.length === 0 || ids.has(team.notes[0].id));
+  const shown = meets ? { notes: [...kept.notes, ...team.notes.filter((n) => !ids.has(n.id))], older: kept.older } : { notes: team.notes, older: team.notesOlder };
+  const read = page.data;
+  useEffect(() => {
+    if (!read) return;
+    setKept({ notes: [...read.team.notes, ...shown.notes], older: read.team.notesOlder });
+    setDrawn(read.team.notes[0]?.id ?? null);
+    setBefore(null);
+    // Once a page answers, above the notes shown as it did.
+  }, [read]);
+  return { ...shown, drawn, waiting: before !== null, failure: page.failure, more: () => setBefore(shown.notes[0]?.id ?? null) };
+}
+
+/** How the team works, a note at a time, the newest page of them with Show older, and Add a note for whoever edits the record. */
+function Notes({ team, at, holds, onSaved }: { team: TeamRecordView; at: RoleScope; holds: boolean; onSaved: (team: TeamRecordView) => void }) {
+  const send = useWrite("POST", `/api/teams/${encodeURIComponent(team.id)}/notes`, at, { holds });
+  const [text, setText] = useState("");
+  const { saving, error, save } = useTeamWrite(send, (next) => {
+    onSaved(next);
+    setText("");
+  });
+  const notes = useOlderNotes(team);
+  return (
+    <Card head="How they work">
+      <OlderPress notes={notes} />
+      {notes.notes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing noted yet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {notes.notes.map((n) => (
+            <NoteRow key={n.id} note={n} focus={n.id === notes.drawn} />
+          ))}
+        </ul>
+      )}
+      {send && (
+        <div className="flex flex-col gap-2">
+          <Textarea aria-label="A note on how they work" value={text} onChange={(e) => setText(e.target.value)} placeholder="How they like requests, who answers what…" />
+          <PressRefusal line={error} />
+          <Button size="sm" className="self-end" onClick={() => save({ text: text.trim() })} disabled={saving || !text.trim()} focusableWhenDisabled>
+            {saving ? "Adding…" : "Add a note"}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Show older, with how many it would show, its word while the page is read, and why it couldn't be. */
+function OlderPress({ notes }: { notes: ReturnType<typeof useOlderNotes> }) {
+  if (notes.older === 0) return null;
+  return (
+    <>
+      <Button variant="ghost" size="sm" className="self-start text-primary" onClick={notes.more} disabled={notes.waiting} focusableWhenDisabled>
+        {notes.waiting ? "Reading older notes…" : `Show older (${notes.older})`}
+      </Button>
+      {notes.failure && <ReadFailed failure={notes.failure} name="Older notes" then="afk tries again." />}
+    </>
+  );
+}
+
+/** One note, who wrote it and when; the first of a page Show older drew takes focus, so a keyboard reader goes on from there. */
+function NoteRow({ note, focus }: { note: TeamNote; focus: boolean }) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focus) row.current?.focus();
+  }, [focus]);
+  return (
+    <li ref={row} tabIndex={focus ? -1 : undefined} className="flex flex-col gap-0.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{note.text}</p>
+      <p className="text-xs text-muted-foreground">
+        {note.by ? `${note.by.name}, ` : ""}
+        {format(new Date(note.at), "d MMM")}
+      </p>
+    </li>
+  );
+}

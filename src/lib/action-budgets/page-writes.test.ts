@@ -195,6 +195,11 @@ describe("what counts as a page's write", () => {
  */
 type Covers = { writes: string[] } & ({ by: string; calls: string[] } | { why: string });
 const PENDING_IN: Record<string, Covers[]> = {
+  // A team's record's presses (AFK-14294) each hand their sender to useTeamWrite, which sets `saving` before it sends and draws its word on the press.
+  "src/components/TeamDialogs.tsx usePatch": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["PATCH /api/teams/[id]"] }],
+  "src/components/TeamDialogs.tsx ChangeHolder": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["PUT /api/teams/[id]/holder"] }],
+  "src/components/TeamDialogs.tsx TieProduct": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["POST /api/teams/[id]/products"] }],
+  "src/components/TeamRecord.tsx Notes": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving…, Tying… or Adding… until afk answers.", writes: ["POST /api/teams/[id]/notes"] }],
   // End, handed on only where the role's sender is (`onEnd={endSession ? end : undefined}`): the header reads Ending….
   "src/components/RoleTab.tsx RoleSessionView": [{ by: "src/components/SessionChrome.tsx SessionHeader", calls: ["onEnd"], writes: ["POST /api/sessions/[id]/end"] }],
   // End on a todo's card and a session's own page, handed on the same way (AFK-2771).

@@ -26,7 +26,7 @@ vi.mock("@/lib/id-token", async (actual) => ({
 }));
 
 const { proxy } = await import("./proxy");
-const db = { ...(await import("@/lib/store/bound/clients")), ...(await import("@/lib/store/bound/identity")), ...(await import("@/lib/store/bound/people")), ...(await import("@/lib/store/bound/products")), ...(await import("@/lib/store/bound/roles")), ...(await import("@/lib/store/bound/todo-writes")) };
+const db = { ...(await import("@/lib/store/bound/clients")), ...(await import("@/lib/store/bound/identity")), ...(await import("@/lib/store/bound/people")), ...(await import("@/lib/store/bound/products")), ...(await import("@/lib/store/bound/roles")), ...(await import("@/lib/store/bound/todo-writes")), ...(await import("@/lib/store/bound/teams")) };
 const { countStatements } = await import("@/lib/store/connection");
 const { whoYouAre } = await import("@/lib/you");
 const { keptUntilWritten } = await import("@/lib/gate-kept");
@@ -34,16 +34,17 @@ const { hashToken } = await import("@/lib/sign-in");
 
 const HOST = "https://afk.example.test";
 
-function as(token: string, path: string) {
+function as(token: string, path: string, method = "GET") {
   return proxy(
     new NextRequest(`${HOST}${path}`, {
-      headers: { host: "afk.example.test", "x-afk-door": "people", "x-afk-id-token": token, "sec-fetch-site": "same-origin" },
+      method,
+      headers: { host: "afk.example.test", "x-afk-door": "people", "x-afk-id-token": token, "sec-fetch-site": "same-origin", origin: HOST },
     }),
   );
 }
 
 /** A request counted as served, with the keeps as the one before left them. */
-const counted = (token: string, path: string) => countStatements(() => as(token, path), { warm: true });
+const counted = (token: string, path: string, method = "GET") => countStatements(() => as(token, path, method), { warm: true });
 const passed = (res: Response) => res.headers.get("x-middleware-next") === "1";
 const personOf = (res: Response) => res.headers.get("x-middleware-request-x-afk-person");
 
@@ -102,6 +103,40 @@ describe("a hub's gate keeps what it read (AFK-3913)", () => {
     expect((await as("rae-3913|Rae", `/api/products/${product.id}`)).status).toBe(403);
     // The layout meets it too.
     expect((await whoYouAre(`person:${mine.id}`, true)).roles?.roles).toEqual([]);
+  });
+
+  // AFK-14294: a person whose roles are only at a client's products reaches its Teams through the kept product-to-client lookups.
+  it("sends none on a product-only reader's second look at a client's Teams and a team, and meets the team or the role removed", async () => {
+    const client = await db.createClient(`Kept teams ${Math.random()}`);
+    const shop = await db.createProduct(`Kept shop ${Math.random()}`, { clientId: client.id });
+    const sal = await db.signInPerson({ issuer: ISSUER, subject: "sal-14294", name: "Sal" });
+    const grant = await db.grantRole({ personId: sal.id, scope: { kind: "product", id: shop.id }, role: "viewer", by: null });
+    // A role elsewhere too, so losing this one leaves a person with a role, refused here rather than sent to the no-role page.
+    await db.grantRole({ personId: sal.id, scope: { kind: "product", id: product.id }, role: "viewer", by: null });
+    const team = await db.createTeam({ clientId: client.id, name: "Payments platform", people: [], holderPersonId: null, productIds: [], by: null });
+    for (const path of [`/c/${client.slug}/teams`, `/api/teams/${team.id}`]) {
+      expect([path, passed(await as("sal-14294|Sal", path))]).toEqual([path, true]);
+      expect([path, (await counted("sal-14294|Sal", path)).statements]).toEqual([path, []]);
+    }
+    await db.removeTeam(team.id);
+    expect((await as("sal-14294|Sal", `/api/teams/${team.id}`)).status).toBe(403);
+    await db.removeRoleGrant(grant.id, null);
+    expect((await as("sal-14294|Sal", `/c/${client.slug}/teams`)).status).toBe(403);
+  });
+
+  // Who holds a team decides an `addressed` write, so the gate reads it afresh at each call, never kept (the Security standard's *Routes*).
+  it("reads who holds a team afresh on each of its holder's writes, and meets a new holder at once", async () => {
+    const client = await db.createClient(`Held team ${Math.random()}`);
+    const shop = await db.createProduct(`Held shop ${Math.random()}`, { clientId: client.id });
+    const hal = await db.signInPerson({ issuer: ISSUER, subject: "hal-14294", name: "Hal" });
+    await db.grantRole({ personId: hal.id, scope: { kind: "product", id: shop.id }, role: "viewer", by: null });
+    const team = await db.createTeam({ clientId: client.id, name: "Identity and access", people: [], holderPersonId: hal.id, productIds: [], by: null });
+    const path = `/api/teams/${team.id}`;
+    expect(passed(await as("hal-14294|Hal", path, "PATCH"))).toBe(true);
+    const again = await counted("hal-14294|Hal", path, "PATCH");
+    expect([passed(again.value), again.statements.some((sql) => /FROM teams/.test(sql))]).toEqual([true, true]);
+    await db.setTeamHolder(team.id, null);
+    expect((await as("hal-14294|Hal", path, "PATCH")).status).toBe(403);
   });
 
   it("meets a group mapping changed between two requests", async () => {

@@ -93,6 +93,23 @@ export function seesClient(sight: Sight, clientId: string): boolean {
   return roleIn(sight, { kind: "client", id: clientId }) !== null;
 }
 
+/**
+ * Whether the person reaches a client only through its products
+ * (AFK-14294, the Security standard's *Scopes*): no role at the client or
+ * above, and one at any of `products`, the client's. Such a person reads the
+ * client's teams and opens its Inbox, and nothing else the client owns.
+ */
+export function onlyAtProducts(sight: Sight, clientId: string, products: Iterable<string>): boolean {
+  if (seesClient(sight, clientId)) return false;
+  for (const id of products) if (sight.products[id]) return true;
+  return false;
+}
+
+/** Whether the person reads a client's teams: a role at the client, or at any of `products`, the client's (AFK-14294). */
+export function readsUnder(sight: Sight, clientId: string, products: Iterable<string>): boolean {
+  return seesClient(sight, clientId) || onlyAtProducts(sight, clientId, products);
+}
+
 /** Whether the person is Admin at All clients: the Terminal, Install now, the cells' room, the account meters. */
 export function adminAll(sight: Sight): boolean {
   return sight.all === "admin";

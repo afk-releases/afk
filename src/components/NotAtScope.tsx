@@ -99,3 +99,37 @@ export default async function NotAtScope({
     </div>
   );
 }
+
+/**
+ * Teams where they aren't (AFK-14294): a team belongs to a client, so at a
+ * product it names the product's client and links its Teams, and at All it
+ * lists the clients, as drawn on the team record design's "Teams at a
+ * product" board.
+ */
+export async function TeamsNotAtScope({ scope }: { scope: Scope }) {
+  const clients = await listClients();
+  const shown = scope.kind === "product" ? clients.filter((c) => c.id === scope.clientId) : clients;
+  const line = scope.kind === "product" ? `Teams belong to a client. ${scope.name} is ${scope.clientName}'s.` : "Teams belong to a client. Pick one.";
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <PageHeader title="Teams" />
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+        <div className="mx-auto flex max-w-xl flex-col gap-6">
+          <p className="text-sm">{line}</p>
+          <section className="flex flex-col gap-1">
+            {shown.map((c) => (
+              <Link
+                key={c.id}
+                href={pageHref("teams", { kind: "client", id: c.id, slug: c.slug, name: c.name })}
+                className="flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-muted lg:min-h-9"
+              >
+                <Briefcase className="size-4 text-muted-foreground" />
+                {c.name}
+              </Link>
+            ))}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

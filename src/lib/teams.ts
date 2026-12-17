@@ -1,0 +1,169 @@
+import { TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
+import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
+import type { ClockSpec } from "./clock";
+import type { StoredTeam } from "./store/teams";
+
+/**
+ * A client's teams (AFK-14294), between the store and the routes: a stored
+ * team as one reader sees it, who may hold a team, and telling a client's
+ * Admins of the teams afk made. What a write's body says is `team-input.ts`'s.
+ */
+
+/** Each product's accepted Working agreement, by product id, or null where it has none. */
+type Agreements = Map<string, { docId: string; acceptedAt: string | null } | null>;
+
+/** A team as its whole answer holds it, before a reader's cut: every product it runs open, with its Working agreement where read. */
+function whole(team: StoredTeam, agreements?: Agreements): Team {
+  return { ...team, products: team.products.map((p) => ({ ...p, opens: true, ...(agreements ? { agreement: agreements.get(p.id) ?? null } : {}) })) };
+}
+
+/**
+ * A team as one reader sees it: each product it runs opens, with its
+ * Working agreement, only where a role of theirs reaches the product, and is
+ * its name alone otherwise, with no id or slug to open it by, since holding
+ * a team reaches none of its products. Where the client keeps its products
+ * apart, those are counted rather than named.
+ */
+export function teamFor<T extends Team>(team: T, sight: Sight, apart: boolean): T {
+  const products = team.products.map((p) => (p.id !== null && seesProduct(sight, p.id) ? p : { id: null, name: p.name, slug: null, opens: false }));
+  return apart ? { ...team, ...apartFrom(products) } : { ...team, products };
+}
+
+/** A client that keeps its products apart names none to a reader who can't open it, and counts them (AFK-1131's count). */
+function apartFrom(products: Team["products"]): Pick<Team, "products" | "hiddenProducts"> {
+  const shown = products.filter((p) => p.opens);
+  const hidden = products.length - shown.length;
+  return hidden > 0 ? { products: shown, hiddenProducts: hidden } : { products: shown };
+}
+
+/** The Working agreement of each product the teams run, one read a product. */
+async function agreementsOf(teams: StoredTeam[]): Promise<Agreements> {
+  const { signedDocFor } = await import("./store/bound/docs");
+  const ids = [...new Set(teams.flatMap((t) => t.products.map((p) => p.id)))];
+  return new Map(
+    await Promise.all(
+      ids.map(async (id) => {
+        const doc = await signedDocFor(id, "ops_manager");
+        return [id, doc ? { docId: doc.id, acceptedAt: doc.acceptedAt } : null] as const;
+      }),
+    ),
+  );
+}
+
+/** A client as a team's answers name it, and whether it keeps its products apart. */
+type ClientOf = { id: string; slug: string; name: string; productsApart: boolean };
+
+/**
+ * The Teams page's whole answer (AFK-14294), remembered once for every
+ * reader and cut for each (`teamsCut`): each team with its people, holder,
+ * the products it runs and its next conversation, never its notes or the
+ * products' Working agreements, which the list doesn't draw.
+ */
+export async function teamsPayload(client: ClientOf): Promise<TeamsPayload> {
+  const { listTeams } = await import("./store/bound/teams");
+  const teams = (await listTeams(client.id)).map((t) => whole(t));
+  return { client: { id: client.id, slug: client.slug, name: client.name }, teams, apart: client.productsApart, steers: true, admin: true };
+}
+
+/** The Teams page cut for one reader: what they may do at the client, and each team's products as they see them. */
+export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
+  const at = { kind: "client" as const, id: body.client.id };
+  return { ...body, steers: may(sight, "steer", at), admin: may(sight, "admin", at), teams: body.teams.map((t) => teamFor(t, sight, body.apart)) };
+}
+
+/** A team's record as its answers carry it: the team, its products' Working agreements, and a page of its notes, the newest or those before the note `before`. */
+export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
+  const { teamNotes } = await import("./store/bound/teams");
+  const [agreements, page] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before)]);
+  return { ...whole(team, agreements), notes: page.notes, notesOlder: page.older };
+}
+
+/** A team's record's whole answer, remembered once for every reader and cut for each (`recordCut`). */
+export async function recordPayload(team: StoredTeam, client: ClientOf, before: string | null): Promise<TeamPayload> {
+  return { client: { id: client.id, slug: client.slug, name: client.name }, team: await teamRecord(team, before), apart: client.productsApart, steers: true, admin: true, edits: true, holds: false };
+}
+
+/** A team's record cut for one reader: what they may do, whether they hold it, and its products as they see them. */
+export function recordCut(body: TeamPayload, sight: Sight, personId: string | null): TeamPayload {
+  const at = { kind: "client" as const, id: body.client.id };
+  const steers = may(sight, "steer", at);
+  const holds = body.team.holder !== null && body.team.holder.id === personId;
+  return { ...body, steers, admin: may(sight, "admin", at), holds, edits: steers || holds, team: teamFor(body.team, sight, body.apart) };
+}
+
+/** A team as a write's answer carries it to the person who pressed: its record, cut for them. */
+export async function writtenRecord(team: StoredTeam, sight: Sight): Promise<TeamRecordView> {
+  const { getClient } = await import("./store/bound/clients");
+  const apart = (await getClient(team.clientId))?.productsApart === true;
+  return teamFor(await teamRecord(team), sight, apart);
+}
+
+/**
+ * The people who may hold a client's team (AFK-14294, Laurence's answer 2):
+ * whoever holds a role at the client, or at any of its products, each with
+ * the nearest such role. Never Proof session, a fixture identity, which
+ * holds no relationship.
+ */
+export async function holderCandidates(clientId: string, clientName: string): Promise<HolderCandidate[]> {
+  const [{ loadRoleWorld, roleAt, isFixtureIdentity }, { peopleOf }, { listPeople }, { listProductNames }] = await Promise.all([
+    import("./roles"),
+    import("./owners"),
+    import("./store/bound/people"),
+    import("./store/bound/products"),
+  ]);
+  const [world, people, products] = await Promise.all([loadRoleWorld(), listPeople(), listProductNames()]);
+  const own = products.filter((p) => p.clientId === clientId);
+  const ids = new Set(peopleOf(world));
+  const out: HolderCandidate[] = [];
+  for (const person of people) {
+    if (!ids.has(person.id) || isFixtureIdentity(world, person.id)) continue;
+    const atClient = roleAt(world, person.id, { kind: "client", id: clientId });
+    if (atClient) {
+      const where = atClient.scope.kind === "all" ? "All clients" : clientName;
+      out.push({ id: person.id, name: person.name, role: `${ROLE_NAME[atClient.role]} at ${where}` });
+      continue;
+    }
+    const atProduct = own.map((p) => ({ p, held: roleAt(world, person.id, { kind: "product", id: p.id }) })).find((x) => x.held);
+    if (atProduct?.held) out.push({ id: person.id, name: person.name, role: `${ROLE_NAME[atProduct.held.role]} at ${atProduct.p.name}` });
+  }
+  return out;
+}
+
+/** Whether a person may hold a client's team: one of `holderCandidates`. */
+export async function mayHold(clientId: string, personId: string): Promise<boolean> {
+  return (await holderCandidates(clientId, "")).some((c) => c.id === personId);
+}
+
+/** Telling a client's Admins of the teams afk made, an hour apart, its first a minute after boot: idempotent, so a tick after the first finds nothing. */
+export const teamsMadeClock: ClockSpec = { name: "teams made", everyMs: 60 * 60_000, first: 60_000, on: "both", tick: tellTeamsMade };
+
+/**
+ * Tell each client's Admins, once, of the teams afk made for its unmanaged
+ * products (AFK-14294): a team for any unmanaged product with none, then
+ * one push a client. Each team is claimed told before the push goes, so a
+ * crash or a second boot never tells twice. Idempotent: a boot after finds
+ * nothing to claim.
+ */
+export async function tellTeamsMade(): Promise<number> {
+  const { claimTeamsToTell, fillUnmanagedTeams } = await import("./store/bound/teams");
+  const { listClients } = await import("./store/bound/clients");
+  const { notifyTeamsMade } = await import("./push");
+  await fillUnmanagedTeams();
+  const claimed = await claimTeamsToTell();
+  if (claimed.size === 0) return 0;
+  const clients = await listClients();
+  for (const [clientId, names] of claimed) {
+    const client = clients.find((c) => c.id === clientId);
+    if (client) await notifyTeamsMade(client, names);
+  }
+  return claimed.size;
+}
+
+
+/** What a dialog chooses from (AFK-14294), read as it opens: who may hold a team, and, to an Admin of the client, its unmanaged products. */
+export async function teamChoices(clientId: string, clientName: string, admin: boolean): Promise<TeamChoices> {
+  const candidates = await holderCandidates(clientId, clientName);
+  if (!admin) return { candidates };
+  const { unmanagedOfClient } = await import("./store/bound/teams");
+  return { candidates, unmanaged: await unmanagedOfClient(clientId) };
+}

@@ -77,6 +77,8 @@ const DRAWN_BY: Record<string, string> = {
   SearchBox: "TodoBoard",
   // A hook, but the divider it returns is drawn wherever it is used.
   Splitter: "SessionPane",
+  // The pieces the Teams page and a team's record share (AFK-14294).
+  TeamParts: "TeamsView",
   TerminalKeyBar: "TerminalSheet",
   RefColumns: "TodoAlone",
   "ui/badge": "TodoDetail",

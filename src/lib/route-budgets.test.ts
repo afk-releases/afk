@@ -49,6 +49,7 @@ import { createTodo, fileHold, setTodoState } from "./store/bound/todo-writes";
 import { putDeclaredPlatform } from "./store/bound/click-op-platforms";
 import { PERSONAL_CLIENT_ID } from "./store/clients";
 import { writeDeliverySecret } from "./delivery/secrets";
+import { addTeamNote, createTeam, listTeams } from "./store/bound/teams";
 import { bareRepoPath, prepareBare } from "./git-remote";
 import { REF_KINDS_MAX } from "./domain/journeys";
 import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, PRODUCT_DETAIL_LEAN } from "./domain/route-contracts";
@@ -671,6 +672,7 @@ async function codeReadOn(clientId: string): Promise<void> {
 async function unmanagedBeside(productId: string, workRef: string): Promise<string> {
   const clientId = (await getProduct(productId))!.clientId;
   const api = await createProduct("Unmanaged API", { clientId, managed: false });
+  heldTeam = (await listTeams(clientId))[0].id;
   const place = "example.atlassian.net/API";
   const conn = await seedConnection(
     { id: `conn-${api.id}`, clientId, tool: "jira", reach: "example.atlassian.net", identity: { kind: "service", name: "afk-api" }, credentialRef: "none", lapsesAt: null },
@@ -725,6 +727,14 @@ async function grow(b: Board) {
   // schedule worked out with a free slot, as the queued todo's journey's is (AFK-1832), changes no holder.
   await holdMacSubscriptions();
   await addCommits(b.releases, N);
+  await notedTeamOn();
+}
+
+/** A team of Personal's that gains notes as the board grows (AFK-14294), so the Teams list, which reads none, shows it if it starts to. */
+let notedTeam = "";
+async function notedTeamOn(): Promise<void> {
+  notedTeam ||= (await createTeam({ clientId: PERSONAL_CLIENT_ID, name: "Noted team", people: [], holderPersonId: null, productIds: [], by: null })).id;
+  for (let i = 0; i < N; i++) await addTeamNote(notedTeam, `How they like requests, ${i}.`, null);
 }
 
 /**
@@ -924,6 +934,10 @@ const BUDGETS: Record<string, Budget> = {
   "/api/clients/[id]/landscape": {},
   "/api/clients/[id]/reach": { perUnit: { bytes: 40, of: "clients", each: GROWN.clients / ADDED } },
   "/api/clients/[id]/siem-export": {},
+  // A client's teams (AFK-14294), which grow with its own teams, never with the board, nor with the notes a team gains each grow (`notedTeamOn`).
+  "/api/clients/[id]/teams": {},
+  // What a team's dialogs choose from, as one opens: who may hold a team, and an Admin's unmanaged products.
+  "/api/clients/[id]/teams/choices": {},
   "/api/connections/github/callback": { exempt: "redirect", why: "GitHub's redirect back once a person installs afk's reader App, once per press of Install" },
   "/api/connections/github-app/callback": { exempt: "redirect", why: "GitHub's redirect back once a person installs afk's GitHub App, once per press of Install" },
   "/api/designs": { url: (b) => `/api/designs?product=${b.products[0].id}` },
@@ -1257,6 +1271,8 @@ const BUDGETS: Record<string, Budget> = {
   "/api/status/soak": {},
   "/api/status/working": {},
   // Off a hub there is no terminal (AFK-2282).
+  // A team's record (AFK-14294): the team Personal's unmanaged product runs under.
+  "/api/teams/[id]": { params: () => ({ id: heldTeam }) },
   "/api/terminal": { status: 409 },
   "/api/todos/[id]": { perUnit: { bytes: 150, of: "neededBy", each: 0.5 } },
   "/api/todos/[id]/account": {},
@@ -1342,6 +1358,9 @@ function scopeParam(rule: Rule, b: Board): Record<string, string> {
 
 /** A delivery secret of Personal's, held from the board's making on as a file in the suite's own secrets directory, for the Remove dialog's read to find. */
 const HELD_DELIVERY_SECRET = "budget-held";
+
+/** The team Personal's unmanaged product was given at its making (AFK-14294), for a team's record's read. */
+let heldTeam = "";
 
 function fill(pattern: string, params: Record<string, string | string[]>): string {
   return pattern.replace(/\[\[?(?:\.\.\.)?(\w+)\]?\]/g, (_, name: string) => {
@@ -1880,6 +1899,7 @@ describe("route budgets: the board grows", () => {
 const BLIND: Record<string, string> = {
   "/api/sessions/room-waits": "the board's sessions record no wait for room in a cell; room-waits/route.test.ts holds the cut",
   "/api/clients/[id]/landscape": "it cuts relationships between products, and the board has none",
+  "/api/clients/[id]/teams/choices": "it cuts only the client's unmanaged products, sent to an Admin of the client: the walk's client reader is that Admin, and its product reader doesn't steer at the client, so can't reach the route; teams/route.test.ts holds the cut",
   "/api/products/[id]/architect": "it cuts relationships between products, and the board has none",
   "/api/products/[id]/asked": "its unmanaged product's linked todo is needed only by work on its own client, which the client's reader sees whole, and the first product's reader can't reach the route; asked-read.test.ts holds the cut",
   "/api/todos/[id]/account": "it reads the sight only to list the accounts to choose from to an Admin at All clients, and names no product but its todo's",
@@ -2049,6 +2069,18 @@ async function nobodysOn(b: Board) {
   await recordInboxGone("stuck:walk", at, JSON.stringify(stuck));
 }
 
+/**
+ * What a team's record names by the Security standard's *Scopes* (AFK-14291):
+ * anyone with a role at the client, or at any of its products, reads each of
+ * its teams whole, the unmanaged products it runs by name included, so a
+ * team's name and a product's name in it are read by a reader who can't open
+ * that product (AFK-14294). Its id and slug never are.
+ */
+const TEAM_RECORD: Record<string, RegExp> = {
+  "/api/clients/[id]/teams": /^\$\.teams\[\d+\]\.(name|products\[\d+\]\.name)$/,
+  "/api/teams/[id]": /^\$\.team\.(name|products\[\d+\]\.name)$/,
+};
+
 async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[]; unwalked: string[]; called: number }> {
   const lookups = { scopeOf: scopeOfThing, home: homeOf, clientOf: clientOfProduct };
   const ownClient = (await clientOfProduct(b.products[0].id))!;
@@ -2075,7 +2107,7 @@ async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[
       const hits = hitsIn(await (await call(b, key, { url, headers, params })).text(), markers);
       // A route marked `{ leaks }` names its todo's fields, which are that todo's until it lands; the rest of its answer is walked.
       const marked = typeof rule.rows === "object" ? rule.rows.at : [];
-      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)));
+      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)) && !TEAM_RECORD[pattern]?.test(h.path));
       if (leaked.length > 0) {
         leaks.push(`${key} as ${reader.name}: ${leaked.map((h) => `${h.path} names ${h.marker.what} (${h.marker.value})`).join("; ")}`);
       }

@@ -9,7 +9,7 @@ import { REF_SECTIONS } from "./ref-sections";
 
 import { MANAGER_PAGES, SCOPED_PAGES } from "./scope";
 
-const NO_THINGS: A11yThings = { client: null, todo: null, session: null, design: null, designBoard: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, inbox: {} };
+const NO_THINGS: A11yThings = { client: null, todo: null, session: null, design: null, designBoard: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, team: null, inbox: {} };
 
 /**
  * The accessibility check reads every place afk draws, or says why not
@@ -241,6 +241,7 @@ describe("what the accessibility check reads", () => {
       kept: "doc-3",
       keptBy: "s-2",
       unmanaged: "fixture-api",
+      team: "t-1",
     };
     const pages = pagesOf("afk", { ...things, inbox });
     for (const p of A11Y_PLACES) {

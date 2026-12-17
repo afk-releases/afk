@@ -21,7 +21,7 @@ import { may, type Need, type Sight } from "./sight";
  * it at All clients whatever scope the caller names; null where the route
  * checks it itself.
  */
-function writeRule(method: string, url: string): { need: Need; atAll: boolean; body: boolean } | null {
+function writeRule(method: string, url: string): { need: Need; atAll: boolean; body: boolean; addressed: boolean } | null {
   const path = new URL(url, "http://afk.invalid").pathname;
   const { rule, api } = ruleFor(method, path);
   if (!api || !rule) throw new Error(`afk's route manifest names no ${method.toUpperCase()} ${path}`);
@@ -33,9 +33,9 @@ function writeRule(method: string, url: string): { need: Need; atAll: boolean; b
     case "cut":
       return null;
     case "body":
-      return { need: rule.need, atAll: false, body: true };
+      return { need: rule.need, atAll: false, body: true, addressed: false };
     default:
-      return { need: rule.need, atAll: rule.where.at === "all", body: false };
+      return { need: rule.need, atAll: rule.where.at === "all", body: false, addressed: rule.addressed === true };
   }
 }
 
@@ -57,6 +57,16 @@ export function mayWrite(sight: Sight, method: string, url: string, at: RoleScop
   if (rule === null) return true;
   if (rule.body) return bodyAt === undefined || may(sight, rule.need, bodyAt);
   return may(sight, rule.need, rule.atAll ? { kind: "all" } : at);
+}
+
+/**
+ * Whether a write's route is `addressed` (AFK-14294): it admits the holder
+ * of the team it names whatever their role, so its control is drawn for
+ * someone who holds that team; the route reads who holds it from the store
+ * again.
+ */
+export function addressedWrite(method: string, url: string): boolean {
+  return writeRule(method, url)?.addressed === true;
 }
 
 /** Whether two URLs are the same route, as the manifest names it: a sender's URL may vary only in its ids. */

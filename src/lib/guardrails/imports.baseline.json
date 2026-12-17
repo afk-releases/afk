@@ -266,6 +266,7 @@
   "src/lib/store/bound/spend-ceilings.ts": "the spend ceilings rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/spend.ts": "the spend rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/stills.ts": "the stills rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
+  "src/lib/store/bound/teams.ts": "a team's client and holder read by its id (AFK-14294), through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/todo-history.ts": "a todo's history rows read through one store area's binding (AFK-5228): a filing's title and body, and the criteria at its close (AFK-11905), which replay-copy.ts judges (AFK-9597)",
   "src/lib/store/bound/todo-writes.ts": "the store's todo writes, which terraform-device.ts files and closes its click op with",
   "src/lib/store/bound/tools.ts": "the tools rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",

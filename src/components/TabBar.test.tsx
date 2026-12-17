@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Scope } from "@/lib/scope";
 import TabBar from "./TabBar";
+import { SightProvider } from "./SightProvider";
 import { StatusFailureContext } from "./useStatusFailure";
 import { YouProvider } from "./you-context";
 import { stubViewport } from "./test-viewport";
@@ -166,11 +167,25 @@ describe("TabBar", () => {
       "/c/personal/releases",
       "/c/personal/deployments",
       "/c/personal/docs",
+      "/c/personal/teams",
       "/c/personal/spend",
       "/c/personal/metrics",
       "/c/personal/audit",
       "/c/personal/settings",
     ]);
+  });
+
+  // AFK-14294 (UX manager AFK-14301): at a client reached only through its products.
+  it("keeps Inbox, Plan and More, with Teams alone in More, for someone whose roles are only at the client's products", () => {
+    scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };
+    pathname = "/c/personal/inbox";
+    render(
+      <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+        <TabBar />
+      </SightProvider>,
+    );
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("title"))).toEqual(["Inbox", "Plan"]);
+    expect(within(openMore()).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/c/personal/teams"]);
   });
 
   it("opens with you at the top, which turns the sheet into your own, with this phone's switch (AFK-978)", () => {

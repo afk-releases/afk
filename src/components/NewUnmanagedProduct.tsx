@@ -7,6 +7,8 @@ import type { Scope } from "@/lib/scope";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { TeamsPayload } from "@/lib/domain/teams";
 import PageHeader from "./PageHeader";
 import { useStatusRefresh } from "./StatusProvider";
 import { useWrite } from "./useWrite";
@@ -28,7 +30,8 @@ import type { ProductKind } from "@/lib/connections/types";
  * afk runs.
  *
  * Adding it checks every connection again on the server, makes the product
- * unmanaged with no repos and its connections, and opens it.
+ * unmanaged with no repos and its connections, and opens it. *Run by* names
+ * the client's team that runs it, or a new team of its name (AFK-14294).
  */
 export default function NewUnmanagedProduct({ scope, name: initialName }: { scope: Extract<Scope, { kind: "client" }>; name: string }) {
   const router = useRouter();
@@ -47,6 +50,8 @@ export default function NewUnmanagedProduct({ scope, name: initialName }: { scop
   const connect = useWrite("POST", base, at);
   const installSend = useWrite("POST", `${base}/github`, at);
   const [adding, setAdding] = useState<ProductKind | null>(null);
+  // The client's team that runs it, or none named for a new one of its name (AFK-14294).
+  const [team, setTeam] = useState<{ teamId?: string }>({});
   const choices: ConnectionChoice[] | null =
     read.data?.connections.map((c) => ({ id: c.id, name: c.name, signIn: c.signIn, tool: c.tool, reach: c.reach, kinds: c.kinds, identityLine: c.identityLine, apart: c.apart, apartAt: c.apartAt })) ?? null;
   const makes = send !== null;
@@ -59,7 +64,7 @@ export default function NewUnmanagedProduct({ scope, name: initialName }: { scop
     setSaving(true);
     setError(null);
     const res = await send<{ error?: string; product: Product; connectionsError?: string }>({
-      body: { name: trimmed, clientId: scope.id, managed: false, connections: rowsToAdd(rows, choices ?? []) },
+      body: { name: trimmed, clientId: scope.id, managed: false, connections: rowsToAdd(rows, choices ?? []), ...team },
     });
     if (!res.ok) {
       setError(res.line);
@@ -90,12 +95,7 @@ export default function NewUnmanagedProduct({ scope, name: initialName }: { scop
                 onKeyDown={(e) => e.key === "Enter" && trimmed && ready && makes && !saving && add()}
               />
             </div>
-            <WhoRunsIt
-              value="team"
-              onChange={(runner) =>
-                runner === "afk" && router.push(`${overview}?new=${encodeURIComponent(trimmed)}`)
-              }
-            />
+            <RunBy clientId={scope.id} productName={trimmed} toAfk={() => router.push(`${overview}?new=${encodeURIComponent(trimmed)}`)} onChange={setTeam} />
           </section>
           <WhereItLives
             rows={rows}
@@ -136,5 +136,44 @@ export default function NewUnmanagedProduct({ scope, name: initialName }: { scop
         </div>
       </div>
     </div>
+  );
+}
+
+/** *Run by*'s value for a new team of the product's own name. */
+const NEW_TEAM = "new";
+
+/**
+ * Who runs it, and which of the client's teams (AFK-14294): one of them, or
+ * a new team of the product's name, with no holder yet. Choosing afk goes
+ * back to the client's New product dialog (`toAfk`).
+ */
+function RunBy({ clientId, productName, toAfk, onChange }: { clientId: string; productName: string; toAfk: () => void; onChange: (team: { teamId?: string }) => void }) {
+  const teams = useDetail<TeamsPayload>(`/api/clients/${encodeURIComponent(clientId)}/teams`, { pollMs: null });
+  const [value, setValue] = useState(NEW_TEAM);
+  const items: Record<string, string> = { [NEW_TEAM]: productName ? `A new team, ${productName}` : "A new team named after it" };
+  for (const t of teams.data?.teams ?? []) items[t.id] = t.name;
+  const pick = (v: string) => {
+    setValue(v);
+    onChange(v === NEW_TEAM ? {} : { teamId: v });
+  };
+  return (
+    <>
+      <WhoRunsIt value="team" onChange={(runner) => runner === "afk" && toAfk()} />
+      <div className="flex flex-col gap-1">
+        <Label className="text-xs text-muted-foreground">Run by</Label>
+        <Select items={items} value={value} onValueChange={(v) => pick(v as string)}>
+          <SelectTrigger className="w-full" aria-label="Run by">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(items).map(([id, label]) => (
+              <SelectItem key={id} value={id}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </>
   );
 }

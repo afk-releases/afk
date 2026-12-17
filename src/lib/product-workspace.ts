@@ -473,6 +473,8 @@ export async function createProductWithWorkspace(
     creatorSessionId?: string | null;
     repos?: StartingRepo[];
     managed?: boolean;
+    /** The team that runs an unmanaged product (AFK-14294), one of its client's; absent, a new one of its name. */
+    teamId?: string;
     /** The architect's kick-off where the repos bring the lander roles (`switchOnLanderRoles`). */
     kickOff?: ArchitectKickOff;
   } = {},

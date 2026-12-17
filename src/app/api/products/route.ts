@@ -87,6 +87,7 @@ export async function POST(req: Request) {
       clientId,
       repos: body.repos,
       managed,
+      ...teamIdOf(body),
       kickOff: kickOffArchitect,
     });
     const connectionsError = await useEach(req, product, uses, fixtures);
@@ -128,6 +129,12 @@ function readFields(body: Record<string, unknown>): Response | { name: string; a
   if (!name) return badRequest("name required");
   if (name.length > 80) return badRequest("name too long");
   return { name, ask: text(body.ask), clientId, managed: body.managed !== false };
+}
+
+/** The team that runs an unmanaged product (AFK-14294), where the body names one of its client's; absent, the store makes one of its name, and refuses one on a product afk runs. */
+function teamIdOf(body: Record<string, unknown>): { teamId?: string } {
+  const teamId = text(body.teamId);
+  return teamId ? { teamId } : {};
 }
 
 /** Who may make it: its client's Admin (AFK-1039), with no connections from a driver (AFK-12989), under a name no product has. */

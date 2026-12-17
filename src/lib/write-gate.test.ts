@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoleScope } from "./domain/jobs";
 import type { Sight } from "./sight";
-import { mayWrite, sameRoute, writeNeed } from "./write-gate";
+import { addressedWrite, mayWrite, sameRoute, writeNeed } from "./write-gate";
 
 /**
  * AFK-2034. A write control is drawn by the need its route has in the route
@@ -64,6 +64,15 @@ describe("whether a control is drawn", () => {
     expect(mayWrite(at("member"), "POST", "/api/explorations", P1, P1)).toBe(true);
     expect(mayWrite(at("admin"), "POST", "/api/products", P1, { kind: "client", id: "c1" })).toBe(false);
     expect(mayWrite(at(null), "PATCH", "/api/settings/models", P1)).toBe(true);
+  });
+
+  // AFK-14294: an `addressed` route draws its press for the team's holder whatever their role, and only an `addressed` one.
+  it("draws a team's record's presses for its holder whatever their role, and nothing else for holding it", () => {
+    const client: RoleScope = { kind: "client", id: "c1" };
+    const writes: [string, string][] = [["PATCH", "/api/teams/t1"], ["POST", "/api/teams/t1/notes"], ["PUT", "/api/teams/t1/holder"], ["DELETE", "/api/teams/t1"], ["POST", "/api/teams/t1/products"]];
+    expect(writes.map(([method, url]) => [method, url, addressedWrite(method, url)])).toEqual(writes.map(([method, url], i) => [method, url, i < 2]));
+    // Below steer, holding no team draws nothing; a steerer names the holder.
+    expect([mayWrite(at("member"), "PATCH", "/api/teams/t1", client), mayWrite({ all: null, clients: { c1: "member" }, products: {} }, "PUT", "/api/teams/t1/holder", client)]).toEqual([false, true]);
   });
 
   it("reads the scope its caller names, not the route's id", () => {

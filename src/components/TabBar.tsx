@@ -20,12 +20,12 @@ import {
   Settings2,
   SquareCheckBig,
   UserRound,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import {
   MANAGER_LABEL,
   managersOn,
-  pageAtScope,
   pageHref,
   pageOnProduct,
   scopeOfPath,
@@ -34,12 +34,11 @@ import {
 } from "@/lib/scope";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { releaseDot, releaseDotName, useRelease } from "./ReleaseControl";
-import { useAppStatus } from "./StatusProvider";
-import { useStatusFailure } from "./useStatusFailure";
 import Loading from "./Loading";
 import { useInboxCount } from "./InboxProvider";
 import { useScope } from "./ScopeProvider";
 import { roleScopeOf, useSight } from "./SightProvider";
+import { useNavPlace } from "./useNavPlace";
 import { meets, roleIn } from "@/lib/sight";
 import { SheetGrip } from "./SheetGrip";
 import { YouRow, YouSheet } from "./UserMenu";
@@ -85,6 +84,9 @@ const TABS: Tab[] = [
 ];
 
 
+/** The tabs at a client reached only through its products (AFK-14294): Inbox, and Plan, whose page there lists its products to pick. */
+const UNDER_CLIENT_TABS: readonly Tab["page"][] = ["inbox", "plan"];
+
 const TAB_CLASS = "flex min-h-11 min-w-11 max-w-16 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-1.5";
 
 export default function TabBar() {
@@ -108,13 +110,10 @@ export default function TabBar() {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // A product another team runs has no Plan or Activity (AFK-2647).
-  const status = useAppStatus();
-  const navProduct =
-    scope.kind === "product" ? status?.nav.clients.flatMap((c) => c.products).find((p) => p.id === scope.id) : undefined;
-  // Until the status says which kind it is, only the tabs every product has (AFK-8508).
-  const managed = (scope.kind !== "product" || status !== null) && navProduct?.managed !== false;
-  const tabs = TABS.filter((t) => pageOnProduct(t.page, managed));
+  // A product another team runs has no Plan or Activity (AFK-2647); until the status says which kind it is, only the tabs every product has (AFK-8508).
+  // At a client reached only through its products, Inbox and Plan, and More holding Teams (AFK-14294, UX manager AFK-14301).
+  const { managed, onlyAtProducts } = useNavPlace();
+  const tabs = TABS.filter((t) => pageOnProduct(t.page, managed) && (!onlyAtProducts || UNDER_CLIENT_TABS.includes(t.page)));
   // More is lit over any page it holds, and while it is open.
   const inMore = here !== null && !tabs.some((t) => t.page === here);
 
@@ -212,8 +211,7 @@ function MoreSheet({
   bottom: number;
   onGo: () => void;
 }) {
-  const { scope } = useScope();
-  const status = useAppStatus();
+  const { scope, statusFailure, kindKnown, managed, rolesOn, shows } = useNavPlace();
   // A Viewer's More holds the work pages alone (AFK-1039), as the sidebar does.
   const steers = meets(roleIn(useSight(), roleScopeOf(scope)), "steer");
   const [yours, setYours] = useState(false);
@@ -223,16 +221,9 @@ function MoreSheet({
     setWasOpen(open);
     if (!open) setYours(false);
   }
-  const navProduct =
-    scope.kind === "product" ? status?.nav.clients.flatMap((c) => c.products).find((p) => p.id === scope.id) : undefined;
-  const rolesOn = navProduct?.rolesOn ?? null;
-  // Until the status says which kind it is, only what every product has (AFK-8508).
-  const statusFailure = useStatusFailure();
-  const kindKnown = scope.kind !== "product" || status !== null;
-  const managed = kindKnown && navProduct?.managed !== false;
 
   const item = (page: SidebarPage, label: string, Icon: LucideIcon, trail?: React.ReactNode) =>
-    pageAtScope(page, scope) && pageOnProduct(page, managed) && (
+    shows(page) && (
       <Link
         key={page}
         href={pageHref(page, scope)}
@@ -256,6 +247,7 @@ function MoreSheet({
         {item("deployments", "Deployments", Server)}
         {item("journeys", "Journeys", Route)}
         {item("docs", "Docs", FileText)}
+        {item("teams", "Teams", Users)}
         {item("todos", "Todos", SquareCheckBig)}
       </div>
       {scope.kind === "product" && steers && (

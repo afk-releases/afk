@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { RoleScope } from "@/lib/domain/jobs";
-import { EVERYTHING, may, type Need, type Sight } from "@/lib/sight";
+import { EVERYTHING, may, seesClient, type Need, type Sight } from "@/lib/sight";
 import type { Scope } from "@/lib/scope";
 import { useScope } from "./ScopeProvider";
 
@@ -32,6 +32,18 @@ export function roleScopeOf(scope: Scope): RoleScope {
 export function roleScopeOfKey(key: string): RoleScope {
   const m = /^(client|product):(.+)$/.exec(key);
   return m ? { kind: m[1] as "client" | "product", id: m[2] } : { kind: "all" };
+}
+
+/**
+ * Whether you reach the client the switcher is at only through its products
+ * (AFK-14294, UX manager AFK-14301): at a client where you hold no role,
+ * which the gate lets you reach only through a role at one of its products.
+ * Your sidebar there lists Inbox and Teams alone.
+ */
+export function useOnlyAtProducts(): boolean {
+  const sight = useSight();
+  const { scope } = useScope();
+  return scope.kind === "client" && !seesClient(sight, scope.id);
 }
 
 /** Whether you may do what `need` names at a scope. */

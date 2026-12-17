@@ -16,7 +16,7 @@ import { useStatusFailure } from "./useStatusFailure";
 import { useSight } from "./SightProvider";
 import Loading from "./Loading";
 import { useWrite } from "./useWrite";
-import { seesAll, seesClient } from "@/lib/sight";
+import { readsUnder, seesAll } from "@/lib/sight";
 import { SheetGrip } from "./SheetGrip";
 
 /**
@@ -37,8 +37,9 @@ import { SheetGrip } from "./SheetGrip";
  *
  * **Only your scopes** (AFK-1039). The tree is the status read's, already
  * cut to the products you hold; All clients is offered only with a role
- * there, a client only with a role at it (otherwise its name only heads its
- * products), and New client… only to an Admin at All clients.
+ * there, a client to anyone with a role at it or at any of its products
+ * (AFK-14294; otherwise its name only heads its products), and New client…
+ * only to an Admin at All clients.
  */
 const EMPTY_NAV: NavTree = { clients: [] };
 
@@ -236,7 +237,8 @@ function SwitcherList({
         const client: Scope = { kind: "client", id: c.id, slug: c.slug, name: c.name };
         return (
           <div key={c.id} className={i > 0 || (needle === "" && seesAll(sight)) ? "mt-1 border-t border-border pt-1" : ""}>
-            {seesClient(sight, c.id) ? (
+            {/* A row anyone may pick who reaches a page of the client: a role there, or at any of its products (AFK-14294). */}
+            {readsUnder(sight, c.id, c.products.map((p) => p.id)) ? (
               <ScopeRow
                 href={pageHref(here, client)}
                 onPick={() => pick(client)}

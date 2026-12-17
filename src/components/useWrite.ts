@@ -3,7 +3,7 @@
 import { useCallback, useMemo } from "react";
 import type { RoleScope } from "@/lib/domain/jobs";
 import { mutate } from "@/lib/client-data";
-import { mayWrite, sameRoute, type Sender, type Sent, type Writer } from "@/lib/write-gate";
+import { addressedWrite, mayWrite, sameRoute, type Sender, type Sent, type Writer } from "@/lib/write-gate";
 import { roleScopeOf, useSight } from "./SightProvider";
 import { useScope } from "./ScopeProvider";
 
@@ -21,12 +21,13 @@ export type { Sender, Sent, Writer };
  * never typed in beside the control. The route still checks every request;
  * this only decides what is drawn.
  */
-export function useWrite(method: string, url: string, scope?: string | RoleScope | null): Sender | null {
+export function useWrite(method: string, url: string, scope?: string | RoleScope | null, opts: { holds?: boolean } = {}): Sender | null {
   const sight = useSight();
   const switcher = useScope().scope;
   const at: RoleScope = typeof scope === "string" ? { kind: "product", id: scope } : (scope ?? roleScopeOf(switcher));
-  // A route that reads its scope from the body is drawn by its need at the scope named here, where one is.
-  const allowed = mayWrite(sight, method, url, at, scope == null ? undefined : at);
+  // A route that reads its scope from the body is drawn by its need at the scope named here, where one is;
+  // an `addressed` route also for whoever holds the team it names (AFK-14294).
+  const allowed = mayWrite(sight, method, url, at, scope == null ? undefined : at) || forHolder(opts.holds, method, url);
   return useMemo(() => (allowed ? senderFor(method, url) : null), [allowed, method, url]);
 }
 
@@ -38,6 +39,11 @@ export function useWrite(method: string, url: string, scope?: string | RoleScope
  */
 export function useReadsAtAll(url: string): boolean {
   return mayWrite(useSight(), "GET", url, { kind: "all" });
+}
+
+/** Whether a press is drawn for the holder of the team its route names, an `addressed` route's (AFK-14294). */
+function forHolder(holds: boolean | undefined, method: string, url: string): boolean {
+  return holds === true && addressedWrite(method, url);
 }
 
 /** `mutate` bound to a method and route; another URL at the press must be the same route. */

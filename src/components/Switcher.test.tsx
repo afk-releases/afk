@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { AppStatus } from "@/lib/domain/chrome-status";
 import { ALL, type Scope } from "@/lib/scope";
 import Switcher, { PhoneSwitcher } from "./Switcher";
+import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
@@ -63,6 +64,31 @@ describe("the switcher", () => {
     expect(team.getAttribute("href")).toBe("/p/team-api");
     expect(screen.getByRole("link", { name: /Fixture app/ }).textContent).not.toContain("Unmanaged");
     await expectAccessible(document.body, "Switcher open");
+  });
+
+  // AFK-14294 (UX manager AFK-14301): a client is a row anyone can pick who reaches a page of it.
+  it("lets someone whose roles are only at a client's products pick the client, and no client where they hold nothing", async () => {
+    render(
+      <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+        <Switcher page="teams" />
+      </SightProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Acme Fixture app" }));
+    const open = await screen.findByRole("dialog", { name: "Switch client or product" });
+    expect(within(open).getByRole("link", { name: /^Acme/ }).getAttribute("href")).toBe("/c/acme/teams");
+    expect(within(open).queryByText("All clients")).toBeNull();
+    expect(within(open).queryByRole("button", { name: "New client…" })).toBeNull();
+    cleanup();
+    // On main a client is a row only for a role at it; a sight reaching none of its products leaves its name a heading.
+    render(
+      <SightProvider sight={{ all: null, clients: {}, products: { other: "member" } }}>
+        <Switcher page="teams" />
+      </SightProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Acme Fixture app" }));
+    const shut = await screen.findByRole("dialog", { name: "Switch client or product" });
+    expect(within(shut).queryByRole("link", { name: /^Acme/ })).toBeNull();
+    expect(within(shut).getByText("Acme")).toBeTruthy();
   });
 
   // AFK-9905: the sidebar shuts inert, so the popup it opened shuts with it.

@@ -39,6 +39,7 @@ describe("the things the accessibility check reads at", () => {
       kept: null,
       keptBy: null,
       unmanaged: null,
+      team: null,
       inbox: {},
     });
 
@@ -84,6 +85,20 @@ describe("the things the accessibility check reads at", () => {
     await tick();
     await store.createProduct("Second team's", { clientId: client.id, managed: false });
     expect((await store.a11yThingsOf(product.id)).unmanaged).toBe(first.slug);
+  });
+
+  // AFK-14294: a team's record is read at the first of the client's teams by name.
+  it("reads a team's record at the first of the product's client's teams by name, never another client's", async () => {
+    const store = storeOver(openConnection(TEST_DB));
+    const client = await store.createClient(`Teamed ${Math.random()}`);
+    const product = await store.createProduct(`Teamed product ${Math.random()}`, { clientId: client.id });
+    const elsewhere = await store.createClient(`Teamed elsewhere ${Math.random()}`);
+    const base = { people: [], holderPersonId: null, productIds: [], by: null };
+    await store.createTeam({ ...base, clientId: elsewhere.id, name: "A team elsewhere" });
+    expect((await store.a11yThingsOf(product.id)).team).toBeNull();
+    await store.createTeam({ ...base, clientId: client.id, name: "Payments platform" });
+    const first = await store.createTeam({ ...base, clientId: client.id, name: "Identity and access" });
+    expect((await store.a11yThingsOf(product.id)).team).toBe(first.id);
   });
 
   it("reads the panes a link opens at the oldest of each on the product (AFK-2794)", async () => {

@@ -742,6 +742,8 @@ export interface A11yThings {
   keptBy: string | null;
   /** The slug of a product afk doesn't manage on afk's client, the oldest, for its own Overview (AFK-2658). */
   unmanaged: string | null;
+  /** A team of the product's client (AFK-14294), by id, for a team's record. */
+  team: string | null;
   /**
    * The key of one open Inbox item of each kind, the oldest whose owner is
    * afk's client, within afk's reach, or nobody (`inboxOwner`): another

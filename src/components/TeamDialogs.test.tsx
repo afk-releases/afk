@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+//
+// AFK-14294. The dialogs a team's record opens: each sends its one write at
+// the team's client, hands afk's answer back, and says why afk refused one.
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TeamChoices, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
+import { expectAccessible } from "./test-a11y";
+import { SightProvider } from "./SightProvider";
+
+const sent: { url: string; method?: string; body?: unknown }[] = [];
+let answer: { ok: boolean; status: number; data: unknown; line?: string } = { ok: true, status: 200, data: {} };
+let choices: TeamChoices | null = null;
+/** Why the choices read failed, where it did. */
+let readFailure: string | null = null;
+vi.mock("@/lib/client-data", () => ({
+  useDelayed: () => true,
+  useReadOnce: () => ({ data: readFailure ? null : choices, missing: false, failure: readFailure }),
+  mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
+    sent.push({ url, ...opts });
+    return answer;
+  },
+}));
+const pushed: string[] = [];
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => pushed.push(to) }) }));
+vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
+
+const { TeamDialog } = await import("./TeamDialogs");
+
+afterEach(() => {
+  cleanup();
+  sent.length = 0;
+  pushed.length = 0;
+  answer = { ok: true, status: 200, data: {} };
+  readFailure = null;
+});
+
+const team: TeamRecordView = {
+  id: "t1",
+  clientId: "c1",
+  name: "Payments platform",
+  people: [{ name: "Dev Patel", role: "Tech lead" }],
+  holder: { id: "jo", name: "Jo Bell" },
+  products: [],
+  nextConversationAt: null,
+  notes: [],
+  notesOlder: 0,
+  createdAt: "2026-11-27T10:00:00.000Z",
+};
+const data: TeamPayload = {
+  client: { id: "c1", slug: "acme", name: "Acme Ltd" },
+  team,
+  steers: true,
+  admin: true,
+  edits: true,
+  holds: false,
+  apart: false,
+};
+choices = { candidates: [{ id: "jo", name: "Jo Bell", role: "Member at acme-shop" }, { id: "sam", name: "Sam Okafor", role: "Admin at Acme Ltd" }], unmanaged: [{ id: "p4", name: "ledger", teamId: "t9" }] };
+const ADMIN = { all: null, clients: { c1: "admin" as const }, products: {} };
+const at = { kind: "client" as const, id: "c1" };
+
+function open(kind: Parameters<typeof TeamDialog>[0]["kind"], onSaved = vi.fn()) {
+  render(
+    <SightProvider sight={ADMIN}>
+      <TeamDialog kind={kind} data={data} at={at} onClose={() => {}} onSaved={onSaved} />
+    </SightProvider>,
+  );
+  return { dialog: screen.getByRole("dialog"), onSaved };
+}
+
+describe("a team's record's dialogs (AFK-14294)", () => {
+  it("renames the team, handing back afk's answer, and reads as accessible to axe", async () => {
+    answer = { ok: true, status: 200, data: { team: { ...team, name: "Payments" } } };
+    const { dialog, onSaved } = open("rename");
+    await expectAccessible(document.body, "TeamDialogs");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Payments" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ ...team, name: "Payments" }));
+    expect(sent).toEqual([{ url: "/api/teams/t1", method: "PATCH", body: { name: "Payments" } }]);
+  });
+
+  it("says why afk refused a change, and keeps the dialog open", async () => {
+    answer = { ok: false, status: 400, data: {}, line: "Payments is already a team of this client. Pick another name." };
+    const { dialog, onSaved } = open("rename");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Payments" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", "Payments is already a team of this client. Pick another name.");
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("sends the people, the next conversation, the holder and a tied product each to its own route", async () => {
+    answer = { ok: true, status: 200, data: { team } };
+    fireEvent.click(within(open("people").dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    cleanup();
+    fireEvent.click(within(open("next").dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    cleanup();
+    fireEvent.click(within(open("tie").dialog).getByRole("button", { name: "Tie it" }));
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent).toEqual([
+      { url: "/api/teams/t1", method: "PATCH", body: { people: [{ name: "Dev Patel", role: "Tech lead" }] } },
+      { url: "/api/teams/t1", method: "PATCH", body: { nextConversationAt: null } },
+      { url: "/api/teams/t1/products", method: "POST", body: { productIds: ["p4"] } },
+    ]);
+    cleanup();
+    // The holder's Save waits for another pick than the one it holds.
+    // It stays focusable while it can't be pressed (focusableWhenDisabled).
+    expect(within(open("holder").dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("removes the team and goes back to Teams", async () => {
+    fireEvent.click(within(open("remove").dialog).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(pushed).toEqual(["/c/acme/teams"]));
+    expect(sent).toEqual([{ url: "/api/teams/t1", method: "DELETE", body: undefined }]);
+  });
+
+  it("says why who may hold it or what to tie couldn't be read, and offers no tie where nothing is left to tie", async () => {
+    readFailure = "afk couldn't be reached.";
+    expect((await within(open("holder").dialog).findByRole("status")).textContent).toMatch(/^Who may hold it couldn't be read\./);
+    cleanup();
+    expect((await within(open("tie").dialog).findByRole("status")).textContent).toMatch(/^The unmanaged products couldn't be read\./);
+    cleanup();
+    readFailure = null;
+    const had = choices;
+    choices = { candidates: [], unmanaged: [{ id: "p2", name: "payments-api", teamId: "t1" }] };
+    const { dialog } = open("tie");
+    expect(within(dialog).getByText("Acme Ltd has no other unmanaged product to tie.")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Tie it" })).toBeNull();
+    choices = had;
+  });
+});

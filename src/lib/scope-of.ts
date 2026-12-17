@@ -19,7 +19,7 @@ const product = (id: string): RoleScope => ({ kind: "product", id });
 const client = (id: string): RoleScope => ({ kind: "client", id });
 
 async function db() {
-  return { ...(await import("./store/bound/assets")), ...(await import("./store/bound/by-eye")), ...(await import("./store/bound/clients")), ...(await import("./store/bound/decks")), ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/designs")), ...(await import("./store/bound/docs")), ...(await import("./store/bound/epics")), ...(await import("./store/bound/journeys")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")) };
+  return { ...(await import("./store/bound/assets")), ...(await import("./store/bound/by-eye")), ...(await import("./store/bound/clients")), ...(await import("./store/bound/decks")), ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/designs")), ...(await import("./store/bound/docs")), ...(await import("./store/bound/epics")), ...(await import("./store/bound/journeys")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/teams")) };
 }
 
 /** A product by id or slug. */
@@ -184,36 +184,39 @@ export async function scopeOfAsset(id: string): Promise<RoleScope | null> {
   return scopeOfSlide(owner.slideId);
 }
 
+/** A team (AFK-14294) is its client's, by its row: one that isn't there has none. */
+export async function scopeOfTeam(id: string): Promise<RoleScope | null> {
+  const team = await (await db()).teamAt(id);
+  return team ? client(team.clientId) : null;
+}
+
+/** Whether a person holds a team, read from its row at each call (`addressed`, AFK-14291): never anyone for a team that isn't there. */
+export async function holdsTeam(teamId: string, personId: string): Promise<boolean> {
+  if (!teamId) return false;
+  return (await (await db()).teamAt(teamId))?.holderId === personId;
+}
+
 /** The route manifest's lookups (`route-manifest.ts`): a thing's scope, by what its route names. */
 export async function scopeOfThing(kind: Thing, key: string): Promise<RoleScope | null> {
-  if (!key) return null;
-  switch (kind) {
-    case "product":
-      return scopeOfProduct(key);
-    case "client":
-      return scopeOfClient(key);
-    case "todo":
-      return scopeOfTodo(key);
-    case "session":
-      return scopeOfSession(key);
-    case "design":
-      return scopeOfDesign(key);
-    case "epic":
-      return scopeOfEpic(key);
-    case "asset":
-      return scopeOfAsset(key);
-    case "question":
-      return scopeOfQuestion(key);
-    case "slide":
-      return scopeOfSlide(key);
-    case "doc":
-      return scopeOfDoc(key);
-    case "byEye":
-      return scopeOfByEye(key);
-    case "landing":
-      return scopeOfLanding(key);
-  }
+  return key ? SCOPE_OF[kind](key) : null;
 }
+
+/** Each thing's scope by its key, one reader to a kind. */
+const SCOPE_OF: Record<Thing, (key: string) => Promise<RoleScope | null>> = {
+  product: scopeOfProduct,
+  client: scopeOfClient,
+  todo: scopeOfTodo,
+  session: scopeOfSession,
+  design: scopeOfDesign,
+  epic: scopeOfEpic,
+  asset: scopeOfAsset,
+  question: scopeOfQuestion,
+  slide: scopeOfSlide,
+  doc: scopeOfDoc,
+  byEye: scopeOfByEye,
+  landing: scopeOfLanding,
+  team: scopeOfTeam,
+};
 
 /**
  * Where a person with no role at All clients lands when they open a page at

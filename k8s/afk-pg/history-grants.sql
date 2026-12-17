@@ -226,6 +226,12 @@ DECLARE
     'spend_shares',
     'still_answers',
     'stills',
+    -- A client's teams (AFK-14294): names and roles of people outside afk,
+    -- which the Security standard's *A client's teams* row keeps at client
+    -- level; the platform role alone reads them, as it reads the board.
+    'teams',
+    'team_notes',
+    'team_people',
     'tool_calls',
     'tool_writes',
     'transcript_picks',

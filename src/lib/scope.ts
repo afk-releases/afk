@@ -37,6 +37,7 @@ export type SidebarPage =
   | "docs"
   | "todos"
   | "journeys"
+  | "teams"
   | ManagerPage
   | "settings";
 
@@ -102,16 +103,20 @@ export function scopeOfPath(pathname: string): { page: SidebarPage | null; scope
   return page ? { page, scope: { kind: "all" } } : { page: null, scope: null };
 }
 
+/** The sidebar's pages that are neither scoped nor a manager's, by their path segment. */
+const OTHER_PAGES: ReadonlySet<string> = new Set(["todos", "journeys", "docs", "settings", "plan", "releases", "deployments", "teams"]);
+
 function pageOf(segment: string): SidebarPage | null {
   if ((SCOPED_PAGES as readonly string[]).includes(segment)) return segment as ScopedPage;
   if ((MANAGER_PAGES as readonly string[]).includes(segment)) return segment as ManagerPage;
-  if (segment === "todos" || segment === "journeys" || segment === "docs" || segment === "settings" || segment === "plan" || segment === "releases" || segment === "deployments") return segment;
-  return null;
+  return OTHER_PAGES.has(segment) ? (segment as SidebarPage) : null;
 }
 
 /** Whether a page exists at a scope; the sidebar hides it where it does not. */
 export function pageAtScope(page: SidebarPage, scope: Scope | ScopeRef): boolean {
   if (page === "docs") return scope.kind !== "all";
+  // A client's teams (AFK-14294): a record of the client's alone.
+  if (page === "teams") return scope.kind === "client";
   // Plan orders one product's work (AFK-1185, AFK-3592): no order reaches
   // across products. Journeys belong to a product, as todos do (AFK-1856).
   if (page === "todos" || page === "journeys" || page === "plan" || (MANAGER_PAGES as readonly string[]).includes(page)) {
@@ -136,6 +141,14 @@ const UNMANAGED_PRODUCT_PAGES: ReadonlySet<SidebarPage> = new Set<SidebarPage>([
   "audit",
   "settings",
 ]);
+
+/**
+ * The pages a person whose roles are only at a client's products reaches at
+ * that client (AFK-14294, UX manager AFK-14301): its Inbox and its Teams.
+ * Their sidebar lists these alone there, as a Viewer's hides what it
+ * can't reach (AFK-1039).
+ */
+export const UNDER_CLIENT_PAGES: readonly SidebarPage[] = ["inbox", "teams"];
 
 /** Whether a product's sidebar lists this page: every page on a managed product, and only some on an unmanaged one. */
 export function pageOnProduct(page: SidebarPage, managed: boolean): boolean {

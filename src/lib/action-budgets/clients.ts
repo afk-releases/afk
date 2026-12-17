@@ -5,7 +5,8 @@ import { createClient } from "../store/bound/clients";
 import { createChangingCredential, endCredentialChange, removeCredential } from "../store/bound/credentials";
 import { createDesignShare, publishDesign } from "../store/bound/designs";
 import { signInPerson } from "../store/bound/people";
-import { getProduct } from "../store/bound/products";
+import { createProduct, getProduct } from "../store/bound/products";
+import { createTeam } from "../store/bound/teams";
 import { giveGrant } from "../store/bound/reach";
 import { grantRole } from "../store/bound/roles";
 import { addCredential } from "../credential-files";
@@ -21,7 +22,7 @@ import { writeDeliverySecret } from "../delivery/secrets";
 import { PERSON_HEADER } from "../sign-in";
 import { isExempt, type ActionBudget, type Board, type Call } from "./harness";
 
-/** What `setup` keeps: an Admin at All clients, a client with no products, a cell and a design. */
+/** What `setup` keeps: an Admin at All clients, a client with no products, a cell, a design, and a client for teams. */
 export async function clientsSetup(b: Board) {
   const admin = await signInPerson({ issuer: "https://budget.example", subject: "admin", name: "Budget Admin" });
   await grantRole({ personId: admin.id, scope: { kind: "all" }, role: "admin", by: null });
@@ -40,6 +41,8 @@ export async function clientsSetup(b: Board) {
   b.kept.cell = cell.id;
   b.kept.design = design.id;
   b.kept.ownClient = (await getProduct(p.id))!.clientId;
+  // A client of its own for the teams' presses (AFK-14294), whose unmanaged products grow apart from the kept client's.
+  b.kept.teams = (await createClient("Budget teams")).id;
 }
 
 /** The header the proxy sets for the signed-in Admin. */
@@ -239,11 +242,37 @@ const ACTIONS: Record<string, ActionBudget> = {
     status: 409,
     arrange: async (b) => ({ params: { id: b.kept.client, connectionId: "no-such-installation" }, body: { productId: b.products[0].id, repo: "app" }, headers: you(b) }),
   },
+  // A client's teams (AFK-14294): Add a team, and each press on a team's record, on a team made afresh for each call.
+  "POST /api/clients/[id]/teams": {
+    status: 201,
+    arrange: async (b) => ({ params: { id: b.kept.teams }, body: { name: `Team ${b.step}`, holderId: null, people: [{ name: "Dev Patel", role: "Tech lead" }] }, headers: you(b) }),
+  },
+  "PATCH /api/teams/[id]": {
+    arrange: async (b) => ({ params: { id: (await budgetTeam(b)).id }, body: { name: `Renamed ${b.step}`, people: [{ name: "Hannah Webb", role: "Product owner" }], nextConversationAt: "2027-01-07T10:00:00.000Z" }, headers: you(b) }),
+  },
+  "DELETE /api/teams/[id]": { arrange: async (b) => ({ params: { id: (await budgetTeam(b)).id }, headers: you(b) }) },
+  "POST /api/teams/[id]/notes": {
+    status: 201,
+    arrange: async (b) => ({ params: { id: (await budgetTeam(b)).id }, body: { text: "Prefers requests batched." }, headers: you(b) }),
+  },
+  "PUT /api/teams/[id]/holder": { arrange: async (b) => ({ params: { id: (await budgetTeam(b)).id }, body: { holderId: null }, headers: you(b) }) },
+  // Tie a product…: an unmanaged product of the client's, made with a team of its own, moves onto this one.
+  "POST /api/teams/[id]/products": {
+    arrange: async (b) => {
+      const product = await createProduct(`Budget unmanaged ${b.step}`, { clientId: b.kept.teams, managed: false });
+      return { params: { id: (await budgetTeam(b)).id }, body: { productIds: [product.id] }, headers: you(b) };
+    },
+  },
   // Give to a client… (AFK-9811): a connection Another host's move found no client for, its key moved to the client's path.
   "POST /api/connections/[connectionId]/give": {
     arrange: async (b) => ({ params: { connectionId: await unclaimedConnection(b.step) }, body: { clientId: b.kept.client }, headers: you(b) }),
   },
 };
+
+/** A team of the kept client's, made afresh for one call (AFK-14294). */
+function budgetTeam(b: Board) {
+  return createTeam({ clientId: b.kept.teams, name: `Budget team ${b.step}-${Math.random().toString(36).slice(2, 8)}`, people: [], holderPersonId: null, productIds: [], by: null });
+}
 
 /** A deploy key's connection of the client's, on a host on this machine with no SSH server, written as the move writes one (AFK-9811). */
 async function deployKeyConnection(clientId: string, step: number): Promise<string> {

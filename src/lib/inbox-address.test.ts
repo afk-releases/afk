@@ -19,7 +19,8 @@ import type { InboxItem, InboxItemBase } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { AskWorking } from "./domain/todos";
 import { readInbox } from "./inbox";
-import { addressed, addressOf, countedKeys, inboxFor, itemReaches, nobodyToAnswer, placeOf, type ReachFacts } from "./inbox-address";
+import { addressed, addressOf, countedKeys, inboxFor, itemReaches, itemShows, nobodyToAnswer, placeOf, type ReachFacts } from "./inbox-address";
+import { inboxItemAt } from "./scope";
 import { loadRoleWorld } from "./roles";
 import type { Sight } from "./sight";
 import { cardVote } from "./approvals";
@@ -479,6 +480,23 @@ describe("whether an Inbox item reaches a reader (itemReaches)", () => {
       for (const r of readers) expect(itemReaches(item, r, sights[r]), r).toBe(reached.includes(r));
     });
   }
+
+  // AFK-14294 (the Security standard's *Scopes*, AFK-14291's criterion 5): the client's Inbox opens to a role at its products alone.
+  it("lists a reader whose roles are only at a client's products none of the client's own items there, and their product's", () => {
+    const reader = sights.productOnly;
+    const own: [string, ReachFacts][] = [
+      ["a client session's stuck row naming them", { kind: "stuck", owner: atClient, people: ["productOnly"] }],
+      ["a client session's question to its steerers", { kind: "question", owner: atClient, people: ["owner"] }],
+      ["a client's stay with no addressees kept", { kind: "stuck", owner: atClient, people: null }],
+      ["a held setting at the client", { kind: "held", owner: atClient, people: null }],
+    ];
+    for (const [what, item] of own) expect([what, itemShows(item, "productOnly", reader)]).toEqual([what, false]);
+    // Their own product's item shows, and lists at the client, scoped to the products they hold.
+    expect(itemShows({ kind: "question", owner: { kind: "product", id: "till" }, people: ["productOnly"] }, "productOnly", reader)).toBe(true);
+    expect(inboxItemAt("till", null, new Set(["till"]), "acme")).toBe(true);
+    // Another product of the client, which they don't hold, shows them nothing either.
+    expect(itemShows({ kind: "question", owner: { kind: "product", id: "web" }, people: null }, "productOnly", reader)).toBe(false);
+  });
 
   it("reaches nobody signed in as no person where it is addressed", () => {
     expect(itemReaches({ kind: "stuck", owner: atClient, people: ["owner"] }, null, sights.atAll)).toBe(false);

@@ -554,6 +554,33 @@ export async function notifyTodoSurfaced(todo: Todo, day: string, today: string)
   }
 }
 
+/** What the push says: the client's teams afk made, and what is theirs to do. */
+export function teamsMadePush(clientName: string, names: readonly string[]): { title: string; body: string } {
+  const which = names.length === 1 ? `a team, ${names[0]}, for the client's unmanaged product` : `a team for each of the client's ${names.length} unmanaged products`;
+  return {
+    title: `${clientName} has teams`,
+    body: `afk made ${which}, with no holder. Name who holds ${names.length === 1 ? "it" : "each"} on Teams, and rename ${names.length === 1 ? "it" : "any"} as you need.`,
+  };
+}
+
+/**
+ * The teams afk made for a client's unmanaged products (AFK-14294): told
+ * once to the client's Admins, who rename each and name its holder.
+ * `tellTeamsMade` claims each team told before this is called. Never throws.
+ */
+export async function notifyTeamsMade(client: { id: string; slug: string; name: string }, names: readonly string[]): Promise<void> {
+  try {
+    await broadcast(
+      { ...teamsMadePush(client.name, names), url: `/c/${encodeURIComponent(client.slug)}/teams`, tag: `teams-made-${client.id}` },
+      7 * 24 * 60 * 60,
+      async () => devicesOf(await addressees({ kind: "admins", scope: { kind: "client", id: client.id } })),
+      { kind: "teams_made" },
+    );
+  } catch (e) {
+    serverLog.error("push", "push notify failed", e);
+  }
+}
+
 /** A clock time in the board's zone, as the push says it: 13:00 (AFK-8754). */
 function clock(iso: string): string {
   return boardFormat(iso, "HH:mm");

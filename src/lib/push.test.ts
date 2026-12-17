@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getSetting, setSetting } from "./store/bound/settings";
-import { demoPushText, isApplePush, providerStopPush, restBuzz, vapidPublicKey, WAITING_BECAUSE } from "./push";
+import { demoPushText, isApplePush, providerStopPush, restBuzz, teamsMadePush, vapidPublicKey, WAITING_BECAUSE } from "./push";
 import type { RestState, SessionRest } from "./domain/sessions";
 
 /**
@@ -187,3 +187,15 @@ describe("a provider's money stop's push", () => {
     expect(providerStopPush(api, { kind: "billing", message: "Credit balance is too low." }, now).body).toBe("Credit balance is too low. Sessions on Fixture API fail until it's settled there.");
   });
 });
+
+// AFK-14294: the teams afk made for a client's unmanaged products, told once to its Admins.
+describe("the push telling a client's Admins of the teams afk made", () => {
+  it("names one team, or counts several, and says what is theirs to do", () => {
+    expect(teamsMadePush("Acme Ltd", ["payments-api"])).toEqual({
+      title: "Acme Ltd has teams",
+      body: "afk made a team, payments-api, for the client's unmanaged product, with no holder. Name who holds it on Teams, and rename it as you need.",
+    });
+    expect(teamsMadePush("Acme Ltd", ["ledger", "payments-api"]).body).toBe("afk made a team for each of the client's 2 unmanaged products, with no holder. Name who holds each on Teams, and rename any as you need.");
+  });
+});
+

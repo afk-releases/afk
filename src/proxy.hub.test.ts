@@ -62,12 +62,16 @@ vi.mock("@/lib/roles", async (actual) => {
 });
 vi.mock("@/lib/scope-of", () => ({
   // A session or a todo named `s-globex`/`GLOB-1` is Globex Website's; anything else Acme's.
-  scopeOfThing: async (_kind: string, key: string) =>
+  // A team (AFK-14294) is its client's: `t-globex` Globex's, held by Tom; anything else Acme's.
+  scopeOfThing: async (kind: string, key: string) =>
     key === "c-globex" || key === "c-acme"
       ? { kind: "client", id: key }
-      : { kind: "product", id: /globex/i.test(key) ? "p-globex" : "p-till" },
+      : kind === "team"
+        ? { kind: "client", id: key === "t-globex" ? "c-globex" : "c-acme" }
+        : { kind: "product", id: /globex/i.test(key) ? "p-globex" : "p-till" },
   homeOf: async () => "/p/globex-website",
   clientOfProduct: async (id: string) => (id === "p-globex" ? "c-globex" : "c-acme"),
+  holdsTeam: async (teamId: string, personId: string | null) => teamId === "t-globex" && personId === "p-tom",
 }));
 
 const { proxy } = await import("./proxy");
@@ -107,6 +111,24 @@ describe("a person on a hub reaches what their roles reach (AFK-1039)", () => {
       const res = await as("tom", path);
       expect([path, res.status]).toEqual([path, 403]);
     }
+  });
+
+  // AFK-14294: a client's Teams and Inbox open to a role at its products; a team's holder edits it whatever their role.
+  it("lets a role at a client's product read its teams and Inbox, and the team's holder alone below steer edit it", async () => {
+    for (const path of ["/c/c-globex/teams", "/c/c-globex/inbox", "/api/clients/c-globex/teams", "/api/teams/t-globex"]) {
+      expect([path, passed(await as("tom", path))]).toEqual([path, true]);
+    }
+    for (const path of ["/api/clients/c-acme/teams", "/api/teams/t-acme"]) {
+      expect([path, (await as("tom", path)).status]).toEqual([path, 403]);
+    }
+    expect((await as("tom", "/c/c-globex/activity")).status).toBe(403);
+    // Tom, a Viewer at Globex Website, holds t-globex; Jo, a Member there, doesn't.
+    expect(passed(await as("tom", "/api/teams/t-globex", { method: "PATCH" }))).toBe(true);
+    expect(passed(await as("tom", "/api/teams/t-globex/notes", { method: "POST" }))).toBe(true);
+    expect((await as("jo", "/api/teams/t-globex", { method: "PATCH" })).status).toBe(403);
+    // Holding it names no holder, and removes nothing.
+    expect((await as("tom", "/api/teams/t-globex/holder", { method: "PUT" })).status).toBe(403);
+    expect((await as("tom", "/api/teams/t-globex", { method: "DELETE" })).status).toBe(403);
   });
 
   it("draws a refused page inside afk at its own address, with 403, and keeps an API route's refusal its JSON (AFK-5740)", async () => {

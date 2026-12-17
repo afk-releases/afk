@@ -1,0 +1,239 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { format } from "date-fns/format";
+import { useReadOnce } from "@/lib/client-data";
+import Loading from "./Loading";
+import PressRefusal from "./PressRefusal";
+import { HolderPicker, NOBODY, PeopleRows } from "./TeamParts";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { RoleScope } from "@/lib/domain/jobs";
+import type { TeamChoices, TeamPayload, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
+import { useWrite, type Sender } from "./useWrite";
+
+/* ---------------------------------------------------------------------------
+ * The dialogs a team's record opens (AFK-14294): rename it, its people, its
+ * next conversation, who holds it, tie a product to it, and remove it. Each
+ * draws its press through `useWrite` at the team's client, the holder's
+ * presses for its holder too (`addressed`), and hands afk's answer, the team
+ * as it now stands, back to the record.
+ * ------------------------------------------------------------------------- */
+
+/** The dialogs, by what each changes. */
+export type TeamDialogKind = "rename" | "holder" | "people" | "next" | "tie" | "remove";
+
+/** What a dialog is handed: the record's read, where its team is, and what to do with afk's answer. */
+type DialogProps = { data: TeamPayload; at: RoleScope; onClose: () => void; onSaved: (team: TeamRecordView) => void };
+
+/** The dialog the record opened. */
+export function TeamDialog({ kind, ...props }: DialogProps & { kind: TeamDialogKind }) {
+  const Kind = DIALOGS[kind];
+  return <Kind {...props} />;
+}
+
+/**
+ * A press's one write to a team: its word while afk answers, why afk
+ * refused it, and afk's answer, the team as it now stands, handed on.
+ */
+export function useTeamWrite(send: Sender | null, onSaved: (team: TeamRecordView) => void) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(body?: unknown) {
+    if (!send) return;
+    setSaving(true);
+    setError(null);
+    const res = await send<{ team: TeamRecordView }>({ body });
+    if (!res.ok) {
+      setSaving(false);
+      return setError(res.line);
+    }
+    onSaved(res.data.team);
+  }
+  return { saving, error, save };
+}
+
+/** A dialog's frame: its title and words, what it asks, why afk refused it, and Cancel beside its press. */
+function DialogFrame({ title, description, onClose, error, children, press }: { title: string; description?: string; onClose: () => void; error: string | null; children?: React.ReactNode; press: React.ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
+        {children}
+        <PressRefusal line={error} />
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          {press}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A dialog's press: its word while afk answers, and its label otherwise. */
+function Press({ busy, word, label, disabled, onPress, destructive }: { busy: boolean; word: string; label: string; disabled?: boolean; onPress: () => void; destructive?: boolean }) {
+  return (
+    <Button variant={destructive ? "destructive" : "default"} onClick={onPress} disabled={busy || disabled} focusableWhenDisabled>
+      {busy ? word : label}
+    </Button>
+  );
+}
+
+/** A change to the team's record, its holder's press too (`addressed`): `PATCH /api/teams/<id>`. */
+function usePatch({ data, at, onSaved }: DialogProps) {
+  const send = useWrite("PATCH", `/api/teams/${encodeURIComponent(data.team.id)}`, at, { holds: data.holds });
+  return useTeamWrite(send, onSaved);
+}
+
+function RenameTeam(props: DialogProps) {
+  const team = props.data.team;
+  const [name, setName] = useState(team.name);
+  const { saving, error, save } = usePatch(props);
+  return (
+    <DialogFrame title="Rename the team" onClose={props.onClose} error={error} press={<Press busy={saving} word="Saving…" label="Save" disabled={!name.trim() || name.trim() === team.name} onPress={() => save({ name: name.trim() })} />}>
+      <Input aria-label="Name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+    </DialogFrame>
+  );
+}
+
+function EditPeople(props: DialogProps) {
+  const [people, setPeople] = useState<TeamPerson[]>(props.data.team.people);
+  const { saving, error, save } = usePatch(props);
+  return (
+    <DialogFrame title="Their people" onClose={props.onClose} error={error} press={<Press busy={saving} word="Saving…" label="Save" onPress={() => save({ people })} />}>
+      <PeopleRows people={people} onChange={setPeople} />
+    </DialogFrame>
+  );
+}
+
+/** The next conversation's date, as a date input reads it in the reader's zone, or blank for none. */
+function ChangeNext(props: DialogProps) {
+  const at = props.data.team.nextConversationAt;
+  const [day, setDay] = useState(at ? format(new Date(at), "yyyy-MM-dd'T'HH:mm") : "");
+  const { saving, error, save } = usePatch(props);
+  return (
+    <DialogFrame
+      title="Next conversation"
+      description="When you next meet or talk with them. Leave it blank for none."
+      onClose={props.onClose}
+      error={error}
+      press={<Press busy={saving} word="Saving…" label="Save" onPress={() => save({ nextConversationAt: day ? new Date(day).toISOString() : null })} />}
+    >
+      <Input type="datetime-local" aria-label="Next conversation" value={day} onChange={(e) => setDay(e.target.value)} />
+    </DialogFrame>
+  );
+}
+
+function ChangeHolder({ data, at, onClose, onSaved }: DialogProps) {
+  const send = useWrite("PUT", `/api/teams/${encodeURIComponent(data.team.id)}/holder`, at);
+  const read = useChoices(data.client.id);
+  const choices = read.data;
+  const was = data.team.holder?.id ?? NOBODY;
+  const [holder, setHolder] = useState(was);
+  const { saving, error, save } = useTeamWrite(send, onSaved);
+  return (
+    <DialogFrame
+      title="Who holds it"
+      description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.`}
+      onClose={onClose}
+      error={error}
+      press={<Press busy={saving} word="Saving…" label="Save" disabled={holder === was} onPress={() => save({ holderId: holder === NOBODY ? null : holder })} />}
+    >
+      {choices ? <HolderPicker candidates={choices.candidates} value={holder} onChange={setHolder} /> : <Loading failure={read.failure} name="Who may hold it" />}
+    </DialogFrame>
+  );
+}
+
+/** What a team's dialogs choose from, read as one opens (`GET /api/clients/<id>/teams/choices`): its data once it answers, and why it couldn't be read. */
+export function useChoices(clientId: string): { data: TeamChoices | null; failure: string | null } {
+  return useReadOnce<TeamChoices>(`/api/clients/${encodeURIComponent(clientId)}/teams/choices`);
+}
+
+function TieProduct({ data, at, onClose, onSaved }: DialogProps) {
+  const send = useWrite("POST", `/api/teams/${encodeURIComponent(data.team.id)}/products`, at);
+  const read = useChoices(data.client.id);
+  // The client's unmanaged products this team doesn't run yet.
+  const choices = read.data && (read.data.unmanaged ?? []).filter((p) => p.teamId !== data.team.id);
+  const [chosen, setPick] = useState("");
+  const pick = chosen || (choices?.[0]?.id ?? "");
+  const { saving, error, save } = useTeamWrite(send, onSaved);
+  return (
+    <DialogFrame
+      title="Tie a product"
+      description={`An unmanaged product that ${data.team.name} runs. It moves off the team it ran under.`}
+      onClose={onClose}
+      error={error}
+      press={pick && <Press busy={saving} word="Tying…" label="Tie it" onPress={() => save({ productIds: [pick] })} />}
+    >
+      {!choices ? (
+        <Loading failure={read.failure} name="The unmanaged products" />
+      ) : choices.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{data.client.name} has no other unmanaged product to tie.</p>
+      ) : (
+        <ProductPicker choices={choices} pick={pick} onPick={setPick} />
+      )}
+    </DialogFrame>
+  );
+}
+
+/** The unmanaged products a team may be tied to, one picked. */
+function ProductPicker({ choices, pick, onPick }: { choices: { id: string; name: string }[]; pick: string; onPick: (id: string) => void }) {
+  return (
+    <Select items={Object.fromEntries(choices.map((p) => [p.id, p.name]))} value={pick} onValueChange={(v) => onPick(v as string)}>
+      <SelectTrigger className="w-full" aria-label="Product">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map((p) => (
+          <SelectItem key={p.id} value={p.id}>
+            {p.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function RemoveTeam({ data, at, onClose }: DialogProps) {
+  const router = useRouter();
+  const send = useWrite("DELETE", `/api/teams/${encodeURIComponent(data.team.id)}`, at);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function remove() {
+    if (!send) return;
+    setRemoving(true);
+    setError(null);
+    const res = await send();
+    if (!res.ok) {
+      setRemoving(false);
+      return setError(res.line);
+    }
+    router.push(`/c/${encodeURIComponent(data.client.slug)}/teams`);
+  }
+  return (
+    <DialogFrame
+      title={`Remove ${data.team.name}`}
+      description="The team's people and notes go with it. A team that runs a product stays until another team runs that product."
+      onClose={onClose}
+      error={error}
+      press={<Press busy={removing} word="Removing…" label="Remove" destructive onPress={remove} />}
+    />
+  );
+}
+
+const DIALOGS: Record<TeamDialogKind, (props: DialogProps) => React.ReactNode> = {
+  rename: RenameTeam,
+  people: EditPeople,
+  next: ChangeNext,
+  holder: ChangeHolder,
+  tie: TieProduct,
+  remove: RemoveTeam,
+};

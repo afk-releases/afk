@@ -1307,6 +1307,7 @@ export type PushKind =
   | "session_blocked"
   | "session_waiting"
   | "todo_surfaced"
+  | "teams_made"
   | "demo"
   | "token_refused"
   | "budget_spent"

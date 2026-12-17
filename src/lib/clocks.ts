@@ -58,6 +58,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "todo-filing-backfill", load: async () => (await import("./todo-filing-backfill")).todoFilingBackfillClock },
   { from: "connections/same-installation", load: async () => (await import("./connections/same-installation")).sameInstallationsClock },
   { from: "clip-retention-sweep", load: async () => (await import("./clip-retention-sweep")).clipRetentionClock },
+  { from: "teams", load: async () => (await import("./teams")).teamsMadeClock },
   { from: "browser-errors-sweep", load: async () => (await import("./browser-errors-sweep")).browserErrorsClock },
   { from: "gateway/sweep", load: async () => (await import("./gateway/sweep")).gatewayLogClock },
   { from: "gateway/sweep", load: async () => (await import("./gateway/sweep")).egressClock },

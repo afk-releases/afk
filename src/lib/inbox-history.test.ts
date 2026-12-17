@@ -144,6 +144,16 @@ describe("a client's own stay", () => {
     }
   });
 
+  // AFK-14294: the client's History opens to a role at its products alone, and lists them none of the client's own stays.
+  it("lists none of the client's own stays at its client's scope to someone whose roles are only at its products", async () => {
+    stays.push(clientStay);
+    try {
+      expect(await readHistoryStay("c1", new Set(["p-a"]), { sight: { all: null, clients: {}, products: { "p-a": "member" } }, personId: "p" }, "c-a")).toBeNull();
+    } finally {
+      stays.pop();
+    }
+  });
+
   it("reads a stay with neither product nor client, as stored before, at All alone", async () => {
     expect((await readHistoryStay("s0"))?.client).toBeNull();
     expect(await readHistoryStay("s0", null, { sight: { all: null, clients: { "c-a": "admin" }, products: {} }, personId: "a" })).toBeNull();

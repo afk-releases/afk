@@ -910,6 +910,7 @@ checks:
       - src/lib/store/bound/sessions.ts
       - src/lib/store/bound/settings.ts
       - src/lib/store/bound/siem.ts
+      - src/lib/store/bound/teams.ts
       - src/lib/store/bound/verifications.ts
       - src/lib/store/bound/verify-passes.ts
       - src/lib/store/by-eye.ts
@@ -964,6 +965,7 @@ checks:
       - src/lib/store/settings.ts
       - src/lib/store/siem.ts
       - src/lib/store/spend-history.ts
+      - src/lib/store/teams.ts
       - src/lib/store/todo-history.ts
       - src/lib/store/tool-pictures.ts
       - src/lib/store/unmanaged.ts

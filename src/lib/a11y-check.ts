@@ -195,6 +195,7 @@ export const A11Y_PLACES: A11yPlaceSpec[] = [
   { route: "/roadmap", why: "only redirects, to /plan (AFK-3592)" },
   { route: "/docs", why: NOT_AT_SCOPE },
   { route: "/journeys", why: NOT_AT_SCOPE },
+  { route: "/teams", why: NOT_AT_SCOPE },
   ...MANAGER_PAGES.map((m) => ({ route: `/${m}`, why: NOT_AT_SCOPE })),
   // A product afk doesn't manage draws an Overview of its own (AFK-2658): read at the oldest on afk's client,
   // at its list's anchor, so its URL names it apart from afk's, and ahead of afk's, which would match it too.
@@ -210,6 +211,7 @@ export const A11Y_PLACES: A11yPlaceSpec[] = [
   { route: "/p/[product]/[page]", at: "releases", read: "/p/{slug}/releases", name: "{slug}'s Releases" },
   { route: "/p/[product]/[page]", at: "deployments", read: "/p/{slug}/deployments", name: "{slug}'s Deployments" },
   ...MANAGER_PAGES.map((m) => ({ route: "/p/[product]/[page]", at: m, read: `/p/{slug}/${m}`, name: `{slug}'s ${MANAGER_LABEL[m]}` })),
+  { route: "/p/[product]/teams", why: NOT_AT_SCOPE },
   ...SCOPED_PAGES.map((p) => ({ route: "/p/[product]/[page]", at: p, why: AS_AT_ALL })),
   // A product afk doesn't manage draws its uses of its client's connections and *+ Use a connection* (AFK-10104):
   // read at its Connections anchor, so its URL names it apart from afk's Settings.
@@ -220,6 +222,9 @@ export const A11Y_PLACES: A11yPlaceSpec[] = [
   { route: "/p/[product]/todos/[ref]", why: "Todos with that todo in its pane: the pane is read where it is drawn, on Todos' top row at /p/<slug>/todos, since a todo's own page draws it otherwise (AFK-3451)" },
   { route: "/c/[client]", read: "/c/{client}", name: "{client}'s Overview" },
   { route: "/c/[client]/products/new", read: "/c/{client}/products/new", name: "{client}'s New product for another team" },
+  // A client's teams (AFK-14294): its Teams, and the record of a team of it.
+  { route: "/c/[client]/teams", read: "/c/{client}/teams", name: "{client}'s Teams" },
+  { route: "/c/[client]/teams/[team]", read: "/c/{client}/teams/{team}", name: "a team's record" },
   { route: "/c/[client]/settings/[[...level]]", at: "", read: "/c/{client}/settings", name: "{client}'s Settings" },
   { route: "/c/[client]/settings/[[...level]]", at: "all", why: "All clients' Settings: read at /settings" },
   ...SCOPED_PAGES.map((p) => ({ route: "/c/[client]/[page]", at: p, why: AS_AT_ALL })),
@@ -326,6 +331,7 @@ const NO_THINGS: A11yThings = {
   kept: null,
   keptBy: null,
   unmanaged: null,
+  team: null,
   inbox: {},
 };
 
@@ -354,6 +360,7 @@ const NONE_OF: Record<Exclude<keyof A11yThings, "inbox">, string> = {
   kept: "no exploration on {slug} keeps a document",
   keptBy: "no exploration on {slug} keeps a document",
   unmanaged: "{client} holds no product afk doesn't manage",
+  team: "{client} holds no team",
 };
 
 const noneOf = (k: Thing) =>

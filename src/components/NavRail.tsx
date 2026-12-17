@@ -18,22 +18,13 @@ import {
   Settings2,
   SquareCheckBig,
   UserRound,
+  Users,
 } from "lucide-react";
-import {
-  MANAGER_LABEL,
-  managersOn,
-  pageAtScope,
-  pageHref,
-  pageOnProduct,
-  scopeOfPath,
-  type SidebarPage,
-} from "@/lib/scope";
-import { useAppStatus } from "./StatusProvider";
-import { useStatusFailure } from "./useStatusFailure";
+import { MANAGER_LABEL, managersOn, pageHref, scopeOfPath, type SidebarPage } from "@/lib/scope";
 import Loading from "./Loading";
 import { useInboxCount } from "./InboxProvider";
-import { useScope } from "./ScopeProvider";
 import { roleScopeOf, useSight } from "./SightProvider";
+import { useNavPlace } from "./useNavPlace";
 import { adminAll, meets, roleIn } from "@/lib/sight";
 import Switcher from "./Switcher";
 import { SidebarVersion } from "./ReleaseControl";
@@ -56,7 +47,7 @@ import {
  * list of pages at its scope —
  *
  *   Overview, Inbox, Plan, Activity, Releases, Deployments, Explorations
- *   Journeys, Docs, Todos
+ *   Journeys, Docs, Teams, Todos
  *   Managers: Product manager, UX manager, Tech lead, Ops manager
  *   Spend, Metrics, Settings
  *
@@ -73,7 +64,8 @@ import {
  * off still shows at product scope, marked Off, since its page is where it
  * is switched on.
  *
- * **Only what your role reaches** (AFK-1039). A Viewer at the scope sees
+ * **Only what your role reaches** (AFK-1039). At a client you reach only
+ * through its products, Inbox and Teams alone (AFK-14294). A Viewer at the scope sees
  * the work pages alone: Overview, Inbox, Activity, Explorations,
  * Journeys, Docs and Todos. The managers, Spend, Metrics and Settings are for a
  * Member or Admin, and the terminal and the version for an Admin at All
@@ -92,25 +84,15 @@ import {
 export default function NavRail() {
   const pathname = usePathname();
   const page = scopeOfPath(pathname).page;
-  const status = useAppStatus();
-  const { scope } = useScope();
+  const { scope, statusFailure, kindKnown, managed, rolesOn, shows, explorations } = useNavPlace();
   const inbox = useInboxCount();
   const sight = useSight();
   // A Viewer reads the work pages and steers nothing (AFK-1039).
   const steers = meets(roleIn(sight, roleScopeOf(scope)), "steer");
   const ownsAll = adminAll(sight);
-  const explorations = status?.explorationsWaiting ?? 0;
-  const navProduct =
-    scope.kind === "product" ? status?.nav.clients.flatMap((c) => c.products).find((p) => p.id === scope.id) : undefined;
-  const rolesOn = navProduct?.rolesOn ?? null;
-  // A product another team runs lists only what applies to it (AFK-2647).
-  // Until the status says which kind it is, only what every product has (AFK-8508).
-  const statusFailure = useStatusFailure();
-  const kindKnown = scope.kind !== "product" || status !== null;
-  const managed = kindKnown && navProduct?.managed !== false;
 
   const item = (key: SidebarPage, label: string, Icon: typeof Inbox, badge?: React.ReactNode) =>
-    pageAtScope(key, scope) && pageOnProduct(key, managed) && (
+    shows(key) && (
       <SidebarMenuItem key={key}>
         <SidebarMenuButton
           isActive={page === key}
@@ -156,6 +138,7 @@ export default function NavRail() {
             <SidebarMenu>
               {item("journeys", "Journeys", Route)}
               {item("docs", "Docs", FileText)}
+              {item("teams", "Teams", Users)}
               {item("todos", "Todos", SquareCheckBig)}
             </SidebarMenu>
           </SidebarGroup>

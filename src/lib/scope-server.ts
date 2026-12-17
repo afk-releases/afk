@@ -1,4 +1,7 @@
+import { headers } from "next/headers";
 import { notFound, permanentRedirect } from "next/navigation";
+import { seesClient, seesProduct } from "./sight";
+import { sightFrom } from "./sight-header";
 import { listClients } from "./store/bound/clients";
 import { getTodo, listProductNames } from "./store/bound/products";
 import type { HarnessSession } from "./domain/sessions";
@@ -6,14 +9,21 @@ import type { PageScope, Scope, ScopedPage } from "./scope";
 
 export { ALL_SCOPE, type PageScope } from "./scope";
 
-/** A `/c/<slug>/…` path's scope; a slug that names no client is a 404. */
+/**
+ * A `/c/<slug>/…` path's scope; a slug that names no client is a 404. For a
+ * person whose roles are only at the client's products, the products they
+ * hold alone (AFK-14294), so the client's Inbox and its reads name no
+ * product of the client they can't read; the gate lets such a person reach
+ * no other client page.
+ */
 export async function clientScope(slug: string): Promise<PageScope> {
   const client = (await listClients()).find((c) => c.slug === slug);
   if (!client) notFound();
+  const sight = sightFrom(await headers());
   const products = (await listProductNames()).filter((p) => p.clientId === client.id && p.status === "active");
   return {
     scope: { kind: "client", id: client.id, slug: client.slug, name: client.name },
-    productIds: products.map((p) => p.id),
+    productIds: products.map((p) => p.id).filter((id) => seesClient(sight, client.id) || seesProduct(sight, id)),
   };
 }
 

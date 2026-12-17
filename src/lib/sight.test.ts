@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ownerScopeOf } from "./domain/activity";
-import { adminAll, EVERYTHING, may, roleIn, productOwner, seesClient, seesOwner, seesProduct, type Sight } from "./sight";
+import { adminAll, EVERYTHING, may, onlyAtProducts, readsUnder, roleIn, productOwner, seesClient, seesOwner, seesProduct, type Sight } from "./sight";
 
 /* A person's reach (AFK-1039): the highest role reaching a scope, and what each role may do. */
 
@@ -68,5 +68,19 @@ describe("whose an Inbox item is (AFK-8606)", () => {
     expect(ownerScopeOf({ product: { id: "till" } })).toEqual(productOwner("till"));
     expect(ownerScopeOf({ product: null })).toBeNull();
     expect(seesOwner(memberAtClient, ownerScopeOf({ product: null }))).toBe(false);
+  });
+});
+
+describe("a client reached only through its products (AFK-14294)", () => {
+  it("is a reader of its teams who holds no role at the client, and a role at one of its products", () => {
+    // Globex the product is Acme's; till and shop too.
+    expect(onlyAtProducts(viewerOnGlobex, "acme", ["globex", "till"])).toBe(true);
+    expect(readsUnder(viewerOnGlobex, "acme", ["globex", "till"])).toBe(true);
+    // A role at the client, or at All clients, is no such reach: they read the client whole.
+    expect(onlyAtProducts(memberAtClient, "acme", ["till"])).toBe(false);
+    expect(readsUnder(memberAtClient, "acme", [])).toBe(true);
+    expect(onlyAtProducts(viewerAtAll, "acme", ["globex"])).toBe(false);
+    // A role at none of the client's products reads none of its teams.
+    expect(readsUnder(viewerOnGlobex, "acme", ["till", "shop"])).toBe(false);
   });
 });

@@ -28,7 +28,7 @@ The store area is `store/teams.ts` (`makeTeams`), bound in `store/bound/teams.ts
 | `GET /api/clients/[id]/teams` | read, `under`; the Teams page's read on every nudge, remembered once and cut for each reader (`teamsPayload`, `teamsCut`); no notes, no Working agreements |
 | `GET /api/clients/[id]/teams/choices` | steer; read as Add a team, Who holds it or Tie a product opens: `candidates`, and `unmanaged` to an Admin alone |
 | `POST /api/clients/[id]/teams` | steer; products only from an Admin |
-| `GET /api/teams/[id]` | read, `under`; remembered once and cut for each reader (`recordPayload`, `recordCut`): says `edits`, `holds`, `steers`, `admin`, and carries the newest `?notes=` notes (`TEAM_NOTES_SHOWN` a page, at most `TEAM_NOTES_MOST`) with `notesTotal` |
+| `GET /api/teams/[id]` | read, `under`; remembered once and cut for each reader (`recordPayload`, `recordCut`): says `edits`, `holds`, `steers`, `admin`, and carries a page of `TEAM_NOTES_SHOWN` notes, the newest or those before the note `?before=<note id>` names (sought on `(at, seq)`), with `notesOlder`, how many are older than the page |
 | `PATCH /api/teams/[id]` | steer, `addressed` |
 | `POST /api/teams/[id]/notes` | steer, `addressed` |
 | `PUT /api/teams/[id]/holder` | steer |
@@ -37,7 +37,7 @@ The store area is `store/teams.ts` (`makeTeams`), bound in `store/bound/teams.ts
 
 ## Pages
 
-- `/c/<client>/teams` (`TeamsView`): a row per team, who holds it, their people, what it runs and the next conversation, as a table that stacks below its floors; *Add a team* for whoever steers. `/c/<client>/teams/<team id>` (`TeamRecord`): who holds it, their people, how they work, what it runs, and the next conversation, with its dialogs in `TeamDialogs.tsx`, each sending through `useTeamWrite`. The requests, the Inbox item and the conversations the design draws are later parts'. Drawn in [Teams: the team record, its conversations, and where it sits](design:9901a8d7-d59f-434a-adf8-54cfb17c3de9@5).
+- `/c/<client>/teams` (`TeamsView`): a row per team, who holds it, their people, what it runs and the next conversation, as a table that stacks below its floors; *Add a team* for whoever steers. `/c/<client>/teams/<team id>` (`TeamRecord`): who holds it, their people, how they work, what it runs, and the next conversation, with its dialogs in `TeamDialogs.tsx`, each sending through `useTeamWrite`. Show older reads the page before the oldest note shown and keeps it above the newest page that each read and write answers (`useOlderNotes`), focusing the first note it drew. The dialogs read their choices as they open (`useChoices`), saying while they wait and why a read failed; Tie a product says when the client has no other unmanaged product to tie, and offers no press. The requests, the Inbox item and the conversations the design draws are later parts'. Drawn in [Teams: the team record, its conversations, and where it sits](design:9901a8d7-d59f-434a-adf8-54cfb17c3de9@5).
 - `teams` is a `SidebarPage` that exists at a client alone (`pageAtScope`), after Docs in the second group of the sidebar and in More. At a product, `/p/<product>/teams` draws `TeamsNotAtScope` (`NotAtScope.tsx`: "Teams belong to a client. <product> is <client>'s."), and `/teams` at All lists the clients.
 
 ## A person with a role only at a client's products

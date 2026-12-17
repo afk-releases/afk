@@ -29,13 +29,18 @@ RUN apt-get update \
        python3 python3-venv jq bind9-dnsutils whois openssl unzip zip xz-utils make build-essential \
   && rm -rf /var/lib/apt/lists/*
 
-# The GitHub CLI, from GitHub's own apt repository (it was the github-cli feature).
+# The GitHub CLI, from GitHub's own apt repository (it was the github-cli feature),
+# at or above GH_MIN, the shell image's floor: the build fails below it, and
+# raising it runs this step again rather than reusing its cache (AFK-14352).
+ARG GH_MIN=2.108.0
 RUN install -d -m 755 /etc/apt/keyrings \
   && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
   && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
   && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
   && apt-get update \
   && apt-get install -y --no-install-recommends gh \
+  && v=$(dpkg-query -W -f='${Version}' gh) \
+  && { dpkg --compare-versions "$v" ge "$GH_MIN" || { echo "gh $v is older than $GH_MIN" >&2; exit 1; }; } \
   && rm -rf /var/lib/apt/lists/*
 
 # The upgrade takes trixie-security's and trixie-updates' fixes since the

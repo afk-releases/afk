@@ -29,7 +29,7 @@ ARG NODE_SLIM_IMAGE=node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d
 # Docker's CLI image by version and digest too (AFK-5743): its binaries ship
 # in this image, so its stage counts as shipping. 29.x (AFK-6293): 28.5.2,
 # the last 28.x, carries HIGH and CRITICAL Go findings that 29.x fixes.
-ARG DOCKER_VERSION=29.9.3-cli@sha256:2357639ad1ea7d0194134bf3292622fd4e562483966ed674e5d7c945b5f3b28d
+ARG DOCKER_VERSION=29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
 
 FROM docker:${DOCKER_VERSION} AS docker
 

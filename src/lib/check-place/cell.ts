@@ -10,7 +10,7 @@ import { holdKept, podNames, stopPods, takeAdoptable, takeEnded, takeKept, type 
 import type { Product } from "../domain/products";
 import { CHECK_ARCHES, inLanes, shardsOf, type Check, type CheckArch, type ChecksFile, type ImageBuild } from "../checks";
 import { withNeeds } from "../landing-checks";
-import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withArchives, withdrawTree, type CheckAnswer } from "../cells/checks";
+import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerCheckTree, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withArchives, withdrawTree, type CheckAnswer } from "../cells/checks";
 import { carriedCheck, fromCarry } from "../check-readings";
 import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
@@ -1241,12 +1241,12 @@ async function runPodCheck(
   // A replay on a staging place goes out as a replay (AFK-6584), the one variant its place's driver token is put in on.
   const gateway = runGateway({ job: record?.replay ? REPLAY_JOB : "check", runId, clientId, productId: gatewayProduct, ttlMs: life });
   try {
-    const tree = offerTree(cellId, ctx.clone, ctx.tree?.sha ?? ctx.sha, offerLife);
+    const tree = offerCheckTree(cellId, ctx.clone, ctx.tree?.sha ?? ctx.sha, offerLife);
     offered.push(tree);
     const repos: { name: string; tree: string }[] = [];
     for (const m of check.repos) {
       const other = await otherRepo(ctx, m.name, m.ref);
-      const t = offerTree(cellId, other.gitDir, other.sha, offerLife);
+      const t = offerCheckTree(cellId, other.gitDir, other.sha, offerLife);
       offered.push(t);
       repos.push({ name: m.name, tree: t });
       notes.push(`[afk] /repos/${m.name}: ${other.repo.name} at ${other.sha.slice(0, 12)} (${m.ref})`);

@@ -52,6 +52,18 @@ export function offerTree(cellId: string, gitDir: string, sha: string, ttlMs = T
 }
 
 /**
+ * Offer one commit's tree to one cell for a check's pod, as {@link offerTree}
+ * does, and start its gzip, which the pod's `tree` step asks for (AFK-13362),
+ * from the offer on (AFK-14359), so git archives it while the cell makes the
+ * pod rather than once the pod asks.
+ */
+export function offerCheckTree(cellId: string, gitDir: string, sha: string, ttlMs = TREE_TTL_MS): string {
+  const token = offerTree(cellId, gitDir, sha, ttlMs);
+  startTreeArchive(gitDir, sha, "gzip");
+  return token;
+}
+
+/**
  * Offer afk's kit, a directory of the hub's own, to one cell for one record
  * run (AFK-3519), as a tree is offered: its pod unpacks it read-only.
  */
@@ -125,7 +137,9 @@ const READ_BYTES = 1 << 20;
  * landings, builds and deploys in flight bound them, and each is no larger
  * than the lander's own checkout of the same tree. A tree's gzip, which a
  * check's pod asks for through its cell agent (AFK-13362), is an archive of
- * its own beside the plain tar, started by the first ask for it.
+ * its own beside the plain tar. A landing's check starts the gzip as it
+ * offers the tree (AFK-14359), so its pods' fetches find it built or nearly
+ * built; any other offer's archive is started by the first ask for it.
  */
 type Archive = {
   file: string;
@@ -160,8 +174,9 @@ const treeOfKey = (key: string) => key.slice(0, key.lastIndexOf("\0"));
  * A check's times with the hub's archives of the git trees its run was
  * offered (AFK-14220): its tree and each repo it mounts, by their tokens,
  * each in every packing git made of it. Read while the run's offers still
- * name them, since an archive goes with its last offer; a tree no cell has
- * asked for has none, and times with none are left as they were.
+ * name them, since an archive goes with its last offer; a tree with no
+ * archive kept, as after a restart, has none, and times with none are left
+ * as they were.
  */
 export function withArchives(times: CheckTimes, cellId: string, tree: string, repos: { name: string; tree: string }[]): CheckTimes {
   const built = [{ of: "tree", token: tree }, ...repos.map((r) => ({ of: `repos/${r.name}`, token: r.tree }))].flatMap((t) => archivesOf(cellId, t.of, t.token));
@@ -335,9 +350,29 @@ function runArchive(a: Archive, key: string, gitDir: string, sha: string, fd: nu
 }
 
 /**
+ * Start the one archive of an offered tree in `packing` ahead of any ask
+ * (AFK-14359), where none is kept: {@link offerCheckTree} calls it as a
+ * check offers its tree, so the archive is under way while the cell makes
+ * the pod. Never
+ * throws: where the archive can't start, it logs why, and the pod's own ask
+ * starts it afresh. Call it after {@link offerTree}, since an archive no
+ * live offer names is dropped.
+ */
+export function startTreeArchive(gitDir: string, sha: string, packing: TreePacking): void {
+  const key = keyOf(gitDir, sha, packing);
+  if (archives.has(key)) return;
+  try {
+    startArchive(gitDir, sha, packing, key);
+  } catch (e) {
+    log.warn("cells", `the tree of ${sha.slice(0, 12)} could not be archived ahead of its pods: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/**
  * A commit's files as a tar stream, or that tar gzipped where `packing` asks
  * (AFK-13362), from the one archive of that tree in that packing the server
- * keeps while it is offered (AFK-9651), started by the first ask for it. A
+ * keeps while it is offered (AFK-9651), started by the first ask for it
+ * where {@link startTreeArchive} hasn't already (AFK-14359). A
  * reader's cancel closes its own fd and nothing else, so one pod's cut
  * download leaves every other whole (2.31), and an archive git fails errors
  * every reader still following it, with git's reason, rather than ending

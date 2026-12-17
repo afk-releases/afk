@@ -23,7 +23,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { offerTree, treeArchive, withArchives, withdrawTree } = await import("./checks");
+const { offerTree, startTreeArchive, treeArchive, withArchives, withdrawTree } = await import("./checks");
 const { gitChildren } = await import("../git-children");
 const { log } = await import("../log");
 
@@ -222,6 +222,62 @@ describe("a tree archive", () => {
     expect(withArchives(times, "cell-2", t, [])).toBe(times);
     withdrawTree(t);
     expect(read()).toBe(times);
+  });
+
+  it("started at the offer (AFK-14359), runs one git before any ask, which every later ask and start reads rather than archiving again", async () => {
+    const t = offer();
+    const before = Date.now();
+    startTreeArchive(repo, sha, "gzip");
+    expect(children).toHaveLength(1);
+    expect(withArchives({ podAt: "2026-11-01T10:00:00Z", steps: [] }, "cell-1", t, []).archives).toEqual([{ of: "tree", packing: "gzip", startedAt: expect.any(String), endedAt: null, bytes: expect.any(Number) }]);
+    startTreeArchive(repo, sha, "gzip");
+    const gzips = await Promise.all([whole(treeArchive(repo, sha, "gzip")), whole(treeArchive(repo, sha, "gzip"))]);
+    startTreeArchive(repo, sha, "gzip");
+    expect(children).toHaveLength(1);
+    expect(gzips[1].equals(gzips[0])).toBe(true);
+    sameFiles(gunzipSync(gzips[0]), await whole(treeArchive(repo, sha)));
+    const [a] = withArchives({ podAt: "2026-11-01T10:00:00Z", steps: [] }, "cell-1", t, []).archives!;
+    expect(Date.parse(a.startedAt)).toBeGreaterThanOrEqual(before);
+    expect(a.bytes).toBe(gzips[0].length);
+  });
+
+  it("started at the offer where git fails, logs it and throws nothing, and the pod's ask archives afresh", async () => {
+    offer();
+    // The hub's log, where the reason is kept.
+    const lines: string[] = [];
+    const warned = vi.spyOn(log, "warn").mockImplementation((_tag, line) => void lines.push(String(line)));
+    stand.in = "echo 'fatal: disk gone' >&2; exit 3";
+    try {
+      expect(() => startTreeArchive(repo, sha, "gzip")).not.toThrow();
+      await vi.waitFor(() => expect(lines).toEqual(["the tree of " + sha.slice(0, 12) + " was cut: git archive exited 3: fatal: disk gone"]));
+    } finally {
+      warned.mockRestore();
+      stand.in = null;
+    }
+    sameFiles(gunzipSync(await whole(treeArchive(repo, sha, "gzip"))), await whole(treeArchive(repo, sha)));
+    expect(children).toHaveLength(3);
+  });
+
+  it("started at the offer where its file can't be made, logs why, throws nothing and keeps no archive, so the pod's ask starts one", async () => {
+    const t = offer();
+    const g = globalThis as unknown as { __afkCellArchiveDir: string };
+    // The directory made by an earlier archive, swapped for one that doesn't exist.
+    await whole(treeArchive(repo, sha));
+    const real = g.__afkCellArchiveDir;
+    g.__afkCellArchiveDir = path.join(real, "gone", "deeper");
+    const lines: string[] = [];
+    const warned = vi.spyOn(log, "warn").mockImplementation((_tag, line) => void lines.push(String(line)));
+    try {
+      expect(() => startTreeArchive(repo, sha, "gzip")).not.toThrow();
+      expect(lines).toEqual([expect.stringMatching(new RegExp("^the tree of " + sha.slice(0, 12) + " could not be archived ahead of its pods: ENOENT"))]);
+    } finally {
+      warned.mockRestore();
+      g.__afkCellArchiveDir = real;
+    }
+    expect(children).toHaveLength(1);
+    expect(withArchives({ podAt: "2026-11-01T10:00:00Z", steps: [] }, "cell-1", t, []).archives!.map((a) => a.packing)).toEqual(["tar"]);
+    sameFiles(gunzipSync(await whole(treeArchive(repo, sha, "gzip"))), await whole(treeArchive(repo, sha)));
+    expect(children).toHaveLength(2);
   });
 
   it("failed by git while gzipping, errors only the gzip's readers, and only the last withdraw removes both archives", async () => {

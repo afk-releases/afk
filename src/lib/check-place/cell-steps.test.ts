@@ -14,7 +14,7 @@ import type { CheckContext } from "./shared";
  * never zero. The cell and the store are stubbed.
  */
 
-const cell = vi.hoisted(() => ({ times: undefined as unknown, fetches: false }));
+const cell = vi.hoisted(() => ({ times: undefined as unknown, fetches: false, keeps: false, asked: null as unknown, other: null as { gitDir: string; sha: string } | null }));
 const rows = vi.hoisted(() => ({ steps: [] as { id: string; steps: unknown; beforeMs: number | null }[] }));
 
 vi.mock("../store/bound/clients", async (importOriginal) => ({
@@ -29,9 +29,20 @@ vi.mock("../store/bound/landings", async (importOriginal) => ({
   finishCheckRun: async () => {},
   recordCheckRunSteps: async (id: string, steps: unknown, beforeMs: number | null) => void rows.steps.push({ id, steps, beforeMs }),
 }));
+// A mounted repo is read from a directory a case names (AFK-14359).
+vi.mock("./shared", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./shared")>()),
+  otherRepo: async (_ctx: unknown, name: string) => ({ repo: { name }, ...cell.other! }),
+}));
 vi.mock("../gateway/token", () => ({ runGateway: (o: { runId: string }) => ({ id: o.runId, token: "afkgw1.t" }) }));
 vi.mock("../cells/coordinator", () => ({
-  checkInCell: async (cellId: string, args: { tree: string }) => {
+  checkInCell: async (cellId: string, args: { tree: string; repos: { name: string; tree: string }[] }) => {
+    // What the hub had archived of the pod's trees when it asked the cell, before any fetch (AFK-14359).
+    const { withArchives } = await import("../cells/checks");
+    cell.asked = withArchives({ podAt: "", steps: [] }, cellId, args.tree, args.repos).archives ?? [];
+    // A hub keeps its archives only where a case says so: the rest offer /tmp/clone, no repo, whose
+    // archive git fails at its own pace, so each is as a hub that restarted since, holding none.
+    if (!cell.keeps) (globalThis as unknown as { __afkCellArchives: Map<string, unknown> }).__afkCellArchives.clear();
     // Its pod's tree fetched gzipped from the hub, as its `tree` container asks for it (AFK-14220).
     if (cell.fetches) {
       const { offeredTree, treeArchive } = await import("../cells/checks");
@@ -106,11 +117,13 @@ describe("a check's pod times on its run (AFK-4131)", () => {
     const fetches = [{ of: "tree", startedAt: "2026-11-01T10:00:20.100Z", fetchedAt: "2026-11-01T10:00:22.400Z", endedAt: "2026-11-01T10:00:22.900Z", bytes: 120 }];
     cell.times = { podAt: "2026-11-01T10:00:09Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }], fetches };
     cell.fetches = true;
+    cell.keeps = true;
     const before = new Date().toISOString();
     try {
       await cellPlace.run({ ...ctx, clone: repo, sha }, file, file.checks);
     } finally {
       cell.fetches = false;
+      cell.keeps = false;
       rmSync(repo, { recursive: true, force: true });
     }
     const steps = rows.steps[0].steps as { fetches: unknown; archives: { of: string; packing: string; startedAt: string; endedAt: string; bytes: number }[] };
@@ -120,9 +133,46 @@ describe("a check's pod times on its run (AFK-4131)", () => {
     expect(steps.archives[0].bytes).toBeGreaterThan(0);
   });
 
+  it("has the gzip of its tree and of each repo it mounts under way when it asks its cell for the pod, before any fetch (AFK-14359)", async () => {
+    rows.steps.length = 0;
+    const repo = mkdtempSync(path.join(tmpdir(), "afk-cell-steps-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    writeFileSync(path.join(repo, "a.txt"), "a tree\n");
+    git("add", ".");
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one");
+    const sha = git("rev-parse", "main");
+    writeFileSync(path.join(repo, "a.txt"), "another tree\n");
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-am", "two");
+    cell.other = { gitDir: repo, sha: git("rev-parse", "main") };
+    const mounts = parseChecks(`checks:
+  suite:
+    image: node:22
+    run: pnpm test
+    timeout: 60
+    repos:
+      other: main
+`);
+    cell.times = { podAt: "2026-11-01T10:00:09Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }] };
+    cell.keeps = true;
+    try {
+      await cellPlace.run({ ...ctx, clone: repo, sha }, mounts, mounts.checks);
+    } finally {
+      cell.keeps = false;
+      cell.other = null;
+      rmSync(repo, { recursive: true, force: true });
+    }
+    const asked = cell.asked as { of: string; packing: string }[];
+    expect(asked.map((a) => [a.of, a.packing])).toEqual([["tree", "gzip"], ["repos/other", "gzip"]]);
+    // Kept on the run as it ran, with no pod's fetch behind it.
+    const steps = rows.steps[0].steps as { archives: { of: string; packing: string }[] };
+    expect(steps.archives.map((a) => [a.of, a.packing])).toEqual([["tree", "gzip"], ["repos/other", "gzip"]]);
+  });
+
   it("records no archives where the hub holds none of its trees, as after a restart", async () => {
     rows.steps.length = 0;
     cell.times = { podAt: "2026-11-01T10:00:09Z", steps: [{ name: "check", startedAt: "2026-11-01T10:00:30Z", endedAt: null }] };
+    // Its gzip is started as its tree is offered (AFK-14359), so the restart, the stand-in's default, empties the hub's archives between the ask and the end.
     await cellPlace.run(ctx, file, file.checks);
     expect(rows.steps[0].steps).not.toHaveProperty("archives");
   });

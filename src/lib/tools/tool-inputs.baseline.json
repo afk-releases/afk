@@ -14362,7 +14362,9 @@
                       "dns-check",
                       "rollout-restart",
                       "terraform-throwaway",
-                      "take-base-backup"
+                      "take-base-backup",
+                      "restart-pg-replica",
+                      "remake-pg-slot"
                     ]
                   },
                   "description": {

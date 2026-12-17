@@ -9948,7 +9948,18 @@
           "Arguments: action, root, version, afk, name, expected_changes.\n",
           "- take-base-backup: Takes one base backup of afk-pg now, as ScheduledBackup afk-pg-nightly takes it (the barman-cloud plugin, on the primary), named afk-pg-taken-<UTC hour>; refused while any base of afk-pg runs, or where one was taken this hour. ",
           "On a kubernetes step, reached as a command tool's is, or a helm step whose declaration names the namespace and a credential of its own, never the one it is delivered with; credential: a scoped credential (a kubeconfig; a Terraform Cloud token of the product's own), null only where the step runs on afk's own access. ",
-          "Config: none."
+          "Config: none.\n",
+          "- restart-pg-replica: Deletes one replica's pod of afk-pg, so CloudNativePG makes it again with a new address, and waits for it to read ready; refused for the primary, while a switchover or a reconciliation pause stands, or while another instance reads not ready. ",
+          "A dry run unless apply, which asks the user. ",
+          "On a kubernetes step, reached as a command tool's is, or a helm step whose declaration names the namespace and a credential of its own, never the one it is delivered with; credential: a scoped credential (a kubeconfig; a Terraform Cloud token of the product's own), null only where the step runs on afk's own access. ",
+          "Config: none. ",
+          "Arguments: instance, apply.\n",
+          "- remake-pg-slot: Drops one replica's inactive _cnpg_ slot on afk-pg's primary and makes it again, by turning Cluster afk-pg's HA replication slots off and on (CloudNativePG drops every inactive HA slot, and makes them again); refused for an active slot, or where another is inactive. ",
+          "Where the Cluster already reads its HA slots off, it only turns them on. ",
+          "A dry run unless apply, which asks the user. ",
+          "On a kubernetes step, reached as a command tool's is, or a helm step whose declaration names the namespace and a credential of its own, never the one it is delivered with; credential: a scoped credential (a kubeconfig; a Terraform Cloud token of the product's own), null only where the step runs on afk's own access. ",
+          "Config: none. ",
+          "Arguments: slot, apply."
         ],
         "$.name": [
           "The tool's name: shop-e2e, close-venue, backup…"

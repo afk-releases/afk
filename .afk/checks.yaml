@@ -710,6 +710,7 @@ checks:
       - src/lib/domain/jobs.ts
       - src/lib/domain/journeys.ts
       - src/lib/domain/proof-session.ts
+      - src/lib/domain/relationships.ts
       - src/lib/domain/session-events.ts
       - src/lib/domain/sessions.ts
       - src/lib/domain/todos.ts
@@ -1284,6 +1285,7 @@ checks:
       - src/lib/domain/click-op-platforms.ts
       - src/lib/domain/clients.ts
       - src/lib/domain/jobs.ts
+      - src/lib/domain/relationships.ts
       - src/lib/domain/sessions.ts
       - src/lib/guardrails/vitest.config.mts
       - src/lib/hand-back.ts

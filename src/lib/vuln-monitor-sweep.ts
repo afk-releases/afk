@@ -13,7 +13,7 @@ import { listVulnerabilityScans, markVulnerabilitiesWoken, recordVulnerabilitySc
 import { roleWakes } from "./role-wakes";
 import { type Product, type ProductRepo } from "./domain/products";
 import { type DeliveryTarget, type EksReach } from "./domain/releases";
-import { VULN_WAKE_SEVERITIES, type RoleWakeResult, type VulnerabilityFinding, type VulnerabilityReading, type VulnerabilitySeverity } from "./domain/sessions";
+import { IMAGE_GONE_ERROR, isGoneScan, VULN_WAKE_SEVERITIES, type RoleWakeResult, type VulnerabilityFinding, type VulnerabilityReading, type VulnerabilitySeverity } from "./domain/sessions";
 import { VULN_WAKE_TASK } from "./wakes";
 import { scanMain } from "./lander";
 import { mirrorFetched } from "./mirror";
@@ -275,7 +275,8 @@ function unreadBlock(output: string, read: { text: string } | { tooLarge: boolea
  * unzips, whatever came before it in the output. A scan that passed with no
  * whole block is an error, never a clean scan, since a clean scan resolves
  * every finding open on its source; so is one that passed saying
- * `IMAGE_GONE`, which read nothing (AFK-14343).
+ * `IMAGE_GONE`, which read nothing (AFK-14343): its error holds
+ * `IMAGE_GONE_ERROR`, which records the source as gone (AFK-14347).
  */
 export function scanResult(outcome: Pick<ScanOutcome, "state" | "output" | "killed">): { readings?: VulnerabilityReading[]; error?: string } {
   const read = readBlock(outcome.output);
@@ -285,7 +286,7 @@ export function scanResult(outcome: Pick<ScanOutcome, "state" | "output" | "kill
   if (outcome.state !== "passed") return { readings, error: `the scan ${outcome.state}${outcome.killed ? `: ${outcome.killed}` : ""}: ${outcome.output.slice(-1500)}` };
   // An image the registry no longer holds passed with nothing read, so nothing open on it is taken as fixed (AFK-14343).
   const gone = outcome.output.split("\n").find((l) => l.startsWith(IMAGE_GONE));
-  if (gone !== undefined) return { readings: [], error: `the registry holds no such image, so nothing was scanned: it answered ${gone.slice(IMAGE_GONE.length).trim()}` };
+  if (gone !== undefined) return { readings: [], error: `${IMAGE_GONE_ERROR}: it answered ${gone.slice(IMAGE_GONE.length).trim()}` };
   if (block === null) return { readings, error: `the scan's findings ${unreadBlock(outcome.output, read)}, so nothing it read is recorded: ${outcome.output.slice(-500)}` };
   // The worst it found are recorded; the rest are unread, so nothing open on the source is taken as fixed.
   const kept = findingsKept(outcome.output);
@@ -1090,12 +1091,13 @@ export async function monitorDue(product: Product, now: Date): Promise<boolean> 
 /**
  * The sources of a product whose last scan failed and are due to be tried
  * again (AFK-4963): `VULN_RETRY_AFTER_MS` after the run or the try before,
- * while it has tries left. None where the role is off.
+ * while it has tries left. None where the role is off. A source whose image
+ * is gone from the registry is left to the daily run (AFK-14347).
  */
 export async function retryDue(product: Product, now: Date): Promise<string[]> {
   if (!product.rolesOn.includes("security_lead")) return [];
   const scans = await listVulnerabilityScans(product.id);
-  const failed = scans.filter((s) => !s.ok).map((s) => s.source);
+  const failed = scans.filter((s) => !s.ok && !isGoneScan(s.error)).map((s) => s.source);
   if (failed.length === 0) return [];
   const run = lastRun(product.id, scans);
   const wait = VULN_RETRY_AFTER_MS[run.tries];

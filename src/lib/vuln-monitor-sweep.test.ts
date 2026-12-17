@@ -63,7 +63,7 @@ import { bareRepoPath } from "./git-remote";
 import { type Product } from "./domain/products";
 import { type DeliveryTarget } from "./domain/releases";
 import type { ReleaseBuild } from "./domain/delivery-chains";
-import { VULN_CRITICAL_FALLBACK_MS, type RoleWakeResult, type VulnerabilityReading } from "./domain/sessions";
+import { IMAGE_GONE_ERROR, isGoneScan, VULN_CRITICAL_FALLBACK_MS, type RoleWakeResult, type VulnerabilityReading } from "./domain/sessions";
 import { productTools } from "./harness-mcp";
 import type { TextTool } from "./harness-tool";
 import { setKubeForTests } from "./cells/kube";
@@ -581,6 +581,41 @@ describe("a source whose scan failed (AFK-4963)", () => {
     expect((await listVulnerabilityScans(p.id)).map((s) => s.source)).toEqual(["cell:a/node:24", "repo:app"]);
   });
 
+  it("leaves a source whose image is gone to the day's run, which still scans it, and tries a failed one beside it (AFK-14347)", async () => {
+    const p = await securityProduct();
+    const scans: string[] = [];
+    const gone = () => scanResult({ state: "passed", output: `${IMAGE_GONE} MANIFEST_UNKNOWN` });
+    const list: ScanSource[] = [
+      { source: "repo:app", scan: async () => (scans.push("repo:app"), { error: lost }) },
+      { source: "image:old", scan: async () => (scans.push("image:old"), gone()) },
+    ];
+    const { w } = world(new Map([[p.id, list]]));
+    const t0 = new Date();
+    const at = (h: number) => new Date(t0.getTime() + h * H);
+    await scanProduct(p, w, () => {}, t0);
+    expect((await listVulnerabilityScans(p.id)).find((s) => s.source === "image:old")).toMatchObject({ ok: false, error: `${IMAGE_GONE_ERROR}: it answered MANIFEST_UNKNOWN` });
+    expect(await retryDue(p, at(1))).toEqual(["repo:app"]);
+    for (const h of [1, 3, 7]) await sweepVulnMonitor(at(h), w);
+    expect(scans).toEqual(["repo:app", "image:old", "repo:app", "repo:app", "repo:app"]);
+    await sweepVulnMonitor(at(24), w);
+    expect(scans.slice(5)).toEqual(["repo:app", "image:old"]);
+  });
+
+  it("is tried at no hour where every source that didn't scan clean is gone (AFK-14347)", async () => {
+    const p = await securityProduct();
+    const t0 = Date.now() - 2 * H;
+    await recordVulnerabilityScan(p.id, "image:old", scanResult({ state: "passed", output: `${IMAGE_GONE} NAME_UNKNOWN` }), new Date(t0).toISOString());
+    await recordVulnerabilityScan(p.id, "repo:ok", { readings: [] }, new Date(t0).toISOString());
+    expect(await retryDue(p, new Date(t0 + H))).toEqual([]);
+  });
+
+  it("reads an afk/ release gone from the cell's Zot as gone, as prunedRelease words it (AFK-14347)", () => {
+    const read = prunedRelease(`zot.example.com/afk/runner:4da86cef8b68@sha256:${"d".repeat(64)}`, scanResult({ state: "passed", output: `${IMAGE_GONE} MANIFEST_UNKNOWN` }));
+    expect(isGoneScan(read.error ?? null)).toBe(true);
+    expect(isGoneScan(lost)).toBe(false);
+    expect(isGoneScan(null)).toBe(false);
+  });
+
   it("is never tried where the role is off", async () => {
     const off = await createProduct(`Vuln off ${Math.random().toString(36).slice(2)}`);
     await recordVulnerabilityScan(off.id, "repo:app", { error: lost }, new Date(Date.now() - 2 * H).toISOString());
@@ -1022,7 +1057,8 @@ describe("main's images, where no target has delivered an image (AFK-10394)", ()
       ["main-build:web", false, mainBuildError(MAIN_BUILD_PENDING, HEAD)],
       ["main-build:worker", false, mainBuildError(MAIN_BUILD_PENDING, HEAD)],
     ]);
-    // A try while the build still waits asks nothing more, and scans nothing.
+    // A try while the build still waits asks nothing more, and scans nothing: an image missing from the Zot is waited on, never gone (AFK-14347).
+    expect(await retryDue(p, TRY)).toEqual(["main-build:web", "main-build:worker"]);
     scanned.length = 0;
     await rescanFailed(p, await retryDue(p, TRY), TRY, w);
     expect(asked).toHaveLength(1);

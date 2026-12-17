@@ -1413,13 +1413,34 @@ export const VULNERABILITIES_SHOWN = 8;
 /** An open finding as the Security lead's page draws it (AFK-3567). */
 export type VulnerabilityCardFinding = Pick<VulnerabilityFinding, "id" | "severity" | "package" | "installedVersion" | "advisory" | "source" | "triage">;
 
-/** A product's scans as the Security lead's page draws them (AFK-3567): at most `VULNERABILITIES_SHOWN` of the failed sources named. */
+/**
+ * The words a scan's error holds where the registry held no such image, so
+ * nothing was scanned (AFK-14343): such a source is gone rather than failed,
+ * which no try an hour on would change, so only the daily run scans it
+ * again (AFK-14347).
+ */
+export const IMAGE_GONE_ERROR = "the registry holds no such image, so nothing was scanned";
+
+/** Whether a scan's error says its image is gone from the registry (AFK-14347). */
+export function isGoneScan(error: string | null): boolean {
+  return error !== null && error.includes(IMAGE_GONE_ERROR);
+}
+
+/**
+ * A product's scans as the Security lead's page draws them (AFK-3567): at
+ * most `VULNERABILITIES_SHOWN` sources named, the failed first and then
+ * those whose image is gone (AFK-14347), each counted apart.
+ */
 export interface VulnerabilityScanSummary {
   sources: number;
   /** The newest scan's time; null before any. */
   newest: string | null;
+  /** Sources whose last scan failed, leaving out those whose image is gone. */
   failed: number;
   failedSources: string[];
+  /** Sources whose last scan found their image gone from the registry (`isGoneScan`). */
+  gone: number;
+  goneSources: string[];
 }
 
 /** What the Security lead's page reads of the vulnerability monitor (AFK-3567), with `?view=card`: how many findings are open, the worst few, and the scans summed up. */

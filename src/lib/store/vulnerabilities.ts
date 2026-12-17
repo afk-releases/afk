@@ -1,4 +1,5 @@
 import type { PgDb } from "./connection";
+import { IMAGE_GONE_ERROR } from "../domain/sessions";
 import type { VulnerabilityCardFinding, VulnerabilityFinding, VulnerabilityReading, VulnerabilityTriage, VulnerabilityScan, VulnerabilityScanSummary } from "../domain/sessions";
 
 /** Open findings the worst first: by severity, then the newest. */
@@ -220,23 +221,33 @@ export function makeVulnerabilities(db: PgDb) {
     };
   }
 
-  /** What the Security lead's page draws of a product's scans (AFK-3567): how many sources, the newest scan, and how many failed, naming at most `named`. */
+  /**
+   * What the Security lead's page draws of a product's scans (AFK-3567): how
+   * many sources, the newest scan, how many failed and how many found their
+   * image gone (AFK-14347), each apart, naming at most `named`, the failed
+   * first.
+   */
   async function vulnerabilityScanSummary(productId: string, named: number): Promise<VulnerabilityScanSummary> {
     const rows = (await db
       .prepare(
-        `SELECT source, ok, scanned_at, COUNT(*) OVER () AS sources, MAX(scanned_at) OVER () AS newest,
-           COUNT(*) FILTER (WHERE NOT ok) OVER () AS failed
-         FROM vulnerability_scans WHERE product_id = ?
-         ORDER BY ok, source LIMIT ?`,
+        `SELECT source, ok, gone, sources, newest,
+           COUNT(*) FILTER (WHERE NOT ok AND NOT gone) OVER () AS failed, COUNT(*) FILTER (WHERE gone) OVER () AS gone_count
+         FROM (SELECT source, ok, NOT ok AND COALESCE(strpos(error, ?) > 0, false) AS gone,
+                 COUNT(*) OVER () AS sources, MAX(scanned_at) OVER () AS newest
+               FROM vulnerability_scans WHERE product_id = ?) s
+         ORDER BY ok, gone, source LIMIT ?`,
       )
-      .all(productId, named)) as { source: string; ok: boolean | number; sources: number | string; newest: string | Date; failed: number | string }[];
-    if (!rows.length) return { sources: 0, newest: null, failed: 0, failedSources: [] };
+      .all(IMAGE_GONE_ERROR, productId, named)) as { source: string; ok: boolean | number; gone: boolean | number; sources: number | string; newest: string | Date; failed: number | string; gone_count: number | string }[];
+    if (!rows.length) return { sources: 0, newest: null, failed: 0, failedSources: [], gone: 0, goneSources: [] };
     const newest = rows[0].newest;
+    const yes = (v: boolean | number) => v === true || v === 1;
     return {
       sources: Number(rows[0].sources),
       newest: newest instanceof Date ? newest.toISOString() : newest,
       failed: Number(rows[0].failed),
-      failedSources: rows.filter((r) => !(r.ok === true || r.ok === 1)).map((r) => r.source),
+      failedSources: rows.filter((r) => !yes(r.ok) && !yes(r.gone)).map((r) => r.source),
+      gone: Number(rows[0].gone_count),
+      goneSources: rows.filter((r) => yes(r.gone)).map((r) => r.source),
     };
   }
 

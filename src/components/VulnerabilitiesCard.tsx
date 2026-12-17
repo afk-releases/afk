@@ -2,7 +2,7 @@
 
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { useDetail } from "@/lib/client-data";
-import type { VulnerabilitiesCardView } from "@/lib/domain/sessions";
+import type { VulnerabilitiesCardView, VulnerabilityScanSummary } from "@/lib/domain/sessions";
 import { Badge } from "@/components/ui/badge";
 import Loading from "./Loading";
 import { Card } from "./OverviewCard";
@@ -12,11 +12,37 @@ const SEVERITY_CLASS: Record<string, string> = {
   HIGH: "bg-warning-soft text-warning",
 };
 
+/** The sources a line names, and how many more it was sent no name for: `: a, b, and 3 more`, or nothing where it names none. */
+function named(count: number, names: string[]): string {
+  if (names.length === 0) return "";
+  const more = count - names.length;
+  return `: ${names.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+}
+
+/** The sources whose scan failed, in warning, and apart from them those whose image is gone from the registry, muted (AFK-14347). */
+function ScanLines({ scans }: { scans: VulnerabilityScanSummary }) {
+  return (
+    <>
+      {scans.failed > 0 && (
+        <p className="text-xs text-warning">
+          {scans.failed} source{scans.failed === 1 ? "" : "s"} could not be scanned{named(scans.failed, scans.failedSources)}.
+        </p>
+      )}
+      {scans.gone > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {scans.gone === 1 ? "1 source's image is" : `${scans.gone} sources' images are`} gone from the registry{named(scans.gone, scans.goneSources)}.
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * The security lead's vulnerability monitor on its page (AFK-992): the open
  * findings, the worst first, with the role's triage beside each, and when
  * each source was last scanned — a source whose scan failed says so, since
- * it is unknown rather than clean.
+ * it is unknown rather than clean, and one whose image is gone from the
+ * registry is said apart from those, in muted text (AFK-14347).
  */
 export default function VulnerabilitiesCard({ productId }: { productId: string }) {
   // Only what it draws (AFK-3567): the open count, the worst few, and the scans summed up.
@@ -33,7 +59,6 @@ export default function VulnerabilitiesCard({ productId }: { productId: string }
   }
   const { open, findings, scans } = data;
   const last = scans.newest;
-  const unnamed = scans.failed - scans.failedSources.length;
   return (
     <Card label="Vulnerability monitor">
       <p className="text-sm text-muted-foreground">
@@ -59,12 +84,7 @@ export default function VulnerabilitiesCard({ productId }: { productId: string }
           )}
         </ul>
       )}
-      {scans.failed > 0 && (
-        <p className="text-xs text-warning">
-          {scans.failed} source{scans.failed === 1 ? "" : "s"} could not be scanned: {scans.failedSources.join(", ")}
-          {unnamed > 0 ? `, and ${unnamed} more` : ""}.
-        </p>
-      )}
+      <ScanLines scans={scans} />
     </Card>
   );
 }

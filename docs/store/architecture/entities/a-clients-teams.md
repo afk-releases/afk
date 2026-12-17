@@ -16,7 +16,7 @@ The store area is `store/teams.ts` (`makeTeams`), bound in `store/bound/teams.ts
 ## Who reads and who acts
 
 - **Reading** (Laurence's answer 6): anyone with a role at the client, or at any of its products. The gate's `under` admission (`route-manifest.ts`) lets a `read` at a client through for a person whose roles are only at its products, found from the products in their sight and the client of each. It is on the Teams pages, `GET /api/clients/[id]/teams`, `GET /api/teams/[id]`, and on the client's Inbox page and its History read (`UNDER_PAGES`, `/api/inbox/history`), and on nothing else. A test in `route-manifest.test.ts` holds the list.
-- **Products as links**: the record names each product a team runs, and its Working agreement, as a link only for a reader whose role reaches the product (`teamFor` in `teams.ts`, `opens`), and as plain words otherwise, since holding a team reaches none of its products.
+- **Products as links**: the record names each product a team runs, and its Working agreement, as a link only for a reader whose role reaches the product (`teamFor` in `teams.ts`, `opens`), and otherwise as its name alone, its `id` and `slug` null, since holding a team reaches none of its products.
 - **Adding and editing** (answer 2): whoever steers at the client adds a team and names its holder, from the people `holderCandidates` lists: those holding a role at the client or at any of its products, each with the nearest such role ("Member at acme-shop"), never Proof session. A holder named before their first sign-in is part I's.
 - **`addressed`** (under T1): the person who holds a team edits its name, people, notes and next conversation's date whatever their role. A rule's `addressed` admits them beside its need, by `holdsTeam` (`scope-of.ts`), read from the store at each call by the team's id in the path; the proxy hands the gate that lookup for a person alone. Naming the holder stays at `steer`, and tying a product and removing a team are an Admin's. Every write route on a team is in `PERSON_ONLY_ROUTES`. In the browser, the `holds` option of `useWrite` draws an `addressed` press for the holder (`addressedWrite` in `write-gate.ts`).
 - **A Viewer who holds no team** reads the record with no presses, and its foot reads "You can read this, not change it."
@@ -25,9 +25,10 @@ The store area is `store/teams.ts` (`makeTeams`), bound in `store/bound/teams.ts
 
 | Route | Need |
 |---|---|
-| `GET /api/clients/[id]/teams` | read, `under`; sends `candidates` to a steerer and `unmanaged` to an Admin |
+| `GET /api/clients/[id]/teams` | read, `under`; the Teams page's read on every nudge, remembered once and cut for each reader (`teamsPayload`, `teamsCut`); no notes, no Working agreements |
+| `GET /api/clients/[id]/teams/choices` | steer; read as Add a team, Who holds it or Tie a product opens: `candidates`, and `unmanaged` to an Admin alone |
 | `POST /api/clients/[id]/teams` | steer; products only from an Admin |
-| `GET /api/teams/[id]` | read, `under`; says `edits`, `holds`, `steers`, `admin` |
+| `GET /api/teams/[id]` | read, `under`; remembered once and cut for each reader (`recordPayload`, `recordCut`): says `edits`, `holds`, `steers`, `admin`, and carries the newest `?notes=` notes (`TEAM_NOTES_SHOWN` a page, at most `TEAM_NOTES_MOST`) with `notesTotal` |
 | `PATCH /api/teams/[id]` | steer, `addressed` |
 | `POST /api/teams/[id]/notes` | steer, `addressed` |
 | `PUT /api/teams/[id]/holder` | steer |

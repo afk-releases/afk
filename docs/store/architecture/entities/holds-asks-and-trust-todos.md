@@ -7,7 +7,7 @@
 A todo can be a **hold** rather than work (AFK-525): `todos.hold` is `ask`,
 `trust` or `issue`, nullable, set once at filing (migration 72; `issue` since
 step `20261109114459`). A **linked todo** (`issue`, AFK-2655) is described
-in [its own part](holds/holds-a-linked-todo-stands-for-an-issue-in-another-teams-tracker.md). An **ask** is a todo
+in [its own part](holds/holds-a-linked-todo-stands-for-an-issue-in-another-teams-tracker.md). From the `hub` delivery that carries AFK-14295's change, `todos.hold` may also be `request` (step `20261217162839`), a **request** to a team outside afk that work waits on, described in [its own part](holds/holds-a-request-asks-a-team-outside-afk-for-what-work-needs.md). An **ask** is a todo
 whose next step is the narrow act one of the four walls leaves the user
 (AFK-464, `src/lib/walls.ts`: *No machine access* — stored as
 `not_invited` —, *kept for a named person*, *an identity check*,
@@ -97,3 +97,4 @@ neither as a +N mark nor as a stall. `src/lib/holds.ts` is the one reading.
 2. [Holds: a question the user is not there for is stored](holds/holds-a-question-the-user-is-not-there-for-is-stored.md): the `deferred_questions` row and what is told and heard of it, held rows and batches, origin and role questions, subjects, pictures and pinned designs, presence, the store check, the chain, and a past deck's passes.
 3. [Holds: a linked todo stands for an issue in another team's tracker](holds/holds-a-linked-todo-stands-for-an-issue-in-another-teams-tracker.md): filing through the four gates, the footer, the two routes that wait on a person, the caps, following the issue and closing it, replies, follow-ups, pauses, moves and the todo pane.
 4. [Holds: an ask shows its working, is handed back or closes on its check](holds/holds-an-ask-shows-its-working-is-handed-back-or-closes-on-its-check.md): an ask's working and its gate, a second ask on one platform or for the same work, a click op, the hand-back and the send-back, where people see asks, the ask-check sweep, and why no invite is accepted.
+5. [Holds: a request asks a team outside afk for what work needs](holds/holds-a-request-asks-a-team-outside-afk-for-what-work-needs.md): from the `hub` delivery that carries AFK-14295's change, the request hold, `file_request` and its judge, the tracker route through a linked todo, its closings, Audit's rows and its page.

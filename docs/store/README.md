@@ -367,6 +367,7 @@ installation, are left out.
 
 - [Holds: a linked todo stands for an issue in another team's tracker](architecture/entities/holds/holds-a-linked-todo-stands-for-an-issue-in-another-teams-tracker.md)
 - [Holds: a question the user is not there for is stored](architecture/entities/holds/holds-a-question-the-user-is-not-there-for-is-stored.md)
+- [Holds: a request asks a team outside afk for what work needs](architecture/entities/holds/holds-a-request-asks-a-team-outside-afk-for-what-work-needs.md)
 - [Holds: an amendment is answered in the Inbox](architecture/entities/holds/holds-an-amendment-is-answered-in-the-inbox.md)
 - [Holds: an ask shows its working, is handed back or closes on its check](architecture/entities/holds/holds-an-ask-shows-its-working-is-handed-back-or-closes-on-its-check.md)
 

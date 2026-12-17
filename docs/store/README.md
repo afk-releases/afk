@@ -340,6 +340,7 @@ installation, are left out.
 
 ## architecture/entities
 
+- [A client's teams](architecture/entities/a-clients-teams.md)
 - [Assets, designs and the switches on a repo](architecture/entities/assets-designs-and-the-switches-on-a-repo.md)
 - [Claude accounts, which a client runs on](architecture/entities/claude-accounts-which-a-client-runs-on.md)
 - [Claude resets in hand](architecture/entities/claude-resets-in-hand.md)

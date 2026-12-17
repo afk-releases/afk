@@ -60,6 +60,10 @@ The ops manager's signed document on an unmanaged product, in place of the Ops p
 - **The switcher** shows *Unmanaged* under the product's name. Picking it from a page it doesn't list opens its Overview.
 - **New product** asks *Who runs it* (`WhoRunsIt`). *afk* is the client's New product dialog as it always was (name, goals, client). *Another team* hides the goals and continues to `/c/<client>/products/new` (`NewUnmanagedProduct`), carrying the name, where *Add <name>* makes the product and opens it. Choosing afk there goes back to the client's Overview with the dialog open (`?new=<name>`).
 
+## Its team
+
+From the `hub` delivery that carries AFK-14294's change, an unmanaged product names the team that runs it in `products.team_id`, a team of the same client ([A client's teams](entities/a-clients-teams.md)). `createProduct` sets it in the product's own transaction: the team `teamId` names, which must be the client's, or else a new team of the product's name (the first free one, `freeTeamNameIn`), with no holder. New product's *Run by* (`NewUnmanagedProduct`) picks it from the client's teams. An Admin of the client moves it to another team with the team record's *Tie a product…* (`POST /api/teams/[id]/products`); a product never runs under no team. The step that brought teams (`20261217120154_teams.sql`) gave each unmanaged product already made a team of its own name with no holder, marked `made_for_product_id`, and the server's boot (`tellTeamsMade`) fills one for any made since by a release before, then claims and pushes each client's Admins once of those teams. A managed product names no team.
+
 ## Where it lives
 
 New product continues to *Where it lives*: for its code host, which it must have, and its tracker and wiki, one of the client's connections and the place inside it, each checked before the product is made. The product's Settings › Connections lists its uses, with *Change where…* and *Stop using…*, and *+ Use a connection*; the client's Settings › Connections adds and changes the connections themselves. See [Connections](entities/connections-which-a-client-owns-and-its-products-use.md) (AFK-2649, AFK-9810).

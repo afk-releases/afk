@@ -5,7 +5,7 @@ export { plansEpics } from "./domain/jobs";
 import { PASS_LABEL, architecturePassTitle, wakeTitle } from "./domain/sessions";
 
 // What the store reads of a job, kept in the domain so the store loads no profile (AFK-5227).
-export { OFF_EXPLORATIONS, ROUND_JOBS, productJobOf } from "./domain/sessions";
+export { OFF_EXPLORATIONS, productJobOf } from "./domain/sessions";
 
 /**
  * Each session job's wiring, stated once (AFK-1103, S7 of the 16 Oct

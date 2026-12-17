@@ -53,7 +53,8 @@ const GUARD_TESTS = [
   "src/lib/action-budgets/page-writes.test.ts",
   // No new import cycle at load, lazy import dodging one, or store in a run-time cycle (AFK-5213),
   // and no new import up afk's layers, at run time or for a type (AFK-6045): both read each module
-  // once, in this one file (AFK-8670).
+  // once, in this one file (AFK-8670). No new module the suite's setup loads (AFK-14389), on the
+  // selection's own reading of the tree, a second walk.
   "src/lib/import-structure.test.ts",
   // The layer check on fixture graphs.
   "src/lib/import-layers.test.ts",

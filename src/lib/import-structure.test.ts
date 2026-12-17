@@ -20,6 +20,7 @@ import {
   propagationCost,
   readGraph,
   runCycles,
+  setupClosureFaults,
   storeClosure,
   storeNameBreaches,
   structureFaults,
@@ -30,6 +31,8 @@ import { ROOT } from "./guardrails/imports";
 import { guardedAmong, parseGuardrails } from "./guardrails/manifest";
 import { type LayerBaseline, LAYERS, layerFaults, layerOf, layerReading, readLayerGraph, testOnly, unreadTargets } from "./import-layers";
 import ts from "typescript";
+import { readJson, treeGraph } from "../../scripts/suite-select/graph.mts";
+import { closure, type Fallback } from "../../scripts/suite-select/select.mts";
 
 /**
  * afk's import structure, held as a ratchet (AFK-5213, the Verification
@@ -56,9 +59,21 @@ import ts from "typescript";
  * each module once, in one module context: `readModule` keeps every module's
  * imports, resolved, for each list that reads them (AFK-8670). Its fixture
  * tests are in `import-layers.test.ts`.
+ *
+ * So does the setup's closure (AFK-14389): the modules the suite's setup
+ * files load, read as the suite's selection reads them, through
+ * `scripts/suite-select/graph.mts`'s `treeGraph` and `select.mts`'s
+ * `closure` over the `setup` files `fallback.json` names. A change to any of
+ * them runs the whole suite, so `setup-closure.baseline.json` lists them, and
+ * a module a change adds fails with the chain that loads it until the change
+ * lists it and says why in its commit. That reading walks the whole tree
+ * once more, apart from `readGraph`'s walk of `src`, since it is the
+ * selection's own.
  */
 
 const BASELINE = path.join(__dirname, "import-structure.baseline.json");
+
+const SETUP_BASELINE = path.join(__dirname, "setup-closure.baseline.json");
 
 /** A list worked out once per run, at the first test that reads it, for every test that does. */
 const once = <T,>(read: () => T) => {
@@ -533,5 +548,42 @@ describe("afk's layers (AFK-6045)", () => {
       ].join("\n") + "\n",
     );
     expect(reading.breaches.length).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("the suite's setup closure (AFK-14389)", () => {
+  const load = (spec: Record<string, string[]>) => new Map(Object.entries(spec));
+  const fixture = load({ "src/test-setup.ts": ["src/a.ts"], "src/a.ts": ["src/b.ts"], "src/b.ts": [], "src/wide.ts": ["src/deep.ts"], "src/deep.ts": [] });
+  const faultsOf = (graph: Map<string, string[]>, listed: string[]) => setupClosureFaults(graph, ["src/test-setup.ts"], closure(graph, ["src/test-setup.ts"]), listed);
+  const listed = ["src/a.ts", "src/b.ts", "src/test-setup.ts"];
+
+  it("passes a graph whose closure the baseline lists", () => {
+    expect(faultsOf(fixture, listed)).toEqual([]);
+  });
+
+  it("fails a load edge from a listed module to an unlisted one, naming the chain from the setup file", () => {
+    const grown = new Map(fixture).set("src/b.ts", ["src/wide.ts"]);
+    expect(faultsOf(grown, listed)).toEqual([
+      "the suite's setup newly loads src/deep.ts, through src/test-setup.ts → src/a.ts → src/b.ts → src/wide.ts → src/deep.ts: cut the import, or list it in src/lib/setup-closure.baseline.json and say why in the commit",
+      "the suite's setup newly loads src/wide.ts, through src/test-setup.ts → src/a.ts → src/b.ts → src/wide.ts: cut the import, or list it in src/lib/setup-closure.baseline.json and say why in the commit",
+    ]);
+  });
+
+  it("fails a listed module the setup no longer loads", () => {
+    expect(faultsOf(fixture, [...listed, "src/wide.ts"])).toEqual(["setup-closure.baseline.json lists src/wide.ts, which the setup no longer loads: take it out"]);
+  });
+
+  it("adds no module to what afk's suite setup loads, as the selection reads it", () => {
+    const graph = treeGraph(ROOT).load;
+    const setup = readJson<Fallback>(ROOT, "scripts/suite-select/fallback.json").setup;
+    const baseline = JSON.parse(readFileSync(SETUP_BASELINE, "utf8")) as string[];
+    expect(setupClosureFaults(graph, setup, closure(graph, setup), baseline)).toEqual([]);
+  });
+
+  it("keeps the baseline one module to a line and sorted, outside every guardrail glob", () => {
+    const baseline = JSON.parse(readFileSync(SETUP_BASELINE, "utf8")) as string[];
+    expect(readFileSync(SETUP_BASELINE, "utf8")).toBe(JSON.stringify([...baseline].sort(), null, 2) + "\n");
+    const globs = parseGuardrails(readFileSync(path.join(ROOT, ".afk/guardrails.yaml"), "utf8"));
+    expect(guardedAmong(["src/lib/setup-closure.baseline.json"], globs)).toEqual([]);
   });
 });

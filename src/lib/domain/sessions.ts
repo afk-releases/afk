@@ -698,11 +698,9 @@ export type AltitudeJob = (typeof ALTITUDE_JOBS)[number];
 /*
  * What the store reads of a job (AFK-5227), here so the store needs no
  * `job-profiles.ts`. Each profile's flag there says the same of its job, and
- * `job-profiles.test.ts` holds the two alike.
+ * `job-profiles.test.ts` holds the two alike. `ROUND_JOBS` is in `jobs.ts`,
+ * the slice the suite's setup loads (AFK-14389).
  */
-
-/** The jobs whose spend serves the round a session claimed (`spendsOnRound`, AFK-1748), as `sessions.mode` holds them. */
-export const ROUND_JOBS: readonly SessionJob[] = ["verify"];
 
 /** The jobs listed apart from Explorations: a standing role, on its own tab, a Verify (`offExplorations`, AFK-1746), a click op's driver (AFK-10220) and afk's go-ahead check (AFK-10942). */
 export const OFF_EXPLORATIONS: readonly SessionJob[] = [...ROLE_JOBS, "verify", "click_op", "go_ahead"];

@@ -1,8 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALTITUDE_JOBS, ROLE_JOBS, SESSION_JOBS, type SessionJob } from "./domain/jobs";
-import { OFF_EXPLORATIONS, REFLESS_JOBS, ROUND_JOBS, SCHEDULED_PASS_KINDS, PASS_KINDS, PASS_ROLE } from "./domain/sessions";
+import { ALTITUDE_JOBS, ROLE_JOBS, ROUND_JOBS, SESSION_JOBS, type SessionJob } from "./domain/jobs";
+import { OFF_EXPLORATIONS, REFLESS_JOBS, SCHEDULED_PASS_KINDS, PASS_KINDS, PASS_ROLE } from "./domain/sessions";
 import {
   SCHEDULED_PASS_TASK,
   PASS_TASK,

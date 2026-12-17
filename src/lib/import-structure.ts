@@ -628,3 +628,35 @@ export function barrelFaults(importers: string[], listed: string[]): string[] {
   for (const file of listed) if (!seen.has(file)) faults.push(`barrelImporters lists ${file}, which no longer takes the barrel: take it out`);
   return faults;
 }
+
+/** The chain of load imports from a setup file to `target`, breadth first, as `a → b → target`. */
+export function loadChain(load: Map<string, string[]>, setup: string[], target: string): string {
+  const from = new Map<string, string | null>(setup.map((s) => [s, null]));
+  const queue = [...setup];
+  while (queue.length && !from.has(target)) {
+    const at = queue.shift()!;
+    for (const to of (load.get(at) ?? []).filter((t) => !from.has(t))) {
+      from.set(to, at);
+      queue.push(to);
+    }
+  }
+  const chain: string[] = [];
+  for (let at: string | null | undefined = target; at; at = from.get(at)) chain.unshift(at);
+  return chain.join(" → ");
+}
+
+/**
+ * The setup's load closure against its baseline (AFK-14389): each module the
+ * suite's setup loads that `listed` doesn't name, with the chain that loads
+ * it, and each listed module it no longer loads. A change to a module the
+ * setup loads runs the whole suite, so the list only grows with a reason.
+ */
+export function setupClosureFaults(load: Map<string, string[]>, setup: string[], reached: Set<string>, listed: string[]): string[] {
+  const known = new Set(listed);
+  const added = [...reached].filter((m) => !known.has(m)).sort();
+  const gone = listed.filter((m) => !reached.has(m));
+  return [
+    ...added.map((m) => `the suite's setup newly loads ${m}, through ${loadChain(load, setup, m)}: cut the import, or list it in src/lib/setup-closure.baseline.json and say why in the commit`),
+    ...gone.map((m) => `setup-closure.baseline.json lists ${m}, which the setup no longer loads: take it out`),
+  ];
+}

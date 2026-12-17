@@ -160,6 +160,14 @@ export const ROLE_LABEL: Record<RoleJob, string> = {
  */
 export const SUBJECT_ASKER_JOBS: readonly SessionJob[] = ["architecture", "ux", "tech_lead", "ux_manager", "product_manager"];
 
+/**
+ * The jobs whose spend serves the round a session claimed (`spendsOnRound`,
+ * AFK-1748), as `sessions.mode` holds them. The store reads it here rather
+ * than from `sessions.ts`, which the suite's setup would then load
+ * (AFK-14389); `job-profiles.test.ts` holds it to the profiles' flag.
+ */
+export const ROUND_JOBS: readonly SessionJob[] = ["verify"];
+
 export function isSessionJob(value: unknown): value is SessionJob {
   return SESSION_JOBS.includes(value as SessionJob);
 }

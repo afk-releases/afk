@@ -1,4 +1,4 @@
-import { ROUND_JOBS } from "../domain/sessions";
+import { ROUND_JOBS } from "../domain/jobs";
 
 /** The `sessions.mode` values whose spend serves the round the session claimed (`spendsOnRound`), as a SQL list. */
 export const ROUND_MODES = ROUND_JOBS.map((j) => `'${j}'`).join(", ");

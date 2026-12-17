@@ -6997,6 +6997,129 @@
       }
     },
     {
+      "name": "file_request",
+      "description": "File a request to a team outside afk that your work waits on: what it needs from them, to know or to have done, and why. The request is a todo on the list of the product the first work you name is on, and each work you name needs it, so it waits until the team answers. You write the request, never the message: whoever holds that team's relationship raises it with them, and afk never contacts the team itself, but where `about` names a product the team runs that has a tracker, the request goes into that tracker as add_todo files an issue there, and filing it raises it. Before it files, it hands back the team's open requests: add your work to one that already asks the same with `join`, or call again with `checked_open: true`. afk's judge reads each request and refuses one that asks for the means rather than the need, that a document or the code already answers, that another team gives, or that is a form their process requires, which is an Ask. Search the documents and the code first, and put what you found in `known`. A team afk doesn't know is refused: ask a person to add it, never add it yourself.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The team's name, as the client's Teams page names it"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "know",
+              "have_done"
+            ],
+            "description": "know: an answer in words. The other: something the team does, which closes once they say it is done"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The request as a headline someone on that team reads cold, a question or the thing to have done"
+          },
+          "need": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "What the work needs from the team, as the outcome, never how they should do it"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Why the work needs it, and what it can't do until it knows"
+          },
+          "known": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "Where it comes from: a document, a path in a repo, an earlier answer"
+                }
+              },
+              "required": [
+                "line",
+                "source"
+              ],
+              "additionalProperties": false
+            },
+            "description": "What we already know about it, each line with its source"
+          },
+          "for": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The refs of the open work that waits on the request: it sits on the list of the first one's product"
+          },
+          "needed_by": {
+            "description": "Only a hard date the team itself set, YYYY-MM-DD, with where they set it; otherwise leave it out, and the date comes from when the waiting work is due to start",
+            "type": "object",
+            "properties": {
+              "date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "Where the team set it"
+              }
+            },
+            "required": [
+              "date",
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "about": {
+            "description": "The product the request is about, by name or slug, where it is one the team runs",
+            "type": "string",
+            "minLength": 1
+          },
+          "join": {
+            "description": "The ref of one of the team's open requests that already asks the same: your work is added to what it unblocks, and nothing new is filed or judged",
+            "type": "string",
+            "minLength": 1
+          },
+          "checked_open": {
+            "description": "true once you have read the team's open requests and none asks the same",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "team",
+          "kind",
+          "title",
+          "need",
+          "why",
+          "known",
+          "for"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "list_products",
       "description": "List the products this session reads: its own product, the other products of its client unless the client keeps them apart, any a grant opens, and afk's own product, where any session may file a defect it finds in afk. afk's own sessions are listed every product. Each row: id, name, status, the client it is under (clientId, clientName), the document count (docCount), and the prefix afk mints its todo refs under. This is the id source for add_todo on another product's list, and for list_docs / search_docs on another product's or client's documents — docCount says which of those trees has anything in it. effectiveTodoPrefix is what a new todo there would be called; todoPrefixFrom shows who chose it: 'product' is the product's own override, 'client' is inherited from the client, 'default' is nobody having chosen.",
       "inputSchema": {

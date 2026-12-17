@@ -155,7 +155,12 @@
 # 9.76, pod `quick` 5.1 GiB and 1.31, pod `charts-skew` 6.4 GiB and 1.31,
 # `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB and 2.06 (AFK-7448, AFK-13947), `diagrams`
 # 320Mi and 0.26, and no `e2e`, which runs on a schedule since AFK-5518 (8.1
-# GiB and 1.31 more before it, AFK-13041). Pod `charts-skew`'s 1.31 CPUs came off the
+# GiB and 1.31 more before it, AFK-13041). Nor `browser` (AFK-14407), on a
+# schedule from the start, whose pod asks about 3.1 GiB and 1.06 CPUs
+# (setup's 3g and 1000m, and its forwarder) once a day beside whatever lands
+# then: with `e2e`'s 8.1 GiB beside it too, two landings, a round and a copy
+# replay come to 95.6 GiB of the 100Gi, and where two app landings hold all
+# 32 CPUs it waits for room as a round does. Pod `charts-skew`'s 1.31 CPUs came off the
 # suite's 11.06 (AFK-11527), so the landing fit one node until `kube` took
 # 2000m (AFK-13947), and two fit within the quota; 5.1 GiB more is its memory. It is
 # 33.1 GiB and 17.32 CPUs with `terraform` and its report container (AFK-4943,
@@ -1469,3 +1474,32 @@ checks:
     timeout: 15m
     memory: 8g
     cpu: 1250m
+  # The browser tests (AFK-14407): vitest's `browser` project, every
+  # `*.browser.test.ts`, each of which drives a real browser and skips where
+  # none is, as in the image above, so `app` leaves them out and no landing
+  # runs them. It runs on main once a day, in `e2e`'s image, the same
+  # reference written again (playwright-versions.test.ts holds the two
+  # equal), whose Playwright build the browsers under PLAYWRIGHT_BROWSERS_PATH
+  # are. It gates no landing: one of its files waits tens of seconds a case,
+  # and a failure is told as `e2e`'s is, once a failing streak. A scheduled
+  # check takes no `report:`, so its json report is for the run's own output.
+  # AFK_STILLS_BROWSER is scripts/chrome-no-sandbox.sh, the image's headless
+  # shell with --no-sandbox, which Chrome needs as root, as the pod runs.
+  # In it design-origin.browser.test.ts skips (it runs on a Mac alone),
+  # scripted-cli.browser.test.ts skips (the runner image's @playwright/mcp,
+  # which package.json doesn't carry), and so do design-stills' two cases
+  # for a full Chrome: AFK-14410 holds making them run here. Measured in a
+  # Do's 2-CPU x86_64 pod on 17 Dec 2026, at main 0a6b02d: 810 s, nearly all
+  # of it a11y-check.browser.test.ts' six cases AFK-9834 holds, which wait
+  # about 150 s a try and fail twice; 0.08 CPUs over its wall time; and an
+  # anon peak of 1.36 GiB with the session's 0.34 in it. So 2g, past a fifth
+  # over that peak, and 1000m, setup's, which the quota counts either way;
+  # 30m, twice that run and more, for a check pod slower than the Do's.
+  browser:
+    image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && AFK_STILLS_BROWSER="$PWD/scripts/chrome-no-sandbox.sh" corepack pnpm exec vitest run --maxWorkers=2 --project browser --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/browser.json'
+    on: schedule
+    every: 24h
+    timeout: 30m
+    memory: 2g
+    cpu: 1000m

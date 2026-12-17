@@ -535,7 +535,6 @@
   "src/components/write-controls-plan.test.tsx",
   "src/components/write-controls-roles.test.tsx",
   "src/components/write-controls-settings.test.tsx",
-  "src/lib/a11y-check.browser.test.ts",
   "src/lib/a11y-check.test.ts",
   "src/lib/a11y-copy.test.ts",
   "src/lib/a11y-pages.test.ts",
@@ -620,7 +619,7 @@
   "src/lib/bare-slow-volume.test.ts",
   "src/lib/bedrock-access.test.ts",
   "src/lib/bedrock-residency.test.ts",
-  "src/lib/board-calendar.browser.test.ts",
+  "src/lib/board-calendar.dom.test.ts",
   "src/lib/board-calendar.test.ts",
   "src/lib/board-size.test.ts",
   "src/lib/board-zone-words.test.ts",
@@ -754,7 +753,6 @@
   "src/lib/click-op-egress.test.ts",
   "src/lib/click-op-judge.global.test.ts",
   "src/lib/click-op-judge.test.ts",
-  "src/lib/click-op-keys.browser.test.ts",
   "src/lib/click-op-platforms-view.test.ts",
   "src/lib/click-op-platforms.test.ts",
   "src/lib/click-op-press.test.ts",
@@ -952,14 +950,11 @@
   "src/lib/deployments-history.test.ts",
   "src/lib/deployments-read.test.ts",
   "src/lib/design-import.test.ts",
-  "src/lib/design-origin.browser.test.ts",
   "src/lib/design-origin.safari.test.ts",
   "src/lib/design-origin.test.ts",
   "src/lib/design-pdf-backfill.test.ts",
   "src/lib/design-ref.test.ts",
-  "src/lib/design-render.browser.test.ts",
   "src/lib/design-render.test.ts",
-  "src/lib/design-stills.browser.test.ts",
   "src/lib/design-stills.test.ts",
   "src/lib/dial-out/identity.test.ts",
   "src/lib/dial-out/mailbox.test.ts",
@@ -1388,14 +1383,12 @@
   "src/lib/plan-move.test.ts",
   "src/lib/plan-rows.test.ts",
   "src/lib/plan-verify.test.ts",
-  "src/lib/playwright-inline.browser.test.ts",
   "src/lib/playwright-inline.test.ts",
   "src/lib/pod-disk.test.ts",
   "src/lib/pod-files.test.ts",
   "src/lib/pod-forwarder.test.ts",
   "src/lib/pod-nss.test.ts",
   "src/lib/pod-peaks.test.ts",
-  "src/lib/pod-screen.browser.test.ts",
   "src/lib/pod-sockets.test.ts",
   "src/lib/policies.test.ts",
   "src/lib/pool-read.test.ts",
@@ -1581,7 +1574,6 @@
   "src/lib/runner-protocol.test.ts",
   "src/lib/runner-requests.test.ts",
   "src/lib/runner-start.test.ts",
-  "src/lib/runner-uploads.browser.test.ts",
   "src/lib/schedule-kept.test.ts",
   "src/lib/scheduled.test.ts",
   "src/lib/scope-of.test.ts",
@@ -1590,7 +1582,6 @@
   "src/lib/screens.global.test.ts",
   "src/lib/screens.test.ts",
   "src/lib/screens.typing.test.ts",
-  "src/lib/scripted-cli.browser.test.ts",
   "src/lib/scripted-cli.test.ts",
   "src/lib/scripted-not-paid.test.ts",
   "src/lib/scroll-pin.test.ts",
@@ -2742,7 +2733,7 @@
   "src/lib/bare-slow-volume.test.ts",
   "src/lib/bedrock-access.test.ts",
   "src/lib/bedrock-residency.test.ts",
-  "src/lib/board-calendar.browser.test.ts",
+  "src/lib/board-calendar.dom.test.ts",
   "src/lib/board-calendar.test.ts",
   "src/lib/board-headers.test.ts",
   "src/lib/board-size.test.ts",
@@ -4307,7 +4298,6 @@
  "reads": {
   "": [
    "scripts/move-archive.test.ts",
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/afk-tool-harness.test.ts",
    "src/lib/cell-uploads.test.ts",
    "src/lib/cells/release.test.ts",
@@ -4328,7 +4318,6 @@
    "src/lib/role-briefing-history.test.ts",
    "src/lib/runner-channel.test.ts",
    "src/lib/runner-link.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts",
    "src/lib/seed-tier-homes.test.ts",
    "src/lib/session-manager-plan-hold.test.ts",
@@ -9176,7 +9165,6 @@
   "runner/claude-scripted.mjs": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
   ],
   "runner/kiro-scripted.mjs": [
@@ -9211,7 +9199,6 @@
   "runner/scripted-cli.mts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
   ],
   "scripts": [
@@ -9265,8 +9252,7 @@
    "src/test-shards.test.ts"
   ],
   "scripts/a11y-read.mts": [
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/lib/a11y-check.browser.test.ts"
+   "scripts/github-stand-in/no-image.test.ts"
   ],
   "scripts/agent-images.mts": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -10395,7 +10381,7 @@
    "src/app/git/[...path]/route.test.ts"
   ],
   "src/app/layout.tsx": [
-   "src/lib/board-calendar.browser.test.ts"
+   "src/lib/board-calendar.dom.test.ts"
   ],
   "src/app/stand-in/[page]/__snapshots__/device-run.test.ts.snap": [
    "src/app/stand-in/[page]/device-run.test.ts"
@@ -11302,9 +11288,6 @@
    "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts"
   ],
-  "src/lib/__snapshots__/a11y-check.browser.test.ts.snap": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/__snapshots__/a11y-check.test.ts.snap": [
    "src/lib/a11y-check.test.ts"
   ],
@@ -11497,8 +11480,8 @@
   "src/lib/__snapshots__/bedrock-residency.test.ts.snap": [
    "src/lib/bedrock-residency.test.ts"
   ],
-  "src/lib/__snapshots__/board-calendar.browser.test.ts.snap": [
-   "src/lib/board-calendar.browser.test.ts"
+  "src/lib/__snapshots__/board-calendar.dom.test.ts.snap": [
+   "src/lib/board-calendar.dom.test.ts"
   ],
   "src/lib/__snapshots__/board-calendar.test.ts.snap": [
    "src/lib/board-calendar.test.ts"
@@ -11634,9 +11617,6 @@
   ],
   "src/lib/__snapshots__/click-op-judge.test.ts.snap": [
    "src/lib/click-op-judge.test.ts"
-  ],
-  "src/lib/__snapshots__/click-op-keys.browser.test.ts.snap": [
-   "src/lib/click-op-keys.browser.test.ts"
   ],
   "src/lib/__snapshots__/click-op-platforms-view.test.ts.snap": [
    "src/lib/click-op-platforms-view.test.ts"
@@ -11776,14 +11756,8 @@
   "src/lib/__snapshots__/design-ref.test.ts.snap": [
    "src/lib/design-ref.test.ts"
   ],
-  "src/lib/__snapshots__/design-render.browser.test.ts.snap": [
-   "src/lib/design-render.browser.test.ts"
-  ],
   "src/lib/__snapshots__/design-render.test.ts.snap": [
    "src/lib/design-render.test.ts"
-  ],
-  "src/lib/__snapshots__/design-stills.browser.test.ts.snap": [
-   "src/lib/design-stills.browser.test.ts"
   ],
   "src/lib/__snapshots__/design-stills.test.ts.snap": [
    "src/lib/design-stills.test.ts"
@@ -12766,9 +12740,6 @@
   "src/lib/__snapshots__/pod-peaks.test.ts.snap": [
    "src/lib/pod-peaks.test.ts"
   ],
-  "src/lib/__snapshots__/pod-screen.browser.test.ts.snap": [
-   "src/lib/pod-screen.browser.test.ts"
-  ],
   "src/lib/__snapshots__/pod-sockets.test.ts.snap": [
    "src/lib/pod-sockets.test.ts"
   ],
@@ -13291,9 +13262,6 @@
   "src/lib/__snapshots__/runner-start.test.ts.snap": [
    "src/lib/runner-start.test.ts"
   ],
-  "src/lib/__snapshots__/runner-uploads.browser.test.ts.snap": [
-   "src/lib/runner-uploads.browser.test.ts"
-  ],
   "src/lib/__snapshots__/schedule-kept.test.ts.snap": [
    "src/lib/schedule-kept.test.ts"
   ],
@@ -13317,9 +13285,6 @@
   ],
   "src/lib/__snapshots__/screens.typing.test.ts.snap": [
    "src/lib/screens.typing.test.ts"
-  ],
-  "src/lib/__snapshots__/scripted-cli.browser.test.ts.snap": [
-   "src/lib/scripted-cli.browser.test.ts"
   ],
   "src/lib/__snapshots__/scripted-cli.test.ts.snap": [
    "src/lib/scripted-cli.test.ts"
@@ -13995,9 +13960,6 @@
    "src/lib/wakes.test.ts",
    "src/test-shards.test.ts"
   ],
-  "src/lib/a11y-check.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/action-budgets/__snapshots__/clients.test.ts.snap": [
    "src/lib/action-budgets/clients.test.ts"
   ],
@@ -14066,9 +14028,6 @@
   ],
   "src/lib/alert-collectors/*": [
    "scripts/check-reach.test.ts"
-  ],
-  "src/lib/board-calendar.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/ca-fetch.ts": [
    "src/lib/delivery/registry-copy.test.ts",
@@ -14345,7 +14304,6 @@
    "scripts/check-reach.test.ts"
   ],
   "src/lib/cli-transcript.ts": [
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
   ],
   "src/lib/clip-compose.ts": [
@@ -14437,9 +14395,6 @@
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
   ],
-  "src/lib/command-outcome.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/connections/__snapshots__/app-connections.test.ts.snap": [
    "src/lib/connections/app-connections.test.ts"
   ],
@@ -14493,9 +14448,6 @@
   ],
   "src/lib/connections/*": [
    "scripts/check-reach.test.ts"
-  ],
-  "src/lib/connections/confluence-url.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/connections/wiki-fixtures/*": [
    "scripts/check-reach.test.ts",
@@ -14950,10 +14902,6 @@
   "src/lib/design-origin.ts": [
    "src/lib/door-idle.test.ts"
   ],
-  "src/lib/design-render.ts": [
-   "src/lib/a11y-check.browser.test.ts",
-   "src/lib/design-render.browser.test.ts"
-  ],
   "src/lib/dial-out/__snapshots__/identity.test.ts.snap": [
    "src/lib/dial-out/identity.test.ts"
   ],
@@ -14962,9 +14910,6 @@
   ],
   "src/lib/dial-out/*": [
    "scripts/check-reach.test.ts"
-  ],
-  "src/lib/do-first-prompt.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/doc-anchors/*": [
    "scripts/check-reach.test.ts"
@@ -14978,35 +14923,9 @@
   "src/lib/domain/*": [
    "scripts/check-reach.test.ts"
   ],
-  "src/lib/domain/amendments.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/domain/click-op-platforms.ts": [
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/playwright-inline.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
-  ],
-  "src/lib/domain/credentials.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/delivery-chains.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/effort.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/jobs.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/peer-outcomes.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/proof-session.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/domain/sessions.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/environments/__snapshots__/cell-move.test.ts.snap": [
    "src/lib/environments/cell-move.test.ts"
@@ -15162,9 +15081,6 @@
    "src/lib/release-train-held-back.test.ts",
    "src/lib/verify-before-round.test.ts"
   ],
-  "src/lib/findings.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/fixtures/*": [
    "scripts/check-reach.test.ts"
   ],
@@ -15176,9 +15092,6 @@
    "src/lib/record-compose.test.ts",
    "src/lib/seed-reach.test.ts",
    "src/lib/still-take.test.ts"
-  ],
-  "src/lib/fresh-start-words.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/gateway/__snapshots__/allow-list.test.ts.snap": [
    "src/lib/gateway/allow-list.test.ts"
@@ -15301,14 +15214,7 @@
    "scripts/check-reach.test.ts"
   ],
   "src/lib/guardrails/acp-hooks.ts": [
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
-  ],
-  "src/lib/guardrails/afk-tool-call.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/guardrails/afk-tool-harness.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/history/__snapshots__/explain.test.ts.snap": [
    "src/lib/history/explain.test.ts"
@@ -15423,9 +15329,6 @@
   "src/lib/kiro-fence.ts": [
    "src/lib/kiro-fence-crash.test.ts"
   ],
-  "src/lib/log.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/mac-service/__snapshots__/appium.test.ts.snap": [
    "src/lib/mac-service/appium.test.ts"
   ],
@@ -15503,7 +15406,6 @@
   ],
   "src/lib/package.json": [
    "scripts/move-archive.test.ts",
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts"
@@ -15548,28 +15450,19 @@
    "src/lib/lander-record.test.ts"
   ],
   "src/lib/redaction-mark.ts": [
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/playwright-inline.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
   ],
   "src/lib/redaction.ts": [
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/playwright-inline.test.ts",
-   "src/lib/scripted-cli.browser.test.ts",
    "src/lib/scripted-cli.test.ts"
   ],
   "src/lib/remove-tree.ts": [
-   "src/lib/a11y-check.browser.test.ts",
-   "src/lib/design-render.browser.test.ts",
    "src/lib/job-compose.test.ts",
    "src/lib/journey-kit.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
    "src/lib/mac-service/coordinator.test.ts",
    "src/lib/shell-image.test.ts"
-  ],
-  "src/lib/request-note.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/requests/__snapshots__/requests.test.ts.snap": [
    "src/lib/requests/requests.test.ts"
@@ -15591,12 +15484,6 @@
   ],
   "src/lib/research/*": [
    "scripts/check-reach.test.ts"
-  ],
-  "src/lib/scheduled.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/scope.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/shell-agent-core.ts": [
    "src/lib/shell-image.test.ts"
@@ -15621,9 +15508,6 @@
   ],
   "src/lib/shell-wire.ts": [
    "src/lib/shell-image.test.ts"
-  ],
-  "src/lib/size-words.ts": [
-   "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/starter-texts/*": [
    "scripts/check-reach.test.ts"
@@ -16343,7 +16227,6 @@
    "src/lib/deployments-read.test.ts",
    "src/lib/design-origin.test.ts",
    "src/lib/design-pdf-backfill.test.ts",
-   "src/lib/design-stills.browser.test.ts",
    "src/lib/design-stills.test.ts",
    "src/lib/do-awaits.test.ts",
    "src/lib/do-disallowed-tools.test.ts",
@@ -16586,7 +16469,6 @@
    "src/lib/plan-kept.test.ts",
    "src/lib/plan-verify.test.ts",
    "src/lib/playwright-inline.test.ts",
-   "src/lib/pod-screen.browser.test.ts",
    "src/lib/pool-read.test.ts",
    "src/lib/possessive-chains.test.ts",
    "src/lib/probes.test.ts",
@@ -17279,15 +17161,6 @@
   "src/lib/tools/tool-words.baseline.json": [
    "src/lib/tools/tool-words.test.ts"
   ],
-  "src/lib/transcript-keep.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/transcript.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
-  "src/lib/unmanaged.ts": [
-   "src/lib/a11y-check.browser.test.ts"
-  ],
   "src/lib/upstream/__snapshots__/follow.test.ts.snap": [
    "src/lib/upstream/follow.test.ts"
   ],
@@ -17316,8 +17189,6 @@
    "scripts/check-reach.test.ts"
   ],
   "src/lib/work-class.ts": [
-   "src/lib/a11y-check.browser.test.ts",
-   "src/lib/design-render.browser.test.ts",
    "src/lib/job-compose.test.ts",
    "src/lib/journey-kit.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
@@ -17326,7 +17197,6 @@
   ],
   "src/package.json": [
    "scripts/move-archive.test.ts",
-   "src/lib/a11y-check.browser.test.ts",
    "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
@@ -17815,9 +17685,6 @@
   "src/app/git/[...path]/route.push.test.ts": [],
   "src/app/git/[...path]/route.test.ts": [],
   "src/app/stand-in/[page]/device-run.test.ts": [],
-  "src/lib/a11y-check.browser.test.ts": [
-   ""
-  ],
   "src/lib/a11y-copy.test.ts": [],
   "src/lib/account-check-readings.test.ts": [],
   "src/lib/account-check-refused.test.ts": [],
@@ -17930,9 +17797,6 @@
   ],
   "src/lib/cli-secret-files.test.ts": [],
   "src/lib/click-op-device.test.ts": [],
-  "src/lib/click-op-keys.browser.test.ts": [
-   ""
-  ],
   "src/lib/click-op-script.test.ts": [],
   "src/lib/click-op-terraform.test.ts": [],
   "src/lib/clip.test.ts": [],
@@ -18321,8 +18185,6 @@
   "src/lib/delivery/vercel-connection.test.ts": [],
   "src/lib/delivery/vercel.test.ts": [],
   "src/lib/delivery/verdicts.test.ts": [],
-  "src/lib/design-render.browser.test.ts": [],
-  "src/lib/design-stills.browser.test.ts": [],
   "src/lib/do-awaits.test.ts": [
    ""
   ],
@@ -18486,7 +18348,6 @@
   "src/lib/plan-kept.global.test.ts": [],
   "src/lib/plan-kept.test.ts": [],
   "src/lib/pod-nss.test.ts": [],
-  "src/lib/pod-screen.browser.test.ts": [],
   "src/lib/process-tree.test.ts": [],
   "src/lib/product-workspace-push.test.ts": [],
   "src/lib/product-workspace.test.ts": [],
@@ -18549,9 +18410,7 @@
   "src/lib/route-budgets.test.ts": [],
   "src/lib/route-timings.test.ts": [],
   "src/lib/runner-clone.test.ts": [],
-  "src/lib/runner-uploads.browser.test.ts": [],
   "src/lib/schedule-kept.test.ts": [],
-  "src/lib/scripted-cli.browser.test.ts": [],
   "src/lib/scripted-cli.test.ts": [],
   "src/lib/scripted-not-paid.test.ts": [],
   "src/lib/security-pass-trivy.test.ts": [

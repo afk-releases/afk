@@ -84,6 +84,8 @@ const GUARD_TESTS = [
   "src/lib/playwright-versions.test.ts",
   // Every test that skips without helm is in the `charts` project (AFK-6789).
   "src/lib/chart-tests.test.ts",
+  // Every browser test is in the `browser` project, which a scheduled check runs (AFK-14407).
+  "src/lib/browser-tests.test.ts",
   // Every file reaching mac-agent/ is the Mac agent's program's, never Next's build's (AFK-9785).
   "src/lib/mac-tsconfig.test.ts",
   // No script under pipefail pipes into a reader that stops before its input ends (AFK-4661).
@@ -201,6 +203,15 @@ export const CHART_TESTS = [
   "src/lib/environments/throwaway-room.test.ts",
   "src/lib/environments/progress-deadline-chart.test.ts",
 ];
+
+// The browser tests (AFK-14407): each drives a real browser, and skips where
+// none is, as in the suite's image. They are the `browser` project, which the
+// scheduled `browser` check runs once a day in the `e2e` check's Playwright
+// image, and which `app` leaves out, so they skip at no landing and the read
+// map's guard (src/test-setup.ts), which holds `app` alone, never fails them
+// for reads recorded where they skipped. The name is the rule: a test that
+// needs a browser ends `.browser.test.ts`, and one that doesn't never does.
+export const BROWSER_TESTS = ["**/*.browser.test.ts"];
 
 // How many workers a run starts where its command names none, as a Do's
 // `pnpm test` does (AFK-8989). A count the command names is the caller's to
@@ -349,11 +360,12 @@ export default defineConfig({
     // with no results cache, as in a check pod, is largest file first.
     sequence: { sequencer: BalancedSequencer },
     projects: [
-      { extends: true, test: { name: "app", exclude: [...configDefaults.exclude, ".next/**", "e2e/**", ...MAC_TESTS, ...GUARD_TESTS, ...GUARDRAIL_GUARDS, ...COPIES_TESTS, ...KUBE_TESTS, ...CHART_TESTS, ...COMPACTION_TESTS], globalSetup: PGLITE_SETUP, setupFiles: INBOX_SETUP } },
+      { extends: true, test: { name: "app", exclude: [...configDefaults.exclude, ".next/**", "e2e/**", ...MAC_TESTS, ...GUARD_TESTS, ...GUARDRAIL_GUARDS, ...COPIES_TESTS, ...KUBE_TESTS, ...CHART_TESTS, ...BROWSER_TESTS, ...COMPACTION_TESTS], globalSetup: PGLITE_SETUP, setupFiles: INBOX_SETUP } },
       { extends: true, test: { name: "mac", include: MAC_TESTS, globalSetup: PGLITE_SETUP } },
       { extends: true, test: { name: "guards", include: GUARD_TESTS, globalSetup: PGLITE_SETUP, setupFiles: INBOX_SETUP } },
       { extends: true, test: { name: "copies", include: COPIES_TESTS, env: { AFK_HANDED_BACK_GLOBS: "[]" }, globalSetup: PGLITE_SETUP, setupFiles: INBOX_SETUP } },
       { extends: true, test: { name: "charts", include: CHART_TESTS, globalSetup: PGLITE_SETUP } },
+      { extends: true, test: { name: "browser", include: BROWSER_TESTS, globalSetup: PGLITE_SETUP } },
       ...(onPostgres ? [{ extends: true as const, test: { name: "compaction", include: COMPACTION_TESTS, sequence: { sequencer: BalancedSequencer, groupOrder: 1 } } }] : []),
       // A case retried would meet its own Sandbox on the one server, so none
       // is; and nothing in it opens a store, so it lists no PGlite pool, only

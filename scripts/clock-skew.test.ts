@@ -227,12 +227,15 @@ describe("where clock-skew runs each file (AFK-11142)", () => {
   it("runs or names every project vitest.config.mts declares, so a project added there can't go unread unseen", () => {
     const source = readFileSync(new URL("../vitest.config.mts", import.meta.url), "utf8");
     const names = [...source.matchAll(/\bname: "([\w-]+)"/g)].map((m) => m[1]);
-    expect(names).toEqual(expect.arrayContaining([...PROJECTS, "kube", "compaction"]));
-    for (const name of names) expect([...PROJECTS, "kube", "compaction"], `clock-skew neither runs nor names the ${name} project`).toContain(name);
+    expect(names).toEqual(expect.arrayContaining([...PROJECTS, "kube", "compaction", "browser"]));
+    for (const name of names) expect([...PROJECTS, "kube", "compaction", "browser"], `clock-skew neither runs nor names the ${name} project`).toContain(name);
     // compaction's files, which run only on Postgres, are each left out by name.
     const compaction = /COMPACTION_TESTS = onPostgres \? \[([^\]]*)\]/.exec(source)![1].match(/"[^"]+"/g)!.map((f) => JSON.parse(f) as string);
     expect(compaction.length).toBeGreaterThan(0);
     for (const f of compaction) expect(leftOutWhy(f), f).toMatch(/only on Postgres/);
+    // browser's files, which need a browser the check's image lacks, are left out by their name (AFK-14407).
+    expect(leftOutWhy("src/lib/a11y-check.browser.test.ts")).toMatch(/drives a browser/);
+    expect(leftOutWhy("src/lib/board-calendar.dom.test.ts")).toBeNull();
   });
 
   it("fetches helm only for a chart test", () => {

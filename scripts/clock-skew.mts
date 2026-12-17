@@ -147,6 +147,8 @@ export function leftOutWhy(file: string): string | null {
   if (LEFT_OUT[file]) return LEFT_OUT[file];
   // The `compaction` project, only where the suite runs on Postgres (vitest.config.mts).
   if (/\.postgres\.test\.[mc]?tsx?$/.test(file)) return "it runs only on Postgres, in the compaction project, and this check runs on PGlite";
+  // The `browser` project (AFK-14407), whose browser this check's image lacks.
+  if (/\.browser\.test\.ts$/.test(file)) return "it drives a browser, which this check's image lacks, in the browser project the scheduled browser check runs";
   return null;
 }
 

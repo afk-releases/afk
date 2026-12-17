@@ -44,6 +44,12 @@ and when a window closes.
   From the `hub` delivery that carried afk e549ce707 at 12:12 UTC on 26 Nov 2026, a click op's subject
   is led by *Click op · *, and a gathered push names it *a click op: <title>
   (<ref>)* (`itemPush` and `itemPhrase`, AFK-10219).
+  From the `hub` delivery that carries AFK-14296's change, a team's item
+  pushes as the team, saying what arrived: *"Payments platform: a new
+  request"*, or the newest stall line the daily check put on it,
+  *"Payments platform: raised 12 days ago, no answer"* (`team.news`). Its
+  appearance is its time (`APPEARANCE`), which only a new request or a new
+  stall line moves, so a raise, an answer or an edit pushes nobody.
   It is tagged `inbox:<item key>` and opens `/inbox?item=<key>`. From the
   `hub` delivery that carried AFK-13836's change at 19:41 UTC on 15 Dec 2026, the Inbox opens such a link
   on the tab that holds the item, For you or Your groups, with the item
@@ -188,7 +194,12 @@ and when a window closes.
   keeps (`toPeople`) for that cut and never sends. A held setting's stay
   written before then shows only at All. At a scope, History lists what
   `inboxItemAt` (`scope.ts`) places there: a client's own stay at All and
-  at its client (`?client=`), never at a product.
+  at its client (`?client=`), never at a product. From the `hub` delivery
+  that carries AFK-14296's change, the stay of a team's item keeps where
+  the item listed and every product of the team's client (`places`,
+  `under`), so History lists it too at each product it was about, and
+  shows it to whoever has a role at any product of that client, as the
+  live item does.
 - **A stuck item cools first** (AFK-791). The Inbox lists a stuck session
   or Do only once it has stayed stuck for `INBOX_STUCK_COOL_MS` (two
   minutes, `domain/activity.ts`), so the tick never sees one that clears by itself:

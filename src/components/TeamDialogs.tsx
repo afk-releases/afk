@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns/format";
+import { goingUp } from "@/lib/back";
 import { useReadOnce } from "@/lib/client-data";
 import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
@@ -216,6 +217,9 @@ function RemoveTeam({ data, at, onClose }: DialogProps) {
       setRemoving(false);
       return setError(res.line);
     }
+    // Up to Teams, as the back's up-link goes (AFK-14416): a push recording
+    // where it came from would name the team just removed.
+    goingUp();
     router.push(`/c/${encodeURIComponent(data.client.slug)}/teams`);
   }
   return (

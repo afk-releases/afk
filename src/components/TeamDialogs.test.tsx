@@ -23,10 +23,22 @@ vi.mock("@/lib/client-data", () => ({
   },
 }));
 const pushed: string[] = [];
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => pushed.push(to) }) }));
+// A push goes through the history, as Next's does, so back.ts records how
+// the page was arrived at.
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: (to: string) => {
+      pushed.push(to);
+      window.history.pushState(null, "", to);
+    },
+  }),
+}));
 vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
 
 const { TeamDialog } = await import("./TeamDialogs");
+const { backFrom, install, namePlace } = await import("@/lib/back");
+install();
+const entry = () => (window.history.state as { __afkBack?: string } | null)?.__afkBack ?? null;
 
 afterEach(() => {
   cleanup();
@@ -112,9 +124,24 @@ describe("a team's record's dialogs (AFK-14294)", () => {
   });
 
   it("removes the team and goes back to Teams", async () => {
+    window.history.replaceState(null, "", "/c/acme/teams/t1");
+    namePlace(team.name);
     fireEvent.click(within(open("remove").dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(pushed).toEqual(["/c/acme/teams"]));
     expect(sent).toEqual([{ url: "/api/teams/t1", method: "DELETE", body: undefined }]);
+    // Teams reads as arrived at cold: its back never names the team just
+    // removed, whose record now answers 404 (AFK-14416).
+    expect(backFrom(entry())).toBeNull();
+  });
+
+  it("leaves the next push's back alone where afk refused the removal", async () => {
+    window.history.replaceState(null, "", "/c/acme/teams/t1");
+    namePlace(team.name);
+    answer = { ok: false, status: 409, data: null, line: "The team runs payments-api." };
+    fireEvent.click(within(open("remove").dialog).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("The team runs payments-api.")).toBeTruthy();
+    window.history.pushState(null, "", "/p/payments-api");
+    expect(backFrom(entry())?.label).toBe(team.name);
   });
 
   it("says why who may hold it or what to tie couldn't be read, and offers no tie where nothing is left to tie", async () => {

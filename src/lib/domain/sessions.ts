@@ -8,9 +8,6 @@ import { writesAgreement } from "./amendments";
 import type { LandingState, VerificationState } from "./todos";
 import type { RelationshipView } from "./relationships";
 
-// What the two guardrail files `landing-shape.ts` and `shape-gate.ts` still take from here, until they take it from `relationships.ts` in a part of their own (AFK-14389, rule 1.2.12).
-export { consultationAnswered, type Consultation, type Relationship, type RelationshipKey } from "./relationships";
-
 /** What a start off a hub meets on an account that calls a model (AFK-2282): only a cell runs one. */
 export const NEEDS_A_CELL = "a session needs a cell";
 

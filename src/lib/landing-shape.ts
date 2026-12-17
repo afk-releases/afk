@@ -1,7 +1,7 @@
 import { listProducts } from "./store/bound/products";
 import { relationshipsOf } from "./store/bound/relationships";
 import type { Product } from "./domain/products";
-import type { Relationship, RelationshipKey } from "./domain/sessions";
+import type { Relationship, RelationshipKey } from "./domain/relationships";
 import { pathsOf, type LandingChange } from "./landing-change";
 import { globsMatch } from "./policies";
 import { compareShapes, mayChangeShape, readRepoShape, type ShapeItem } from "./shape";

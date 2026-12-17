@@ -348,9 +348,9 @@ execution:
 
     > A test that needs an expensive edge runs where the edge is and holds only what needs it, and logic that runs on a Mac only because its file imports a macOS framework is split out.
 
-    ### 7. New tests follow these rules, and a listed file is never made worse
+    ### 7. New tests follow these rules, and a check holds a listed file to never being made worse
 
-    > New tests follow these rules, whatever the file around them does, and a file on the list of files not yet meeting them is never made worse.
+    > New tests follow these rules, whatever the file around them does, and a file on the list of files not yet meeting them is never made worse, which a check holds on every landing rather than review alone.
 
     ### 8. No gate is cut to save cost
 

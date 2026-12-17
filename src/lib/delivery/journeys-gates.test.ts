@@ -308,14 +308,19 @@ describe("production's journey gates", { timeout: SPAWN_HEAVY_BOUND }, () => {
     const reads = async () => JSON.stringify(await journeyGateReads(w.product.id));
     expect((await accepts()).detail).toEqual([needs]);
 
-    // 2. Waiting: its turn, then held by a todo naming it on Activity.
+    // 2. Waiting: its turn, then held by a todo naming it on Activity with work off main.
     await db.markJourneysChanged(w.product.id, "app", [{ ref: w.pays.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
-    expect((await accepts()).detail).toEqual([`${needs}; its new recording waits its turn to be recorded, so there is nothing to accept yet`]);
+    const turn = `${needs}; its new recording waits its turn to be recorded, so there is nothing to accept yet`;
+    expect((await accepts()).detail).toEqual([turn]);
     const naming = await db.createTodo(w.product.id, "Tips at the till", BY_HUMAN);
     await db.setTodoAcceptance(BY_PLATFORM, naming.id, `1. A guest tips.\nJourney: ${w.pays.ref}`);
-    let before = await reads();
+    // On Activity, parked with nothing off main, it holds nothing, as the recordings sweep reads it (AFK-14355).
     await db.setTodoOnActivity(BY_PLATFORM, naming.id, true);
-    expect((await accepts()).detail).toEqual([`${needs}; its new recording waits to be recorded while ${naming.ref}, which names it, is on Activity, so there is nothing to accept yet`]);
+    expect((await accepts()).detail).toEqual([turn]);
+    let before = await reads();
+    const wip = git(w.bare, ...AUTHOR, "commit-tree", "main^{tree}", "-p", "main", "-m", "Work in progress");
+    git(w.bare, "update-ref", `refs/heads/s/${naming.ref}/wip`, wip);
+    expect((await accepts()).detail).toEqual([`${needs}; its new recording waits to be recorded while ${naming.ref}, which names it, is on Activity with work off main, so there is nothing to accept yet`]);
     expect(await reads()).not.toBe(before);
 
     // 3. Recording now.

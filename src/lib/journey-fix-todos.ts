@@ -3,7 +3,6 @@ import { listDeliveries, listDeliveryTargets } from "./store/bound/deliveries";
 import { listUpkeepScores, recordUpkeepScores } from "./store/bound/delivery-lead";
 import { failedRecordingsSince, recordingsOf } from "./store/bound/journey-recordings";
 import { claimRoundFix, unclaimRoundFix } from "./store/bound/journey-replays";
-import { lastLandedOf } from "./store/bound/landings";
 import { journeysByRefs, recorderTodoByLine, recordingFixesUnmarked, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, todosNamingJourneys } from "./store/bound/journeys";
 import { getProduct, getTodo, listProducts, setTodoAcceptance, todoPrefixFor } from "./store/bound/products";
 import { setUpkeepPosition } from "./store/bound/roadmap";
@@ -17,7 +16,7 @@ import { descendsIn } from "./delivery/staging";
 import type { Round } from "./delivery/rounds";
 import { commitsBetween } from "./delivery/verdicts";
 import { bareRepoPath } from "./git-remote";
-import { workOffMain } from "./close-on-main";
+import { heldOffMain } from "./journey-holds";
 import { afkFaultOf, afkFaultsLine, AFK_FAULTS_MARK, faultFailureLine, faultFiling, faultLine, type AfkFault } from "./journey-faults";
 import { journeysNamed } from "./journey-lines";
 import { isPlatformProduct } from "./history/reach";
@@ -196,16 +195,6 @@ async function settlePassed(product: Product, open: readonly { id: string; ref: 
     log.info("journeys", `round ${round.round} on ${staging} passed every journey against ${sha.slice(0, 7)}: ${t.ref} closes as done`);
   }
   return closing[0]?.ref ?? null;
-}
-
-/**
- * What of a fix todo's namespace is off main while a Do is on it (AFK-14238):
- * on Activity, so a Do is live or parked there, read as close_todo reads a
- * Do's work. A todo nobody is on runs no git, and holds nothing.
- */
-async function heldOffMain(product: Product, t: { id: string; ref: string }) {
-  if (!(await getTodo(t.id))?.onActivityAt) return [];
-  return await workOffMain(product, t.ref, (repo) => lastLandedOf(product.id, repo, t.ref));
 }
 
 /** What a failed recording of main holds, read from the product's chains. */

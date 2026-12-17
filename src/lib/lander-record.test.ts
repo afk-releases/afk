@@ -1384,6 +1384,8 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     git(w.work, "fetch", "-q");
     git(w.work, "reset", "-q", "--hard", "origin/main");
   };
+  /** A branch off main under the todo's namespace, as a Do's unlanded work stands: what holds a journey's recording (AFK-14355). */
+  const offMain = (w: { bare: string }, ref: string) => git(w.bare, "update-ref", `refs/heads/s/${ref}/wip`, git(w.bare, ...AUTHOR, "commit-tree", "main^{tree}", "-p", "main", "-m", "Work in progress"));
   const entry = (ref: string, name: string) => `  ${ref}:\n    test: { file: e2e/pay.spec.ts, name: ${name} }\n    fast: e2e\n    slow: npx playwright test e2e/pay.spec.ts\n    surfaces: [{ kind: browser, name: Desk }]\n`;
 
   /** A world whose e2e check reports the tests as `statuses` holds them when it runs, with two journeys declared on main: one complete, one still being built. */
@@ -1541,10 +1543,11 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     await vi.waitFor(async () => expect(await recordings()).toEqual([{ state: "waiting", reasons: ["it became complete"], failedStep: null }]));
     expect(await storeJourneyRecordings.recordingsOf((await storeJourneys.getJourney(tips.ref))!.id)).toEqual([]);
 
-    // A todo naming it is being built: the sweep waits for it.
+    // A todo naming it is being built, its work off main: the sweep waits for it.
     const naming = await storeTodoWrites.createTodo(w.product.id, "Paying by card", BY_HUMAN);
     await storeProducts.setTodoAcceptance(BY_PLATFORM, naming.id, `1. A guest pays by card.\nJourney: ${pays.ref}`);
     await storeProducts.setTodoOnActivity(BY_PLATFORM, naming.id, true);
+    offMain(w, naming.ref);
     expect(await sweepRecordings(only)).toBeNull();
 
     // Its test changes in a landing: the waiting recording takes the reason too.
@@ -1556,13 +1559,13 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     await vi.waitFor(async () => expect((await recordings())[0].reasons).toEqual(["it became complete", "its test changed (e2e/pay.spec.ts)"]));
     expect(await sweepRecordings(only)).toBeNull();
 
-    // Off Activity, it is recorded at main's head, as the journey's fast check run slow with afk's kit beside it.
+    // Still on Activity, but parked with nothing off main (AFK-14355): it is recorded at main's head, as the journey's fast check run slow with afk's kit beside it.
     const ran: { sha: string; run: string | null; kit: string[] }[] = [];
     place.record = async (ctx, _file, check, mounts) => {
       ran.push({ sha: ctx.sha, run: check.run, kit: readdirSync(mounts.kit!).sort() });
       return { state: "failed", output: "no browser here" };
     };
-    await storeProducts.setTodoOnActivity(BY_PLATFORM, naming.id, false);
+    git(w.bare, "update-ref", "-d", `refs/heads/s/${naming.ref}/wip`);
     expect(await sweepRecordings(only)).toBe(pays.ref);
     await recordingsSettled();
     expect(ran).toEqual([{ sha: card.landedSha, run: "npx playwright test e2e/pay.spec.ts --reporter=list,blob --trace off", kit: ["cursor.js", "pace.cjs", "preload.cjs", "rec.cjs"] }]);
@@ -1773,10 +1776,11 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     // Made complete outside a landing, as a journey completed before recordings existed was: no row marks it.
     await storeJourneyRuns.completeJourneys(w.product.id, [tips.ref]);
     expect(await storeJourneyRecordings.recordingsOf(tips.id)).toEqual([]);
-    // Todos naming both are in flight, so the sweep marks it and starts nothing.
+    // Todos naming both are in flight, their work off main, so the sweep marks it and starts nothing.
     const naming = await storeTodoWrites.createTodo(w.product.id, "Tipping", BY_HUMAN);
     await storeProducts.setTodoAcceptance(BY_PLATFORM, naming.id, `1. A guest tips.\nJourney: ${tips.ref}\nJourney: ${pays.ref}`);
     await storeProducts.setTodoOnActivity(BY_PLATFORM, naming.id, true);
+    offMain(w, naming.ref);
     expect(await sweepRecordings(only)).toBeNull();
     expect((await storeJourneyRecordings.recordingsOf(tips.id)).map((r) => [r.state, r.repoName, r.reasons])).toEqual([["waiting", "app", ["it has never been recorded"]]]);
     expect(await sweepRecordings(only)).toBeNull();
@@ -1800,10 +1804,11 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
       return waiting.id;
     };
     const waiting = async (journeyId: string) => (await storeJourneyRecordings.recordingsOf(journeyId)).filter((r) => r.state === "waiting").map((r) => r.reasons);
-    // Todos naming both are in flight, so the sweep marks and starts nothing.
+    // Todos naming both are in flight, their work off main, so the sweep marks and starts nothing.
     const naming = await storeTodoWrites.createTodo(w.product.id, "Paying and tipping", BY_HUMAN);
     await storeProducts.setTodoAcceptance(BY_PLATFORM, naming.id, `1. A guest pays and tips.\nJourney: ${pays.ref}\nJourney: ${tips.ref}`);
     await storeProducts.setTodoOnActivity(BY_PLATFORM, naming.id, true);
+    offMain(w, naming.ref);
     // Recorded by this install's recorder: left alone, tick after tick.
     await recorded(pays.id, now);
     await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: tips.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
@@ -1853,10 +1858,11 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
       await storeJourneyRecordings.endRecording(waiting.id, { state: "failed", failedStep: null, error });
     };
     const waiting = async (journeyId: string) => (await storeJourneyRecordings.recordingsOf(journeyId)).filter((r) => r.state === "waiting").map((r) => r.reasons);
-    // Todos naming both are in flight, so the sweep marks and starts nothing.
+    // Todos naming both are in flight, their work off main, so the sweep marks and starts nothing.
     const naming = await storeTodoWrites.createTodo(w.product.id, "Paying and tipping", BY_HUMAN);
     await storeProducts.setTodoAcceptance(BY_PLATFORM, naming.id, `1. A guest pays and tips.\nJourney: ${pays.ref}\nJourney: ${tips.ref}`);
     await storeProducts.setTodoOnActivity(BY_PLATFORM, naming.id, true);
+    offMain(w, naming.ref);
     // afk's own failure from before places were stamped counts as changed, once; a failed step of the product's test never does.
     await failed(pays.id, `${RECORDER_FAILED}EXDEV: cross-device link not permitted, rename`, null);
     await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: tips.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);

@@ -12,6 +12,8 @@ import { makeRules } from "./redaction";
 import { readTerminal } from "./terminal-cast";
 import type { JourneyDeclaration } from "./journeys-spec";
 import { STEPS_MAX, stepsCutWords, TAPS_MAX, tapsCounted, tapsCutWords } from "./journey-blob";
+import type { OffMain } from "./close-on-main";
+import { recordingHolders, type HoldReads } from "./journey-holds";
 
 /*
  * Recording a changed journey (AFK-1861): which journeys a landing changed,
@@ -423,5 +425,48 @@ describe("what a simulator's recording left in its directory (AFK-1864)", () => 
     writeFileSync(path.join(out, "sim.json"), JSON.stringify({ zero: 1, scale: 3 }));
     symlinkSync("/etc/hosts", path.join(out, "sim.mp4"));
     expect(await simulatorSurface(out, "Till")).toBeNull();
+  });
+});
+
+describe("what holds main's waiting recording of a journey (AFK-14355)", () => {
+  const naming = (ref: string, ...journeys: string[]) => ({ ref, criteria: `1. A guest pays.\n${journeys.map((j) => `Journey: ${j}`).join("\n")}` });
+  /** Reads of the todos on Activity naming the journeys, and of what each holds off main, as `recordingHolders` takes them; `asked` lists the todos read for work off main. */
+  const reads = (rows: { ref: string; criteria: string }[], off: Record<string, OffMain[] | Error>) => {
+    const asked: string[] = [];
+    const r: HoldReads = {
+      naming: async () => rows,
+      offMain: async (ref) => {
+        asked.push(ref);
+        const o = off[ref] ?? [];
+        if (o instanceof Error) throw o;
+        return o;
+      },
+    };
+    return { r, asked };
+  };
+
+  it("is never a todo on Activity, parked with nothing off main", async () => {
+    const { r } = reads([naming("FIX-9", "FIX-1")], {});
+    expect(await recordingHolders(["FIX-1"], r)).toEqual(new Map([["FIX-1", []]]));
+  });
+
+  it("is a todo on Activity whose Do holds a branch off main, or a refused push, under its namespace", async () => {
+    const { r } = reads([naming("FIX-9", "FIX-1"), naming("FIX-8", "FIX-1"), naming("FIX-7", "FIX-1")], {
+      "FIX-9": [{ repo: "app", branch: "s/FIX-9/card", head: "a".repeat(40) }],
+      "FIX-8": [{ repo: "app", refused: { ref: "main", at: "2026-12-17T09:00:00.000Z" } }],
+    });
+    expect(await recordingHolders(["FIX-1"], r)).toEqual(new Map([["FIX-1", ["FIX-8", "FIX-9"]]]));
+  });
+
+  it("is one whose namespace couldn't be read, or whose read threw, since its work may be there", async () => {
+    const { r } = reads([naming("FIX-9", "FIX-1"), naming("FIX-8", "FIX-1")], { "FIX-9": [{ repo: "app", unread: true }], "FIX-8": new Error("the bare is moving") });
+    expect(await recordingHolders(["FIX-1"], r)).toEqual(new Map([["FIX-1", ["FIX-8", "FIX-9"]]]));
+  });
+
+  it("reads each todo once, and only one whose Journey: line names a journey asked about", async () => {
+    const quoting = { ref: "FIX-6", criteria: "1. Like FIX-1, but faster." };
+    const { r, asked } = reads([naming("FIX-9", "FIX-1", "FIX-2"), quoting], { "FIX-9": [{ repo: "app", branch: "s/FIX-9/card", head: "a".repeat(40) }], "FIX-6": [{ repo: "app", branch: "s/FIX-6/x", head: "b".repeat(40) }] });
+    expect(await recordingHolders(["FIX-1", "FIX-2"], r)).toEqual(new Map([["FIX-1", ["FIX-9"]], ["FIX-2", ["FIX-9"]]]));
+    expect(asked).toEqual(["FIX-9"]);
   });
 });

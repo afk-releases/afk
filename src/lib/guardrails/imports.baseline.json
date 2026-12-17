@@ -125,6 +125,7 @@
   "src/lib/idc-stub.ts": "Identity Center as a tier and the suite see it (AFK-8027): kiro-signin.ts calls it only where kiroStubbed(), never on a hub that reaches Identity Center",
   "src/lib/install-hold.ts": "when a lander queue may start its next job while Install now waits to swap (AFK-2639); what lands and what its checks decide is the lander's",
   "src/lib/journey-faults.ts": "whose fault a failed journey recording was, as words for a gate's line and the recorder's todos; the gate is unmet either way",
+  "src/lib/journey-holds.ts": "which todos hold a journey's waiting recording of main, named in journeys-accepted's words while nothing is there to accept (AFK-14355); the gate is unmet either way",
   "src/lib/journey-record.ts": "marks the journeys a landing changed to be recorded, once it has landed; it gates nothing (AFK-1861)",
   "src/lib/journey-replay.ts": "starts journey replays and records each run's result as its test reports it; journeys-gates.ts judges what counts",
   "src/lib/journeys-spec.ts": "parses .afk/journeys.yaml and lists what it names that isn't there; whether a landing is refused for it is lander.ts's (AFK-1850)",

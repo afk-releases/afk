@@ -427,8 +427,9 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
 
   /**
    * The open todos on Activity whose criteria, or their epic's, may name any
-   * of these refs (AFK-5906): what holds a journey's waiting recording, as
-   * the recordings sweep's `inFlight` reads it. Only open rows on Activity
+   * of these refs (AFK-5906): those that may hold a journey's waiting
+   * recording, which `recordingHolders` keeps to the ones holding work off
+   * main (AFK-14355). Only open rows on Activity
    * are read, so the caller keeps those whose `Journey:` line names one
    * (`journeysNamed`), as `todosNamingJourneys`' callers do.
    */

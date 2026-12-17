@@ -1,6 +1,7 @@
 import { redirectsOf } from "../store/bound/journey-answers";
 import { pendingRecordings, recordedJourneys, replaysAt, replaysChanged, roundRows } from "../store/bound/journey-replays";
-import { acceptancesOf, carriedAcceptancesOf, journeysOnProduct, onActivityNaming, recordingFixTodos } from "../store/bound/journeys";
+import { acceptancesOf, carriedAcceptancesOf, journeysOnProduct, recordingFixTodos } from "../store/bound/journeys";
+import { getProduct } from "../store/bound/products";
 import type { EvidenceItem } from "../domain/declared-tools";
 import type { Journey } from "../domain/journeys";
 import type { Product } from "../domain/products";
@@ -9,7 +10,7 @@ import { bareRepoPath } from "../git-remote";
 import { onHub } from "../hub";
 import { declarationsAt, declaredIn, rangeChanges, rangeLines } from "../journey-changes";
 import { afkFaultOf, FAULT_WORDS } from "../journey-faults";
-import { journeysNamed } from "../journey-lines";
+import { holdReadsOf, recordingHolders } from "../journey-holds";
 import type { JourneyDeclaration } from "../journeys-spec";
 import type { JourneyAcceptanceRow } from "../store/journeys";
 import type { JourneyRedirect } from "../store/journey-answers";
@@ -310,7 +311,7 @@ function pendingClause(d: Declared, reads: Reads): string {
   if (p.state === "waiting") {
     const by = reads.holders.get(ref) ?? [];
     return by.length
-      ? `; its new recording waits to be recorded while ${listed(by)}, which ${by.length === 1 ? "names it, is" : "name it, are"} on Activity, ${none}`
+      ? `; its new recording waits to be recorded while ${listed(by)}, which ${by.length === 1 ? "names it, is" : "name it, are"} on Activity with work off main, ${none}`
       : `; its new recording waits its turn to be recorded, ${none}`;
   }
   const failed = `; its new recording failed${p.endedAt ? ` on ${onDay(p.endedAt)}` : ""}`;
@@ -325,16 +326,14 @@ function pendingClause(d: Declared, reads: Reads): string {
  * The open todos that say where pending recordings stand (AFK-5906), one
  * statement each and only where one is pending: the recorder's fix todo of
  * each journey whose recording failed, and the todos naming each journey
- * whose recording waits that are on Activity, which hold it back.
+ * whose recording waits that hold it back, on Activity with work off main.
  */
-async function pendingTodos(productId: string, journeys: readonly Pick<Journey, "id" | "ref">[], pending: readonly PendingRecording[]): Promise<Pick<Reads, "fixes" | "holders">> {
+async function pendingTodos(product: Pick<Product, "id" | "slug" | "repos">, journeys: readonly Pick<Journey, "id" | "ref">[], pending: readonly PendingRecording[]): Promise<Pick<Reads, "fixes" | "holders">> {
   const refsIn = (state: PendingRecording["state"]) => journeys.filter((j) => pending.some((p) => p.journeyId === j.id && p.state === state)).map((j) => j.ref);
   const [failed, waiting] = [refsIn("failed"), refsIn("waiting")];
-  const [fixes, onActivity] = await Promise.all([recordingFixTodos(productId, failed), onActivityNaming(productId, waiting)]);
-  return {
-    fixes: new Map(fixes.map((f) => [f.journeyRef, f.ref])),
-    holders: new Map(waiting.map((ref) => [ref, onActivity.filter((t) => journeysNamed(t.criteria, [ref]).length > 0).map((t) => t.ref).sort()])),
-  };
+  // Held as the recordings sweep holds them (AFK-14355), so the clause names only what the sweep waits for.
+  const [fixes, holders] = await Promise.all([recordingFixTodos(product.id, failed), recordingHolders(waiting, holdReadsOf(product))]);
+  return { fixes: new Map(fixes.map((f) => [f.journeyRef, f.ref])), holders };
 }
 
 /** A step over the target, with its number in the run. */
@@ -430,7 +429,7 @@ export async function journeyGatesEvidence(input: JourneyGatesInput, names: { ac
     names.accepted ? pendingRecordings(ids) : Promise.resolve([]),
   ]);
   const shown = all.flatMap((d) => (pendingOf(d.journey.id, { recorded, pending }) ? [d.journey] : []));
-  const todos = shown.length ? await pendingTodos(input.product.id, shown, pending) : { fixes: new Map(), holders: new Map() };
+  const todos = shown.length ? await pendingTodos(input.product, shown, pending) : { fixes: new Map(), holders: new Map() };
   const reads: Reads = { recorded, acceptances, redirects, replays, pending, ...todos };
   const n = all.length;
   if (names.accepted) {
@@ -554,7 +553,8 @@ export async function journeyGateReads(productId: string): Promise<unknown> {
   // What `journeys-accepted` names of a recording not recorded (AFK-5906): its state, and, only where one is shown, its fix todo and what holds it.
   // Those two read `todos`, so a judgement keeps watching it only while a line names a fix or a holder.
   const shown = journeys.filter((j) => pendingOf(j.id, { recorded, pending }));
-  const todos = shown.length ? await pendingTodos(productId, shown, pending) : null;
+  const product = shown.length ? await getProduct(productId) : null;
+  const todos = product ? await pendingTodos(product, shown, pending) : null;
   return [
     journeys.map((j) => [j.ref, j.state]),
     recorded.map((r) => r.recording),
@@ -576,7 +576,6 @@ export async function journeyGateReads(productId: string): Promise<unknown> {
 export async function journeyHold(productId: string): Promise<((build: string) => Promise<string | null>) | null> {
   const { listDeliveryChains } = await import("../store/bound/chains");
 const { listDeliveryTargets } = await import("../store/bound/deliveries");
-const { getProduct } = await import("../store/bound/products");
   for (const chain of await listDeliveryChains(productId)) {
     const step = [...chain.spec.steps].reverse().find((s) => s.gates.some((g) => g.gate === "journeys-accepted" || g.gate === "journeys-replayed"));
     if (!step) continue;

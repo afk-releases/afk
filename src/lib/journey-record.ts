@@ -10,7 +10,7 @@ import { composeClip } from "./clip-compose";
 import { blobEvents, failedStepOf, holdsOf, readBlobRun, readPlainFile, sourcesOf, stepsCutWords } from "./journey-blob";
 import { endRecording, getRecording, journeysLastRecorded, markJourneysChanged, openRecordings, placeRecording, recordingClipDeleted, recordingClipsDue, requeueRecording, startRecording, startTodoRecording } from "./store/bound/journey-recordings";
 import { journeysNeverRecorded } from "./store/bound/journey-replays";
-import { getJourney, journeysOnProduct, todosNamingJourneys } from "./store/bound/journeys";
+import { getJourney, journeysOnProduct } from "./store/bound/journeys";
 import { getProduct } from "./store/bound/products";
 import type { Journey } from "./domain/journeys";
 import type { Product, ProductRepo } from "./domain/products";
@@ -31,6 +31,7 @@ import type { JourneyRecording, JourneyRecordingStep } from "./store/journey-rec
 import { plainText, readTerminal, retime, type TerminalRun } from "./terminal-cast";
 import { acceptsMoved } from "./accepts-wait";
 import { closeRecordingFix, keepMainFailure, markAfkFaults } from "./journey-fix-todos";
+import { holdReadsOf, recordingHolders } from "./journey-holds";
 import { afkFaultOf, CLONE_FAILED, notBackLine, RECORDER_FAILED } from "./journey-faults";
 import { PLACE_CHANGED, placeChanged, placeStamp } from "./journey-place";
 import { log } from "./log";
@@ -491,10 +492,9 @@ async function roomFor(product: Product, handed: ReadonlySet<string>): Promise<s
   return cell === null || (cell && handed.has(cell)) ? null : cell;
 }
 
-/** Whether a todo naming the journey is being built or verified: open and on Activity. */
-async function inFlight(productId: string, ref: string): Promise<boolean> {
-  const rows = await todosNamingJourneys(productId, [ref]);
-  return rows.some((r) => r.onActivity && journeysNamed(r.criteria, [ref]).length > 0);
+/** Whether a todo naming the journey is being built or verified: open, on Activity, and holding work off main (`recordingHolders`). */
+async function inFlight(product: Product, ref: string): Promise<boolean> {
+  return ((await recordingHolders([ref], holdReadsOf(product))).get(ref) ?? []).length > 0;
 }
 
 /**
@@ -651,7 +651,7 @@ export async function sweepRecordings(only?: { productId: string }): Promise<str
     if (!product || journey?.state !== "complete") continue;
     const repo = product.repos.find((x) => x.name === r.repoName);
     if (!repo) continue;
-    if (await inFlight(product.id, r.ref)) continue;
+    if (await inFlight(product, r.ref)) continue;
     const cell = await roomFor(product, handed);
     if (cell === null) continue;
     const at = await declaredAtHead(product, repo.name);

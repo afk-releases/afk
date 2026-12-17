@@ -614,8 +614,10 @@ describe("a todo's Accept, carried through its landing (AFK-5509)", () => {
     await settled(marked);
     expect((await storeJourneyRecordings.todoRecordingsOf(todo.id)).find((r) => r.id === accepted.id)).toMatchObject({ landedSha: null });
     expect(await gate(a.sha)).toMatchObject({ met: false, detail: [expect.stringMatching(new RegExp(`^${pays.ref} changed after it was accepted at ${last}: ${todo.ref} landed`))] });
-    // And B's commit reads as it did before A landed.
-    expect(await gate(b.sha)).toEqual(atB);
+    // And B's commit reads as it did before A landed, but for where main's recording stands: A was the todo's work off main, so landed, the todo holds it no longer (AFK-14355).
+    const held = `its new recording waits to be recorded while ${todo.ref}, which names it, is on Activity with work off main`;
+    expect(atB.detail?.[0]).toContain(held);
+    expect(await gate(b.sha)).toEqual(JSON.parse(JSON.stringify(atB).replaceAll(held, "its new recording waits its turn to be recorded")));
   });
 
   it("reads the same journeys-accepted line at a version once a landing above it lands, as a confirm after the evaluation does (AFK-7032 criterion 2)", async () => {

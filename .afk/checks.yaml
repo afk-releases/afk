@@ -1488,18 +1488,20 @@ checks:
   # In it design-origin.browser.test.ts skips (it runs on a Mac alone),
   # scripted-cli.browser.test.ts skips (the runner image's @playwright/mcp,
   # which package.json doesn't carry), and so do design-stills' two cases
-  # for a full Chrome: AFK-14410 holds making them run here. Measured in a
-  # Do's 2-CPU x86_64 pod on 17 Dec 2026, at main 0a6b02d: 810 s, nearly all
-  # of it a11y-check.browser.test.ts' six cases AFK-9834 holds, which wait
-  # about 150 s a try and fail twice; 0.08 CPUs over its wall time; and an
-  # anon peak of 1.36 GiB with the session's 0.34 in it. So 2g, past a fifth
-  # over that peak, and 1000m, setup's, which the quota counts either way;
-  # 30m, twice that run and more, for a check pod slower than the Do's.
+  # for a full Chrome: AFK-14410, held closed, names making them run here.
+  # Measured on 17 Dec 2026: its first run on main (check run 8efedf81, at
+  # 403d5b2, before AFK-9834's fix) on the pool at cpu.max one CPU, 897 s,
+  # most of it six accessibility cases waiting 150 s a try, an anon peak of
+  # 0.94 GiB; and at main a40a223, carrying that fix, in a Do's 2-CPU x86_64
+  # pod, every file passing in 225 s, 0.22 CPUs over its wall time and an
+  # anon peak of 1.27 GiB. So 2g, past a fifth over the higher peak, and
+  # 1000m, setup's, which the quota counts either way; 15m, near four times
+  # the passing run, for a check pod at one CPU slower than the Do's.
   browser:
     image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && AFK_STILLS_BROWSER="$PWD/scripts/chrome-no-sandbox.sh" corepack pnpm exec vitest run --maxWorkers=2 --project browser --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/browser.json'
     on: schedule
     every: 24h
-    timeout: 30m
+    timeout: 15m
     memory: 2g
     cpu: 1000m

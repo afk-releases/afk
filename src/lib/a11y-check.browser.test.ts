@@ -358,6 +358,27 @@ const COLUMN = `<!doctype html><html lang="en"><head><meta name="viewport" conte
   <div style="width:240px;height:100px;padding:16px;box-sizing:border-box;overflow-y:auto"><p style="margin:0">Words that wrap inside the column.</p></div>
 </main></body></html>`;
 
+/**
+ * A page that never goes idle (AFK-9834): once loaded it works the main
+ * thread in 100 ms tasks, each posting the next through a `MessageChannel`
+ * as it starts, so one is always queued: its network is quiet and its
+ * frames come, but no idle period ever does.
+ */
+const BUSY = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>Busy</title></head>
+<body><main><h1>Busy</h1></main>
+<script>
+  addEventListener("load", () => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port2.postMessage(null);
+      const until = performance.now() + 100;
+      while (performance.now() < until) {}
+    };
+    channel.port2.postMessage(null);
+  });
+</script>
+</body></html>`;
+
 /** A page whose read never answers, which stands unsettled. */
 const STUCK = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>Stuck</title></head>
 <body><main><h1>Stuck</h1></main>
@@ -391,7 +412,7 @@ const hanging = { open: 0, atEach: [] as number[] };
 beforeAll(async () => {
   server = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);
-    const html = { "/": PAGE, "/slow": SLOW, "/hydrating": HYDRATING, "/lines": LINES, "/long": LONG, "/stretched": STRETCHED, "/paged": PAGED, "/stuck": STUCK, "/hidden": HIDDEN, "/roles": ROLES, "/words": WORDS, "/cut": CUT, "/escapes": ESCAPES, "/column": COLUMN }[req.url ?? ""] ?? (req.url?.startsWith("/lists") ? LISTS : undefined);
+    const html = { "/": PAGE, "/slow": SLOW, "/hydrating": HYDRATING, "/lines": LINES, "/long": LONG, "/stretched": STRETCHED, "/paged": PAGED, "/stuck": STUCK, "/busy": BUSY, "/hidden": HIDDEN, "/roles": ROLES, "/words": WORDS, "/cut": CUT, "/escapes": ESCAPES, "/column": COLUMN }[req.url ?? ""] ?? (req.url?.startsWith("/lists") ? LISTS : undefined);
     if (req.url === "/api/lists") return void res.end(JSON.stringify({ full: ["A"], empty: [] }));
     res.setHeader("content-type", html ? "text/html" : "application/json");
     if (req.url === "/hang") {
@@ -634,6 +655,11 @@ describe.skipIf(!browser)("the accessibility check in a browser", () => {
     const { findings, unsettled } = await readPagesApart<PagesRead>(origin, [{ page: "/", width: 320 }], browser!, { log: () => {}, stopMs: 60_000 });
     expect(unsettled).toEqual([]);
     expect(findings.map((f) => f.rule)).toEqual(expect.arrayContaining(["target-44", "overflow-320"]));
+  }, 60_000);
+
+  it("records a page that never goes idle unsettled at the cap, though its network is quiet (AFK-9834)", async () => {
+    const { unsettled } = await readPages(origin, [{ page: "/busy", width: 1024 }], browser!, { capMs: 1_500 });
+    expect(unsettled).toEqual([{ page: "/busy", width: 1024 }]);
   }, 60_000);
 
   it("reads a page still waiting at the cap, and records it unsettled with the request it waited on (AFK-6723)", async () => {

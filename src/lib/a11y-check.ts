@@ -532,8 +532,8 @@ export const MIN_TARGET = 44;
  * has requested has answered at least once, finished or failed, no URL it
  * hadn't requested before has gone out for `QUIET_MS`, and `DRAW_MS` has
  * passed since the last of those first answers, so the page can draw what it
- * got. Then the page itself must go idle (`requestIdleCallback`) with nothing
- * new asked meanwhile (AFK-2239): a page asks for its data from an effect
+ * got. Then the page itself must go idle (`requestIdleCallback`, asked for
+ * from the next frame, AFK-9834) with nothing new asked meanwhile (AFK-2239): a page asks for its data from an effect
  * once it has hydrated, and on a slow CPU hydration can outlast the quiet
  * second, so a quiet network alone would read it before it had asked. A
  * repeat request for a URL already answered doesn't hold it, since
@@ -1363,8 +1363,9 @@ export async function readPages(
     if (had) had.widths.push(...at);
     else pages.push({ page, widths: at });
   }
-  // As root, as in a copy's pod on Playwright's image (AFK-4511), Chrome runs only without its own sandbox: the pod is the sandbox.
-  const launched = await launch(exe, { noSandbox: process.getuid?.() === 0 });
+  // On Linux Chrome runs without its own sandbox, which needs root (as in a copy's pod on Playwright's image, AFK-4511) or
+  // user namespaces a pod's user lacks (AFK-9834): the pod is the sandbox.
+  const launched = await launch(exe, { noSandbox: process.platform === "linux" });
   const cdp = await CdpClient.open(launched.socket);
   const until = Date.now() + (opts.walkMs ?? WALK_MS);
   // Each page's widths in turn, and `TABS` pages at once, kept in the pages' order.
@@ -1525,13 +1526,19 @@ async function settle(cdp: Cdp, sessionId: string, settling: Settling, cap: numb
   }
 }
 
-/** Whether the page's main thread went idle within `ms`. */
+/**
+ * Whether the page's main thread went idle within `ms`. The idle callback is
+ * asked for from the next frame (AFK-9834): once a page has drawn something
+ * after its load, Playwright's headless shell gives it no idle period until a
+ * frame is asked for, so a bare `requestIdleCallback` only ever timed out.
+ * The frame and the idle period share `ms`, and past it the answer is no.
+ */
 async function idleIn(cdp: Cdp, sessionId: string, ms: number): Promise<boolean> {
   if (ms <= 0) return false;
   const { result } = await cdp.send<{ result: { value?: boolean } }>(
     "Runtime.evaluate",
     {
-      expression: `new Promise((r) => requestIdleCallback((d) => r(!d.didTimeout), { timeout: ${Math.round(ms)} }))`,
+      expression: `new Promise((r) => { const end = performance.now() + ${Math.round(ms)}; const t = setTimeout(() => r(false), ${Math.round(ms)}); requestAnimationFrame(() => requestIdleCallback((d) => { clearTimeout(t); r(!d.didTimeout); }, { timeout: Math.max(1, end - performance.now()) })); })`,
       awaitPromise: true,
       returnByValue: true,
     },

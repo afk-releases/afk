@@ -2,7 +2,7 @@
 
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { useDetail } from "@/lib/client-data";
-import type { VulnerabilitiesCardView, VulnerabilityScanSummary } from "@/lib/domain/sessions";
+import type { VulnerabilitiesCardView, VulnerabilityScanSummary } from "@/lib/domain/security-reviews";
 import { Badge } from "@/components/ui/badge";
 import Loading from "./Loading";
 import { Card } from "./OverviewCard";

@@ -5,7 +5,7 @@ import { Minus, Plus } from "lucide-react";
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { useDetail } from "@/lib/client-data";
 import { CREDENTIAL_JOB_LABEL, type CredentialJob } from "@/lib/domain/credentials";
-import { type TranscriptPick, type TranscriptReviewState, type TranscriptReviewTally } from "@/lib/domain/sessions";
+import { type TranscriptPick, type TranscriptReviewState, type TranscriptReviewTally } from "@/lib/domain/security-reviews";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import Loading from "./Loading";

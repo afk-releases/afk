@@ -18,7 +18,7 @@ import type { DeclaredToolSpec } from "../domain/declared-tools";
 import { declaredToolSchema, describeTool } from "../declared-tools";
 import { listDeliveryTargets } from "../store/bound/deliveries";
 import type { Product } from "../domain/products";
-import type { Consultation } from "../domain/sessions";
+import type { Consultation } from "../domain/relationships";
 import type { Todo } from "../domain/todos";
 import { fresh, standingFor, roleFrom, type InboxReader } from "./shared";
 import { amendmentSets, SET_REFUSED, setDecision } from "../domain/policy-amendments";

@@ -13,7 +13,8 @@ import { listVulnerabilityScans, markVulnerabilitiesWoken, recordVulnerabilitySc
 import { roleWakes } from "./role-wakes";
 import { type Product, type ProductRepo } from "./domain/products";
 import { type DeliveryTarget, type EksReach } from "./domain/releases";
-import { IMAGE_GONE_ERROR, isGoneScan, VULN_WAKE_SEVERITIES, type RoleWakeResult, type VulnerabilityFinding, type VulnerabilityReading, type VulnerabilitySeverity } from "./domain/sessions";
+import { type RoleWakeResult } from "./domain/sessions";
+import { IMAGE_GONE_ERROR, isGoneScan, VULN_WAKE_SEVERITIES, type VulnerabilityFinding, type VulnerabilityReading, type VulnerabilitySeverity } from "./domain/security-reviews";
 import { VULN_WAKE_TASK } from "./wakes";
 import { scanMain } from "./lander";
 import { mirrorFetched } from "./mirror";

@@ -9,7 +9,7 @@
 import { useEffect, useRef } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClientLandscape as Landscape, RelationshipView } from "@/lib/domain/sessions";
+import type { ClientLandscape as Landscape, RelationshipView } from "@/lib/domain/relationships";
 import { expectAccessible } from "./test-a11y";
 
 const rel = (over: Partial<RelationshipView> & Pick<RelationshipView, "id" | "provider" | "consumer" | "kind" | "crosses">): RelationshipView => ({

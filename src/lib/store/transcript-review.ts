@@ -1,6 +1,6 @@
 import type { PgDb } from "./connection";
 import type { SessionJob } from "../domain/jobs";
-import type { TranscriptFinding, TranscriptPick, TranscriptReviewState, TranscriptReviewTally, TranscriptPickReason } from "../domain/sessions";
+import type { TranscriptFinding, TranscriptPick, TranscriptReviewState, TranscriptReviewTally, TranscriptPickReason } from "../domain/security-reviews";
 import { productJobOf } from "../domain/sessions";
 
 export type PickRow = {

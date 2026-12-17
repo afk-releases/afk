@@ -1,17 +1,8 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import { type Actor, type RoleJob } from "../domain/jobs";
-import {
-  ARCHITECTURE_TITLE,
-  RELATIONSHIP_KINDS,
-  type Relationship,
-  type RelationshipKind,
-  type RelationshipPin,
-  type RelationshipRelease,
-  type RelationshipReleaseRead,
-  type RelationshipWatch,
-  type RelationshipWrite,
-} from "../domain/sessions";
+import { ARCHITECTURE_TITLE } from "../domain/sessions";
+import { RELATIONSHIP_KINDS, type Relationship, type RelationshipKind, type RelationshipPin, type RelationshipRelease, type RelationshipReleaseRead, type RelationshipWatch, type RelationshipWrite } from "../domain/relationships";
 
 /**
  * Relationships between products of one client (AFK-2428, P3 of AFK-2399's

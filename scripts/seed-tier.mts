@@ -144,7 +144,7 @@
 import { BY_PLATFORM } from "../src/lib/domain/todos";
 import { servesStandIn } from "../src/lib/click-op-device";
 import { STAND_IN_API_KEY_SHAPE } from "../src/lib/click-op-platforms";
-import { relationshipRoles } from "../src/lib/domain/sessions";
+import { relationshipRoles } from "../src/lib/domain/relationships";
 import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

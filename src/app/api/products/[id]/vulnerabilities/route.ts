@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getProduct } from "@/lib/store/bound/products";
 import { listVulnerabilityFindings, listVulnerabilityScans, vulnerabilityScanSummary, worstVulnerabilityFindings } from "@/lib/store/bound/vulnerabilities";
-import { VULNERABILITIES_SHOWN, type VulnerabilitiesCardView } from "@/lib/domain/sessions";
+import { VULNERABILITIES_SHOWN, type VulnerabilitiesCardView } from "@/lib/domain/security-reviews";
 import { readRoute } from "@/lib/read-memo";
 
 export const dynamic = "force-dynamic";

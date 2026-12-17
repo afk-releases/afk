@@ -7,7 +7,7 @@ import { getSession } from "../store/bound/sessions";
 import { getTranscriptPick, getTranscriptReviewState, pendingTranscriptPicks, recordTranscriptReview, transcriptReviewTally } from "../store/bound/transcript-review";
 import { getVulnerabilityFinding, listVulnerabilityFindings, listVulnerabilityScans, triageVulnerability } from "../store/bound/vulnerabilities";
 import { GUARDRAIL_VERDICTS } from "../domain/delivery-chains";
-import { TRANSCRIPT_FINDING_KINDS, TRANSCRIPT_SEVERITIES, VULN_CRITICAL_FALLBACK_MS, VULN_TRIAGES, vulnScanCovers } from "../domain/sessions";
+import { TRANSCRIPT_FINDING_KINDS, TRANSCRIPT_SEVERITIES, VULN_CRITICAL_FALLBACK_MS, VULN_TRIAGES, vulnScanCovers } from "../domain/security-reviews";
 import { judgeGuardrail } from "../guardrails/hold";
 import { judgeSuggestion } from "../gateway/suggestions";
 import { gatewayLogReach } from "../gateway/log-reach";

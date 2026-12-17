@@ -1,5 +1,6 @@
 import type { Product } from "./domain/products";
-import { refusedForGood, type Relationship, type RelationshipRelease, type RelationshipWatch } from "./domain/sessions";
+import { refusedForGood } from "./domain/sessions";
+import { type Relationship, type RelationshipRelease, type RelationshipWatch } from "./domain/relationships";
 import { getProduct } from "./store/bound/products";
 import { setRelationshipWatch, watchedRelationships } from "./store/bound/relationships";
 import { bareRepoPath } from "./git-remote";

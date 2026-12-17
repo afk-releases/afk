@@ -1,6 +1,6 @@
 import type { PgDb } from "./connection";
-import { IMAGE_GONE_ERROR } from "../domain/sessions";
-import type { VulnerabilityCardFinding, VulnerabilityFinding, VulnerabilityReading, VulnerabilityTriage, VulnerabilityScan, VulnerabilityScanSummary } from "../domain/sessions";
+import { IMAGE_GONE_ERROR } from "../domain/security-reviews";
+import type { VulnerabilityCardFinding, VulnerabilityFinding, VulnerabilityReading, VulnerabilityTriage, VulnerabilityScan, VulnerabilityScanSummary } from "../domain/security-reviews";
 
 /** Open findings the worst first: by severity, then the newest. */
 const WORST_FIRST = "CASE severity WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 3 ELSE 4 END, first_seen_at DESC, id";

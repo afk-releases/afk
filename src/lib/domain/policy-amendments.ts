@@ -2,7 +2,7 @@
 
 import type { AmendedDocument } from "./amendments";
 import type { Actor } from "./jobs";
-import type { RelationshipWrite } from "./sessions";
+import type { RelationshipWrite } from "./relationships";
 import type { DeclaredToolSpec } from "./declared-tools";
 
 /**

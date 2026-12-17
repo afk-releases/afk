@@ -4,7 +4,7 @@ import { getTranscriptReviewState, listTranscriptPicks, setTranscriptSamplePct, 
 import { readRoute } from "@/lib/read-memo";
 import { noteSettingWrite } from "@/lib/people";
 import { pickTranscripts, wakeForPicks } from "@/lib/transcript-review-sweep";
-import { TRANSCRIPT_SAMPLE_PCT_DEFAULT } from "@/lib/domain/sessions";
+import { TRANSCRIPT_SAMPLE_PCT_DEFAULT } from "@/lib/domain/security-reviews";
 
 export const dynamic = "force-dynamic";
 

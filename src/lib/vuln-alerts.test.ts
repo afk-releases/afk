@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { VULN_CRITICAL_FALLBACK_MS, type VulnerabilityFinding } from "./domain/sessions";
+import { VULN_CRITICAL_FALLBACK_MS, type VulnerabilityFinding } from "./domain/security-reviews";
 import { vulnAlert } from "./vuln-alerts";
 
 const finding: VulnerabilityFinding = {

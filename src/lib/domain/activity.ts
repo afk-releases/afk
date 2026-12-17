@@ -8,7 +8,8 @@ import type { ApproverGroup, GateState, InboxGuardrail, InboxHeld, InboxKind } f
 import type { DemoCue, SlideJourney } from "./demo-deck";
 import type { DocMeta } from "./documents";
 import type { Actor, ReviewerRole, RoleScope, SessionJob } from "./jobs";
-import type { ConsultationAsk, Exploration, ExplorationPlace, ExplorationWake, JourneyVerifyRound, LaneReading, PairReading, PartReading, Relationship, RelationshipWrite, RestState, SessionAltitude, SessionRest, SessionStatus, SessionWake, StoredTodoMode, TodoSessionSummary } from "./sessions";
+import type { Exploration, ExplorationPlace, ExplorationWake, JourneyVerifyRound, LaneReading, PairReading, PartReading, RestState, SessionAltitude, SessionRest, SessionStatus, SessionWake, StoredTodoMode, TodoSessionSummary } from "./sessions";
+import type { ConsultationAsk, Relationship, RelationshipWrite } from "./relationships";
 import type { ActivityCardState, ActivityColumn, ActivityWord, AskCheck, LandingWaitOutcome, ListedTodo, OpenActivityColumn, Todo, TodoAwait, TodoEpic, TodoFiledBySession, TodoHold, TodoNeed, TodoNeeds, TodoPlacing, VerificationOutcome, VerificationState } from "./todos";
 
 /**

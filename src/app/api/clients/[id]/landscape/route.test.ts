@@ -5,7 +5,7 @@ import { createClient } from "@/lib/store/bound/clients";
 import { createProduct, setProductStatus } from "@/lib/store/bound/products";
 import type { Connection } from "@/lib/store";
 import { makeRelationships } from "@/lib/store/relationships";
-import { relationshipRoles, type ClientLandscape, type RelationshipKind } from "@/lib/domain/sessions";
+import { relationshipRoles, type ClientLandscape, type RelationshipKind } from "@/lib/domain/relationships";
 
 const { GET } = await import("./route");
 

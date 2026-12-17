@@ -1,7 +1,7 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import type { RoleJob } from "../domain/jobs";
-import type { Consultation, ConsultationAsk, ConsultVerdict, RelationshipKey, RelationshipWrite } from "../domain/sessions";
+import type { Consultation, ConsultationAsk, ConsultVerdict, RelationshipKey, RelationshipWrite } from "../domain/relationships";
 
 /**
  * Consultations (AFK-2429, P4 of AFK-2399's plan), `consultations` and

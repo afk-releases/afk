@@ -19,7 +19,8 @@ import {
   type TranscriptReviewWorld,
 } from "./transcript-review-sweep";
 import { type Product } from "./domain/products";
-import { TRANSCRIPT_PICK_EVERY_MS, type RoleWakeResult } from "./domain/sessions";
+import { type RoleWakeResult } from "./domain/sessions";
+import { TRANSCRIPT_PICK_EVERY_MS } from "./domain/security-reviews";
 import { productTools } from "./harness-mcp";
 import type { TextTool } from "./harness-tool";
 

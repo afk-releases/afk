@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createProduct } from "@/lib/store/bound/products";
 import { recordVulnerabilityScan, triageVulnerability } from "@/lib/store/bound/vulnerabilities";
-import { IMAGE_GONE_ERROR, VULNERABILITIES_SHOWN, type VulnerabilitiesCardView, type VulnerabilityFinding, type VulnerabilityScan } from "@/lib/domain/sessions";
+import { IMAGE_GONE_ERROR, VULNERABILITIES_SHOWN, type VulnerabilitiesCardView, type VulnerabilityFinding, type VulnerabilityScan } from "@/lib/domain/security-reviews";
 import { forgetReads } from "@/lib/read-memo";
 import { GET } from "./route";
 

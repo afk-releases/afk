@@ -1,6 +1,6 @@
 import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
 import { format } from "date-fns/format";
-import type { RelationshipPin, RelationshipRelease, RelationshipReleaseRead, RelationshipWatch } from "./domain/sessions";
+import type { RelationshipPin, RelationshipRelease, RelationshipReleaseRead, RelationshipWatch } from "./domain/relationships";
 
 /**
  * How the Relationships card says a watched contract (AFK-2660, board 3 of

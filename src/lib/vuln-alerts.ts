@@ -1,6 +1,6 @@
 import { untriagedCriticals } from "./store/bound/vulnerabilities";
 import { type InboxItem } from "./domain/activity";
-import { VULN_CRITICAL_FALLBACK_MS, type VulnerabilityFinding } from "./domain/sessions";
+import { VULN_CRITICAL_FALLBACK_MS, type VulnerabilityFinding } from "./domain/security-reviews";
 
 /**
  * A CRITICAL the security lead has left untriaged for four hours, as a

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getProduct, listProducts } from "../store/bound/products";
 import { recordReleaseRead, relationshipsOf } from "../store/bound/relationships";
-import { RELATIONSHIP_KINDS, type Relationship, type RelationshipPin } from "../domain/sessions";
+import { RELATIONSHIP_KINDS, type Relationship, type RelationshipPin } from "../domain/relationships";
 import type { Product } from "../domain/products";
 import { bareRepoPath } from "../git-remote";
 import { globMatches } from "../relationships";

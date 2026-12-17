@@ -6,7 +6,7 @@ import { format } from "date-fns/format";
 import { useDetail } from "@/lib/client-data";
 import { ReadFailed } from "./Loading";
 import { ROLE_LABEL } from "@/lib/domain/jobs";
-import { RELATIONSHIP_KIND_LABEL, type ClientLandscape as Landscape, type RelationshipView } from "@/lib/domain/sessions";
+import { RELATIONSHIP_KIND_LABEL, type ClientLandscape as Landscape, type RelationshipView } from "@/lib/domain/relationships";
 import { MermaidDiagram } from "./Markdown";
 import { c4Lines } from "./c4-frame";
 import { SectionHead } from "./OverviewDashboard";

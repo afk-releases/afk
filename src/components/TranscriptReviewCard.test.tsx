@@ -6,7 +6,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TranscriptPick, TranscriptReviewState, TranscriptReviewTally } from "@/lib/domain/sessions";
+import type { TranscriptPick, TranscriptReviewState, TranscriptReviewTally } from "@/lib/domain/security-reviews";
 import { expectAccessible } from "./test-a11y";
 
 const view: { state: TranscriptReviewState | null; samplePct: number; tally: TranscriptReviewTally[]; picks: TranscriptPick[] } = {

@@ -3,15 +3,7 @@ import { listPendingAmendmentsIn } from "./store/bound/amendments";
 import { relationshipByKey, relationshipsAmong, relationshipsOf } from "./store/bound/relationships";
 import { ROLE_JOBS, type RoleJob } from "./domain/jobs";
 import { type Product } from "./domain/products";
-import {
-  RELATIONSHIP_KINDS,
-  relationshipRoles,
-  type Relationship,
-  type RelationshipKind,
-  type RelationshipRelease,
-  type RelationshipView,
-  type RelationshipWrite,
-} from "./domain/sessions";
+import { RELATIONSHIP_KINDS, relationshipRoles, type Relationship, type RelationshipKind, type RelationshipRelease, type RelationshipView, type RelationshipWrite } from "./domain/relationships";
 import { readArchitecture, type ArchitectureViews } from "./architecture";
 import { rolesTakingQuestions } from "./architecture-accepted";
 import { mayRead, type Caller } from "./reach";

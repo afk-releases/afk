@@ -4,7 +4,7 @@ import { getTodo } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
 import { NOTICE_WORDS, type AmendedDocument, type NoticeDocument } from "../domain/amendments";
 import { ROLE_JOBS } from "../domain/jobs";
-import { RELATIONSHIP_KINDS, type RelationshipWrite } from "../domain/sessions";
+import { RELATIONSHIP_KINDS, type RelationshipWrite } from "../domain/relationships";
 import { applyAmendment, documentName, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit } from "../amendments";
 import { CONTRACT_MAX, CROSSES_MAX, EVIDENCE_MAX, PATTERN_MAX, PIN_MAX, checkRelationshipWrites, type RelationshipWriteInput } from "../relationships";
 import { bindToAmendment, requireConsulted } from "../consultations";

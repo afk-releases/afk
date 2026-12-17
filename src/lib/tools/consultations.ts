@@ -3,7 +3,7 @@ import { consultationsOfChange, getConsultation } from "../store/bound/consultat
 import { getProduct, getTodo, listProducts } from "../store/bound/products";
 import { relationshipByKey } from "../store/bound/relationships";
 import { ROLE_LABEL } from "../domain/jobs";
-import { CONSULT_VERDICTS, RELATIONSHIP_KINDS, consultationAnswered, type Consultation, type RelationshipKey } from "../domain/sessions";
+import { CONSULT_VERDICTS, RELATIONSHIP_KINDS, consultationAnswered, type Consultation, type RelationshipKey } from "../domain/relationships";
 import { answerConsultation, consult, owing } from "../consultations";
 import { checkRelationshipWrites, type RelationshipWriteInput } from "../relationships";
 import { callerFor, readableProducts } from "../reach";

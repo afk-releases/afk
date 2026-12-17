@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { NOTICE_WORDS, type AmendedDocument, type NoticeDocument } from "../domain/amendments";
 import { type Actor } from "../domain/jobs";
 import { type AmendmentDecision, type AmendmentNotice, type LicensedTool, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
-import { signedDocTitle, type RelationshipWrite } from "../domain/sessions";
+import { signedDocTitle } from "../domain/sessions";
+import { type RelationshipWrite } from "../domain/relationships";
 import type { makeRelationships } from "./relationships";
 import { versionedCreate, versionedUpdate } from "./doc-versions";
 

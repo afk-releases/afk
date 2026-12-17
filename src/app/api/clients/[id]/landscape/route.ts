@@ -4,7 +4,7 @@ import { listProductNames } from "@/lib/store/bound/products";
 import { relationshipsAmong } from "@/lib/store/bound/relationships";
 import { readRoute } from "@/lib/read-memo";
 import { seesProduct } from "@/lib/sight";
-import type { ClientLandscape, RelationshipView } from "@/lib/domain/sessions";
+import type { ClientLandscape, RelationshipView } from "@/lib/domain/relationships";
 
 export const dynamic = "force-dynamic";
 

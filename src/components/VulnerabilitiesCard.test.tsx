@@ -6,7 +6,7 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { VulnerabilitiesCardView, VulnerabilityCardFinding } from "@/lib/domain/sessions";
+import type { VulnerabilitiesCardView, VulnerabilityCardFinding } from "@/lib/domain/security-reviews";
 import { expectAccessible } from "./test-a11y";
 
 const view: VulnerabilitiesCardView = { open: 0, findings: [], scans: { sources: 0, newest: null, failed: 0, failedSources: [], gone: 0, goneSources: [] } };

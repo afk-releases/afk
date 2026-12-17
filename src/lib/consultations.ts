@@ -6,7 +6,7 @@ import { releaseRefWords } from "./contract-words";
 import { getSession } from "./store/bound/sessions";
 import { ROLE_LABEL, type RoleJob } from "./domain/jobs";
 import { type Product } from "./domain/products";
-import { consultationAnswered, relationshipRoles, type Consultation, type ConsultationAsk, type ConsultVerdict, type RelationshipKey, type RelationshipWrite } from "./domain/sessions";
+import { consultationAnswered, relationshipRoles, type Consultation, type ConsultationAsk, type ConsultVerdict, type RelationshipKey, type RelationshipWrite } from "./domain/relationships";
 import { rolesTakingQuestions } from "./architect";
 import { askableProducts } from "./reach";
 import { roleWakes } from "./role-wakes";

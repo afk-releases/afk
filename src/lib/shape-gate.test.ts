@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { Relationship } from "./domain/sessions";
+import type { Relationship } from "./domain/relationships";
 
 /**
  * The `shape` finding and the Verify's gate on it (AFK-2430): a branch that

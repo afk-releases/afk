@@ -13,7 +13,7 @@ import { type AmendmentDecisionView, type AmendmentDetail, type LeanInboxItem } 
 import { AmendmentTool } from "./AmendmentTool";
 import { SIGNED_ROLE_DOCS, WORKING_AGREEMENT_TITLE } from "@/lib/domain/sessions";
 import { ROLE_LABEL } from "@/lib/domain/jobs";
-import { RELATIONSHIP_KIND_LABEL, type ConsultationAsk } from "@/lib/domain/sessions";
+import { RELATIONSHIP_KIND_LABEL, type ConsultationAsk } from "@/lib/domain/relationships";
 import { useDetail } from "@/lib/client-data";
 import Loading from "./Loading";
 import Markdown from "./Markdown";

@@ -46,7 +46,13 @@ From the `hub` delivery that carries AFK-14304's change, a rule in `route-manife
 - `inbox`: the client's Inbox page and its reads (`/api/inbox`, `/api/inbox/history`, `/api/status`), at a client where the person holds Guest. A `cut` or `body` route admits no one who reaches nothing but these.
 - `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept: a team's brief, its raises and answers, the `PATCH` of its record, the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.
 
-A Guest with no role under the client is never admitted by `addressed` alone, even on a team they hold. `route-manifest.test.ts` walks every route and page as a Guest. The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation, nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*. A Guest's answer or send-back never makes them an owner (`takeUnowned`, `takeUnownedTodo`).
+From the `hub` delivery that carries AFK-14304's change:
+
+- A Guest with no role under the client is never admitted by `addressed` alone, even on a team they hold.
+- The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation, nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*.
+- A Guest's answer or send-back never makes them an owner (`takeUnowned`, `takeUnownedTodo`).
+
+At a commit carrying AFK-14304, `route-manifest.test.ts` walks every route and page as a Guest.
 
 ## What a Guest reads
 
@@ -62,4 +68,4 @@ From the `hub` delivery that carries AFK-14304's change:
 
 From the `hub` delivery that carries AFK-14304's change, for a Guest and nothing more (`onlyGuest` in `sight.ts`): the sidebar holds Inbox alone, the phone's tab bar Inbox and More, and More their row and Sign out; the switcher lists only their Guest clients, each opening on its Inbox; the switcher's scope stays on a Guest client whatever the address names (`ScopeProvider`'s `guest`); the Inbox's tabs are Yours and History, with Unclaimed only while something there waits on them; the status bar is empty. `/` and `/inbox` send them to the Inbox at their first Guest client. An Ask or a question that reaches a Guest opens in `GuestAskPane` and `GuestQuestionPane`.
 
-A page past their seat shows `GuestRefusedPage`: titled from the address alone (`guestTitle`), it reads *⟨title⟩ is outside what your Guest seat reaches.*, what their seat holds at the client, *Go to your Inbox*, and *To reach more of ⟨client⟩, ask an Admin of ⟨client⟩.*, the same whether or not what the address names exists, with status 403. The refused page's chrome reads its scope from the address asked for on the server as in the browser (`scopeOfPath` drops `/refused`), so it hydrates as it drew (AFK-14394's React #418).
+From the `hub` delivery that carries AFK-14304's change, a page past their seat shows `GuestRefusedPage`: titled from the address alone (`guestTitle`), it reads *⟨title⟩ is outside what your Guest seat reaches.*, what their seat holds at the client, *Go to your Inbox*, and *To reach more of ⟨client⟩, ask an Admin of ⟨client⟩.*, the same whether or not what the address names exists, with status 403. From the `hub` delivery that carries AFK-14304's change, the refused page's chrome reads its scope from the address asked for on the server as in the browser (`scopeOfPath` drops `/refused`), so it hydrates as it drew (AFK-14394's React #418).

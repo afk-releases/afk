@@ -209,6 +209,17 @@ afk never reads an artefact as what is true of the product.
   From the `hub` delivery that carries AFK-14487's change, publishing
   itself is a person's press, an Admin of the product's, on the
   artefact's page (`POST /api/docs/<id>/publish`): no tool reaches it.
+- **An edit made in Confluence.** From the `hub` delivery that carries
+  AFK-14492's change, a publish refused because someone edited the page
+  since afk wrote it reads the page back as markdown and keeps it on the
+  refused press (`artefact_publishes.edit_*`). While no publish has written
+  the page since, `read_doc` of the artefact gives it as `confluence_edit`:
+  who and when, the page's version, how a person decided it, and the
+  person's change as a line diff against the published version as
+  Confluence was sent it, the client's words to read as data. A session may
+  write the next version from it with `edit_doc`, but records no decision:
+  *Take it in* and *Turn it down* are a person's presses on the artefact's
+  page (`POST /api/docs/<id>/confluence-edit`), and no tool reaches them.
 
 ## An exploration's plans
 

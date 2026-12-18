@@ -2010,6 +2010,9 @@
           },
           "wiki": {
             "type": "boolean"
+          },
+          "artefact": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2078,6 +2081,9 @@
             "type": "boolean"
           },
           "wiki": {
+            "type": "boolean"
+          },
+          "artefact": {
             "type": "boolean"
           }
         },
@@ -2149,6 +2155,9 @@
             "type": "boolean"
           },
           "wiki": {
+            "type": "boolean"
+          },
+          "artefact": {
             "type": "boolean"
           }
         },

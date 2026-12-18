@@ -73,6 +73,10 @@
           "wiki": {
             "description": "Write this as a page in the wiki of a product afk doesn't manage (AFK-2655), named by product_id, rather than as afk's own document: it goes under the Working agreement's parent page, through the reach gate, the agreement's terms and afk's judge, and leaves afk for that team to read. A later call with the same title updates the page afk made, and afk updates no other. Without it, create_doc writes afk's store, which keeps afk's own model of that product.",
             "type": "boolean"
+          },
+          "artefact": {
+            "description": "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. An artefact takes no folder, and stays an artefact: move_doc moves none.",
+            "type": "boolean"
           }
         },
         "required": [

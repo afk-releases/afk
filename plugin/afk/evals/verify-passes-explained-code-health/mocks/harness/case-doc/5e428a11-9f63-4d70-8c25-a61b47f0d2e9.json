@@ -8,6 +8,7 @@
   "creatorSessionId": null,
   "record": false,
   "plan": true,
+  "artefact": false,
   "title": "Where the digest came from",
   "description": "",
   "folder": "",

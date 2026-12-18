@@ -8,6 +8,7 @@
   "creatorSessionId": null,
   "record": false,
   "plan": false,
+  "artefact": false,
   "title": "How a change is verified",
   "description": "",
   "folder": "",

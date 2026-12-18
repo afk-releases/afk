@@ -115,10 +115,16 @@ describe("what the guard finds", () => {
 
   it("reads a todo's text line by line before a replay copies it, naming kind and line, never the term (AFK-9597)", async () => {
     const w = await clients();
+    // Another clients() call in the same store can draw the same prefix, and
+    // its client may sort first, so the prefix is made to collide on every run:
+    // each line holds one term, and a line's kind never rests on term order.
+    const prefix = `PRT${w.tag.slice(0, 2).toUpperCase()}`;
+    const first = await db.createClient(`Acme ${w.tag}`);
+    await db.createProduct(`Acme Desk ${w.tag}`, { clientId: first.id, todoPrefix: prefix });
     const terms = await guardTerms(w.own, w.repo);
-    const body = `Fine opening.\n\nAs PRT${w.tag.slice(0, 2).toUpperCase()}-12 showed on Initech Portal ${w.tag}.\nA plain close.`;
+    const body = `Fine opening.\n\nAs Initech Portal ${w.tag} showed.\nSee ${prefix}-12.\nA plain close.`;
     const findings = scanText({ terms, identifiers: null }, "body.md", body);
-    expect(describeFindings(findings)).toEqual(["body.md:3: another client's product name or slug"]);
+    expect(describeFindings(findings)).toEqual(["body.md:3: another client's product name or slug", "body.md:4: another client's ref prefix"]);
     expect(JSON.stringify(findings)).not.toContain("Initech");
     expect(scanText({ terms, identifiers: null }, "title.txt", "A title of afk's own")).toEqual([]);
   });

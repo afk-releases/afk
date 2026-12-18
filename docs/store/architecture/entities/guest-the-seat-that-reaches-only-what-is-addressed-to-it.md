@@ -44,12 +44,12 @@ From the `hub` delivery that carries AFK-14304's change, the Inbox reaches a Gue
 From the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:
 
 - `inbox`: the client's Inbox page and its reads (`/api/inbox`, `/api/inbox/history`, `/api/status`), at a client where the person holds Guest. A `cut` or `body` route admits no one who reaches nothing but these.
-- `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept, and only where they reach its scope (the team's client, the Ask's or question's product) as a Guest alone, by the same `guestOnlyAt` the handlers read, so another role held there decides by itself: a team's brief, its raises and answers, the `PATCH` of its record, the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.
+- `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept, and only where they reach its scope (the team's client, the Ask's or question's product) as a Guest alone, by the same `guestOnlyAt` the handlers read, so another role held there decides by itself: a team's brief, its raises and answers, the `PATCH` of its record (from the `hub` delivery that carries AFK-14460's change, its conversations' filing and *Read it again* too), the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.
 
 From the `hub` delivery that carries AFK-14304's change:
 
 - A Guest with no role under the client is never admitted by `addressed` alone, even on a team they hold.
-- The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation, nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*.
+- The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation (from the `hub` delivery that carries AFK-14460's change, filing a conversation and *Read it again* among those presses, `POST /api/teams/[id]/conversations` and its `…/read` marked `guest: "own"`), nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*.
 - A Guest's answer or send-back never makes them an owner (`takeUnowned`, `takeUnownedTodo`).
 
 At a commit carrying AFK-14304, `route-manifest.test.ts` walks every route and page as a Guest.

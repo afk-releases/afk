@@ -253,13 +253,13 @@ d MMM yyyy`. From the `hub` delivery that carries AFK-14486's change, a
 person who steers at the product has *Send for review…* after *Print or save
 as PDF* (below `lg` a 44px icon named *Send for review*), which opens
 `ArtefactReviewDialog`, a copy of `DesignShareDialog` with *Print for review*
-in its footer. Under the byline's row the artefact's facts (`ArtefactFacts`, a
+in its footer; under the byline's row the artefact's facts (`ArtefactFacts`, a
 bordered `dl`, each label beside its line at desk and over it below `lg`)
-hold the Review row: the version sent, when, and until when its link is open,
-with *Copy link*; a print's version and day; or "Not sent for review yet."
-Each send draws the version's diagrams again in the print colours
-(`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on white, SVG text labels)
-and sends them as PNGs. From the `hub` delivery that carries AFK-14485's change, an
+hold the Review row first, on every artefact: the version sent, when, and
+until when its link is open, with *Copy link*; a print's version and day; or
+"Not sent for review yet."; and each send draws the version's diagrams again
+in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on
+white, SVG text labels) and sends them as PNGs. From the `hub` delivery that carries AFK-14485's change, an
 artefact that names sources shows its facts under the byline row and above the
 tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
 label in a `lg:w-28` column beside its line, the label over the line below

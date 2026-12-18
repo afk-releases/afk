@@ -2,6 +2,7 @@ import type { PgDb } from "./connection";
 import { BY_PLATFORM, bySessionOr, type AskCheck, type AskStep, type AskWorking, type LinkedIssue, type ListedTodo, type NeedAdder, type Todo, type TodoActor, type TodoFiledBy, type TodoHold, type TodoWait } from "../domain/todos";
 import type { StoredClickOp } from "../domain/click-ops";
 import type { TodoRequest } from "../domain/requests";
+import type { AskSuperseded } from "./ask-teams";
 import { BY_SET, byParam } from "./todo-history";
 import { fixesHolding, loopsBack, openEdges, openEdgesFrom } from "./loops";
 import { loopRefusal, sessionWaitRef, standingLoops, type StandingLoop } from "../wait-loops";
@@ -110,6 +111,8 @@ interface Products {
     clickOp?: StoredClickOp | null,
   ): Promise<Todo | null>;
   setTodoIssue(by: TodoActor | null, id: string, issue: LinkedIssue, body?: string): Promise<Todo | null>;
+  appendTodoBody(by: TodoActor | null, id: string, text: string): Promise<Todo | null>;
+  setTodoState(by: TodoActor | null, id: string, state: "open" | "closed", outcome?: "done" | "wont_do", closedBy?: string | null, person?: null, stop?: boolean): Promise<Todo | null>;
 }
 
 /** Both ends of the edges touching one todo, each as the todo it names. */
@@ -538,6 +541,11 @@ export function makeNeeds(db: PgDb, products: Products) {
     if (request) await db.prepare("UPDATE todos SET request = ?::jsonb WHERE id = ? AND hold = 'request'").run(JSON.stringify(request), todoId);
   }
 
+  /** The team an ask names (AFK-14303), written in its filing's transaction; nothing where it names none. */
+  async function writeAskTeam(todoId: string, teamId: string | null | undefined): Promise<void> {
+    if (teamId) await db.prepare("UPDATE todos SET ask_team_id = ? WHERE id = ? AND hold = 'ask'").run(teamId, todoId);
+  }
+
   /**
    * File a hold and make the work need it, as one write (AFK-525): an ask, a
    * trust todo, or a linked todo with its issue (AFK-2655) on `productId`,
@@ -566,6 +574,8 @@ export function makeNeeds(db: PgDb, products: Products) {
     issue?: LinkedIssue | null;
     /** A request's own part (AFK-14295); null on every other hold. */
     request?: TodoRequest | null;
+    /** The team an ask names (AFK-14303), checked by the caller; null on every other hold. */
+    askTeamId?: string | null;
     /** Run first in the filing's transaction, and throw to file nothing: a linked todo's claim re-counts its caps here (AFK-2655). */
     before?: () => Promise<void>;
     filedBy: TodoFiledBy;
@@ -588,6 +598,7 @@ export function makeNeeds(db: PgDb, products: Products) {
       let hold = (await products.setTodoHold(filed.id, args.hold, args.action, args.check, args.working ?? null, args.steps ?? null, args.due ?? null, args.clickOp ?? null))!;
       if (args.issue) hold = (await products.setTodoIssue(args.filedBy.part ? BY_PLATFORM : bySessionOr(args.filedBy.sessionId, args.filedBy.person), filed.id, args.issue))!;
       await writeRequestPart(filed.id, args.request);
+      await writeAskTeam(filed.id, args.askTeamId);
       // Each work todo needs the hold: one statement for them all (AFK-727),
       // added by whoever filed it (AFK-2904).
       if (work.length > 0) {
@@ -601,6 +612,49 @@ export function makeNeeds(db: PgDb, products: Products) {
       }
       return { hold, work };
     })();
+  }
+
+  /**
+   * Close an open ask won't do in favour of an open request on its client
+   * (AFK-14303), as one transaction: the request's row and the ask's held
+   * FOR UPDATE and read open again, the open work waiting on the ask brought
+   * to need the request and taken off the ask, what superseded it kept on
+   * `ask_superseded` with its line on the body, and the ask closed. A close
+   * of either between the caller's reads and this one is refused here, with
+   * nothing written. The closed ask, and what superseded it.
+   */
+  async function supersedeAsk(args: { askId: string; requestRef: string; by: TodoActor | null; closedBy: string | null; line: (s: AskSuperseded) => string }): Promise<{ todo: Todo; superseded: AskSuperseded }> {
+    return db.transaction(async () => {
+      const { ask, request, team } = await supersedeRows(args.askId, args.requestRef);
+      const superseded = { requestRef: request.ref, team };
+      await db
+        .prepare(
+          `INSERT INTO todo_needs (todo_id, needs_todo_id, added_by_session_id, added_by_person_id, added_by_person_name)
+           SELECT n.todo_id, ?, ?, ?, ? FROM todo_needs n JOIN todos w ON w.id = n.todo_id AND w.state = 'open' WHERE n.needs_todo_id = ? AND ${BY_SET}
+           ON CONFLICT DO NOTHING`,
+        )
+        .run(request.id, ...adderOf(adderOfActor(args.by)), ask.id, byParam(args.by));
+      await db.prepare(`DELETE FROM todo_needs n USING todos w WHERE n.needs_todo_id = ? AND w.id = n.todo_id AND w.state = 'open' AND ${BY_SET}`).run(ask.id, byParam(args.by));
+      await db.prepare(`UPDATE todos SET ask_superseded = ?::jsonb WHERE id = ? AND ${BY_SET}`).run(JSON.stringify(superseded), ask.id, byParam(args.by));
+      await products.appendTodoBody(args.by, ask.id, args.line(superseded));
+      const todo = (await products.setTodoState(args.by, ask.id, "closed", "wont_do", args.closedBy, null, false))!;
+      return { todo, superseded };
+    })();
+  }
+
+  /** The ask and the request a supersede reads, each row held FOR UPDATE and read open again, and the request's team by name; refused otherwise. */
+  async function supersedeRows(askId: string, requestRef: string): Promise<{ ask: { id: string; ref: string }; request: { id: string; ref: string }; team: string }> {
+    const lock = "SELECT t.id, t.ref, t.state, p.client_id, t.request->>'teamId' AS team_id FROM todos t JOIN products p ON p.id = t.product_id WHERE t.hold = ? AND (t.id = ? OR t.ref = ?) FOR UPDATE OF t";
+    type Row = { id: string; ref: string; state: string; client_id: string; team_id: string | null };
+    const ask = (await db.prepare(lock).get("ask", askId, askId)) as Row | undefined;
+    if (ask?.state !== "open") throw new Error(`superseded_by closes an open ask, and ${ask?.ref ?? "this todo"} is not one`);
+    const request = (await db.prepare(lock).get("request", requestRef, requestRef.toUpperCase())) as Row | undefined;
+    if (!request) throw new Error(`${requestRef} is not a request: superseded_by takes the ref of the request file_request filed in the ask's place`);
+    if (request.state !== "open") throw new Error(`${request.ref} is closed, and only an open request takes over the work waiting on ${ask.ref}`);
+    if (request.client_id !== ask.client_id) throw new Error(`${request.ref} is on another client's product than ${ask.ref}`);
+    const team = (await db.prepare("SELECT name FROM teams WHERE id = ?").get(request.team_id)) as { name: string } | undefined;
+    if (!team) throw new Error(`${request.ref} names a team that is gone`);
+    return { ask, request, team: team.name };
   }
 
   /**
@@ -635,6 +689,6 @@ export function makeNeeds(db: PgDb, products: Products) {
     }
     return out;
   }
-  return { waitLoopProblem, standingWaitLoops, waitChainEdges, addTodoNeed, addTodoNeeds, addNeedsWhereNoLoop, parkTodoNeed, needsSinceStart, removeTodoNeed, setTodoNeeds, needsForTodos, needsClosure, closureEdges, dependentsClosure, needsOf, fileHold };
+  return { waitLoopProblem, standingWaitLoops, waitChainEdges, addTodoNeed, addTodoNeeds, addNeedsWhereNoLoop, parkTodoNeed, needsSinceStart, removeTodoNeed, setTodoNeeds, needsForTodos, needsClosure, closureEdges, dependentsClosure, needsOf, fileHold, supersedeAsk };
 }
 export type Needs = ReturnType<typeof makeNeeds>;

@@ -14,7 +14,7 @@ import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { HolderPicker, NOBODY } from "./TeamParts";
 import { useChoices, useTeamWrite } from "./TeamDialogs";
-import { Answered, Foot, IssueRow, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
+import { Answered, AskRow, Foot, IssueRow, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
 import { FileConversationDialog } from "./ConversationDialog";
 import { useInboxReadOnly } from "./inbox-read-only";
@@ -160,20 +160,26 @@ export function orderCaption(order: TeamBrief["order"]): string {
 /**
  * The open requests, in a tidy's order or the soonest needed first, then
  * the linked issues in the team's tracker, which are requests raised there
- * (AFK-14305), and a count of those on products a client keeps apart.
+ * (AFK-14305), then the Asks naming the team (AFK-14303), and a count of
+ * those on products a client keeps apart.
  */
 function OpenRequests({ data, me }: { data: TeamBrief; me: string | null }) {
   const hidden = data.hiddenRequests;
+  const asks = data.asks.length;
   return (
     <section aria-label="Open requests" className="flex flex-col gap-2">
       <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-        Open requests · {data.requests.length + data.issues.length + hidden} <span className="ml-1 normal-case tracking-normal">{orderCaption(data.order)}</span>
+        Open requests · {data.requests.length + data.issues.length + hidden}
+        {asks > 0 && ` · ${asks} ${asks === 1 ? "Ask" : "Asks"}`} <span className="ml-1 normal-case tracking-normal">{orderCaption(data.order)}</span>
       </p>
       {data.requests.map((r) => (
         <RequestRow key={r.id} r={r} me={me} />
       ))}
       {data.issues.map((i) => (
         <IssueRow key={i.id} i={i} />
+      ))}
+      {data.asks.map((a) => (
+        <AskRow key={a.id} a={a} />
       ))}
       {hidden > 0 && (
         <p className="text-xs text-muted-foreground">

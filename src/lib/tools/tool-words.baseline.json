@@ -1222,6 +1222,10 @@
         ],
         "$.no_live_check": [
           "Closing your own todo done after landing code a delivery target runs, where no delivery will show the change: why, in the words your closing body gives too"
+        ],
+        "$.superseded_by": [
+          "Closing an open ask that a request has taken the place of: the request's ref, open and on the same client. ",
+          "The ask closes won't do, the work waiting on it comes to need the request instead, and it reads \"Superseded by <ref>, a request to <team>\""
         ]
       }
     },
@@ -1268,6 +1272,10 @@
         ],
         "$.no_live_check": [
           "Closing your own todo done after landing code a delivery target runs, where no delivery will show the change: why, in the words your closing body gives too"
+        ],
+        "$.superseded_by": [
+          "Closing an open ask that a request has taken the place of: the request's ref, open and on the same client. ",
+          "The ask closes won't do, the work waiting on it comes to need the request instead, and it reads \"Superseded by <ref>, a request to <team>\""
         ]
       }
     }
@@ -2879,6 +2887,7 @@
           "No session signs in as a person or acts in a person's signed-in browser, so an act only a dashboard offers is the user's, as steps, under No machine access; where that act accepts terms, as a sign-up does, the user accepts them in their own name as one of the steps, and the ask comes first, with no amendment before it. ",
           "The ask goes on this product's list as a hold, each work todo in `for` comes to need it in the same write, and the ready sweep blocks that work until the ask closes done; no Do is ever started on the ask itself. ",
           "It reaches the user's Inbox, and never a deck. ",
+          "An ask never reaches a team: afk's judge reads its steps first and refuses one that messages, emails or chats with a team or raises something with them, since what work needs from a team is a request, which file_request files; one that submits a form a team's process requires is filed, and `team` names that team. ",
           "Refused without its working — `wall`, `platform`, `why` and `tried` — and, with wall not_invited, without a link in `tried` to the platform's API reference page read for this act. ",
           "Where this product or another product of the same client had a not_invited ask on the same platform in the last 30 days, the first call files nothing and hands them back as `samePlatform`; the same call again files, and lists them too. ",
           "Where a sibling product of this client already has an ask for the act, make that work wait on the open ask with wait_on_ask instead. ",
@@ -3013,6 +3022,9 @@
         ],
         "$.for": [
           "The refs of this product's open work todos this blocks — each comes to need it in the same write"
+        ],
+        "$.team": [
+          "The team whose process the act is for, by name, where it submits a form or ticket that team requires: the team's Inbox item then lists the ask beside its requests"
         ],
         "$.click_op": [
           "Where afk can do the act once a person approves it, the click op: the pane shows its effect, account, reach, undo and hosts first, with Approve, and the steps folded under Do it myself"
@@ -10239,7 +10251,7 @@
           "A missing secret is minted wherever a token a session holds can make it. ",
           "Paying, acting in the company's name and accepting terms, where an agent would do them — through an API, a machine identity or a card on file — are for the Ops policy to license, a trust change, never an ask. ",
           "No session signs in as a person or acts in a person's signed-in browser, so an act only a dashboard offers is the user's, as steps, under No machine access; where that act accepts terms, as a sign-up does, the user accepts them in their own name as one of the steps, and the ask comes first, with no amendment before it. ",
-          "`steps` replaces the steps, or the one action of an ask filed before steps (read_asks marks each such ask `stepsOwed`); a paste slot needs the ask's check to be that credential, which `credential` sets, and steps with fields clear the ask's check, since such an ask closes on Done alone. ",
+          "`steps` replaces the steps, or the one action of an ask filed before steps (read_asks marks each such ask `stepsOwed`), once afk's judge has read them as it reads file_ask's; a paste slot needs the ask's check to be that credential, which `credential` sets, and steps with fields clear the ask's check, since such an ask closes on Done alone. ",
           "Restate the working beside them, which read_asks shows. ",
           "An ask is `steps`: 1 to 8 strings, each one act the user does in their own browser, terminal or hand, imperative, with every value written in — the page as a markdown link, the name to type, the setting to pick — and nothing to look up. ",
           "A step over 300 characters is refused. ",

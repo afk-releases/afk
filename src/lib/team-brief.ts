@@ -1,4 +1,5 @@
-import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefIssue, type BriefRequest, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
+import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefAsk, type BriefIssue, type BriefRequest, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
+import { tickCount } from "./domain/ask-ticks";
 import type { RequestEvents } from "./domain/requests";
 import type { ListedTodo } from "./domain/todos";
 import { may, seesProduct, type Sight } from "./sight";
@@ -26,6 +27,7 @@ import { closedFor, eventsFor, mergedFor, tidyHolds } from "./requests/tidy-cut"
  * request's is, each with its
  * No reply line where afk's one follow-up drew none, and a Working agreement
  * the team paused is one of the team's own lines.
+ * The open Asks naming the team (AFK-14303) are cut as requests are.
  */
 
 /** A waiting work as the whole brief keeps it, before a reader's cut. */
@@ -41,32 +43,38 @@ type WholeRequest = BriefRequest & { productId: string; waiting: WholeWork[] };
 /** A linked issue as the whole brief keeps it, its product and waiting work whole for the cut. */
 type WholeIssue = BriefIssue & { productId: string; waiting: WholeWork[] };
 
+/** An Ask naming the team as the whole brief keeps it, with its product and its waiting work whole for the cut. */
+type WholeAsk = BriefAsk & { productId: string; waiting: WholeWork[] };
+
 /** The brief before a reader's cut: as a reader of everything sees it, with what the cut reads beside it. */
-export type WholeBrief = Omit<TeamBrief, "requests" | "answered" | "issues"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; issues: WholeIssue[]; under: string[] };
+export type WholeBrief = Omit<TeamBrief, "requests" | "answered" | "issues" | "asks"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; issues: WholeIssue[]; asks: WholeAsk[]; under: string[] };
 
 type ClientOf = { id: string; slug: string; name: string; productsApart: boolean };
 
 /** The brief of one team, whole. */
 export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date = new Date()): Promise<WholeBrief> {
-  const { openRequestsOfTeam, closedRequestsOfTeamSince, requestEvents, lastConversations, teamStalls } = await import("./store/bound/teams");
+  const { openRequestsOfTeam, closedRequestsOfTeamSince, requestEvents, lastConversations, teamStalls, openAsksOfTeam } = await import("./store/bound/teams");
   const since = new Date(now.getTime() - BRIEF_ANSWERED_DAYS * 86_400_000).toISOString();
   const { teamIssues, teamPauses } = await import("./store/bound/teams");
-  const [open, closed, last, stalls, issues, pauses] = await Promise.all([
+  const [open, closed, last, stalls, issues, pauses, naming] = await Promise.all([
     openRequestsOfTeam(team.id),
     closedRequestsOfTeamSince(team.id, since, BRIEF_ANSWERED_MAX),
     lastConversations([team.id]),
     teamStalls([team.id]),
     teamIssues([team.id]),
     teamPauses([team.id]),
+    openAsksOfTeam(team.id),
   ]);
   const all = [...open, ...closed];
   const { needsForTodos } = await import("./store/bound/needs");
-  const { listProductNames } = await import("./store/bound/products");
-  const [events, edges, names, trackers] = await Promise.all([
+  const { listProductNames, listedTodosByIds } = await import("./store/bound/products");
+  const askIds = naming.map((a) => a.id);
+  const [events, edges, names, trackers, asks] = await Promise.all([
     requestEvents(all.map((r) => r.id)),
-    needsForTodos([...all.map((r) => r.id), ...issues.map((i) => i.id)]),
+    needsForTodos([...all.map((r) => r.id), ...issues.map((i) => i.id), ...askIds]),
     listProductNames(),
     trackersOf(all),
+    listedTodosByIds(askIds),
   ]);
   const nameOf = new Map(names.map((p) => [p.id, p.name]));
   const lastMet = last.get(team.id) ?? null;
@@ -92,6 +100,7 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     order: ranks.size > 0 ? { for: team.nextConversationAt!, later: ranks.size < requests.length } : null,
     // Oldest first, as filed: a linked issue reads no Needed by, which would read Plan's schedule for each work waiting on it.
     issues: issues.map((i) => wholeIssue(i, waitingOf(i), nameOf, now)),
+    asks: (await Promise.all(askIds.flatMap((id) => (asks.has(id) ? [wholeAsk(asks.get(id)!, waitingOf(asks.get(id)!), nameOf)] : [])))).sort(soonestFirst),
     answered: await Promise.all(closed.filter((r) => r.request.closed?.how === "answered" || r.request.closed?.how === "no").map((r) => whole(r, null))),
     hiddenRequests: 0,
     presses: true,
@@ -169,6 +178,23 @@ async function wholeRequest(r: StoredRequest, { events, waiting, nameOf, stall, 
   };
 }
 
+/** An open Ask naming the team, whole: its steps' ticks, when it is needed, and the work waiting on it. */
+async function wholeAsk(t: ListedTodo, waiting: ListedTodo[], nameOf: Map<string, string>): Promise<WholeAsk> {
+  const { neededBy } = await import("./requests/view");
+  return {
+    id: t.id,
+    ref: t.ref,
+    opens: true,
+    title: t.title,
+    productId: t.productId,
+    ticked: tickCount(t),
+    neededBy: await neededBy(t.id, t.productId, null, waiting),
+    unblocks: waiting.map((w) => ({ ref: w.ref, title: w.title, product: nameOf.get(w.productId) ?? "" })),
+    hidden: 0,
+    waiting: waiting.map((w) => ({ id: w.id, ref: w.ref, title: w.title, productId: w.productId, productName: nameOf.get(w.productId) ?? "" })),
+  };
+}
+
 /** Each linked todo's issue, by its id: the tracker a request raised there names. */
 type Trackers = Map<string, { key: string; tool: string }>;
 
@@ -188,8 +214,8 @@ function tidiedFirst(ranks: Map<string, number>): (a: WholeRequest, b: WholeRequ
 }
 
 /** Needed now first, then by date, then those with no date, each tie by when it was filed (its ref). */
-function soonestFirst(a: WholeRequest, b: WholeRequest): number {
-  const rank = (r: WholeRequest) => (!r.neededBy ? "2" : "now" in r.neededBy ? "0" : `1${r.neededBy.date}`);
+function soonestFirst(a: Pick<WholeRequest, "neededBy" | "ref">, b: Pick<WholeRequest, "neededBy" | "ref">): number {
+  const rank = (r: Pick<WholeRequest, "neededBy">) => (!r.neededBy ? "2" : "now" in r.neededBy ? "0" : `1${r.neededBy.date}`);
   return rank(a).localeCompare(rank(b)) || a.ref.localeCompare(b.ref, undefined, { numeric: true });
 }
 
@@ -204,7 +230,7 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
   const holds = body.team.holder !== null && body.team.holder.id === personId;
   const admin = may(sight, "admin", at);
   const shown = (r: { productId: string }) => !body.apart || seesProduct(sight, r.productId);
-  const cut = <R extends WholeRequest | WholeIssue>(r: R): Omit<R, "productId" | "waiting"> => {
+  const cut = <R extends WholeRequest | WholeIssue | WholeAsk>(r: R): Omit<R, "productId" | "waiting"> => {
     const { productId, waiting, unblocks: _whole, hidden: _none, ...rest } = r;
     const unblocks: BriefWork[] = [];
     let hidden = 0;
@@ -220,15 +246,16 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
   // What a tidy wrote on a request, cut as the waiting work is (AFK-14298).
   const reader = { sight, holds, apart: body.apart };
   const tidyCut = (r: BriefRequest): BriefRequest => ({ ...r, closed: closedFor(r.closed), events: eventsFor(r.events, reader), ...(r.merged ? { merged: mergedFor(r.merged, reader) } : {}) });
-  const { apart, requests: _requests, answered: _answered, issues: _issues, under, ...rest } = body;
+  const { apart, requests: _requests, answered: _answered, issues: _issues, asks: _asks, under, ...rest } = body;
   return {
     ...rest,
     team: teamFor(body.team, sight, apart),
     requests: body.requests.filter(shown).map(cut).map(tidyCut),
     // A linked issue is its unmanaged product's, its key, state and replies with it: a reader who can't open that product has it counted (AFK-14305).
     issues: body.issues.filter((i) => seesProduct(sight, i.productId)).map(cut),
+    asks: body.asks.filter(shown).map(cut),
     answered: body.answered.filter(shown).map(cut).map(tidyCut),
-    hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length,
+    hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length + body.asks.filter((a) => !shown(a)).length,
     presses: holds || (body.team.holder === null && admin),
     holds,
     admin,

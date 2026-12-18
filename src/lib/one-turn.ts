@@ -86,7 +86,7 @@ import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sd
  */
 
 /** Which call it is: its place in the Kiro line, and the name its stand-in's script is keyed by. */
-export type OneTurnCall = "question-kind" | "rest-verdict" | "peer-verdict" | "research-judge" | "upstream-judge" | "narrowing-judge" | "reword-judge" | "press-judge" | "request-judge" | "todo-kind" | "todo-waits" | "subject-form" | "doc-hub-ahead";
+export type OneTurnCall = "question-kind" | "rest-verdict" | "peer-verdict" | "research-judge" | "upstream-judge" | "narrowing-judge" | "reword-judge" | "press-judge" | "request-judge" | "ask-judge" | "todo-kind" | "todo-waits" | "subject-form" | "doc-hub-ahead";
 
 export interface OneTurnAsk {
   call: OneTurnCall;

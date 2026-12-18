@@ -1,3 +1,4 @@
+import { asksSuperseded } from "./store/bound/teams";
 import { resetReader } from "./inbox/resets";
 import { settledDeferredQuestionsSince } from "./store/bound/deferred-questions";
 import { listUnreadNotices } from "./store/bound/amendments";
@@ -398,7 +399,7 @@ export async function settledRows(gone: InboxPush[]): Promise<InboxItem[]> {
   ]);
   const stuckTodoIds = idsOf("stuck").filter((id) => todos.has(id));
   const closedAsks = idsOf("ask").filter((id) => todos.get(id)?.state === "closed");
-  const [places, filers, stuckRuns, closers] = await Promise.all([
+  const [places, filers, stuckRuns, closers, superseded] = await Promise.all([
     placesOf([...sessions.values()]),
     askFroms(
       idsOf("ask").flatMap((id) => (todos.has(id) ? [todos.get(id)!] : [])),
@@ -406,6 +407,7 @@ export async function settledRows(gone: InboxPush[]): Promise<InboxItem[]> {
     ),
     stuckRunsOf(stuckTodoIds),
     todoClosers(closedAsks),
+    asksSuperseded(closedAsks),
   ]);
   const closerNames = await closerNamesOf([...new Set(closers.values())].filter((by) => by !== "user" && by !== "check"), productOf);
   // A settled stuck Do's pane is its newest Do session, as Revive would have resumed.
@@ -418,7 +420,7 @@ export async function settledRows(gone: InboxPush[]): Promise<InboxItem[]> {
   for (const q of settledQs) if (!droppedUnseen(q)) byAsker.set(askerKey(q), [...(byAsker.get(askerKey(q)) ?? []), q]);
   const clearing = await stuckClearings(gone.filter((r) => r.key.startsWith("stuck:")), todos, doOf, live);
 
-  const ctx: SettledContext = { productOf, todos, sessions, places, hrefs, filers, closers, closerNames, byAsker, doOf, clearing };
+  const ctx: SettledContext = { productOf, todos, sessions, places, hrefs, filers, closers, closerNames, superseded, byAsker, doOf, clearing };
 
   const items: InboxItem[] = [];
   for (const row of gone) {

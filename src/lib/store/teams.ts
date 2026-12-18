@@ -5,6 +5,7 @@ import type { ConversationHow } from "../domain/requests";
 import type { TeamNote, TeamPerson } from "../domain/teams";
 import { makeRequests, makeTidies } from "./requests";
 import { makeTeamItem } from "./team-item";
+import { makeAskTeams } from "./ask-teams";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -94,6 +95,7 @@ const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_na
  */
 export function makeTeams(db: PgDb) {
   const requests = makeRequests(db);
+  const askTeams = makeAskTeams(db);
   const people = db.prepare("SELECT team_id, name, role FROM team_people WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY team_id, position");
   // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
   // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
@@ -304,6 +306,20 @@ export function makeTeams(db: PgDb) {
     return getTeam(id);
   }
 
+  /** Why a team can't be removed now: each product it runs, its open requests, and the open Asks naming it, each sentence led by the team. */
+  async function removalRefusals(id: string): Promise<string[]> {
+    const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
+    const open = await requests.openRequestsOfTeam(id);
+    const asks = await askTeams.openAsksOfTeam(id);
+    const named = (xs: { ref: string; title: string }[]) => xs.map((x) => `${x.ref} ${x.title}`).join(", ");
+    const why = [
+      ...(runs.length > 0 ? [`runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`] : []),
+      ...(open.length > 0 ? [`has open requests: ${named(open)}. Close each, or move the work waiting on it to another team's request, first.`] : []),
+      ...(asks.length > 0 ? [`is named by open ${asks.length === 1 ? "Ask" : "Asks"}: ${named(asks)}. Close ${asks.length === 1 ? "it" : "each"} first.`] : []),
+    ];
+    return why.map((w, i) => `${i === 0 ? "This team" : "It"} ${w}`);
+  }
+
   /**
    * What a filed conversation showed of a team (AFK-14297): who spoke for
    * it, appended to its people where no one of that name (in any case) is
@@ -335,21 +351,16 @@ export function makeTeams(db: PgDb) {
    * Remove a team, its people and notes. Refused while a product names it,
    * since an unmanaged product always names its team, and while it has an
    * open request, which would wait on a team nobody can raise it with
-   * (AFK-14412): the refusal names each. False where it wasn't there. The
-   * team's row is held FOR UPDATE before the reads, so a request's filing
-   * (`lockTeam`) either commits first and refuses this, or finds no team
-   * (AFK-14415).
+   * (AFK-14412), or while an open Ask names it (AFK-14303): the refusal
+   * names each. False where it wasn't there. The
+   * team's row is held FOR UPDATE before the reads, so a request's or an
+   * Ask's filing (`lockTeam`) either commits first and refuses this, or
+   * finds no team (AFK-14415).
    */
   async function removeTeam(id: string): Promise<boolean> {
     return db.transaction(async () => {
       await db.prepare("SELECT id FROM teams WHERE id = ? FOR UPDATE").get(id);
-      const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
-      const open = await requests.openRequestsOfTeam(id);
-      const why: string[] = [];
-      if (runs.length > 0) why.push(`This team runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`);
-      if (open.length > 0) {
-        why.push(`${why.length > 0 ? "It" : "This team"} has open requests: ${open.map((r) => `${r.ref} ${r.title}`).join(", ")}. Close each, or move the work waiting on it to another team's request, first.`);
-      }
+      const why = await removalRefusals(id);
       if (why.length > 0) throw new TeamRefused(why.join(" "));
       await db.prepare("DELETE FROM team_people WHERE team_id = ?").run(id);
       await db.prepare("DELETE FROM team_notes WHERE team_id = ?").run(id);
@@ -430,6 +441,8 @@ export function makeTeams(db: PgDb) {
     ...requests,
     // Their raises and answers, conversations and stall lines (AFK-14296).
     ...makeTeamItem(db),
+    // The Asks that name a team, and how a superseded Ask reads (AFK-14303).
+    ...askTeams,
   };
 }
 

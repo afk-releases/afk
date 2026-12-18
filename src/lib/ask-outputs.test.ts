@@ -22,6 +22,9 @@ import { GET as todoGet } from "@/app/api/todos/[id]/route";
 import { PERSON_HEADER } from "@/lib/sign-in";
 import { signInPerson } from "@/lib/store/bound/people";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 /**
  * AFK-10868, part 5 of AFK-10789's plan: what a command printed goes on the
  * Ask, in an output field, under the Security lead's terms (AFK-10852). The

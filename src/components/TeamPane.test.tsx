@@ -87,6 +87,7 @@ const BRIEF: TeamBrief = {
       events: { raises: [], answers: [{ id: "a1", at: "2026-12-04T10:30:00.000Z", how: "meeting", by: null, conversationId: "c", words: "Retries for 24 hours, backing off to hourly.", saidBy: "Dev Patel", fullness: "full", corrects: null, recordedAt: "2026-12-04T11:00:00.000Z" }] },
     }),
   ],
+  asks: [],
   hiddenRequests: 0,
   presses: true,
   holds: true,
@@ -131,6 +132,47 @@ function Pane({ sight, readOnly = null, item = ITEM }: { sight: Sight; readOnly?
     </SightProvider>
   );
 }
+
+describe("an Ask naming the team on its item (AFK-14303)", () => {
+  it("lists the Ask after the requests, counted apart, with what it unblocks, when it is needed and its steps done", async () => {
+    const ask = { id: "k1", ref: "ACME-150", opens: true, title: "Submit the payment provider's change form for the refund webhook", ticked: { done: 1, of: 3 }, neededBy: { date: "2027-01-06T10:05:00.000Z", set: "plan" as const, work: "ACME-153" }, unblocks: [{ ref: "ACME-153", title: "Prove card refunds on staging", product: "acme-shop" }], hidden: 0 };
+    page.brief = { ...BRIEF, asks: [ask] };
+    render(<Pane sight={JO} />);
+    const section = screen.getByRole("region", { name: "Open requests" });
+    expect(section.textContent).toContain("Open requests · 2 · 1 Ask");
+    const text = section.textContent ?? "";
+    expect(text.indexOf("Can one refund be split")).toBeLessThan(text.indexOf("Submit the payment provider's change form"));
+    expect(text).toContain("ACME-150 · Ask");
+    expect(text).toContain("Unblocks ACME-153");
+    expect(text).toContain("· Needed by 6 Jan");
+    expect(text).toContain("1 of 3 steps done");
+    expect(screen.getByRole("link", { name: "Submit the payment provider's change form for the refund webhook" }).getAttribute("href")).toBe("/todos/ACME-150");
+    await expectAccessible(document.body, "TeamPane");
+  });
+
+  it("names an Ask on a product the reader can't open by its words alone, and reads no Asks where none names the team", () => {
+    page.brief = { ...BRIEF, asks: [{ id: "k1", ref: "ACME-150", opens: false, title: "Submit the change form", ticked: { done: 0, of: 2 }, neededBy: null, unblocks: [], hidden: 1 }] };
+    render(<Pane sight={JO} />);
+    expect(screen.queryByRole("link", { name: "Submit the change form" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Open requests" }).textContent).toContain("Unblocks 1 more you can't open");
+    cleanup();
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    expect(screen.getByRole("region", { name: "Open requests" }).textContent).not.toContain("Ask");
+  });
+});
+
+describe("a long unbroken title in the pane (AFK-14303)", () => {
+  it("wraps anywhere, a request's title and position and an Ask's title alike, so a narrow pane never scrolls sideways", () => {
+    const path = "src/lib/requests/an/unbroken/path/that/runs/past/the/pane/at/320.ts";
+    const tracker = { key: "PAY-1482-" + "x".repeat(40), tool: "Jira" };
+    page.brief = { ...BRIEF, requests: [request({ title: path, tracker })], asks: [{ id: "k1", ref: "ACME-150", opens: true, title: path, ticked: { done: 0, of: 1 }, neededBy: null, unblocks: [], hidden: 0 }] };
+    render(<Pane sight={JO} />);
+    const titles = screen.getAllByText(path).map((e) => e.closest("p")!);
+    expect(titles.map((p) => p.className.includes("wrap-anywhere"))).toEqual([true, true]);
+    expect(screen.getByText(/Raised in their Jira as PAY-1482-x+/).className).toContain("wrap-anywhere");
+  });
+});
 
 describe("a team's Inbox item (AFK-14296)", () => {
   it("draws the brief for its holder: its people, the next conversation, Mark raised… first, each request with what it unblocks and its stall line", async () => {

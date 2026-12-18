@@ -97,12 +97,12 @@ async function worksOf(caller: Caller, refs: readonly string[]): Promise<{ works
   return { works, product };
 }
 
-/** The client's team the name names, or the refusal saying to ask a person, naming the teams it has. */
-function teamNamed(teams: StoredTeam[], name: string, client: string): StoredTeam {
+/** The client's team the name names, or the refusal saying to ask a person, naming the teams it has; `rule` says what afk does only for a team it knows. */
+export function teamNamed(teams: StoredTeam[], name: string, client: string, rule = "afk files a request only to a team it knows"): StoredTeam {
   const team = teams.find((t) => t.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (team) return team;
   const have = teams.length > 0 ? `Its teams: ${teams.map((t) => t.name).join(", ")}.` : "It has no teams yet.";
-  throw new RequestRefused(`${name} is not a team of ${client}, and afk files a request only to a team it knows. ${have} Ask a person to add the team (ask_questions), never add it yourself.`);
+  throw new RequestRefused(`${name} is not a team of ${client}, and ${rule}. ${have} Ask a person to add the team (ask_questions), never add it yourself.`);
 }
 
 /** The unmanaged product `about` names, which the team must run. */

@@ -19,6 +19,9 @@ import { OPS_POLICY_PEOPLE_RULE, OPS_SOURCING_CLAUSE, opsSourcingClause, rolePre
 import { ROLE_COPY } from "../role-copy";
 import { CLICK_OPS_ON_FACTS } from "../click-op-platforms";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("../requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("../requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 /**
  * AFK-7275: the ops manager adds the asking Do's todo to a key's row, takes
  * todos off it and retires it, inside the bounds the Security standard's

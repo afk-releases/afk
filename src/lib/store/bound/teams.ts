@@ -57,4 +57,9 @@ export const {
   setStalls,
   teamIssues,
   teamPauses,
+  openAsksNamingTeams,
+  openAsksOfTeam,
+  askTeamIds,
+  setAskSuperseded,
+  asksSuperseded,
 } = teamsArea;

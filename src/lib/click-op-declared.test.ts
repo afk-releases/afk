@@ -63,6 +63,9 @@ import { approvalMoved, boundHash, builtInDigest, declaredStandInOrigin, planWor
 import { keepsRefusal } from "./click-op-platforms";
 import { CLICK_OPS_OFF_REFUSAL, DECLARED_OFF_REFUSAL, clickOpsFacts, setClickOps, setDeclaredPlatforms } from "./click-ops-switch";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 const n = () => Math.random().toString(36).slice(2, 8);
 const run = (tools: HarnessTool[], name: string, args: object) => {
   const t = tools.find((x) => x.name === name);

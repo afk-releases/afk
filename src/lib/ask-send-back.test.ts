@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { listInboxPushes, recordInboxArrival, recordInboxGone } from "@/lib/store/bound/inbox-pushes";
 import { needsOf } from "@/lib/store/bound/needs";
 import { createProduct, getTodo, listOpenHolds, setProductRole, todoClosers } from "@/lib/store/bound/products";
@@ -14,6 +14,9 @@ import { opsManagerTools } from "./tools/ops-manager";
 import { POST as sendBackRoute } from "@/app/api/todos/[id]/send-back/route";
 import { PATCH as patchTodo } from "@/app/api/todos/[id]/route";
 import { POST as bulkRoute } from "@/app/api/todos/bulk/route";
+
+// file_ask's judge (AFK-14303), played: every ask these tests file or rewrite is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
 
 /**
  * AFK-864: an ask can be sent back with "Can't do this…" — it stays an ask,

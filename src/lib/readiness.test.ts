@@ -18,6 +18,9 @@ import { liveRoles } from "./role-sessions";
 import { queue } from "./order-testing";
 import type { HarnessTool, TextTool } from "./harness-tool";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 /**
  * The readiness check (AFK-527): on a sitting product with an ops manager, a
  * readied todo waits for the ops manager's check before the sweep starts it,

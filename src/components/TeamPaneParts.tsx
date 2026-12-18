@@ -3,11 +3,11 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns/format";
-import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, MessageCircleQuestion } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, ListChecks, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HOW_WORDS, REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import type { BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import type { BriefAsk, BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
 import { answeredLine, dayOf, latestAnswer, mergedWords, raisesLine, recordedBy, roleWords } from "@/lib/requests/words";
 import AnsweredWhere from "./AnsweredWhere";
 import RefText from "./RefText";
@@ -19,8 +19,8 @@ import { useMay } from "./SightProvider";
  * The pieces of the pane of a team's Inbox item (AFK-14296), which `TeamPane`
  * lays out: the people line, the next conversation and when they were last
  * met, a stall line, a request's row with its chip, what it unblocks and
- * when it is needed, a linked issue's row (AFK-14305), Answered folded with
- * Correct it…, and the foot.
+ * when it is needed, a linked issue's row (AFK-14305), an Ask naming the
+ * team (AFK-14303), Answered folded with Correct it…, and the foot.
  * ------------------------------------------------------------------------- */
 
 /** "Dev Patel, tech lead · Hannah Webb, product owner · Runs payments-api". */
@@ -92,7 +92,7 @@ function Chip({ r }: { r: BriefRequest }) {
   );
 }
 
-/** What a request unblocks: the refs a reader opens, the titles and products its holder reads, and a count of the rest. */
+/** What a request or Ask unblocks: the refs a reader opens, the titles and products its holder reads, and a count of the rest. */
 function Unblocks({ r }: { r: Pick<BriefRequest, "unblocks" | "hidden"> }) {
   const named = r.unblocks.map((w) => (w.ref ? w.ref : `${w.title} (${w.product})`));
   const words = [...named, ...(r.hidden > 0 ? [`${r.hidden} more you can't open`] : [])];
@@ -132,8 +132,8 @@ export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
           {needed && <span className="text-2xs text-muted-foreground">· {needed}</span>}
         </span>
       </div>
-      <p className="text-sm font-medium">{r.opens ? <Link href={`/todos/${encodeURIComponent(r.ref)}`} className="hover:underline">{r.title}</Link> : r.title}</p>
-      {(r.events.raises.length > 0 || r.tracker) && <p className="text-xs text-muted-foreground">{positionLine(r, me)}</p>}
+      <p className="text-sm font-medium wrap-anywhere">{r.opens ? <Link href={`/todos/${encodeURIComponent(r.ref)}`} className="hover:underline">{r.title}</Link> : r.title}</p>
+      {(r.events.raises.length > 0 || r.tracker) && <p className="text-xs text-muted-foreground wrap-anywhere">{positionLine(r, me)}</p>}
       {latestAnswer(r.events) && (
         <p className="text-xs text-muted-foreground">
           So far: &ldquo;{latestAnswer(r.events)!.words}&rdquo; · {answeredLine(latestAnswer(r.events)!)}
@@ -197,6 +197,32 @@ export function IssueRow({ i }: { i: BriefIssue }) {
         )}
       </p>
       {i.silence && <StallLine words={i.silence} />}
+    </div>
+  );
+}
+
+/** An open Ask naming the team (AFK-14303): its ref, what it unblocks and when, its title, and how many of its steps are done. */
+export function AskRow({ a }: { a: BriefAsk }) {
+  const needed = neededWords(a);
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <ListChecks aria-hidden className="size-3.5 text-kind-proof" />
+        {/* The title links to the Ask, so its ref reads as words alone: one press to it, at the floor below lg. */}
+        <span className="text-2xs text-muted-foreground">
+          <span className="font-mono">{a.ref}</span> · Ask
+        </span>
+        <span className="ml-auto flex flex-wrap items-center gap-x-2">
+          <Unblocks r={a} />
+          {needed && <span className="text-2xs text-muted-foreground">· {needed}</span>}
+        </span>
+      </div>
+      <p className="text-sm font-medium wrap-anywhere">{a.opens ? <Link href={`/todos/${encodeURIComponent(a.ref)}`} className="hover:underline">{a.title}</Link> : a.title}</p>
+      {a.ticked.of > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {a.ticked.done} of {a.ticked.of} {a.ticked.of === 1 ? "step" : "steps"} done
+        </p>
+      )}
     </div>
   );
 }

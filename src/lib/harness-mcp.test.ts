@@ -50,6 +50,9 @@ import {
   QUESTION_MAX,
 } from "./tools/questions";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 /**
  * The tools a session holds on itself, and why the difference between a todo
  * session's and an exploration's is drawn where it is.

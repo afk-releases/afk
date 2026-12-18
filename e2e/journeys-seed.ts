@@ -58,7 +58,9 @@ export const ONE_TURN_SCRIPTS: Record<string, unknown[]> = {
  * nowhere; and a click op driver's press judge (AFK-10222), which refuses
  * the stand-in's stray Delete account and allows the rest; and the request
  * judge (AFK-14295), which refuses a request asking for an email to the team
- * and allows the rest. Every other call
+ * and allows the rest; and the Ask judge (AFK-14303), which refuses an Ask
+ * whose steps send something by email and allows the rest, so the journeys'
+ * scripted asks still file. Every other call
  * there still answers nothing, as a scripted account's calls always have.
  */
 export const SCRIPTED_ONE_TURN: Record<string, unknown[]> = {
@@ -73,6 +75,11 @@ export const SCRIPTED_ONE_TURN: Record<string, unknown[]> = {
   "scripted:afk-one-turn-request-judge": [
     { when: "an email", say: "Means: it asks for an email to the team rather than saying what the work needs.\nVERDICT: REFUSE" },
     { say: "Read on the scripted account: it states a need only this team gives.\nVERDICT: ALLOW" },
+  ],
+  // The Ask judge (AFK-14303): it refuses an Ask whose steps send something by email, as the rubric's Contact does, and allows the rest.
+  "scripted:afk-one-turn-ask-judge": [
+    { when: "by email", say: "Contact: a step sends the team a message by email.\nVERDICT: REFUSE" },
+    { say: "Read on the scripted account: an act the person does themselves.\nVERDICT: ALLOW" },
   ],
 };
 

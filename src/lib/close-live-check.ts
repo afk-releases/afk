@@ -14,6 +14,7 @@ import { needsOf } from "./store/bound/needs";
 import { getTodo } from "./store/bound/products";
 import { deliveryWaitOf } from "./target-holds";
 import { MAIN_UNREAD, mainRefOf } from "./main-ref";
+import { normalizeRef } from "./refs";
 
 /**
  * A Do names its live check as it closes (AFK-7642).
@@ -147,4 +148,34 @@ export function liveCheckLine(said: { liveCheck?: string; noLiveCheck?: string }
   return said.liveCheck
     ? `**Live check, named at close on ${day}:** ${said.liveCheck.trim()}.`
     : `**No live check, said at close on ${day}:** ${said.noLiveCheck!.trim()}`;
+}
+
+/** The names a close of a session's own todo gives its live check by, as close_todo takes them. */
+export interface LiveCheckNamed {
+  live_check?: string;
+  no_live_check?: string;
+}
+
+/**
+ * The dated line a close of the session's own todo done adds (AFK-7642):
+ * landed code a target runs names its live check, or why there is none, and
+ * the close is refused where it names neither, both, or a live check that
+ * doesn't read the change. Null where it names neither and landed no code.
+ */
+export async function closingLiveLine(product: Product, target: Pick<Todo, "id" | "ref">, named: LiveCheckNamed): Promise<string | null> {
+  const liveCheck = named.live_check?.trim() || undefined;
+  const noLiveCheck = named.no_live_check?.trim() || undefined;
+  await refuseLiveCheck(product, target, liveCheck, noLiveCheck);
+  if (!liveCheck && !noLiveCheck) return null;
+  return liveCheckLine({ liveCheck: liveCheck ? normalizeRef(liveCheck) : undefined, noLiveCheck: named.no_live_check });
+}
+
+/** Refuse a close that names both, or, where it landed code a target runs, neither or a live check that doesn't read it. */
+async function refuseLiveCheck(product: Product, target: Pick<Todo, "id" | "ref">, liveCheck: string | undefined, noLiveCheck: string | undefined): Promise<void> {
+  if (liveCheck && noLiveCheck) throw new Error("name one of live_check and no_live_check, not both");
+  const code = await landedCode(product, target.ref);
+  if (code.size === 0) return;
+  if (!liveCheck && !noLiveCheck) throw new Error(sayNamesNeither(target.ref, code));
+  const problem = liveCheck ? await liveCheckProblem(product, target, liveCheck, code) : null;
+  if (problem) throw new Error(problem);
 }

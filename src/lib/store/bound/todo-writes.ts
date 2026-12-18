@@ -21,6 +21,7 @@ const storeTodos = {
   writeTodoText: productsArea.writeTodoText,
   appendTodoBody: productsArea.appendTodoBody,
   fileHold: needsArea.fileHold,
+  supersedeAsk: needsArea.supersedeAsk,
   setTodoState: productsArea.setTodoState,
   closeAskByCheck: productsArea.closeAskByCheck,
   expireUpkeepTodo: deliveryLeadArea.expireUpkeepTodo,
@@ -227,6 +228,13 @@ export async function setTodoState(
   const todo = await storeTodos.setTodoState(...args);
   if (todo && args[2] === "closed") await todoClosed(todo, args[4] ?? null);
   return todo;
+}
+
+/** Close an open ask won't do in favour of an open request, in one transaction (AFK-14303); its close ends the ask's live Dos, as any close does. */
+export async function supersedeAsk(...args: Parameters<Store["supersedeAsk"]>): ReturnType<Store["supersedeAsk"]> {
+  const closed = await storeTodos.supersedeAsk(...args);
+  await todoClosed(closed.todo, args[0].closedBy);
+  return closed;
 }
 
 /** Close a todo below upkeep's floor (AFK-2930); a close ends the todo's live Dos (AFK-804). */

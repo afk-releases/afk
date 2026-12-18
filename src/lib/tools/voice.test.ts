@@ -9,6 +9,9 @@ import { sideDoorTools } from "./side-door";
 import type { HarnessTool, TextTool } from "../harness-tool";
 import { addedBackslashes, addedCards, addedChains, BACKSLASH_REWRITES, proseOnly, withVoice } from "./voice";
 
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("../requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("../requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
+
 /*
  * AFK-6489: each tool that writes prose a person reads answers with the
  * possessive chains the call added, in the words around each, under `voice`,

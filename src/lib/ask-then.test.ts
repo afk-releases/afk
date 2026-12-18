@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createProduct, getTodo, setProductRole } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
 import { decisionsOn } from "@/lib/store/bound/audit";
@@ -16,6 +16,9 @@ import { POST as tickRoute } from "@/app/api/todos/[id]/tick/route";
 import { PATCH as todoRoute } from "@/app/api/todos/[id]/route";
 import { PERSON_HEADER } from "@/lib/sign-in";
 import { signInPerson } from "@/lib/store/bound/people";
+
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
 
 /**
  * AFK-11610: an option of a choice on an Ask's step can ask for a few words

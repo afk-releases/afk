@@ -1,3 +1,4 @@
+import type { AskSuperseded } from "../store/ask-teams";
 import { JOB_PROFILE } from "../job-profiles";
 import { flattenFences } from "../holds";
 import { wheresFor } from "../session-where";
@@ -57,6 +58,8 @@ export interface SettledContext {
   /** Who closed each closed ask, and those sessions' names. */
   closers: Map<string, string>;
   closerNames: Map<string, string>;
+  /** What took the place of each closed ask a request superseded (AFK-14303). */
+  superseded: Map<string, AskSuperseded>;
   /** Each settled question, by its asker's key. */
   byAsker: Map<string, DeferredQuestion[]>;
   /** A settled stuck Do's newest Do session, by todo. */

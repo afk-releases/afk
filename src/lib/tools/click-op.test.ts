@@ -1,7 +1,7 @@
 // AFK-10219: file_ask takes a click op, held in a column on the ask, and
 // show_ask_working rewrites it whole; an ask without one reads as before.
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createClient } from "@/lib/store/bound/clients";
 import { approvalPlatform } from "@/lib/click-op-approval.fixture";
@@ -15,6 +15,9 @@ import type { HarnessTool, TextTool } from "../harness-tool";
 import { CLICK_OPS_OFF_REFUSAL, clickOpsFacts, setClickOps } from "@/lib/click-ops-switch";
 import { askQuestionsTool } from "./questions";
 import type { AskQuestions } from "../question-types";
+
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("../requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("../requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
 
 const noAsk = (async () => { throw new Error("no card in this test"); }) as unknown as AskQuestions;
 const CLICK_OPS_ON = { on: true, platforms: ["GitHub", "Vercel"], deviceCode: ["Azure", "GitHub", "AWS", "Google"] };

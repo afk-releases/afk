@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { connection } from "@/lib/store/bound/connection";
 import { listInboxPushes, recordInboxArrival, recordInboxGone } from "@/lib/store/bound/inbox-pushes";
 import { createProduct, getTodo, sentBackOutput, setProductRole } from "@/lib/store/bound/products";
@@ -17,6 +17,9 @@ import { productTools } from "./harness-mcp";
 import type { HarnessTool, TextTool } from "./harness-tool";
 import { POST as sendBackRoute } from "@/app/api/todos/[id]/send-back/route";
 import { GET as todoGet } from "@/app/api/todos/[id]/route";
+
+// file_ask's judge (AFK-14303), played: every ask these tests file is a dashboard act or a check, which it passes.
+vi.mock("./requests/ask-judge", async (orig) => ({ ...(await orig<typeof import("./requests/ask-judge")>()), askJudgeFor: () => async () => "A dashboard act.\nVERDICT: ALLOW" }));
 
 /**
  * AFK-10869, part 6 of AFK-10789's plan: Can't do this… names the step that

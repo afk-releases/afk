@@ -270,6 +270,23 @@ export interface BriefIssue {
   hidden: number;
 }
 
+/**
+ * An open Ask naming the team (AFK-14303), as the team's item draws it
+ * beside the requests, cut for one reader as a request is: a form or ticket
+ * the team's process requires, which the Ask's owner submits.
+ */
+export interface BriefAsk {
+  id: string;
+  ref: string;
+  opens: boolean;
+  title: string;
+  /** Its steps ticked, of all its steps. */
+  ticked: { done: number; of: number };
+  neededBy: RequestView["neededBy"];
+  unblocks: BriefWork[];
+  hidden: number;
+}
+
 /** What `GET /api/teams/<id>/brief` answers: the team's item's pane, the brief that is always current. */
 export interface TeamBrief {
   client: { id: string; slug: string; name: string };
@@ -287,9 +304,11 @@ export interface TeamBrief {
    * first. Null where the list is needed soonest first alone.
    */
   order?: { for: string; later: boolean } | null;
+  /** The open Asks naming it (AFK-14303), the soonest needed first. */
+  asks: BriefAsk[];
   /** Its requests answered or refused in the last 30 days, newest first. */
   answered: BriefRequest[];
-  /** Where the client keeps its products apart, the open requests and linked issues on products the reader can't open, counted. */
+  /** Where the client keeps its products apart, the open requests, linked issues and Asks on products the reader can't open, counted. */
   hiddenRequests: number;
   /** Whether the reader may press: the holder, or the client's Admins while nobody holds it (the routes admit Admins always). */
   presses: boolean;

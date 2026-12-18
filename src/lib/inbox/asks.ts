@@ -1,5 +1,6 @@
 import { listOpenHoldsIn, todosByIds, todoPeople } from "../store/bound/products";
 import { sessionsByIds } from "../store/bound/sessions";
+import { supersededLine } from "../requests/supersede";
 import { askStepsOf, isSentBack } from "../holds";
 import { isIced } from "../icebox";
 import { isScheduled } from "../scheduled";
@@ -128,6 +129,16 @@ export function askSettled(
   return { how: "No longer an ask", at: null, then: "" };
 }
 
+/** What History's row says of how an ask left: "Superseded by ACME-160, a request to Payments platform" where a request took its place (AFK-14303), else as `askSettled` says it. */
+async function rowSettled(t: ListedTodo, ctx: SettledContext): Promise<InboxSettled> {
+  const superseded = t.state === "closed" ? ctx.superseded.get(t.id) : undefined;
+  if (superseded) return { how: supersededLine(superseded), at: t.closedAt, then: "" };
+  return askSettled(t, ctx.closers.get(t.id) ?? null, ctx.closerNames, ctx.filers.get(t.id), (await todoPeople(t.id))?.closedBy ?? null);
+}
+
+/** What a settled row reads beside the ask: who closed each, by name, and who filed it. */
+type SettledContext = Pick<Parameters<NonNullable<InboxReader["settled"]>["row"]>[3], "closers" | "closerNames" | "filers" | "superseded">;
+
 /** Sent back to its asker (AFK-864): who it went to, the step it went wrong at (AFK-10869), and the user's reason. */
 function sentBackSettled(t: ListedTodo & { sentBackReason?: string | null }, asker?: InboxFrom): InboxSettled {
   const to = asker ? (asker.trail ? `${asker.lead} ${asker.trail}` : asker.lead) : "the asker";
@@ -154,7 +165,7 @@ export const askReader: InboxReader = {
         from: ctx.filers.get(t.id) ?? { lead: product.name, trail: null },
         subject: t.title,
         snippet: plainSnippet(askStepsOf(t)[0]?.text ?? ""),
-        settled: askSettled(t, ctx.closers.get(t.id) ?? null, ctx.closerNames, ctx.filers.get(t.id), (await todoPeople(t.id))?.closedBy ?? null),
+        settled: await rowSettled(t, ctx),
       };
     },
   },

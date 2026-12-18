@@ -26,7 +26,7 @@ const source = (f: string) => readFileSync(path.join(DIR, `${f}.ts`), "utf8");
 const WITHHELD: Record<string, string[]> = {
   identity: ["seedRefCounter", "prefixAt", "lookup"],
   products: ["inFiling", "createTodo", "updateTodo", "writeTodoText", "appendTodoBody", "setTodoState", "closeAskByCheck"],
-  needs: ["fileHold", "addNeedsWhereNoLoop"],
+  needs: ["fileHold", "supersedeAsk", "addNeedsWhereNoLoop"],
   "delivery-lead": ["expireUpkeepTodo", "holdScoredTodo"],
   relationships: ["relationshipWritesRefusal", "applyRelationshipWrites"],
 };

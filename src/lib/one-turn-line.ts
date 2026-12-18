@@ -57,6 +57,7 @@ export const ONE_TURN_RANK = {
   "reword-judge": 0,
   "press-judge": 0,
   "request-judge": 0,
+  "ask-judge": 0,
   "rest-verdict": 1,
   "peer-verdict": 1,
   "todo-kind": 2,

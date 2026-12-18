@@ -76,6 +76,8 @@ import { closeUpstream, commentUpstream, fileUpstream } from "../upstream/file";
 import { fileRequestTool } from "./requests";
 import { readTeamsTool } from "./teams-read";
 import { requestBeforeClose, requestsAfterClose } from "../requests/close";
+import { closeSuperseded } from "../requests/supersede";
+import type { LiveCheckNamed } from "../close-live-check";
 import { sessionName } from "../requests/record";
 import { TOOLS, type ConnectionTool } from "../connections/types";
 export type { TodosInFlight } from "../session-channels";
@@ -1668,6 +1670,29 @@ async function historyOf(todoId: string, opts: { page?: number; at?: number }): 
 const SEARCH_TODOS_DESC =
   'Find todos by their words, closed ones included — because "has this already been done, or already been decided against?" is most of why anyone searches a todo list, and the answer to it is usually closed. A closed hit shows its outcome, which tells you which of those two it was. Terms are ANDed across title and body. Returns refs, titles, each one\'s size where afk has read it (afk\'s estimate for the schedule, read from the todo\'s text: S, M, L or XL, each roughly double the one before. It is never a budget or a time limit for the work.) and a «highlighted» snippet; read_todo for the body behind one.';
 
+/** close_todo's `live_check`. */
+const LIVE_CHECK = z
+  .string()
+  .min(1)
+  .optional()
+  .describe("Closing your own todo done after landing code a delivery target runs: the ref of the open todo that reads the change where it runs, with a delivery wait carrying the newest code you landed, or an unmet need holding it until a place can show the case. Its title names the work, opening with its verb, such as \"Check that…\" or \"Read…\", and says what it reads and where, and the ref of the todo you are closing goes in its body");
+
+/** close_todo's `no_live_check`. */
+const NO_LIVE_CHECK = z
+  .string()
+  .min(1)
+  .max(2000)
+  .optional()
+  .describe("Closing your own todo done after landing code a delivery target runs, where no delivery will show the change: why, in the words your closing body gives too");
+
+/** close_todo's `superseded_by`. */
+const SUPERSEDED_BY = z
+  .string()
+  .min(1)
+  .max(40)
+  .optional()
+  .describe("Closing an open ask that a request has taken the place of: the request's ref, open and on the same client. The ask closes won't do, the work waiting on it comes to need the request instead, and it reads \"Superseded by <ref>, a request to <team>\"");
+
 /**
  * The write side of the door: a todo's words amended, and the todo closed or
  * reopened, wherever it was filed.
@@ -1725,6 +1750,24 @@ export function todoWriteTools(
       todo.creatorSessionId,
     );
     return todo;
+  };
+
+  /**
+   * The dated line a close of the session's own todo done names its live
+   * check by, or null on any other close (AFK-7642). The session's own todo
+   * closes done only with what it pushed on main (AFK-1557): a branch left
+   * under its namespace, or a push afk's remote refused, is work the board
+   * would show done without.
+   */
+  const ownCloseLine = async (target: Todo, named: LiveCheckNamed): Promise<string | null> => {
+    const own = ownTodoId !== undefined && [target.id, target.ref].includes(ownTodoId);
+    const product = own ? await getProduct(target.productId) : null;
+    if (!product) return null;
+    const { workOffMain, sayOffMain } = await import("../close-on-main");
+    const off = await workOffMain(product, target.ref, (repo) => lastLandedOf(product.id, repo, target.ref));
+    if (off.length > 0) throw new Error(sayOffMain(target.ref, off));
+    const { closingLiveLine } = await import("../close-live-check");
+    return await closingLiveLine(product, target, named);
   };
 
   const update = defTool(
@@ -1992,19 +2035,11 @@ export function todoWriteTools(
         .max(600)
         .optional()
         .describe("With reopen: true, on a finding held below upkeep's floor, a todo already open, or one reopened plainly: what you saw, in a line, written into its dated Seen again line"),
-      live_check: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("Closing your own todo done after landing code a delivery target runs: the ref of the open todo that reads the change where it runs, with a delivery wait carrying the newest code you landed, or an unmet need holding it until a place can show the case. Its title names the work, opening with its verb, such as \"Check that…\" or \"Read…\", and says what it reads and where, and the ref of the todo you are closing goes in its body"),
-      no_live_check: z
-        .string()
-        .min(1)
-        .max(2000)
-        .optional()
-        .describe("Closing your own todo done after landing code a delivery target runs, where no delivery will show the change: why, in the words your closing body gives too"),
+      live_check: LIVE_CHECK,
+      no_live_check: NO_LIVE_CHECK,
+      superseded_by: SUPERSEDED_BY,
     },
-    async function closeTodo({ todo_id, outcome, reopen, seen, live_check, no_live_check }) {
+    async function closeTodo({ todo_id, outcome, reopen, seen, live_check, no_live_check, superseded_by }) {
       // A sighting given without reopen would close the finding it means to count (AFK-12212).
       if (seen?.trim() && !reopen) throw new Error(`\`seen\` records a sighting only with \`reopen: true\`; without it this call closes ${todo_id}. Call close_todo again with \`reopen: true\` and \`seen\``);
       // A held finding's filer, or its role on its product, brings it back
@@ -2012,6 +2047,8 @@ export function todoWriteTools(
       // adds a Seen again line for the Delivery lead to score.
       const own = reopen && closedBy ? await ownHeldFinding(todo_id, closedBy) : null;
       const target = own ?? (await writable(todo_id, "Closed"));
+      // An ask a request took the place of (AFK-14303): its work moves to the request as it closes won't do, in one transaction.
+      const superseded = await closeSuperseded(target, { superseded_by, reopen, outcome }, by, closedBy ?? null);
       // A linked todo follows its issue in the team's tracker (AFK-9058): done is theirs to mark, and won't do closes the issue there first.
       if (!reopen && target.state === "open" && target.hold === "issue") {
         if ((outcome ?? "done") === "done") throw new Error(linkedDoneRefusal(target));
@@ -2021,30 +2058,7 @@ export function todoWriteTools(
       const closer = { actor: by, closedBy: closedBy ?? null };
       const request = reopen ? null : await requestBeforeClose(target, outcome ?? "done", closer, (linked) => closeUpstream({ todo: linked, sessionId: closedBy, ownProductId }));
       // The dated line naming the live check, written once the close has (AFK-7642), so a refused close leaves none.
-      let liveLine: string | null = null;
-      if (!reopen && (outcome ?? "done") === "done" && target.state === "open" && ownTodoId && (target.id === ownTodoId || target.ref === ownTodoId)) {
-        // The session's own todo closes done only with what it pushed on
-        // main (AFK-1557): a branch left under its namespace, or a push
-        // afk's remote refused, is work the board would show done without.
-        const product = await getProduct(target.productId);
-        if (product) {
-          const { workOffMain, sayOffMain } = await import("../close-on-main");
-          const off = await workOffMain(product, target.ref, (repo) => lastLandedOf(product.id, repo, target.ref));
-          if (off.length > 0) throw new Error(sayOffMain(target.ref, off));
-          // Landed code a target runs names its live check, or why there is none (AFK-7642).
-          if (live_check?.trim() && no_live_check?.trim()) throw new Error("name one of live_check and no_live_check, not both");
-          const { landedCode, liveCheckLine, liveCheckProblem, sayNamesNeither } = await import("../close-live-check");
-          const code = await landedCode(product, target.ref);
-          if (code.size > 0) {
-            if (!live_check?.trim() && !no_live_check?.trim()) throw new Error(sayNamesNeither(target.ref, code));
-            const problem = live_check?.trim() ? await liveCheckProblem(product, target, live_check, code) : null;
-            if (problem) throw new Error(problem);
-          }
-          if (live_check?.trim() || no_live_check?.trim()) {
-            liveLine = liveCheckLine({ liveCheck: live_check?.trim() ? normalizeRef(live_check.trim()) : undefined, noLiveCheck: no_live_check });
-          }
-        }
-      }
+      const liveLine = !reopen && (outcome ?? "done") === "done" && target.state === "open" ? await ownCloseLine(target, { live_check, no_live_check }) : null;
       // A finder meeting a finding held at upkeep's filing floor, or let go
       // by its expiry, reopens it into upkeep with its Seen again line
       // (AFK-4686), with no stop: a stop would hold it for a person's Start.
@@ -2068,7 +2082,9 @@ export function todoWriteTools(
         });
       }
       let todo: Todo;
-      if (!reopen && (outcome ?? "done") === "done" && gatedClose(target)) {
+      if (superseded) {
+        todo = superseded;
+      } else if (!reopen && (outcome ?? "done") === "done" && gatedClose(target)) {
         // An ask closes done only once its fixed check passes (AFK-684), for
         // an agent as for the user; Close anyway is the user's alone.
         // Loaded here: the close reaches the ready sweep, and so the session

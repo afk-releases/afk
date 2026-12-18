@@ -550,6 +550,8 @@ export interface InboxItem {
     places: string[];
     under: string[];
     requests: number;
+    /** The open Asks naming the team (AFK-14303), counted apart from its requests. */
+    asks: number;
     waiting: number;
     oldestAt: string;
     lastMet: { at: string; title: string | null } | null;

@@ -9,6 +9,7 @@ import { recentOpsWakes, recordRehearsal } from "../store/bound/ops";
 import { sentBackView } from "../ask-send-back";
 import { addNeedOnOpenAsk, asksFiledSince, getProduct, getTodo, listOpenHolds, listOpenHoldsIn, listProductsForClient, setAskCheck, setAskSteps, setAskWorking, setClickOp, raiseAsk } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
+import { askTeamOf, askTeamParts, askTeamSaid, judgeAskOrRefuse, judgeAskRewrite } from "../requests/ask-team";
 import { applyAmendment, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit, type SetNamed } from "../amendments";
 import { namedSet, type AmendmentShape, type SetNames } from "../amendment-sets";
 import { editOnly, fileNarrowedEdit, FIRST_DRAFT_CONTENT, firstDraftOnly, narrowingSchema, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, renamingFirst, SET_NAMES } from "./signed-amendments";
@@ -1093,6 +1094,59 @@ async function releaseHoldSaid(productId: string) {
   return reading && !reading.lifted ? holdSaid(reading.hold) : null;
 }
 
+/** file_ask's `key_vault`, refused since AFK-4533. */
+const KEY_VAULT = z
+  .object({ vault: z.string().min(1), secret: z.string().min(1) })
+  .optional()
+  .describe("Refused: afk reads no Key Vault (AFK-4533). Give a credential check, or at_assembly, instead");
+
+/** file_ask's `team` (AFK-14303): the team whose process the act is for. */
+const ASK_TEAM = z
+  .string()
+  .min(1)
+  .max(200)
+  .optional()
+  .describe("The team whose process the act is for, by name, where it submits a form or ticket that team requires: the team's Inbox item then lists the ask beside its requests");
+
+/** What file_ask says of the asks of the last 30 days on its platform (AFK-7278): the newest listed, the rest counted. */
+async function samePlatformPart(onPlatform: Todo[], productId: string): Promise<Record<string, unknown>> {
+  if (onPlatform.length === 0) return {};
+  return {
+    samePlatform: await Promise.all(onPlatform.slice(0, SAME_PLATFORM_LISTED).map((a) => samePlatformView(a, productId))),
+    ...(onPlatform.length > SAME_PLATFORM_LISTED ? { samePlatformMore: onPlatform.length - SAME_PLATFORM_LISTED } : {}),
+  };
+}
+
+/**
+ * file_ask's first call handed back unfiled (AFK-3311, AFK-7278): where the
+ * work already needs an open ask, or the platform had a No machine access
+ * ask in the last 30 days, the same session's first call with this title
+ * and work files nothing and says why; the same call again files. Null
+ * where it files.
+ */
+async function handedBackOnce(f: {
+  productId: string;
+  sessionId: string;
+  title: string;
+  forIds: string[];
+  holding: Todo[];
+  onPlatform: Todo[];
+  samePlatformSeen: Record<string, unknown>;
+}): Promise<string | null> {
+  if (f.holding.length === 0 && f.onPlatform.length === 0) return null;
+  const key = [f.title.trim(), ...[...f.forIds].sort()].join("\u0000");
+  const seen = askHandedBack.get(f.sessionId) ?? new Set<string>();
+  if (seen.delete(key)) return null;
+  seen.add(key);
+  askHandedBack.set(f.sessionId, seen);
+  return JSON.stringify({
+    notFiledYet: f.title,
+    ...(f.holding.length > 0 ? { openAsks: await Promise.all(f.holding.map((a) => heldBackView(a, f.forIds, f.productId, f.sessionId))) } : {}),
+    ...f.samePlatformSeen,
+    note: [f.holding.length > 0 ? ASK_HELD_BACK_NOTE : "Nothing was filed.", ...(f.onPlatform.length > 0 ? [SAME_PLATFORM_NOTE] : [])].join(" "),
+  });
+}
+
 export function opsManagerTools(
   productId: string,
   sessionId: string,
@@ -1137,7 +1191,7 @@ export function opsManagerTools(
     ...deliveryVerdictTools(productId, sessionId, "ops_manager"),
     defTool(
       "file_ask",
-      `File an ask: the narrow act a wall leaves the user, as steps they follow, which some of this product's work needs before a Do can start it. ${sourcingOrder(clickOps)} ${askWallsRule(clickOps)} The ask goes on this product's list as a hold, each work todo in \`for\` comes to need it in the same write, and the ready sweep blocks that work until the ask closes done; no Do is ever started on the ask itself. It reaches the user's Inbox, and never a deck. Refused without its working — \`wall\`, \`platform\`, \`why\` and \`tried\` — and, with wall not_invited, without a link in \`tried\` to the platform's API reference page read for this act. Where this product or another product of the same client had a not_invited ask on the same platform in the last 30 days, the first call files nothing and hands them back as \`samePlatform\`; the same call again files, and lists them too. Where a sibling product of this client already has an ask for the act, make that work wait on the open ask with wait_on_ask instead. Where the work in \`for\` already needs an open ask, wherever it is filed, the first call files nothing and hands back those asks — platform, paste slots, check, who filed each and whether it was sent back — since another session of yours may have filed this act already: use that ask, or call again with the same title and \`for\` to file a different act. A paste slot that lands where an open ask's already does — a key of the same name and card for a job in common — is a duplicate, and refused, whatever work that ask holds. ${ASK_STEPS_RULE} For example, a Stripe key: "Open [API keys in test mode](https://dashboard.stripe.com/test/apikeys) on Acme Limited's Stripe account.", "Press **Create restricted key** and name it \`afk shop test\`.", "Set **Write** on Checkout Sessions. Leave everything else at None.", and "Press **Create key**, copy it, and paste it here." with a paste slot for STRIPE_TEST_KEY, under a credential check for it.`,
+      `File an ask: the narrow act a wall leaves the user, as steps they follow, which some of this product's work needs before a Do can start it. ${sourcingOrder(clickOps)} ${askWallsRule(clickOps)} The ask goes on this product's list as a hold, each work todo in \`for\` comes to need it in the same write, and the ready sweep blocks that work until the ask closes done; no Do is ever started on the ask itself. It reaches the user's Inbox, and never a deck. An ask never reaches a team: afk's judge reads its steps first and refuses one that messages, emails or chats with a team or raises something with them, since what work needs from a team is a request, which file_request files; one that submits a form a team's process requires is filed, and \`team\` names that team. Refused without its working — \`wall\`, \`platform\`, \`why\` and \`tried\` — and, with wall not_invited, without a link in \`tried\` to the platform's API reference page read for this act. Where this product or another product of the same client had a not_invited ask on the same platform in the last 30 days, the first call files nothing and hands them back as \`samePlatform\`; the same call again files, and lists them too. Where a sibling product of this client already has an ask for the act, make that work wait on the open ask with wait_on_ask instead. Where the work in \`for\` already needs an open ask, wherever it is filed, the first call files nothing and hands back those asks — platform, paste slots, check, who filed each and whether it was sent back — since another session of yours may have filed this act already: use that ask, or call again with the same title and \`for\` to file a different act. A paste slot that lands where an open ask's already does — a key of the same name and card for a job in common — is a duplicate, and refused, whatever work that ask holds. ${ASK_STEPS_RULE} For example, a Stripe key: "Open [API keys in test mode](https://dashboard.stripe.com/test/apikeys) on Acme Limited's Stripe account.", "Press **Create restricted key** and name it \`afk shop test\`.", "Set **Write** on Checkout Sessions. Leave everything else at None.", and "Press **Create key**, copy it, and paste it here." with a paste slot for STRIPE_TEST_KEY, under a credential check for it.`,
       {
         title: z.string().min(1).max(200).describe('The act, as the board\'s line for it, e.g. "Make a Stripe restricted key for test mode"'),
         steps: STEPS.optional().describe("The steps, 1 to 8; left out only with settings, whose one step afk words"),
@@ -1145,12 +1199,10 @@ export function opsManagerTools(
         due: DUE,
         body: z.string().max(4000).optional().describe("Only why the work needs it — never the steps again, nor your own follow-ups"),
         for: HOLD_FOR,
+        team: ASK_TEAM,
         click_op: CLICK_OP,
         settings: SETTINGS,
-        key_vault: z
-          .object({ vault: z.string().min(1), secret: z.string().min(1) })
-          .optional()
-          .describe("Refused: afk reads no Key Vault (AFK-4533). Give a credential check, or at_assembly, instead"),
+        key_vault: KEY_VAULT,
         credential: CREDENTIAL_CHECK,
         at_assembly: z
           .string()
@@ -1171,6 +1223,7 @@ export function opsManagerTools(
         const stepsIn = onSettings ? [{ text: onSettings.step }] : args.steps!;
         const askSteps = await steps(stepsIn, read.check, productId);
         await assertCheckWaits(read.check, askSteps, productId);
+        const team = await askTeamOf(productId, args.team);
         const forIds = await ownWork(args.for);
         await assertUsesReach(clickOp, forIds);
         const holding = await asksHolding(forIds);
@@ -1184,29 +1237,11 @@ export function opsManagerTools(
           );
         }
         const onPlatform = working.wall === "not_invited" ? await samePlatformAsks(productId, working.platform) : [];
-        const samePlatformSeen =
-          onPlatform.length > 0
-            ? {
-                samePlatform: await Promise.all(onPlatform.slice(0, SAME_PLATFORM_LISTED).map((a) => samePlatformView(a, productId))),
-                ...(onPlatform.length > SAME_PLATFORM_LISTED ? { samePlatformMore: onPlatform.length - SAME_PLATFORM_LISTED } : {}),
-              }
-            : {};
-        if (holding.length > 0 || onPlatform.length > 0) {
-          const key = [args.title.trim(), ...[...forIds].sort()].join("\u0000");
-          const seen = askHandedBack.get(sessionId) ?? new Set<string>();
-          if (seen.has(key)) {
-            seen.delete(key);
-          } else {
-            seen.add(key);
-            askHandedBack.set(sessionId, seen);
-            return JSON.stringify({
-              notFiledYet: args.title,
-              ...(holding.length > 0 ? { openAsks: await Promise.all(holding.map((a) => heldBackView(a, forIds, productId, sessionId))) } : {}),
-              ...samePlatformSeen,
-              note: [holding.length > 0 ? ASK_HELD_BACK_NOTE : "Nothing was filed.", ...(onPlatform.length > 0 ? [SAME_PLATFORM_NOTE] : [])].join(" "),
-            });
-          }
-        }
+        const samePlatformSeen = await samePlatformPart(onPlatform, productId);
+        const handedBack = await handedBackOnce({ productId, sessionId, title: args.title, forIds, holding, onPlatform, samePlatformSeen });
+        if (handedBack) return handedBack;
+        // An ask never reaches a team (AFK-14303): the judge reads its steps before anything is written.
+        await judgeAskOrRefuse({ sessionId, productId, title: args.title, body: args.body, steps: askSteps, team, filing: "filed", settings: onSettings !== null });
         const { hold, work } = await fileHold({
           productId,
           hold: "ask",
@@ -1220,9 +1255,11 @@ export function opsManagerTools(
           clickOp,
           filedBy,
           forTodos: forIds,
+          ...askTeamParts(team),
         });
         return JSON.stringify({
           ...(await holdView(hold, work.map((t) => t.ref))),
+          ...askTeamSaid(team),
           ...samePlatformSeen,
           ...(onPlatform.length > 0 && forOpsManagerAlone(askSteps) ? ADMIN_KEY_NOTE : {}),
           ...voiceOf([{ text: args.title }, { text: args.body }, ...(clickOp ? [{ text: clickOp.effect }] : []), ...stepsIn.map((s) => ({ text: s.text }))], "ask"),
@@ -1231,7 +1268,7 @@ export function opsManagerTools(
     ),
     defTool(
       "show_ask_working",
-      `Set the working on an open ask of this product — which of the four walls stopped the act, on which platform, why, and what you found by routes 1–3 of the sourcing order — where the ask predates file_ask requiring it, or the facts have moved. ${askWallsRule(clickOps)} \`steps\` replaces the steps, or the one action of an ask filed before steps (read_asks marks each such ask \`stepsOwed\`); a paste slot needs the ask's check to be that credential, which \`credential\` sets, and steps with fields clear the ask's check, since such an ask closes on Done alone. Restate the working beside them, which read_asks shows. ${ASK_STEPS_RULE} \`for\` adds work that needs this ask, as file_ask's would; wait_on_ask does the same for an ask on a sibling product. Where there is no wall, hand the ask back with hand_back_ask instead. ${SENT_BACK_RULE} ask is the ask's ref.`,
+      `Set the working on an open ask of this product — which of the four walls stopped the act, on which platform, why, and what you found by routes 1–3 of the sourcing order — where the ask predates file_ask requiring it, or the facts have moved. ${askWallsRule(clickOps)} \`steps\` replaces the steps, or the one action of an ask filed before steps (read_asks marks each such ask \`stepsOwed\`), once afk's judge has read them as it reads file_ask's; a paste slot needs the ask's check to be that credential, which \`credential\` sets, and steps with fields clear the ask's check, since such an ask closes on Done alone. Restate the working beside them, which read_asks shows. ${ASK_STEPS_RULE} \`for\` adds work that needs this ask, as file_ask's would; wait_on_ask does the same for an ask on a sibling product. Where there is no wall, hand the ask back with hand_back_ask instead. ${SENT_BACK_RULE} ask is the ask's ref.`,
       {
         ask: z.string().min(1).describe("The ask's ref"),
         ...WORKING,
@@ -1271,6 +1308,8 @@ export function opsManagerTools(
         }
         const added = args.for ? await ownWork(args.for) : [];
         await assertAskUsesReach(ask.id, clickOp, added);
+        // New steps go to the judge before anything is written (AFK-14303), so a rewrite never reaches a team either.
+        await judgeAskRewrite({ sessionId, productId, ask, steps: rewritten, settings: onSettings !== null });
         await setAskWorking(ask.id, working);
         if (check !== ask.holdCheck) await setAskCheck(ask.id, check);
         if (rewritten) await setAskSteps(ask.id, rewritten, due);

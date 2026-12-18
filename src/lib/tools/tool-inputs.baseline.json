@@ -1700,6 +1700,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "superseded_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
           }
         },
         "required": [
@@ -3526,6 +3531,11 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "team": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           },
           "click_op": {
             "type": "object",

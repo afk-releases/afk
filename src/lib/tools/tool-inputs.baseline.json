@@ -3818,6 +3818,7 @@
                   "architect",
                   "click_op",
                   "go_ahead",
+                  "conversation",
                   "do"
                 ]
               },
@@ -7487,6 +7488,24 @@
       }
     }
   ],
+  "read_conversation": [
+    {
+      "on": [
+        "conversation"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
   "read_copy_log": [
     {
       "on": [
@@ -8409,6 +8428,137 @@
       "input": {
         "type": "object",
         "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "record_conversation": [
+    {
+      "on": [
+        "conversation"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "said_by": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "fullness": {
+                  "type": "string",
+                  "enum": [
+                    "full",
+                    "part",
+                    "no"
+                  ]
+                }
+              },
+              "required": [
+                "request",
+                "quote",
+                "said_by",
+                "fullness"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "raises": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "quote": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "said_by": {
+                  "type": "string",
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "request"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "people": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "team": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "role": {
+                  "type": "string",
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "team",
+                "name",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notes": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "team": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "team",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
         "additionalProperties": false
       }
     }
@@ -15412,6 +15562,7 @@
                   "architect",
                   "click_op",
                   "go_ahead",
+                  "conversation",
                   "do"
                 ]
               },

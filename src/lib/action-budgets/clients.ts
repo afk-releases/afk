@@ -6,7 +6,8 @@ import { createChangingCredential, endCredentialChange, removeCredential } from 
 import { createDesignShare, publishDesign } from "../store/bound/designs";
 import { signInPerson } from "../store/bound/people";
 import { createProduct, getProduct } from "../store/bound/products";
-import { createTeam } from "../store/bound/teams";
+import { createTeam, fileConversation } from "../store/bound/teams";
+import { createDoc } from "../store/bound/docs";
 import { createTodo, fileHold } from "../store/bound/todo-writes";
 import { BY_HUMAN } from "../domain/todos";
 import { giveGrant } from "../store/bound/reach";
@@ -278,6 +279,24 @@ const ACTIONS: Record<string, ActionBudget> = {
     arrange: async (b) => {
       const { team, requests } = await budgetRequests(b, 1);
       return { params: { id: team.id }, body: { request: requests[0].id, words: "Yes, up to two cards.", saidBy: "Hannah Webb", at: new Date().toISOString(), how: "teams", fullness: "full" }, headers: you(b) };
+    },
+  },
+  // File a conversation… (AFK-14297): a meeting's transcript pasted on a team with an open request, kept
+  // under the client's conversations/ and filed, its reader started; and Read it again on one filed with
+  // no reader, as one whose reader ended without recording reads.
+  "POST /api/teams/[id]/conversations": {
+    status: 201,
+    arrange: async (b) => {
+      const { team } = await budgetRequests(b, 1);
+      return { params: { id: team.id }, body: { at: new Date().toISOString(), how: "meeting", teams: [team.id], title: "Weekly sync", text: "Hannah Webb: Yes, a refund can go to two cards." }, headers: you(b) };
+    },
+  },
+  "POST /api/teams/[id]/conversations/[conversation]/read": {
+    arrange: async (b) => {
+      const team = await budgetTeam(b);
+      const doc = await createDoc({ clientId: b.kept.teams }, `Budget transcript ${b.step}`, "Hannah Webb: Not yet.", "conversations");
+      const conversation = await fileConversation({ clientId: b.kept.teams, at: new Date().toISOString(), how: "meeting", title: null, transcriptDocId: doc.id, teamIds: [team.id], by: null });
+      return { params: { id: team.id, conversation }, headers: you(b) };
     },
   },
   // Give to a client… (AFK-9811): a connection Another host's move found no client for, its key moved to the client's path.

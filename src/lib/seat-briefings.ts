@@ -29,6 +29,8 @@ import { roleReference } from "@/lib/role-reference";
 import { productManagerExtra } from "@/lib/session-specs";
 import { PASS_PROBES, PROBES, ROLE_SURFACE } from "@/lib/tools/whole-catalogue";
 import { clientDocsTools, docsTools } from "@/lib/tools/surfaces";
+import { conversationTools } from "@/lib/tools/conversations";
+import { conversationFirstMessage, conversationPreamble } from "@/lib/conversation-words";
 import type { HarnessTool } from "@/lib/harness-tool";
 import { NO_CLICK_OPS, handRule } from "@/lib/walls";
 import { CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "@/lib/click-op-platforms";
@@ -135,6 +137,20 @@ const SERVING_POLICY = {
   getDoc: async () => ({ content: "```ops-schedule\nprod_health: https://example.com/health\nserves: prd\n```" }),
 };
 
+/** A filed conversation's reader (AFK-14297): its briefing, with several teams there, and its first message. */
+function conversationSeat(): SeatBriefing {
+  const at = "2026-12-16T10:00:00.000Z";
+  return {
+    seat: "conversation",
+    briefings: [
+      { name: "conversation reader", text: conversationPreamble({ client: "C", filedBy: "Ada", at, how: "meeting", teams: [{ name: "Payments platform" }, { name: "Identity" }] }) },
+      { name: "conversation first message", text: conversationFirstMessage({ at, how: "meeting", teams: [{ name: "Payments platform" }] }) },
+    ],
+    skills: CLIENT_JOB_PROFILE.conversation.skills,
+    tools: conversationTools("seat-conversation"),
+  };
+}
+
 /** Every seat's briefing, skills and tools, on a fixture product and client. */
 export async function seatBriefings(): Promise<SeatBriefing[]> {
   const client = await createClient(`Seat client ${Math.random().toString(36).slice(2)}`);
@@ -171,6 +187,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
       skills: CLIENT_JOB_PROFILE.explore.skills,
       tools: clientDocsTools(client.id, "seat-client", { answerQuestions: noop, answerStale: noop }, undefined, noop),
     },
+    conversationSeat(),
     // An exploration on a product whose product manager is on, and one where it is off (AFK-10210): the first is
     // served neither place_item nor create_epic and hears that the product manager takes what it files; the second
     // places what it files and writes its criteria.

@@ -214,15 +214,16 @@ const IN_SEQ_ORDER = "SELECT pg_advisory_xact_lock(@lock, hashtext(@id))";
 
 /**
  * Whether the session row `s` names is an exploration, its job `explore`
- * (AFK-10210): a client's session, or a product's whose mode marks no other
- * job, as `productJobOf` reads it. Not `afk_explores`, which also counts a
+ * (AFK-10210): a client's or a product's session whose mode marks no other
+ * job, as `productJobOf` reads it, since a client's session may be a
+ * `conversation` (AFK-14297). Not `afk_explores`, which also counts a
  * codebase or UX pass, whose found work goes to upkeep. The hand-on and the
  * readiness check's wait for criteria both read this, so they agree on who
  * explores.
  */
 export function explorationSql(s: string): string {
   const others = ALTITUDE_JOBS.filter((j) => j !== "explore").map((j) => `'${j}'`).join(", ");
-  return `(${s}.altitude = 'client' OR (${s}.altitude = 'product' AND (${s}.mode IS NULL OR ${s}.mode NOT IN (${others}))))`;
+  return `(${s}.altitude IN ('client', 'product') AND (${s}.mode IS NULL OR ${s}.mode NOT IN (${others})))`;
 }
 
 /**
@@ -1515,9 +1516,9 @@ export function makeSessions(db: PgDb, identity: Identity) {
     return (await db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(title, id)).changes > 0;
   }
 
-  /** A row that never carries a ref of its own (AFK-8224): a todo's, and a job's its profile marks `mintsNoRef`. */
+  /** A row that never carries a ref of its own (AFK-8224): a todo's, and a job's its profile marks `mintsNoRef`, at a product or a client (AFK-14297). */
   function takesNoRef(altitude: SessionAltitude, mode: string | null): boolean {
-    return altitude === "todo" || (altitude === "product" && REFLESS_JOBS.includes(productJobOf(mode)));
+    return altitude === "todo" || ((altitude === "product" || altitude === "client") && REFLESS_JOBS.includes(productJobOf(mode)));
   }
 
   /**

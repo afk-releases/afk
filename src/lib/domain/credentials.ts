@@ -7,11 +7,12 @@ import { ALTITUDE_JOBS, ROLE_LABEL, TODO_SESSION_MODES } from "./jobs";
  * job on a product, which is all of them but the client altitude's own, a
  * click op's driver, which is handed no credential: a key goes into a page
  * through afk's code alone (AFK-10220, the Security standard's *Click ops*),
- * and afk's go-ahead check, which reads and answers alone (AFK-10942).
+ * afk's go-ahead check, which reads and answers alone (AFK-10942), and a
+ * filed conversation's reader, at a client, which records what it read (AFK-14297).
  */
 export const SESSION_CREDENTIAL_JOBS = [
   ...TODO_SESSION_MODES,
-  ...(ALTITUDE_JOBS.filter((j) => j !== "click_op" && j !== "go_ahead") as Exclude<(typeof ALTITUDE_JOBS)[number], "click_op" | "go_ahead">[]),
+  ...(ALTITUDE_JOBS.filter((j) => j !== "click_op" && j !== "go_ahead" && j !== "conversation") as Exclude<(typeof ALTITUDE_JOBS)[number], "click_op" | "go_ahead" | "conversation">[]),
 ];
 
 /**

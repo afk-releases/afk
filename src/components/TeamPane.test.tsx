@@ -181,12 +181,24 @@ describe("a team's Inbox item (AFK-14296)", () => {
     expect(sent[1]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { request: "r0", words: "Yes, up to two cards per refund.", saidBy: "Hannah Webb, product owner", how: "teams", fullness: "part" } });
   });
 
+  // AFK-14297: the item files a conversation as the record does, for its holder.
+  it("files a conversation from the item, with the transcript pasted, through the team's route", async () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    fireEvent.click(screen.getByRole("button", { name: "File a conversation…" }));
+    fireEvent.change(screen.getByLabelText("The transcript or notes"), { target: { value: "Dev Patel: v2 stays until 30 June." } });
+    fireEvent.click(screen.getByRole("button", { name: "File it" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/conversations", body: { how: "meeting", teams: ["t1"], text: "Dev Patel: v2 stays until 30 June." } });
+  });
+
   it("reads in Others' with no press and readOnlyLine's foot, and a Viewer's foot for a Viewer", () => {
     const why = "Waiting on Jo Bell · holds this relationship";
     page.brief = { ...BRIEF, presses: false, holds: false };
     const others = { ...ITEM, why, onlyReads: true } as LeanInboxItem;
     render(<Pane sight={{ all: null, clients: {}, products: { p2: "member" } }} readOnly={readOnlyLine(why)} item={others} />);
     expect(screen.queryByRole("button", { name: "Mark raised…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "File a conversation…" })).toBeNull();
     expect(document.body.textContent).toContain("Waiting on Jo Bell · holds this relationship. You can read it here; only they can act on it.");
     cleanup();
     page.brief = { ...BRIEF, presses: false, holds: false, steersUnder: false };

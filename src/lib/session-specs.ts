@@ -62,7 +62,7 @@ import { knownIds } from "./people-known";
 import { ownerOfSessionId } from "./owners";
 import type { SessionFactories } from "./session-factories";
 import { drawnOrigin } from "./drawn-origin";
-import { CLIENT_JOB_PROFILE, JOB_PROFILE, PASS_NOUN, profileOf, servesWikiTools } from "./job-profiles";
+import { CLIENT_JOB_PROFILE, type ClientJob, JOB_PROFILE, PASS_NOUN, profileOf, servesWikiTools } from "./job-profiles";
 import { commitsSinceArchPass } from "./product-workspace";
 import { BUILDING_JOBS, clientSessionName, productPeerPrefix, productSessionName } from "./session-name";
 import {
@@ -574,6 +574,10 @@ export const PRODUCT_JOBS: Record<
   verify: verifySpec,
   click_op: clickOpSpec,
   go_ahead: goAheadSpec,
+  // A conversation's reader runs at its client alone (`CLIENT_JOBS`, AFK-14297).
+  conversation: async () => {
+    throw new Error("a conversation's reader runs at its client, never on a product");
+  },
 };
 
 /** The width a click op's driver's browser opens at (the design), so a platform's page reads at two thirds of its size in the pane. */
@@ -750,13 +754,40 @@ async function verifySpec(productId: string, sessionId: string): Promise<Session
 }
 
 /**
- * The jobs a session on a client can be started for — `explore`, the
- * portfolio surface, alone since AFK-661 took out the client-altitude role.
- * The `PRODUCT_JOBS` idiom one altitude up.
+ * The jobs a session on a client can be started for: `explore`, the
+ * portfolio surface, and `conversation`, a filed conversation's reader
+ * (AFK-14297). The `PRODUCT_JOBS` idiom one altitude up.
  */
-export const CLIENT_JOBS: Record<"explore", (clientId: string, sessionId: string) => Promise<SessionSpec>> = {
+export const CLIENT_JOBS: Record<ClientJob, (clientId: string, sessionId: string) => Promise<SessionSpec>> = {
   explore: (clientId, sessionId) => clientDocsSpec(clientId, sessionId),
+  conversation: (clientId, sessionId) => conversationSpec(clientId, sessionId),
 };
+
+/**
+ * A filed conversation's reader (AFK-14297): fixed by afk's server at
+ * spawn from the conversation whose reader the row is. Its harness holds
+ * only its two tools (`CONVERSATION_SURFACE`), its CLI none of its own, no
+ * other MCP server and no memory, and its briefing names the conversation.
+ * A row that reads no conversation throws, and so never starts.
+ */
+async function conversationSpec(clientId: string, sessionId: string): Promise<SessionSpec> {
+  const { conversationReadBy, getConversation } = await import("./store/bound/teams");
+  const { conversationPreamble } = await import("./conversation-words");
+  const { CONVERSATION_SURFACE } = await import("./job-profiles");
+  const id = await conversationReadBy(sessionId);
+  const conversation = id ? await getConversation(id) : null;
+  const client = await getClient(clientId);
+  if (!conversation || !client) throw new Error("a conversation's reader starts only on a filed conversation");
+  return {
+    cwd: WORKSPACE_DIR,
+    name: clientSessionName(client.name, `conversation-${conversation.id.slice(0, 8)}`),
+    mcpServers: { harness: await serve(sessionFactory("conversationTools")(sessionId)) },
+    onlyTools: [...CONVERSATION_SURFACE].map((t) => `mcp__harness__${t}`),
+    autoAllowToolPrefixes: ["mcp__harness__"],
+    skills: [],
+    systemPromptAppend: conversationPreamble({ client: client.name, filedBy: conversation.by?.name ?? null, at: conversation.at, how: conversation.how, teams: conversation.teams }),
+  };
+}
 
 /** A todo's attached documents, as a preamble states them. */
 async function todoAttachments(todoId: string) {
@@ -963,7 +994,7 @@ export async function specFor(record: HarnessSession, firstPrompt?: string): Pro
     case "product":
       return scheduledPassGuarded(await PRODUCT_JOBS[record.job as AltitudeJob](record.attachId, record.id), firstPrompt);
     case "client":
-      return await CLIENT_JOBS.explore(record.attachId, record.id);
+      return await CLIENT_JOBS[record.job === "conversation" ? "conversation" : "explore"](record.attachId, record.id);
     case "todo":
       // Only a Do comes back: a session of a job that is gone has no resume
       // handle (migration 94, AFK-661), so `revive` refuses it first.

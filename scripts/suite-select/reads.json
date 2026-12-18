@@ -332,6 +332,7 @@
   "src/components/ConnectionFields.test.tsx",
   "src/components/ConnectionTwins.test.tsx",
   "src/components/ConnectionsCard.test.tsx",
+  "src/components/ConversationDialog.test.tsx",
   "src/components/CreatorAvatar.test.tsx",
   "src/components/CredentialDialog.test.tsx",
   "src/components/Credentials.test.tsx",
@@ -815,6 +816,7 @@
   "src/lib/container-cpu.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
+  "src/lib/conversation-words.test.ts",
   "src/lib/copy-log.test.ts",
   "src/lib/credential-files.test.ts",
   "src/lib/credential-lapse.test.ts",
@@ -1523,6 +1525,7 @@
   "src/lib/repo-path.test.ts",
   "src/lib/repo-relocation.test.ts",
   "src/lib/request-split.test.ts",
+  "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
   "src/lib/requests/team-item.test.ts",
@@ -1608,6 +1611,7 @@
   "src/lib/session-fresh-start.test.ts",
   "src/lib/session-manager-accounts.test.ts",
   "src/lib/session-manager-capacity.test.ts",
+  "src/lib/session-manager-conversation.test.ts",
   "src/lib/session-manager-dead-question.test.ts",
   "src/lib/session-manager-driver-idle.test.ts",
   "src/lib/session-manager-forward-kind.test.ts",
@@ -2436,6 +2440,7 @@
   "src/components/ConnectionFields.test.tsx",
   "src/components/ConnectionTwins.test.tsx",
   "src/components/ConnectionsCard.test.tsx",
+  "src/components/ConversationDialog.test.tsx",
   "src/components/CreatorAvatar.test.tsx",
   "src/components/CredentialDialog.test.tsx",
   "src/components/Credentials.test.tsx",
@@ -2943,6 +2948,7 @@
   "src/lib/container-cpu.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
+  "src/lib/conversation-words.test.ts",
   "src/lib/copy-log.test.ts",
   "src/lib/credential-files.test.ts",
   "src/lib/credential-lapse.test.ts",
@@ -3769,6 +3775,7 @@
   "src/lib/repo-path.test.ts",
   "src/lib/repo-relocation.test.ts",
   "src/lib/request-split.test.ts",
+  "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
   "src/lib/requests/team-item.test.ts",
@@ -3863,6 +3870,7 @@
   "src/lib/session-fresh-start.test.ts",
   "src/lib/session-manager-accounts.test.ts",
   "src/lib/session-manager-capacity.test.ts",
+  "src/lib/session-manager-conversation.test.ts",
   "src/lib/session-manager-dead-question.test.ts",
   "src/lib/session-manager-driver-idle.test.ts",
   "src/lib/session-manager-forward-kind.test.ts",
@@ -10577,6 +10585,9 @@
   "src/components/__snapshots__/ConnectionTwins.test.tsx.snap": [
    "src/components/ConnectionTwins.test.tsx"
   ],
+  "src/components/__snapshots__/ConversationDialog.test.tsx.snap": [
+   "src/components/ConversationDialog.test.tsx"
+  ],
   "src/components/__snapshots__/CreatorAvatar.test.tsx.snap": [
    "src/components/CreatorAvatar.test.tsx"
   ],
@@ -11723,6 +11734,9 @@
   ],
   "src/lib/__snapshots__/contract-watch.test.ts.snap": [
    "src/lib/contract-watch.test.ts"
+  ],
+  "src/lib/__snapshots__/conversation-words.test.ts.snap": [
+   "src/lib/conversation-words.test.ts"
   ],
   "src/lib/__snapshots__/copy-log.test.ts.snap": [
    "src/lib/copy-log.test.ts"
@@ -13364,6 +13378,9 @@
   ],
   "src/lib/__snapshots__/session-manager-capacity.test.ts.snap": [
    "src/lib/session-manager-capacity.test.ts"
+  ],
+  "src/lib/__snapshots__/session-manager-conversation.test.ts.snap": [
+   "src/lib/session-manager-conversation.test.ts"
   ],
   "src/lib/__snapshots__/session-manager-dead-question.test.ts.snap": [
    "src/lib/session-manager-dead-question.test.ts"
@@ -15486,6 +15503,9 @@
    "src/lib/mac-service/coordinator.test.ts",
    "src/lib/shell-image.test.ts"
   ],
+  "src/lib/requests/__snapshots__/conversation-record.test.ts.snap": [
+   "src/lib/requests/conversation-record.test.ts"
+  ],
   "src/lib/requests/__snapshots__/judge.test.ts.snap": [
    "src/lib/requests/judge.test.ts"
   ],
@@ -16589,6 +16609,7 @@
    "src/lib/releases.test.ts",
    "src/lib/repo-relocation.test.ts",
    "src/lib/request-split.test.ts",
+   "src/lib/requests/conversation-record.test.ts",
    "src/lib/requests/requests.test.ts",
    "src/lib/requests/team-item.test.ts",
    "src/lib/research/research.test.ts",
@@ -16637,6 +16658,7 @@
    "src/lib/session-fresh-start.test.ts",
    "src/lib/session-manager-accounts.test.ts",
    "src/lib/session-manager-capacity.test.ts",
+   "src/lib/session-manager-conversation.test.ts",
    "src/lib/session-manager-dead-question.test.ts",
    "src/lib/session-manager-driver-idle.test.ts",
    "src/lib/session-manager-forward-kind.test.ts",
@@ -18426,6 +18448,7 @@
   "src/lib/remove-tree.test.ts": [],
   "src/lib/repo-instructions.test.ts": [],
   "src/lib/repo-relocation.test.ts": [],
+  "src/lib/requests/conversation-record.test.ts": [],
   "src/lib/requests/requests.test.ts": [],
   "src/lib/requests/team-item.test.ts": [],
   "src/lib/research/research.test.ts": [],
@@ -18462,6 +18485,7 @@
   "src/lib/session-fresh-start.test.ts": [],
   "src/lib/session-manager-accounts.test.ts": [],
   "src/lib/session-manager-capacity.test.ts": [],
+  "src/lib/session-manager-conversation.test.ts": [],
   "src/lib/session-manager-dead-question.test.ts": [],
   "src/lib/session-manager-driver-idle.test.ts": [],
   "src/lib/session-manager-forward-kind.test.ts": [],

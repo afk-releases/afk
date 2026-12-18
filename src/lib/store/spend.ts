@@ -207,10 +207,10 @@ function resolved(prefilter: string[] = []): string {
       -- KIND_SPEND): 'verify' a Do's change (AFK-1748), which spends on a
       -- todo, 'verify_plan' an exploration's draft (AFK-1750) and
       -- 'verify_range' a release's range (AFK-1749), which spend on none.
-      -- And afk's go-ahead check's (AFK-10942), whose turns its wake charges to a Do's todo.
+      -- And afk's go-ahead check's (AFK-10942), charged to a Do's todo, and a conversation reader's (AFK-14297).
       -- Nothing else the column can carry, so listing them here is safe.
       CASE
-        WHEN ss.mode IN ('product_manager', 'ux_manager', 'tech_lead', 'ops_manager', 'security_lead', 'delivery_lead', 'architect', 'go_ahead')
+        WHEN ss.mode IN ('product_manager', 'ux_manager', 'tech_lead', 'ops_manager', 'security_lead', 'delivery_lead', 'architect', 'go_ahead', 'conversation')
         THEN ss.mode
         ELSE CASE ${sessionVerifyKind("ss")} ${VERIFY_KINDS.map((k) => `WHEN '${k}' THEN '${KIND_SPEND[k].job}'`).join(" ")} END
       END                                  AS job,

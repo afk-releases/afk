@@ -54,7 +54,7 @@ export function useRequestPresses(team: Pick<PressTeam, "id" | "at" | "holds">) 
 }
 
 /** The last two weeks, today first, as a When picker lists them: "Today, 16 Dec", "Yesterday, 15 Dec", "Mon 14 Dec". */
-function days(now = new Date()): [string, string][] {
+export function days(now = new Date()): [string, string][] {
   return Array.from({ length: 14 }, (_, n) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12);
     const label = n === 0 ? `Today, ${format(d, "d MMM")}` : n === 1 ? `Yesterday, ${format(d, "d MMM")}` : format(d, "EEE d MMM");
@@ -63,12 +63,12 @@ function days(now = new Date()): [string, string][] {
 }
 
 /** The time a picked day is sent as: now for today, noon on any other, so it is never later than now. */
-function whenOf(day: string): string {
+export function whenOf(day: string): string {
   const today = format(new Date(), "yyyy-MM-dd");
   return day === today ? new Date().toISOString() : new Date(`${day}T12:00:00`).toISOString();
 }
 
-function WhenPicker({ value, onChange }: { value: string; onChange: (day: string) => void }) {
+export function WhenPicker({ value, onChange }: { value: string; onChange: (day: string) => void }) {
   // A corrected answer's day further back than the list keeps its own row.
   const list = days();
   if (!list.some(([v]) => v === value)) list.push([value, format(new Date(`${value}T12:00:00`), "EEE d MMM")]);
@@ -114,7 +114,7 @@ function Frame(props: { title: string; description: string; note: string; error:
 }
 
 /** One send: its word while afk answers, why it refused, and what follows a yes. */
-function useSend(send: ReturnType<typeof useWrite>, onDone: () => void) {
+export function useSend(send: ReturnType<typeof useWrite>, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function go(body: unknown) {

@@ -110,7 +110,8 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
    question as an Inbox card on a sitting product, never a slide, and a
    question may carry a picture and a canvas link onto its card. */
 /** The product jobs that ask nothing, whose specs hold no route or store hook: a Verify, a click op's driver and afk's go-ahead check. */
-const ASKS_NOTHING: readonly string[] = ["verify", "click_op", "go_ahead"];
+// A filed conversation's reader (AFK-14297) asks nothing too, and runs at a client alone.
+const ASKS_NOTHING: readonly string[] = ["verify", "click_op", "go_ahead", "conversation"];
 
 describe("a role's question on a sitting product", () => {
   const live = (globalThis as unknown as { __harnessLiveSessions: Map<string, LiveSession> })

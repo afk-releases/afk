@@ -223,6 +223,8 @@ export const SAYS: readonly string[] = [
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/raises",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers",
   "src/components/RequestPresses.tsx useSend send",
+  "src/components/ConversationDialog.tsx FileConversationDialog POST /api/teams/[id]/conversations",
+  "src/components/TeamRecord.tsx ReadAgain POST /api/teams/[id]/conversations/[conversation]/read",
   "src/components/TeamsView.tsx AddTeam POST /api/clients/[id]/teams",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider DELETE /api/terminal/[id]",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider POST /api/terminal",
@@ -270,6 +272,8 @@ export const UNJUDGED_WORD: Record<string, string> = {
   "src/components/TeamPane.tsx AssignDialog PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/raises": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
+  // Filing a conversation (AFK-14297).
+  "src/components/ConversationDialog.tsx FileConversationDialog POST /api/teams/[id]/conversations": "Its sender is handed to useSend, which says the act's word and is judged under its own entry.",
   "src/components/ActivitySession.tsx ActivitySession POST /api/sessions/[id]/end": "End is handed to SessionHeader as `onEnd`, which reads Ending… until the read after it lands.",
   "src/components/AllConnectionsCard.tsx Unclaimed POST /api/connections/[connectionId]/give": "Its sender is handed to GiveDialog, which says the act's word and is judged under its own entry.",
   "src/components/AppsAndIntegrationsCard.tsx ReadVercel POST /api/vercel/integration": "Its sender is handed to AddVercelDialog, which says the act's word and is judged under its own entry.",

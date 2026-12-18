@@ -524,6 +524,10 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/teams/[id]/brief": { GET: under(r("read", team(), "cut")) },
   "/api/teams/[id]/raises": { POST: addressed(r("admin", team())) },
   "/api/teams/[id]/answers": { POST: addressed(r("admin", team())) },
+  // Filing a conversation with a team and reading it again (AFK-14297): as
+  // its notes are, by whoever steers at its client or holds it.
+  "/api/teams/[id]/conversations": { POST: addressed(r("steer", team())) },
+  "/api/teams/[id]/conversations/[conversation]/read": { POST: addressed(r("steer", team())) },
   "/api/usage": { GET: r("adminAll", ALL, "scope"), POST: r("read", ANYONE) },
   "/api/version": { GET: r("read", ANYONE, "scope") },
   // A person's own clone or fetch, with no session's token; a push takes one.
@@ -588,6 +592,9 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   // The holder's presses on a team's Inbox item (AFK-14296).
   "/api/teams/[id]/raises",
   "/api/teams/[id]/answers",
+  // Filing a conversation and reading it again (AFK-14297).
+  "/api/teams/[id]/conversations",
+  "/api/teams/[id]/conversations/[conversation]/read",
 ];
 
 export const PAGES: Record<string, Rule> = {

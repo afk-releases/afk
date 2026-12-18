@@ -48,6 +48,8 @@ export interface SessionFactories {
     said: { message: PlatformText; event: { type: ToldEvent; payload: unknown } },
     opts: { wakeLabel: string },
   ) => Promise<TellResult>;
+  /** A filed conversation's reader's two tools (AFK-14297), reaching only the conversation it was started on. */
+  conversationTools: (sessionId: string) => HarnessTool[];
   /** A Kiro session's `send_message` and `list_agents` (AFK-6743), on the relay its runner hands in. */
   peerTools: (peers: PeerChannel) => HarnessTool[];
 }

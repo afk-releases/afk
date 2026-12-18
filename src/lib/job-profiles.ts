@@ -32,10 +32,10 @@ export { OFF_EXPLORATIONS, productJobOf } from "./domain/sessions";
  * Which half of the peer protocol a job speaks, and the segment its session
  * name carries (`session-name.ts`, AFK-416): `do` builds, `verify` reviews
  * what a Do built (AFK-1746), `driver` does a click op a person approved
- * (AFK-10220), `check` answers a Do's plan go-ahead (AFK-10942), and the
- * rest design.
+ * (AFK-10220), `check` answers a Do's plan go-ahead (AFK-10942), `reader`
+ * records what a filed conversation gave (AFK-14297), and the rest design.
  */
-export type JobFamily = "do" | "explore" | "pass" | "role" | "verify" | "driver" | "check";
+export type JobFamily = "do" | "explore" | "pass" | "role" | "verify" | "driver" | "check" | "reader";
 
 export type JobProfile = {
   family: JobFamily;
@@ -166,6 +166,14 @@ export const GO_AHEAD_SURFACE: ReadonlySet<string> = new Set([
   "pass_on",
 ]);
 
+/**
+ * What a filed conversation's reader may call (AFK-14297): the conversation
+ * it was started on, read once, and its one write, which records what the
+ * conversation gave. Nothing else: no asking, no documents,
+ * no filing, and no CLI tool of its own.
+ */
+export const CONVERSATION_SURFACE: ReadonlySet<string> = new Set(["read_conversation", "record_conversation"]);
+
 /** The CLI's own tools the go-ahead check holds (AFK-10942): reads over its clone, and nothing that runs or writes. */
 export const GO_AHEAD_BUILT_INS = ["Read", "Grep", "Glob"] as const;
 
@@ -224,9 +232,27 @@ export const PASS_NOUN = { architecture: "codebase pass", ux: "UX pass" } as con
 const role = (noun: string, skills: readonly string[] = PRODUCT_SKILLS): JobProfile => ({ family: "role", noun, skills });
 
 /**
- * Every job's profile on a product or a todo. A client's exploration is
- * `CLIENT_JOB_PROFILE`'s: the one job at that altitude shares `explore`'s
- * name, not its wiring.
+ * A filed conversation's reader (AFK-14297): afk's server starts it when a
+ * person files a conversation, and it reads the transcript, records what it
+ * gave and ends with its turn. It asks nobody anything, files nothing and
+ * keeps no memory; its title is the conversation's (`conversationTitle`).
+ */
+const CONVERSATION_PROFILE: JobProfile = {
+  family: "reader",
+  noun: "conversation reader",
+  skills: [],
+  answersNothing: true,
+  mintsNoRef: true,
+  offExplorations: true,
+  notByHand: "afk reads a conversation when someone files it on a team's record, not as an exploration",
+  surface: CONVERSATION_SURFACE,
+  keepsNoMemory: true,
+};
+
+/**
+ * Every job's profile on a product or a todo. A client's jobs are
+ * `CLIENT_JOB_PROFILE`'s: its exploration shares `explore`'s name, not its
+ * wiring.
  */
 export const JOB_PROFILE: Record<SessionJob, JobProfile> = {
   explore: { family: "explore", noun: "exploration", skills: PRODUCT_SKILLS },
@@ -285,20 +311,28 @@ export const JOB_PROFILE: Record<SessionJob, JobProfile> = {
     surface: GO_AHEAD_SURFACE,
     keepsNoMemory: true,
   },
+  // A filed conversation's reader (AFK-14297) runs at a client only
+  // (`CLIENT_JOB_PROFILE`); this row is what a product's tables read of the
+  // job, which no product session runs.
+  conversation: CONVERSATION_PROFILE,
   // The skill list narrows to do-todo: a Do has one job, and offering an
   // codebase pass beside it is an invitation to drift. `afk:design` sits
   // beside it for do-todo's own design gate (AFK-120).
   do: { family: "do", noun: "Do", skills: [PLATFORM_SKILLS.doTodo, PLATFORM_SKILLS.design, ...GRILL_SKILLS] },
 };
 
-/** A client's exploration: the portfolio surface, which grills and draws nothing. */
-export const CLIENT_JOB_PROFILE: Record<"explore", JobProfile> = {
+/** The jobs a session at a client runs: an exploration, or a filed conversation's reader (AFK-14297). */
+export type ClientJob = "explore" | "conversation";
+
+/** A client's exploration, the portfolio surface, which grills and draws nothing; and a filed conversation's reader (AFK-14297). */
+export const CLIENT_JOB_PROFILE: Record<ClientJob, JobProfile> = {
   explore: { family: "explore", noun: "exploration", skills: GRILL_SKILLS },
+  conversation: CONVERSATION_PROFILE,
 };
 
-/** A session's profile, by the altitude it stands at and its job. */
+/** A session's profile, by the altitude it stands at and its job: at a client, an exploration unless its row marks a conversation. */
 export function profileOf(session: { altitude: "product" | "client" | "todo"; job: SessionJob }): JobProfile {
-  return session.altitude === "client" ? CLIENT_JOB_PROFILE.explore : JOB_PROFILE[session.job];
+  return session.altitude === "client" ? CLIENT_JOB_PROFILE[session.job === "conversation" ? "conversation" : "explore"] : JOB_PROFILE[session.job];
 }
 
 /**

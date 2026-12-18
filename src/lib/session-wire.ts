@@ -3,6 +3,7 @@ import { clientDocsTools } from "./tools/surfaces";
 import { wikiTools } from "./tools/wiki";
 import { answerStale } from "./tools/delivery-lead";
 import { peerTools } from "./tools/peers";
+import { conversationTools } from "./tools/conversations";
 import { wireSessionFactories } from "./session-factories";
 // What needs no tool (AFK-11079): the inbox's and the roles' factories, a
 // pod's hello and silence, a client's move, a cell's reports and the session
@@ -18,4 +19,4 @@ import "./session-core-wire";
  * `session-core-wire.ts`, which wires the rest (AFK-5217, AFK-5226), so
  * `instrumentation.ts` loads it before any session starts.
  */
-wireSessionFactories({ productMcpServer: createProductMcpServer, clientDocsTools, wikiTools, answerStale, peerTools });
+wireSessionFactories({ productMcpServer: createProductMcpServer, clientDocsTools, wikiTools, answerStale, peerTools, conversationTools });

@@ -21,6 +21,8 @@ export interface TeamNote {
   text: string;
   by: Actor | null;
   at: string;
+  /** The conversation it was learnt from, by id and when it was, where a `conversation` session noted it (AFK-14297). */
+  from?: { id: string; at: string; how: ConversationHow };
 }
 
 /**
@@ -123,6 +125,8 @@ export interface TeamPayload extends Omit<TeamsPayload, "teams"> {
   edits: boolean;
   /** Whether the reader holds the team. */
   holds: boolean;
+  /** Whether the reader opens the client's documents, so a filed conversation's transcript is a link for them (AFK-14297). */
+  readsDocs?: boolean;
 }
 
 /** What `GET /api/clients/<id>/teams/choices` answers, read as a dialog opens: who may hold a team, and, to an Admin, the client's unmanaged products. */
@@ -144,11 +148,18 @@ export interface TeamConversation {
   title: string | null;
   notes: string | null;
   recorded: "typed" | "filed";
+  /** A filed conversation's transcript or notes, a document in the client's tree under `conversations/` (AFK-14297); null on a typed one. */
+  transcriptDocId?: string | null;
+  /** How far a filed conversation has been read (AFK-14297): afk reading it, read, or not read yet, its reader having ended without recording; absent on a typed one. */
+  read?: ConversationRead;
   by: Actor | null;
   teams: { id: string; name: string }[];
   /** The answers and raises it gave, each with the request's title, oldest first. */
   gave: { kind: "answer" | "raise"; requestId: string; requestTitle: string; productId: string; words: string | null; saidBy: string | null }[];
 }
+
+/** How far a filed conversation has been read (AFK-14297). */
+export type ConversationRead = "reading" | "read" | "not_read";
 
 /**
  * How many of a team's conversations its record lists: the newest 20, as

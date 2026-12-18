@@ -70,10 +70,11 @@ const CLASSIFIERS: Record<string, { title: string; blurb: string }> = {
   "rest-verdict": { title: "Rest verdict", blurb: "after every turn" },
 };
 
-/** A Verify's row by what it reviewed (AFK-1894), keyed by the job `rollupSpend` derives from its kind (`KIND_SPEND`, AFK-2008), and the go-ahead check's (AFK-10942). */
+/** A Verify's row by what it reviewed (AFK-1894), keyed by the job `rollupSpend` derives from its kind (`KIND_SPEND`, AFK-2008), the go-ahead check's (AFK-10942) and the reading of filed conversations (AFK-14297). */
 const JOB_ROW_LABEL: Record<string, string> = {
   ...Object.fromEntries(Object.values(KIND_SPEND).map((k) => [k.job, k.label])),
   go_ahead: GO_AHEAD_CHECK_LABEL,
+  conversation: "Conversations",
 };
 
 /** A job's row title under Other: a role's label, a Verify's kind, the go-ahead check, or the job itself. */

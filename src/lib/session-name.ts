@@ -129,11 +129,12 @@ export function withinScope(name: string): string | null {
  * (`afk/verify/AFK-34`): it builds and designs nothing, so the briefings
  * list it nowhere and it hears no announcement. A `check` (AFK-10942) is
  * afk's go-ahead check, named by the todo whose plan it answers, and hears
- * none either.
+ * none either, nor does a `reader` (AFK-14297), a filed conversation's, at
+ * its client.
  * Finer segments would name more on the `ListAgents` row and give the
  * briefing more prefixes to list for no difference in what is sent.
  */
-export type PeerJob = "do" | "chat" | "explore" | "pass" | "role" | "verify" | "driver" | "check";
+export type PeerJob = "do" | "chat" | "explore" | "pass" | "role" | "verify" | "driver" | "check" | "reader";
 
 /** The jobs that land code: they owe the announcements, and hear every one. */
 export const BUILDING_JOBS: readonly PeerJob[] = ["do"];

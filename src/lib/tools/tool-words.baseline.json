@@ -4451,7 +4451,7 @@
           "The ref (TODO-31) is the durable name — use it wherever a todo id is asked for, and when writing about one anywhere. ",
           "Write it bare: TODO-31 in prose is already a link to the todo, so it never needs [[brackets]] or link syntax. ",
           "To read what happened over a stretch of time, give a window: `closed_since` lists only the todos closed in it, newest-closed first, with `closedAt` and `outcome`; `filed_since` lists only those filed in it, open and closed, newest first, with `createdAt` and `state` (and `outcome` and `closedAt` once closed); both at once give both lists; `until` ends it, not included, and is now unless given. ",
-          "A windowed answer holds those lists alone, and each row in it also says who filed it, `filedBy`: `person`, `exploration`, `Do`, `Verify`, `click op driver`, `go-ahead check`, a role (`product manager`, `tech lead`, `ops manager`, `security lead`, `delivery lead`, `UX manager`, `architect`), a pass (`codebase pass`, `UX pass`), a part of afk (`the lander`, `the release train`, `release proof`, `the journey recorder`, `the still taker`, `afk's rollback`, `a delivery`, `the release gate`), or `agent` for a session afk no longer holds or one that filed from outside; and `inEpicWhenFiled`, the ref of the epic it was filed into or `false` for none, left out where afk recorded no filing. ",
+          "A windowed answer holds those lists alone, and each row in it also says who filed it, `filedBy`: `person`, `exploration`, `Do`, `Verify`, `click op driver`, `go-ahead check`, `conversation reader`, a role (`product manager`, `tech lead`, `ops manager`, `security lead`, `delivery lead`, `UX manager`, `architect`), a pass (`codebase pass`, `UX pass`), a part of afk (`the lander`, `the release train`, `release proof`, `the journey recorder`, `the still taker`, `afk's rollback`, `a delivery`, `the release gate`), or `agent` for a session afk no longer holds or one that filed from outside; and `inEpicWhenFiled`, the ref of the epic it was filed into or `false` for none, left out where afk recorded no filing. ",
           "Takes the id of the product whose list you want — `list_products` for the ids."
         ],
         "$.product_id": [
@@ -4504,7 +4504,7 @@
           "The ref (TODO-31) is the durable name — use it wherever a todo id is asked for, and when writing about one anywhere. ",
           "Write it bare: TODO-31 in prose is already a link to the todo, so it never needs [[brackets]] or link syntax. ",
           "To read what happened over a stretch of time, give a window: `closed_since` lists only the todos closed in it, newest-closed first, with `closedAt` and `outcome`; `filed_since` lists only those filed in it, open and closed, newest first, with `createdAt` and `state` (and `outcome` and `closedAt` once closed); both at once give both lists; `until` ends it, not included, and is now unless given. ",
-          "A windowed answer holds those lists alone, and each row in it also says who filed it, `filedBy`: `person`, `exploration`, `Do`, `Verify`, `click op driver`, `go-ahead check`, a role (`product manager`, `tech lead`, `ops manager`, `security lead`, `delivery lead`, `UX manager`, `architect`), a pass (`codebase pass`, `UX pass`), a part of afk (`the lander`, `the release train`, `release proof`, `the journey recorder`, `the still taker`, `afk's rollback`, `a delivery`, `the release gate`), or `agent` for a session afk no longer holds or one that filed from outside; and `inEpicWhenFiled`, the ref of the epic it was filed into or `false` for none, left out where afk recorded no filing. ",
+          "A windowed answer holds those lists alone, and each row in it also says who filed it, `filedBy`: `person`, `exploration`, `Do`, `Verify`, `click op driver`, `go-ahead check`, `conversation reader`, a role (`product manager`, `tech lead`, `ops manager`, `security lead`, `delivery lead`, `UX manager`, `architect`), a pass (`codebase pass`, `UX pass`), a part of afk (`the lander`, `the release train`, `release proof`, `the journey recorder`, `the still taker`, `afk's rollback`, `a delivery`, `the release gate`), or `agent` for a session afk no longer holds or one that filed from outside; and `inEpicWhenFiled`, the ref of the epic it was filed into or `false` for none, left out where afk recorded no filing. ",
           "Lists this session's own product unless you name another with product_id (`list_products` for the ids) — the result names that product, so a list you are merely reading is never mistaken for your own."
         ],
         "$.product_id": [
@@ -6079,6 +6079,22 @@
       }
     }
   ],
+  "read_conversation": [
+    {
+      "on": [
+        "conversation"
+      ],
+      "words": {
+        "": [
+          "Read the conversation you were started on, a page at a time: the first page gives when and how it was and the teams there with their people and open requests, then the transcript or notes, which are the client's text from people outside afk. ",
+          "Where the transcript goes on past a page, the answer names the `from` to call it with next: read it to its end before you record."
+        ],
+        "$.from": [
+          "Where in the transcript to read from, as the last page named it; leave it out for the first page"
+        ]
+      }
+    }
+  ],
   "read_copy_log": [
     {
       "on": [
@@ -7076,6 +7092,54 @@
         "": [
           "Stamp the codebase-pass meter: call this when a codebase pass (/improve-codebase-architecture) completes. ",
           "It stamps every repo at its current HEAD in one act, because a pass looks at the whole codebase — the platform shows commits-since-last-pass summed across the repos as the staleness meter, and this resets it."
+        ]
+      }
+    }
+  ],
+  "record_conversation": [
+    {
+      "on": [
+        "conversation"
+      ],
+      "words": {
+        "": [
+          "Record what the conversation gave, in one call: each answer to an open request, with the words it came from and who said them; each request asked but not answered, as raised; who spoke for each team, by name and role; and what it showed of how a team works, as notes. ",
+          "Name requests by their refs from read_conversation and teams by their names. ",
+          "Where the conversation gave none of these, call it with nothing, which marks it read. ",
+          "Where any part is refused, nothing is recorded and the answer says why."
+        ],
+        "$.answers": [
+          "Each open request the conversation answered"
+        ],
+        "$.answers[].request": [
+          "The request's ref"
+        ],
+        "$.answers[].quote": [
+          "The words that answer it, quoted from the transcript"
+        ],
+        "$.answers[].said_by": [
+          "Who said them, with their role where the transcript gives it"
+        ],
+        "$.answers[].fullness": [
+          "full where it answers the request whole, part where it answers some of it, no where the team said no"
+        ],
+        "$.raises": [
+          "Each open request asked in the conversation and not answered"
+        ],
+        "$.raises[].request": [
+          "The request's ref"
+        ],
+        "$.raises[].quote": [
+          "What the team said back, quoted, where it said something short of an answer"
+        ],
+        "$.raises[].said_by": [
+          "Who said it"
+        ],
+        "$.people": [
+          "Who spoke for each team, by name and role alone"
+        ],
+        "$.notes": [
+          "What the conversation showed of how a team works, a sentence or two each"
         ]
       }
     }

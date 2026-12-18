@@ -307,6 +307,9 @@ const isDriver = (record: SessionIdentity | null): boolean => record?.altitude =
 /** Whether this is afk's go-ahead check (AFK-10942), which answers or passes on once and ends. */
 const isCheck = (record: SessionIdentity | null): boolean => record?.altitude === "product" && JOB_PROFILE[record.job].family === "check";
 
+/** Whether this is a filed conversation's reader (AFK-14297), which reads and records once and ends. */
+export const readsConversation = (record: SessionIdentity | null): boolean => record?.altitude === "client" && record.job === "conversation";
+
 /** Whether this is a Verify session, of any kind (AFK-2008). */
 const isVerify = (record: SessionIdentity | null): boolean => record?.altitude === "product" && JOB_PROFILE[record.job].family === "verify";
 
@@ -1124,6 +1127,16 @@ export class SessionTurnEnds {
       // that read the pause may be this one or the next, so it rests only
       // where no next turn begins.
       ["other", async () => this.session.pausing && this.session.restOnceIdle()],
+      // And a filed conversation's reader (AFK-14297): one turn, whether or
+      // not it recorded, and on its account's usage window too, rather than
+      // waiting live for the reset, since Read it again starts afresh from
+      // the stored transcript (AFK-14150's answer of 18 Dec 2026). Before the
+      // window's rest, which waits only a Do.
+      ["other", async () => {
+        if (!readsConversation(await this.session.identity())) return;
+        await this.session.record("session_ended", { by: "finished", read: true, ...(limited ? { limited: true } : {}) });
+        this.session.endAfterTurn();
+      }],
       ["other", async () => limited && (await this.session.restOnUsageWindow(limited)) && (turn.restUntil = true)],
       // And a scheduled pass that has stamped (AFK-1018, AFK-1906): its
       // stamping turn and every turn after it — an answer's revive, a peer's

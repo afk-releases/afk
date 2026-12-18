@@ -39,6 +39,7 @@ const JOB_WORD: Record<Exclude<SessionJob, RoleJob>, string> = {
   verify: "Verify",
   click_op: "Click op driver",
   go_ahead: "Go-ahead check",
+  conversation: "Conversation",
 };
 
 /** A job as the Working menu names it: Do, Exploration, Security lead… */

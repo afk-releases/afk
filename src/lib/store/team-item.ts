@@ -30,14 +30,32 @@ type EventRow = {
 
 type ConversationRow = {
   id: string;
+  client_id: string;
   at: string | Date;
   how: ConversationHow;
   title: string | null;
   notes: string | null;
   recorded: "typed" | "filed";
+  transcript_doc_id: string | null;
+  reader_session_id: string | null;
+  read_at: string | Date | null;
   by_person_id: string | null;
   by_person_name: string | null;
 };
+
+/** A filed conversation as its reader reads it (AFK-14297): where, when and how, the teams there, its transcript, who filed it, and whether it has been read. */
+export interface FiledConversation {
+  id: string;
+  clientId: string;
+  at: string;
+  how: ConversationHow;
+  title: string | null;
+  transcriptDocId: string | null;
+  readerSessionId: string | null;
+  readAt: string | null;
+  by: Actor | null;
+  teams: { id: string; name: string }[];
+}
 
 const iso = (v: string | Date): string => (v instanceof Date ? v : new Date(v)).toISOString();
 
@@ -52,10 +70,15 @@ function answerOf(r: EventRow): RequestAnswer {
   return { ...raiseOf(r), words: r.words ?? "", saidBy: r.said_by ?? "", fullness: r.fullness ?? "part", corrects: r.corrects, recordedAt: iso(r.recorded_at) };
 }
 
-/** An event to write: a raise, or an answer with its words. */
-export type NewEvent =
-  | { kind: "raise"; requestId: string; at: string; how: ConversationHow }
-  | { kind: "answer"; requestId: string; at: string; how: ConversationHow; words: string; saidBy: string; fullness: AnswerFullness; corrects: string | null };
+/**
+ * An event to write: a raise, or an answer with its words. One read from a
+ * filed conversation (AFK-14297) names it, and a raise there may carry the
+ * words it was asked in and who asked.
+ */
+export type NewEvent = (
+  | { kind: "raise"; requestId: string; at: string; how: ConversationHow; words?: string; saidBy?: string }
+  | { kind: "answer"; requestId: string; at: string; how: ConversationHow; words: string; saidBy: string; fullness: AnswerFullness; corrects: string | null }
+) & { conversationId?: string };
 
 /** The day a time falls on, in UTC: what a conversation joins another by. */
 const dayOf = (at: string): string => at.slice(0, 10);
@@ -138,7 +161,7 @@ export function makeTeamItem(db: PgDb) {
   /** One raise or answer, in the team's conversation of its how that day where it is one (an answer, or a raise at a meeting or on a call). */
   async function insertEvent(team: { id: string; clientId: string }, e: NewEvent, by: Actor | null): Promise<string> {
     const talked = e.kind === "answer" || e.how === "meeting" || e.how === "call";
-    const conversationId = talked ? await conversationFor(team, e.at, e.how, by) : null;
+    const conversationId = e.conversationId ?? (talked ? await conversationFor(team, e.at, e.how, by) : null);
     const id = randomUUID();
     await db
       .prepare(
@@ -149,6 +172,81 @@ export function makeTeamItem(db: PgDb) {
     return id;
   }
 
+  /**
+   * Record what a filed conversation gave (AFK-14297), across the teams
+   * there, in one transaction: `gate` first, then each event `events`
+   * makes from what the gate read, in the conversation, then `then`, then
+   * `read_at`.
+   */
+  async function recordConversationEvents(
+    conversationId: string,
+    events: () => readonly { team: { id: string; clientId: string }; event: NewEvent }[],
+    by: Actor | null,
+    around: { gate?: () => Promise<void>; then?: () => Promise<void> } = {},
+  ): Promise<string[]> {
+    return db.transaction(async () => {
+      if (around.gate) await around.gate();
+      const ids: string[] = [];
+      for (const { team, event } of events()) ids.push(await insertEvent(team, { ...event, conversationId }, by));
+      if (around.then) await around.then();
+      await db.prepare("UPDATE team_conversations SET read_at = statement_timestamp() WHERE id = ?").run(conversationId);
+      return ids;
+    })();
+  }
+
+  /**
+   * File a conversation (AFK-14297): a row recorded `filed`, with its
+   * transcript's document, and the teams there. Its reader is set once the
+   * session that reads it starts.
+   */
+  async function fileConversation(c: { clientId: string; at: string; how: ConversationHow; title: string | null; transcriptDocId: string; teamIds: readonly string[]; by: Actor | null }): Promise<string> {
+    const id = randomUUID();
+    await db.transaction(async () => {
+      await db
+        .prepare("INSERT INTO team_conversations (id, client_id, at, how, title, transcript_doc_id, recorded, by_person_id, by_person_name) VALUES (?, ?, ?, ?, ?, ?, 'filed', ?, ?)")
+        .run(id, c.clientId, c.at, c.how, c.title, c.transcriptDocId, ...byColumns(c.by));
+      for (const t of c.teamIds) await db.prepare("INSERT INTO conversation_teams (conversation_id, team_id, at) VALUES (?, ?, ?)").run(id, t, c.at);
+    })();
+    return id;
+  }
+
+  /** A conversation by id with the teams there, or null where there is none. */
+  async function getConversation(id: string): Promise<FiledConversation | null> {
+    const r = (await db.prepare("SELECT * FROM team_conversations WHERE id = ?").get(id)) as ConversationRow | undefined;
+    if (!r) return null;
+    const there = (await teamsThere.all(JSON.stringify([id]))) as { id: string; name: string }[];
+    return {
+      id: r.id,
+      clientId: r.client_id,
+      at: iso(r.at),
+      how: r.how,
+      title: r.title,
+      transcriptDocId: r.transcript_doc_id,
+      readerSessionId: r.reader_session_id,
+      readAt: r.read_at === null ? null : iso(r.read_at),
+      by: byOf(r.by_person_id, r.by_person_name) as Actor | null,
+      teams: there.map((t) => ({ id: t.id, name: t.name })),
+    };
+  }
+
+  /**
+   * Name the session reading a filed conversation: only one not read yet,
+   * and only where its reader is still `from` (null for none), so two
+   * presses of Read it again start one reader. Whether it was set.
+   */
+  async function setConversationReader(id: string, sessionId: string, from: string | null): Promise<boolean> {
+    const { changes } = await db
+      .prepare("UPDATE team_conversations SET reader_session_id = ? WHERE id = ? AND recorded = 'filed' AND read_at IS NULL AND reader_session_id IS NOT DISTINCT FROM ?")
+      .run(sessionId, id, from);
+    return changes > 0;
+  }
+
+  /** The filed conversation a session was started to read, by its id, or null where it reads none. */
+  async function conversationReadBy(sessionId: string): Promise<string | null> {
+    const r = (await db.prepare("SELECT id FROM team_conversations WHERE reader_session_id = ?").get(sessionId)) as { id: string } | undefined;
+    return r?.id ?? null;
+  }
+
   /** Each team's newest conversation: when, how and its title, by team id; a team never met has none. */
   async function lastConversations(teamIds: readonly string[]): Promise<Map<string, { id: string; at: string; how: ConversationHow; title: string | null }>> {
     if (teamIds.length === 0) return new Map();
@@ -156,8 +254,12 @@ export function makeTeamItem(db: PgDb) {
     return new Map(rows.map((r) => [r.team_id, { id: r.id, at: iso(r.at), how: r.how, title: r.title }]));
   }
 
-  /** A team's newest conversations, newest first, each with the teams there and what it gave. */
-  async function teamConversations(teamId: string, limit: number): Promise<TeamConversation[]> {
+  /**
+   * A team's newest conversations, newest first, each with the teams there
+   * and what it gave. A filed one not read yet reads `reading`, naming its
+   * reader, which the record turns to `not_read` where that session has ended.
+   */
+  async function teamConversations(teamId: string, limit: number): Promise<(TeamConversation & { readerSessionId?: string | null })[]> {
     const rows = (await conversationsOf.all(teamId, limit)) as ConversationRow[];
     if (rows.length === 0) return [];
     const ids = JSON.stringify(rows.map((r) => r.id));
@@ -171,6 +273,8 @@ export function makeTeamItem(db: PgDb) {
       title: r.title,
       notes: r.notes,
       recorded: r.recorded,
+      transcriptDocId: r.transcript_doc_id,
+      ...(r.recorded === "filed" ? { read: r.read_at === null ? ("reading" as const) : ("read" as const), readerSessionId: r.reader_session_id } : {}),
       by: r.by_person_name === null ? null : { id: r.by_person_id ?? "", name: r.by_person_name },
       teams: (teams.get(r.id) ?? []).map((t) => ({ id: t.id, name: t.name })),
       gave: (given.get(r.id) ?? []).map((g) => ({ kind: g.kind, requestId: g.request_id, requestTitle: g.title, productId: g.product_id, words: g.words, saidBy: g.said_by })),
@@ -210,12 +314,12 @@ export function makeTeamItem(db: PgDb) {
     return ((await db.prepare("SELECT DISTINCT team_id FROM team_stalls").all()) as { team_id: string }[]).map((r) => r.team_id);
   }
 
-  return { requestEvents, recordEvents, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls };
+  return { requestEvents, recordEvents, recordConversationEvents, fileConversation, getConversation, setConversationReader, conversationReadBy, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls };
 }
 
-/** An event's answer columns, words, who said them, how far they answer and what they correct: null on a raise. */
+/** An event's answer columns, words, who said them, how far they answer and what they correct: on a raise, only the words it was asked in and who asked, where a filed conversation gave them. */
 function answerColumns(e: NewEvent): [string | null, string | null, AnswerFullness | null, string | null] {
-  return e.kind === "answer" ? [e.words, e.saidBy, e.fullness, e.corrects] : [null, null, null, null];
+  return e.kind === "answer" ? [e.words, e.saidBy, e.fullness, e.corrects] : [e.words ?? null, e.saidBy ?? null, null, null];
 }
 
 /** Who recorded it, by id and name, or nobody. */

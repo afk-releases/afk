@@ -107,6 +107,7 @@ const ALTITUDE_JOB_CAPTION: Record<AltitudeJob, string> = {
   verify: "Reviews a Do's change against the product's policies before it lands.",
   click_op: "Does a click op in its own browser once a person approves it.",
   go_ahead: "Answers a Do's plan first, and passes on what it can't settle to the session that filed the todo.",
+  conversation: "Reads a conversation someone filed with a team, and records the answers it gave.",
   product_manager: "A standing role, where a product has it on — product goals and the Plan.",
   ux_manager: "A standing role, where a product has it on — the user experience.",
   tech_lead: "A standing role, where a product has it on — coherence and verification.",

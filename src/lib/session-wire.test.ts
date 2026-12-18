@@ -29,6 +29,7 @@ const { answerStale } = await import("./tools/delivery-lead");
 const { nobodyToAnswer } = await import("./inbox-address");
 const { tellRole } = await import("./role-words");
 const { peerTools } = await import("./tools/peers");
+const { conversationTools } = await import("./tools/conversations");
 const { podHelloWired } = await import("./runner-link");
 const { offerPodSockets } = await import("./simulators");
 const { notePodPages } = await import("./screens");
@@ -42,7 +43,7 @@ describe("the session factories' wiring (AFK-5214)", () => {
   });
 
   it("is set by loading session-wire.ts, each to the module above it", () => {
-    const wired: SessionFactories = { productMcpServer: createProductMcpServer, clientDocsTools, wikiTools, answerStale, nobodyToAnswer, tellRole, peerTools };
+    const wired: SessionFactories = { productMcpServer: createProductMcpServer, clientDocsTools, wikiTools, answerStale, nobodyToAnswer, tellRole, peerTools, conversationTools };
     for (const name of Object.keys(wired) as (keyof SessionFactories)[]) expect(sessionFactory(name)).toBe(wired[name]);
   });
 

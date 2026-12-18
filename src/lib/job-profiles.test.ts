@@ -95,6 +95,7 @@ describe("a job's profile", () => {
       architect: "architect",
       click_op: "click op driver",
       go_ahead: "go-ahead check",
+      conversation: "conversation reader",
       do: "Do",
     });
     expect(profileOf({ altitude: "client", job: "explore" }).noun).toBe("exploration");
@@ -147,6 +148,7 @@ describe("a session row's job", () => {
       click_op: "afk/driver/AFK-1",
       // afk's go-ahead check is named by the todo whose plan it answers (AFK-10942).
       go_ahead: "afk/check/AFK-1",
+      conversation: "afk/reader/AFK-1",
     });
     expect(named("explore")).toBe("afk/explore/AFK-1");
     expect(productSessionName("afk", peerJob("todo", "do"), "AFK-1")).toBe("afk/do/AFK-1");

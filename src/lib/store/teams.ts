@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
+import type { ConversationHow } from "../domain/requests";
 import type { TeamNote, TeamPerson } from "../domain/teams";
 import { makeRequests } from "./requests";
 import { makeTeamItem } from "./team-item";
@@ -63,7 +64,22 @@ async function refuseOtherClients(db: PgDb, teamId: string, clientId: string): P
 
 const iso = (v: string | Date): string => (typeof v === "string" ? v : v.toISOString());
 
-type NoteRow = { id: string; text: string; by_person_id: string | null; by_person_name: string | null; at: string | Date };
+type NoteRow = {
+  id: string;
+  text: string;
+  by_person_id: string | null;
+  by_person_name: string | null;
+  at: string | Date;
+  conversation_id: string | null;
+  from_at: string | Date | null;
+  from_how: ConversationHow | null;
+};
+
+/** A note as the record shows it: what it says, who wrote it, when, and the conversation it came from. */
+function noteOf(n: NoteRow): TeamNote {
+  const note: TeamNote = { id: n.id, text: n.text, by: n.by_person_id ? { id: n.by_person_id, name: n.by_person_name ?? "" } : null, at: iso(n.at) };
+  return n.conversation_id && n.from_at && n.from_how ? { ...note, from: { id: n.conversation_id, at: iso(n.from_at), how: n.from_how } } : note;
+}
 
 /** The team columns every read takes, its holder named from `people` at the read. */
 const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_name, t.next_conversation_at, t.created_at
@@ -82,7 +98,9 @@ export function makeTeams(db: PgDb) {
   // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
   // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
   const BEFORE = "(at, seq) < (SELECT at, seq FROM team_notes WHERE id = ? AND team_id = ?)";
-  const NOTE = "SELECT id, text, by_person_id, by_person_name, at FROM team_notes WHERE team_id = ?";
+  // A note a conversation gave names it, with when and how it was (AFK-14297).
+  const FROM = (col: string) => `(SELECT c.${col} FROM team_conversations c WHERE c.id = team_notes.conversation_id) AS from_${col}`;
+  const NOTE = `SELECT id, text, by_person_id, by_person_name, at, conversation_id, ${FROM("at")}, ${FROM("how")} FROM team_notes WHERE team_id = ?`;
   const newestNotes = db.prepare(`${NOTE} ORDER BY at DESC, seq DESC LIMIT ?`);
   const notesBefore = db.prepare(`${NOTE} AND ${BEFORE} ORDER BY at DESC, seq DESC LIMIT ?`);
   const notesCount = db.prepare("SELECT count(*) AS n FROM team_notes WHERE team_id = ?");
@@ -159,7 +177,7 @@ export function makeTeams(db: PgDb) {
       (before ? notesBefore.all(teamId, before, teamId, limit) : newestNotes.all(teamId, limit)) as Promise<NoteRow[]>,
       (before ? countBefore.get(teamId, before, teamId) : notesCount.get(teamId)) as Promise<{ n: number | string }>,
     ]);
-    const notes = rows.reverse().map((n) => ({ id: n.id, text: n.text, by: n.by_person_id ? { id: n.by_person_id, name: n.by_person_name ?? "" } : null, at: iso(n.at) }));
+    const notes = rows.reverse().map(noteOf);
     return { notes, older: Number(count.n) - notes.length };
   }
 
@@ -266,6 +284,33 @@ export function makeTeams(db: PgDb) {
   }
 
   /**
+   * What a filed conversation showed of a team (AFK-14297): who spoke for
+   * it, appended to its people where no one of that name (in any case) is
+   * there yet, up to `max` people in all, and how it works, each note naming the
+   * conversation. No transaction of its own: called inside the one that
+   * records the conversation's answers and raises. The names it added.
+   */
+  async function learnFromConversation(teamId: string, learnt: { conversationId: string; people: readonly TeamPerson[]; notes: readonly string[]; max: number }, by: Actor | null): Promise<string[]> {
+    const { conversationId, max } = learnt;
+    const had = (await db.prepare("SELECT name, position FROM team_people WHERE team_id = ? ORDER BY position").all(teamId)) as { name: string; position: number }[];
+    const names = new Set(had.map((p) => p.name.toLowerCase()));
+    let position = had.length === 0 ? 0 : had[had.length - 1].position + 1;
+    const added: string[] = [];
+    for (const p of learnt.people) {
+      if (names.has(p.name.toLowerCase()) || names.size >= max) continue;
+      names.add(p.name.toLowerCase());
+      await db.prepare("INSERT INTO team_people (team_id, position, name, role) VALUES (?, ?, ?, ?)").run(teamId, position++, p.name, p.role);
+      added.push(p.name);
+    }
+    for (const text of learnt.notes) {
+      await db
+        .prepare("INSERT INTO team_notes (id, team_id, text, by_person_id, by_person_name, at, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), teamId, text, by?.id ?? null, by?.name ?? null, new Date().toISOString(), conversationId);
+    }
+    return added;
+  }
+
+  /**
    * Remove a team, its people and notes. Refused while a product names it,
    * since an unmanaged product always names its team, and while it has an
    * open request, which would wait on a team nobody can raise it with
@@ -351,6 +396,7 @@ export function makeTeams(db: PgDb) {
     setTeamHolder,
     tieTeamProducts,
     addTeamNote,
+    learnFromConversation,
     removeTeam,
     fillUnmanagedTeams,
     claimTeamsToTell,

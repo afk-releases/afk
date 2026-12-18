@@ -1,4 +1,5 @@
-import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
+import { isLiveStatus } from "./domain/sessions";
+import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamConversation, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
 import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
 import type { ClockSpec } from "./clock";
 import type { StoredTeam } from "./store/teams";
@@ -75,12 +76,29 @@ export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
 export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
   const { teamNotes, teamConversations } = await import("./store/bound/teams");
   const [agreements, page, conversations] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN)]);
-  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations };
+  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations) };
+}
+
+/**
+ * Each filed conversation's reading as a reader sees it (AFK-14297): one
+ * not read yet whose reader is still live reads `reading`, and one whose
+ * reader has ended, or never started, `not_read`, with Read it again. The
+ * reader's id stays on the server.
+ */
+export async function readStates(conversations: (TeamConversation & { readerSessionId?: string | null })[]): Promise<TeamConversation[]> {
+  const readers = conversations.filter((c) => c.read === "reading" && c.readerSessionId).map((c) => c.readerSessionId!);
+  const { sessionsByIds } = await import("./store/bound/sessions");
+  const live = readers.length ? await sessionsByIds(readers) : new Map();
+  return conversations.map(({ readerSessionId, ...c }) => {
+    if (c.read !== "reading") return c;
+    const reader = readerSessionId ? live.get(readerSessionId) : undefined;
+    return { ...c, read: reader && isLiveStatus(reader.status) ? "reading" : "not_read" };
+  });
 }
 
 /** A team's record's whole answer, remembered once for every reader and cut for each (`recordCut`). */
 export async function recordPayload(team: StoredTeam, client: ClientOf, before: string | null): Promise<TeamPayload> {
-  return { client: { id: client.id, slug: client.slug, name: client.name }, team: await teamRecord(team, before), apart: client.productsApart, steers: true, admin: true, edits: true, holds: false };
+  return { client: { id: client.id, slug: client.slug, name: client.name }, team: await teamRecord(team, before), apart: client.productsApart, steers: true, admin: true, edits: true, holds: false, readsDocs: true };
 }
 
 /** A team's record cut for one reader: what they may do, whether they hold it, and its products as they see them. */
@@ -88,18 +106,26 @@ export function recordCut(body: TeamPayload, sight: Sight, personId: string | nu
   const at = { kind: "client" as const, id: body.client.id };
   const steers = may(sight, "steer", at);
   const holds = body.team.holder !== null && body.team.holder.id === personId;
-  return { ...body, steers, admin: may(sight, "admin", at), holds, edits: steers || holds, team: { ...teamFor(body.team, sight, body.apart), ...conversationsFor(body.team, sight, body.apart) } };
+  return { ...body, steers, admin: may(sight, "admin", at), holds, edits: steers || holds, readsDocs: may(sight, "read", at), team: { ...teamFor(body.team, sight, body.apart), ...conversationsFor(body.team, sight, body.apart) } };
 }
 
 /**
  * A record's conversations as one reader sees them (AFK-14296): where the
  * client keeps its products apart, what each gave on a request of a product
  * the reader can't open is left out, as the item leaves those requests out.
+ * A filed one's transcript (AFK-14297) is named only to a reader who opens
+ * the client's documents, and is null for anyone else.
  */
 function conversationsFor(team: TeamRecordView, sight: Sight, apart: boolean): Pick<TeamRecordView, "conversations"> {
   if (!team.conversations) return {};
-  if (!apart) return { conversations: team.conversations };
-  return { conversations: team.conversations.map((c) => ({ ...c, gave: c.gave.filter((g) => seesProduct(sight, g.productId)) })) };
+  const readsDocs = may(sight, "read", { kind: "client", id: team.clientId });
+  return {
+    conversations: team.conversations.map((c) => ({
+      ...c,
+      ...(readsDocs || !c.transcriptDocId ? {} : { transcriptDocId: null }),
+      ...(apart ? { gave: c.gave.filter((g) => seesProduct(sight, g.productId)) } : {}),
+    })),
+  };
 }
 
 /** A team as a write's answer carries it to the person who pressed: its record, cut for them. */

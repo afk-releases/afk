@@ -189,6 +189,36 @@ export const GO_AHEAD_SCRIPTS: Record<string, unknown[]> = {
 };
 
 /**
+ * A filed conversation's scripted reader on a fixture board (AFK-14297):
+ * it reads the conversation through afk-tool, finds the seeded team's
+ * requests by their needs, since a script can't know their refs ahead, and
+ * records two answers, a raise, a person and a note, as a model reading the
+ * seed's transcript would. Keyed by words the reader's first message
+ * carries (`conversationFirstMessage`).
+ */
+const CONVERSATION_SHELL = [
+  "set -e",
+  "out=$(afk-tool read_conversation <<'JSON'",
+  "{}",
+  "JSON",
+  ")",
+  "ref() { printf '%s\\n' \"$out\" | sed -n \"s/^  - \\([A-Z0-9]*-[0-9]*\\), [^:]*: $1.*/\\1/p\" | head -n 1; }",
+  'version=$(ref "Whether v2 of the refund API")',
+  'webhook=$(ref "The stand-in.s staging callback")',
+  'split=$(ref "Whether a refund can go back to two cards")',
+  "afk-tool record_conversation <<JSON",
+  '{"answers":[{"request":"$version","quote":"v2 stays until 30 June. After that it\'s v3 only, so plan the move before then.","said_by":"Dev Patel, tech lead","fullness":"full"},{"request":"$webhook","quote":"I allowed it yesterday, it\'s live now.","said_by":"Dev Patel, tech lead","fullness":"full"}],"raises":[{"request":"$split","quote":"I need to check with the card scheme. I\'ll come back to you Thursday.","said_by":"Hannah Webb, product owner"}],"people":[{"team":"Payments platform","name":"Priya Shah","role":"Engineering manager"}],"notes":[{"team":"Payments platform","text":"Hannah checks card questions with the card scheme, which takes about a week."}]}',
+  "JSON",
+].join("\n");
+
+export const CONVERSATION_SCRIPTS: Record<string, unknown[]> = {
+  "contains:with read_conversation, then record what it gave with record_conversation": [
+    { shell: CONVERSATION_SHELL },
+    { rest: { state: "finished", line: "Scripted reader recorded the conversation" } },
+  ],
+};
+
+/**
  * A shell step's command writing a one-board design folder under a fresh
  * temporary directory, its path on stdout, for a scripted session to
  * publish_design: a role's first write is no Write step, and a shell needs no hook.
@@ -705,7 +735,7 @@ const PRODUCT = "Journeys";
  * it is (Verification standard 2.42).
  */
 function writeScripts(scriptsPath: string): void {
-  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
+  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
   if (existsSync(scriptsPath) && readFileSync(scriptsPath, "utf8") === text) return;
   mkdirSync(path.dirname(scriptsPath), { recursive: true });
   const next = `${scriptsPath}.${process.pid}.next`;

@@ -27,7 +27,7 @@ vi.mock("@/lib/client-data", () => ({
   },
   useDetail: (url: string) => {
     asked.push(url);
-    return { data: page.payload, setData: (next: (had: TeamPayload | null) => TeamPayload | null) => (page.payload = next(page.payload)), failure: null, missing: false };
+    return { data: page.payload, setData: (next: (had: TeamPayload | null) => TeamPayload | null) => (page.payload = next(page.payload)), refresh: async () => {}, failure: null, missing: false };
   },
   mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
     sent.push({ url, ...opts });
@@ -191,5 +191,81 @@ describe("a team's conversations (AFK-14296)", () => {
     page.payload = record({ team: { ...payments, conversations: [] } });
     show(VIEWER);
     expect(document.body.textContent).toContain("Never met.");
+  });
+});
+
+// AFK-14297: a conversation filed from its transcript, read by afk, and File a conversation… on the record.
+describe("a filed conversation (AFK-14297)", () => {
+  const filed = (over: object) => ({ id: "c3", at: "2026-12-16T10:00:00.000Z", how: "meeting" as const, title: "Weekly sync", notes: null, recorded: "filed" as const, transcriptDocId: "d1", by: { id: "jo", name: "Jo Bell" }, teams: [{ id: "t1", name: "Payments platform" }], gave: [], ...over });
+
+  it("says what afk recorded from it, links its transcript for a reader of the client's documents, and names the conversation a note came from", async () => {
+    page.payload = record({
+      readsDocs: true,
+      team: {
+        ...payments,
+        notes: [{ ...note1, text: "Hannah checks card questions with the card scheme.", from: { id: "c3", at: "2026-12-16T10:00:00.000Z", how: "meeting" } }],
+        conversations: [
+          filed({
+            read: "read",
+            gave: [
+              { kind: "answer", requestId: "r2", requestTitle: "Which refund API version stays after March?", productId: "p1", words: "v2 stays until 30 June.", saidBy: "Dev Patel, tech lead" },
+              { kind: "answer", requestId: "r3", requestTitle: "Allow the staging callback", productId: "p1", words: "I allowed it yesterday.", saidBy: "Dev Patel, tech lead" },
+              { kind: "raise", requestId: "r1", requestTitle: "Can one refund be split across two cards?", productId: "p1", words: "I need to check with the card scheme.", saidBy: "Hannah Webb" },
+            ],
+          }),
+        ],
+      },
+    });
+    show(VIEWER);
+    expect(screen.getByText("From the 16 Dec meeting")).toBeTruthy();
+    const [row] = screen.getAllByRole("button", { expanded: false });
+    expect(row.textContent).toBe("16 DecMeeting · Weekly syncTranscript · filed by Jo Bell2 answers recorded · 1 request raised");
+    fireEvent.click(row);
+    const link = screen.getByRole("link", { name: "Open the transcript" });
+    expect(link.getAttribute("href")).toBe("/docs/d1");
+    // Underlined at rest, among the line's words.
+    expect(link.className.split(" ")).toContain("underline");
+    expect(screen.getByText(/I need to check with the card scheme\./)).toBeTruthy();
+    await expectAccessible(document.body, "TeamRecord: a filed conversation");
+  });
+
+  it("names no transcript link for a reader who can't open the client's documents", () => {
+    page.payload = record({ readsDocs: false, team: { ...payments, conversations: [filed({ read: "read" })] } });
+    show(JO);
+    fireEvent.click(screen.getAllByRole("button", { expanded: false })[0]);
+    expect(screen.queryByRole("link", { name: "Open the transcript" })).toBeNull();
+  });
+
+  it("says afk is reading one, and one its reader left reads Not read yet, with Read it again for whoever may file", async () => {
+    page.payload = record({ edits: true, holds: true, team: { ...payments, conversations: [filed({ id: "c4", read: "reading" }), filed({ read: "not_read" })] } });
+    show(JO);
+    const rows = screen.getAllByRole("button", { expanded: false });
+    expect(rows.map((r) => r.textContent?.split("Jo Bell")[1])).toEqual(["afk is reading it…", "Not read yet"]);
+    fireEvent.click(rows[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ url: "/api/teams/t1/conversations/c3/read", method: "POST" }));
+    expect(screen.getByRole("button", { name: "Starting…" })).toBeTruthy();
+  });
+
+  it("offers a Viewer no Read it again and no File a conversation…", () => {
+    page.payload = record({ team: { ...payments, conversations: [filed({ read: "not_read" })] } });
+    show(VIEWER);
+    fireEvent.click(screen.getAllByRole("button", { expanded: false })[0]);
+    expect(screen.queryByRole("button", { name: "Read it again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /File a conversation/ })).toBeNull();
+  });
+
+  it("files a conversation from the record: the transcript pasted, the team there, and Filing… until afk answers", async () => {
+    page.payload = record({ edits: true, holds: true, team: { ...payments, conversations: [] } });
+    show(JO);
+    fireEvent.click(screen.getByRole("button", { name: "File a conversation…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "File it" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(dialog).getByLabelText("Title (optional)"), { target: { value: "Weekly sync" } });
+    fireEvent.change(within(dialog).getByLabelText("The transcript or notes"), { target: { value: "Dev Patel: v2 stays until 30 June." } });
+    expect(within(dialog).getByText(/afk reads it against Payments platform’s open requests/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "File it" }));
+    await waitFor(() => expect(sent.at(-1)?.url).toBe("/api/teams/t1/conversations"));
+    expect(sent.at(-1)!.body).toMatchObject({ how: "meeting", teams: ["t1"], title: "Weekly sync", text: "Dev Patel: v2 stays until 30 June." });
   });
 });

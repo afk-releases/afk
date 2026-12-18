@@ -1,3 +1,4 @@
+import { conversationTools } from "./conversations";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { putConnection, putUse } from "@/lib/store/bound/connections";
@@ -120,6 +121,8 @@ export async function everySurface(): Promise<{ surface: string; tool: HarnessTo
     ["client", [...clientDocsTools(client.id, "probe-session", { answerQuestions: noop, answerStale: noop }, undefined, noop), ...(await wikiTools({ clientId: client.id }))]],
     // What a Kiro session's harness adds at spawn, its engine having no peer messaging of its own (AFK-6743).
     ["kiro", peerTools({ send: noop, list: noop })],
+    // A filed conversation's reader at a client, its two tools alone (AFK-14297).
+    ["conversation", conversationTools("probe-conversation")],
     ...(await Promise.all(
       PROBES.map(async (probe): Promise<[string, HarnessTool[]]> => [
         probe.surface,

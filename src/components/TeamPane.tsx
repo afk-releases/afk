@@ -16,6 +16,7 @@ import { HolderPicker, NOBODY } from "./TeamParts";
 import { useChoices, useTeamWrite } from "./TeamDialogs";
 import { Answered, Foot, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
+import { FileConversationDialog } from "./ConversationDialog";
 import { useInboxReadOnly } from "./inbox-read-only";
 import { useWrite } from "./useWrite";
 
@@ -35,7 +36,7 @@ import { useWrite } from "./useWrite";
 const VIEWER_LINE = "You can read this, not change it.";
 
 /** Which of the pane's dialogs is open, and what it opens on. */
-type PaneDialog = { kind: "raise" } | { kind: "answer"; picked: string | null; correcting?: BriefRequest["events"]["answers"][number] } | { kind: "next" } | { kind: "assign" };
+type PaneDialog = { kind: "raise" } | { kind: "answer"; picked: string | null; correcting?: BriefRequest["events"]["answers"][number] } | { kind: "next" } | { kind: "assign" } | { kind: "file" };
 
 export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxItem; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
   const { data, missing, failure, refresh } = useDetail<TeamBrief>(`/api/teams/${encodeURIComponent(item.team!.id)}/brief`);
@@ -52,7 +53,7 @@ export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxIte
       {backRow}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         <p className="px-1 text-xs text-muted-foreground">{data.client.name}</p>
-        <Brief item={item} data={data} presses={data.presses && !readOnly && !item.settled} onDialog={setDialog} />
+        <Brief item={item} data={data} may={pressesOf(data, !readOnly && !item.settled)} onDialog={setDialog} />
       </div>
       {dialog && <PaneDialogs dialog={dialog} data={data} onClose={() => setDialog(null)} onDone={done} />}
     </div>
@@ -70,11 +71,21 @@ function PaneWaiting({ backRow, failure, missing }: { backRow: ReactNode; failur
   );
 }
 
+/**
+ * Which presses the pane draws, where the item is live for its reader: the
+ * holder's on requests (`presses`), and File a conversation… (AFK-14297)
+ * for whoever holds the team or steers at its client.
+ */
+function pressesOf(data: TeamBrief, live: boolean): { requests: boolean; files: boolean } {
+  return { requests: live && data.presses, files: live && (data.holds || data.steers) };
+}
+
 /** Whoever holds the team, as the raises lines name the reader "you". */
 const meOf = (data: TeamBrief): string | null => (data.holds ? (data.team.holder?.id ?? null) : null);
 
 /** The brief: who they are, the next conversation, the team's stall lines, the presses, the open requests, Answered and the foot. */
-function Brief({ item, data, presses, onDialog }: { item: LeanInboxItem; data: TeamBrief; presses: boolean; onDialog: (d: PaneDialog) => void }) {
+function Brief({ item, data, may, onDialog }: { item: LeanInboxItem; data: TeamBrief; may: ReturnType<typeof pressesOf>; onDialog: (d: PaneDialog) => void }) {
+  const presses = may.requests;
   const foot = useInboxReadOnly();
   const me = meOf(data);
   // A reader who steers nowhere under the client reads a Viewer's foot (the plan's Viewer arm).
@@ -86,7 +97,7 @@ function Brief({ item, data, presses, onDialog }: { item: LeanInboxItem; data: T
       {data.stalls.map((s) => (
         <StallLine key={s.key} words={s.words} press={presses && s.key === "kickoff" ? <Button size="sm" variant="secondary" onClick={() => onDialog({ kind: "next" })}>Set a date…</Button> : null} />
       ))}
-      {presses && data.requests.length > 0 && <Presses data={data} onDialog={onDialog} />}
+      <Presses data={data} raises={presses && data.requests.length > 0} files={may.files} onDialog={onDialog} />
       <OpenRequests data={data} me={me} />
       {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
       <Foot item={item} data={data} readLine={readLine} onAssign={() => onDialog({ kind: "assign" })} />
@@ -110,17 +121,31 @@ function BriefHead({ item, data }: { item: LeanInboxItem; data: TeamBrief }) {
   );
 }
 
-/** Mark raised… and Record an answer…, the first of them Mark raised… while any request is not raised. */
-function Presses({ data, onDialog }: { data: TeamBrief; onDialog: (d: PaneDialog) => void }) {
+/**
+ * Mark raised… and Record an answer…, the first of them Mark raised… while
+ * any request is not raised; and File a conversation… (AFK-14297), for the
+ * team's holder or anyone who steers at its client.
+ */
+function Presses({ data, raises, files, onDialog }: { data: TeamBrief; raises: boolean; files: boolean; onDialog: (d: PaneDialog) => void }) {
+  if (!raises && !files) return null;
   const anyUnraised = data.requests.some((r) => r.events.raises.length === 0 && !r.tracker);
   return (
     <div className="flex flex-wrap gap-2">
-      <Button variant={anyUnraised ? "default" : "outline"} onClick={() => onDialog({ kind: "raise" })}>
-        Mark raised…
-      </Button>
-      <Button variant={anyUnraised ? "outline" : "default"} onClick={() => onDialog({ kind: "answer", picked: null })}>
-        Record an answer…
-      </Button>
+      {raises && (
+        <>
+          <Button variant={anyUnraised ? "default" : "outline"} onClick={() => onDialog({ kind: "raise" })}>
+            Mark raised…
+          </Button>
+          <Button variant={anyUnraised ? "outline" : "default"} onClick={() => onDialog({ kind: "answer", picked: null })}>
+            Record an answer…
+          </Button>
+        </>
+      )}
+      {files && (
+        <Button variant="outline" onClick={() => onDialog({ kind: "file" })}>
+          File a conversation…
+        </Button>
+      )}
     </div>
   );
 }
@@ -153,6 +178,7 @@ function PaneDialogs({ dialog, data, onClose, onDone }: { dialog: PaneDialog; da
   if (dialog.kind === "raise") return <MarkRaisedDialog team={team} requests={open.filter((r) => !r.tracker)} picked={[]} onClose={onClose} onDone={onDone} />;
   if (dialog.kind === "next") return <NextDialog data={data} at={at} onClose={onClose} onDone={onDone} />;
   if (dialog.kind === "assign") return <AssignDialog data={data} at={at} onClose={onClose} onDone={onDone} />;
+  if (dialog.kind === "file") return <FileConversationDialog team={{ id: data.team.id, name: data.team.name, clientId: data.client.id, clientName: data.client.name }} at={at} holds={data.holds} steers={data.steers} onClose={onClose} onDone={onDone} />;
   const corrected = dialog.correcting && [...data.requests, ...data.answered].filter((r) => r.id === dialog.picked).map((r) => ({ id: r.id, title: r.title, line: "", tracker: r.tracker !== null }));
   return <RecordAnswerDialog team={team} requests={corrected || open} picked={dialog.picked} correcting={dialog.correcting} onClose={onClose} onDone={onDone} />;
 }

@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { format } from "date-fns/format";
 import PageHeader from "./PageHeader";
 import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { PEOPLE_NOTE, RunsList, holderWords, nextWords } from "./TeamParts";
 import { TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
+import { FileConversationDialog } from "./ConversationDialog";
+import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useDetail, useReadOnce } from "@/lib/client-data";
 import type { RoleScope } from "@/lib/domain/jobs";
 import { HOW_LABEL, HOW_WORDS } from "@/lib/domain/requests";
-import type { Team, TeamNote, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
+import { HOW_NOUN } from "@/lib/conversation-words";
+import type { Team, TeamConversation, TeamNote, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
 import { useWrite } from "./useWrite";
 
 /* ---------------------------------------------------------------------------
@@ -29,9 +33,9 @@ import { useWrite } from "./useWrite";
  * ------------------------------------------------------------------------- */
 
 export default function TeamRecord({ teamId, clientSlug }: { teamId: string; clientSlug: string }) {
-  const { data, failure, missing, setData } = useDetail<TeamPayload>(`/api/teams/${encodeURIComponent(teamId)}`);
+  const { data, failure, missing, setData, refresh } = useDetail<TeamPayload>(`/api/teams/${encodeURIComponent(teamId)}`);
   const parent = { href: `/c/${encodeURIComponent(clientSlug)}/teams`, label: "Teams" };
-  if (data) return <Record data={data} parent={parent} setData={setData} />;
+  if (data) return <Record data={data} parent={parent} setData={setData} refresh={refresh} />;
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader parent={parent} title="Team" />
@@ -52,8 +56,9 @@ function withTeam(had: TeamPayload | null, next: TeamRecordView): TeamPayload | 
   return had && { ...had, team: next };
 }
 
-function Record({ data, parent, setData }: { data: TeamPayload; parent: { href: string; label: string }; setData: (next: (had: TeamPayload | null) => TeamPayload | null) => void }) {
+function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent: { href: string; label: string }; setData: (next: (had: TeamPayload | null) => TeamPayload | null) => void; refresh: () => Promise<unknown> }) {
   const [open, setOpen] = useState<TeamDialogKind | null>(null);
+  const [filing, setFiling] = useState(false);
   const { team } = data;
   const at: RoleScope = { kind: "client", id: data.client.id };
   const may = offered(data);
@@ -91,14 +96,37 @@ function Record({ data, parent, setData }: { data: TeamPayload; parent: { href: 
             <Card head="Next conversation" action={press("next", "Change…")}>
               <p className="text-sm">{nextWords(team.nextConversationAt)}</p>
             </Card>
-            <Card head="Conversations">
-              <Conversations team={team} />
+            <Card
+              head="Conversations"
+              action={
+                data.edits && (
+                  <Button variant="outline" size="sm" onClick={() => setFiling(true)}>
+                    <MessageSquare aria-hidden />
+                    File a conversation…
+                  </Button>
+                )
+              }
+            >
+              <Conversations data={data} at={at} onRead={refresh} />
             </Card>
           </div>
         </div>
         {!data.edits && <p className="mx-auto mt-4 max-w-5xl text-xs text-muted-foreground">You can read this, not change it.</p>}
       </div>
       {open && <TeamDialog kind={open} data={data} at={at} onClose={() => setOpen(null)} onSaved={saved} />}
+      {filing && (
+        <FileConversationDialog
+          team={{ id: team.id, name: team.name, clientId: data.client.id, clientName: data.client.name }}
+          at={at}
+          holds={data.holds}
+          steers={data.steers}
+          onClose={() => setFiling(false)}
+          onDone={() => {
+            setFiling(false);
+            void refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -107,12 +135,14 @@ function Record({ data, parent, setData }: { data: TeamPayload; parent: { href: 
  * The team's conversations (AFK-14296), newest first: when, how, how it
  * reached afk and who recorded it, and what it gave, each opening onto the
  * answers and raises it recorded. The first says when they were last heard
- * from.
+ * from. A filed one (AFK-14297) links its transcript for a reader who opens
+ * the client's documents, and says while afk reads it, or that it isn't
+ * read yet, with Read it again for whoever may file one.
  */
-function Conversations({ team }: { team: TeamRecordView }) {
-  const talks = team.conversations ?? [];
+function Conversations({ data, at, onRead }: { data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
+  const talks = data.team.conversations ?? [];
   const [open, setOpen] = useState<string | null>(null);
-  if (talks.length === 0) return <p className="text-sm text-muted-foreground">Never met. A conversation shows here once an answer is recorded or a request is raised at a meeting or on a call.</p>;
+  if (talks.length === 0) return <p className="text-sm text-muted-foreground">Never met. A conversation shows here once one is filed, an answer is recorded or a request is raised at a meeting or on a call.</p>;
   const last = talks[0];
   return (
     <>
@@ -121,8 +151,6 @@ function Conversations({ team }: { team: TeamRecordView }) {
       </p>
       <ul className="flex flex-col divide-y divide-border">
         {talks.map((c) => {
-          const answers = c.gave.filter((g) => g.kind === "answer").length;
-          const raises = c.gave.length - answers;
           const shown = open === c.id;
           return (
             <li key={c.id} className="py-1.5">
@@ -131,25 +159,100 @@ function Conversations({ team }: { team: TeamRecordView }) {
                 <span className="min-w-0">
                   {HOW_LABEL[c.how]}
                   {c.title ? ` · ${c.title}` : ""}
-                  <span className="block text-xs text-muted-foreground">{c.recorded === "typed" ? "Typed in afk" : "Filed"}{c.by ? ` by ${c.by.name}` : ""}</span>
+                  <span className="block text-xs text-muted-foreground">{howRecorded(c)}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">{[answers ? `${answers} ${answers === 1 ? "answer" : "answers"}` : "", raises ? `${raises} raised` : ""].filter(Boolean).join(" · ")}</span>
+                <span className="text-xs text-muted-foreground">{gaveWords(c)}</span>
               </Button>
-              {shown && (
-                <ul className="mt-1 ml-[4.25rem] flex flex-col gap-1.5 text-xs">
-                  {c.gave.map((g, i) => (
-                    <li key={i}>
-                      <span className="font-medium">{g.kind === "answer" ? "Answered" : "Raised"}</span> {g.requestTitle}
-                      {g.words && <span className="block text-muted-foreground">&ldquo;{g.words}&rdquo;{g.saidBy ? ` · ${g.saidBy}` : ""}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {shown && <ConversationGave c={c} data={data} at={at} onRead={onRead} />}
             </li>
           );
         })}
       </ul>
     </>
+  );
+}
+
+/** How a conversation reached afk: typed in, or filed, and by whom. */
+function howRecorded(c: TeamConversation): string {
+  const by = c.by ? ` by ${c.by.name}` : "";
+  return c.recorded === "typed" ? `Typed in afk${by}` : `Transcript · filed${by}`;
+}
+
+/** How far afk has read a filed conversation, where it hasn't yet. */
+const READ_WORDS: Partial<Record<NonNullable<TeamConversation["read"]>, string>> = { reading: "afk is reading it…", not_read: "Not read yet" };
+
+/** A count with its noun, or nothing at none: "2 answers", "1 request raised". */
+const counted = (n: number, one: string, many: string, after = ""): string => (n === 0 ? "" : `${n} ${n === 1 ? one : many}${after}`);
+
+/** What a conversation gave, on its row: its answers and raises, or how far afk has read a filed one. */
+function gaveWords(c: TeamConversation): string {
+  const reading = c.read && READ_WORDS[c.read];
+  if (reading) return reading;
+  const answers = c.gave.filter((g) => g.kind === "answer").length;
+  const raises = c.gave.length - answers;
+  // A filed one says what afk recorded from it, as the design's filed board does.
+  const filed = c.recorded === "filed";
+  const words = [counted(answers, "answer", "answers", filed ? " recorded" : ""), filed ? counted(raises, "request", "requests", " raised") : counted(raises, "raised", "raised")].filter(Boolean).join(" · ");
+  return words || (filed ? "Nothing on a request" : "");
+}
+
+/** A conversation opened: its transcript, Read it again where afk hasn't read it, and each answer and raise it gave, with its words. */
+function ConversationGave({ c, data, at, onRead }: { c: TeamConversation; data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
+  return (
+    <div className="mt-1 ml-[4.25rem] flex flex-col gap-1.5 text-xs">
+      {c.recorded === "filed" && (
+        <p className="text-muted-foreground">
+          Filed{c.by ? ` by ${c.by.name}` : ""}
+          {c.transcriptDocId && data.readsDocs && (
+            <>
+              {" · "}
+              <Link className="text-primary underline" href={`/docs/${encodeURIComponent(c.transcriptDocId)}`}>
+                Open the transcript
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+      {c.read === "not_read" && <ReadAgain c={c} data={data} at={at} onRead={onRead} />}
+      <ul className="flex flex-col gap-1.5">
+        {c.gave.map((g, i) => (
+          <li key={i}>
+            <span className="font-medium">{g.kind === "answer" ? "Answered" : "Raised"}</span> {g.requestTitle}
+            {g.words && <span className="block text-muted-foreground">&ldquo;{g.words}&rdquo;{g.saidBy ? ` · ${g.saidBy}` : ""}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Not read yet, and Read it again for whoever may file a conversation: afk starts reading it afresh. */
+function ReadAgain({ c, data, at, onRead }: { c: TeamConversation; data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
+  const send = useWrite("POST", `/api/teams/${encodeURIComponent(data.team.id)}/conversations/${encodeURIComponent(c.id)}/read`, at, { holds: data.holds });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function go() {
+    if (!send) return;
+    setBusy(true);
+    setError(null);
+    const res = await send({});
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    // The word holds until the record reads afk reading it, which takes this press away.
+    await onRead();
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-muted-foreground">afk stopped before it recorded what this conversation gave.</p>
+      {send && (
+        <Button variant="outline" size="sm" className="self-start" onClick={go} disabled={busy} focusableWhenDisabled>
+          {busy ? "Starting…" : "Read it again"}
+        </Button>
+      )}
+      <PressRefusal line={error} />
+    </div>
   );
 }
 
@@ -271,8 +374,7 @@ function NoteRow({ note, focus }: { note: TeamNote; focus: boolean }) {
     <li ref={row} tabIndex={focus ? -1 : undefined} className="flex flex-col gap-0.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{note.text}</p>
       <p className="text-xs text-muted-foreground">
-        {note.by ? `${note.by.name}, ` : ""}
-        {format(new Date(note.at), "d MMM")}
+        {note.from ? `From the ${format(new Date(note.from.at), "d MMM")} ${HOW_NOUN[note.from.how]}` : `${note.by ? `${note.by.name}, ` : ""}${format(new Date(note.at), "d MMM")}`}
       </p>
     </li>
   );

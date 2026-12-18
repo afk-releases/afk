@@ -1296,8 +1296,9 @@ describe("every session kind is spawned without AskUserQuestion", () => {
       kinds.push("do");
       for (const job of Object.keys(PRODUCT_JOBS) as (keyof typeof PRODUCT_JOBS)[]) {
         // A click op's driver starts only for its run, which `click-op-spec.test.ts` holds to its refused tools (AFK-10220);
-        // afk's go-ahead check only on its wake, which `question-routes-go-ahead.test.ts` holds to its tools (AFK-10942).
-        if (["click_op", "go_ahead"].includes(job)) continue;
+        // afk's go-ahead check only on its wake, which `question-routes-go-ahead.test.ts` holds to its tools (AFK-10942);
+        // a conversation's reader only at a client, on its filed conversation, whose only tools are its own two (AFK-14297).
+        if (["click_op", "go_ahead", "conversation"].includes(job)) continue;
         await sessionStarts.startProductSession(product.id, { text: "go" }, undefined, undefined, job);
         kinds.push(job);
       }

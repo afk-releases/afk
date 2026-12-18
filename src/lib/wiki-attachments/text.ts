@@ -21,7 +21,7 @@ const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DRAWIO = "application/vnd.jgraph.mxfile";
 const PDF = "application/pdf";
-const TEXT_EXTENSIONS = new Set(["txt", "csv", "md", "json", "yaml", "yml", "log"]);
+const TEXT_EXTENSIONS = new Set(["txt", "csv", "md", "json", "yaml", "yml", "log", "vtt", "srt"]);
 const TEXT_TYPES = new Set(["text/plain", "text/csv", "text/markdown", "text/x-markdown", "application/json", "application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml"]);
 
 /** The most rows of one sheet afk reads. */

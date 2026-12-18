@@ -105,6 +105,11 @@ export const ALTITUDE_JOBS = [
   // The go-ahead check (AFK-10942): a short session afk's server starts on a
   // Do's plan go-ahead, which answers the batch or passes it on, and ends.
   "go_ahead",
+  // A filed conversation's reader (AFK-14297): a short session at client
+  // altitude, the only job there but `explore`, that afk's server starts when
+  // a person files a conversation's transcript, which records what it gave
+  // and ends with its turn.
+  "conversation",
 ] as const;
 
 /**

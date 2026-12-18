@@ -482,6 +482,28 @@ export class SessionStarts {
   }
 
   /**
+   * Start a filed conversation's reader (AFK-14297): a client session of
+   * job `conversation`, titled as its reading wake is, owned by nobody since
+   * it asks nobody anything. It is named the conversation's reader before
+   * its spec is built, where its reader is still `from`, so two presses of
+   * Read it again start one; a start that loses that race, or never comes
+   * up, leaves the conversation reading Not read yet. Returns the session's
+   * id, or null where another reader took it first.
+   */
+  async startConversationReader(conversation: { id: string; clientId: string; title: string; firstMessage: string }, from: string | null): Promise<string | null> {
+    assertSessionsWired("Starting a session");
+    await refuseOnKillSwitch("Starting a session");
+    const { setConversationReader } = await import("./store/bound/teams");
+    const record = await createSession("client", conversation.clientId, conversation.title, "conversation", null);
+    if (!(await setConversationReader(conversation.id, record.id, from))) {
+      await recordSessionStatus(record.id, "ended");
+      return null;
+    }
+    const session = await this.launch(record, () => specFor(record), { text: conversation.firstMessage, attachments: [], wake: {} }, { job: "conversation" });
+    return session.id;
+  }
+
+  /**
    * Whether the newest Do on this todo is a fresh start that never came up
    * and nothing else will bring back (AFK-4262): it has no resume handle,
    * nothing is live, starting or awaiting adoption on the todo, and no person

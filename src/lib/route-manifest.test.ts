@@ -722,7 +722,7 @@ describe("a client's teams, its Inbox and the `addressed` need (AFK-14294)", () 
     ];
     expect(under.sort()).toEqual(["/c/[client]/teams", "/c/[client]/teams/[team]", "GET /api/clients/[id]/teams", "GET /api/inbox/history", "GET /api/teams/[id]", "GET /api/teams/[id]/brief"]);
     const addressed = Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.addressed).map(([m, r]) => ({ at: `${m} ${p}`, where: r.where.at })));
-    expect(addressed.map((a) => a.at).sort()).toEqual(["PATCH /api/teams/[id]", "POST /api/teams/[id]/answers", "POST /api/teams/[id]/notes", "POST /api/teams/[id]/raises"]);
+    expect(addressed.map((a) => a.at).sort()).toEqual(["PATCH /api/teams/[id]", "POST /api/teams/[id]/answers", "POST /api/teams/[id]/conversations", "POST /api/teams/[id]/conversations/[conversation]/read", "POST /api/teams/[id]/notes", "POST /api/teams/[id]/raises"]);
     for (const a of addressed) {
       expect(a.where).toBe("team");
       expect(PERSON_ONLY_ROUTES).toContain(a.at.split(" ")[1]);

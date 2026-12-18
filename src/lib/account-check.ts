@@ -48,7 +48,7 @@ import { onHub } from "./hub";
 import { log } from "./log";
 
 /** What the jobs handed no credential are called, as the check's lines name each job (AFK-10220, AFK-10942). */
-const UNCREDENTIALED_LABEL: Record<Exclude<SessionJob, CredentialJob>, string> = { click_op: "Click op driver", go_ahead: "Go-ahead check" };
+const UNCREDENTIALED_LABEL: Record<Exclude<SessionJob, CredentialJob>, string> = { click_op: "Click op driver", go_ahead: "Go-ahead check", conversation: "Conversation" };
 
 /**
  * Check (AFK-839): whether an account can run afk's sessions, asked of the

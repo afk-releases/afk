@@ -396,6 +396,9 @@
   "src/lib/release-train-held-back.test.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],
+  "src/lib/requests/conversation-record.test.ts": [
+   "src/lib/wiki-attachments/worker.mts"
+  ],
   "src/lib/route-budgets.test.ts": [
    "src/app/api/accounts/[id]/check/route.ts",
    "src/app/api/accounts/check/route.ts",

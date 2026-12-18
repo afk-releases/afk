@@ -26,7 +26,7 @@ import { recordRequest, type RequestActor } from "./record";
 export class PressRefused extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 404 | 409 = 400,
+    readonly status: 400 | 403 | 404 | 409 = 400,
   ) {
     super(message);
   }
@@ -167,7 +167,7 @@ function readAnswer(body: AnswerBody): Omit<Extract<NewEvent, { kind: "answer" }
  * isn't the request's or has been corrected already, a new answer on a
  * closed request, and a full answer or a no on one raised in a tracker.
  */
-async function refuseAnswer(request: StoredRequest, answer: { fullness: AnswerFullness; corrects: string | null }): Promise<void> {
+export async function refuseAnswer(request: StoredRequest, answer: { fullness: AnswerFullness; corrects: string | null }): Promise<void> {
   const { corrects } = answer;
   if (corrects) await refuseCorrection(request, corrects);
   else if (request.state !== "open") refuse(`${request.ref} is closed: correct its answer rather than adding one.`, 409);
@@ -184,13 +184,13 @@ async function refuseCorrection(request: StoredRequest, corrects: string): Promi
   if (events.answers.some((a) => a.corrects === corrects)) refuse("That answer has been corrected already: correct the newer one.", 409);
 }
 
-const FULL_WORDS: Record<AnswerFullness, string> = { full: "in full", part: "in part", no: "a no" };
+export const FULL_WORDS: Record<AnswerFullness, string> = { full: "in full", part: "in part", no: "a no" };
 
 /** How a request closes on an answer of this fullness; null where it stays open. */
 const CLOSING: Record<AnswerFullness, RequestClosing | null> = { full: "answered", no: "no", part: null };
 
 /** Where an answer moved its request: its state now, and how it closed where the answer closed it. */
-type Moved = { state: "open" | "closed"; closing: RequestClosing | null };
+export type Moved = { state: "open" | "closed"; closing: RequestClosing | null };
 
 /**
  * Move the request to match the answer that now stands: closed as answered
@@ -199,7 +199,7 @@ type Moved = { state: "open" | "closed"; closing: RequestClosing | null };
  * closing tells (Audit, and a no to the waiting Dos, with the answer's
  * words as its reason) follows the commit.
  */
-async function follow({ request, fullness, reason, by }: { request: StoredRequest; fullness: AnswerFullness; reason: string; by: Actor | null }): Promise<Moved> {
+export async function follow({ request, fullness, reason, by }: { request: StoredRequest; fullness: AnswerFullness; reason: string; by: Actor | null }): Promise<Moved> {
   const want = CLOSING[fullness];
   const how = request.state === "closed" ? (request.request.closed?.how ?? null) : null;
   if (request.state === "closed" && how === want) return { state: "closed", closing: null };
@@ -214,10 +214,10 @@ async function follow({ request, fullness, reason, by }: { request: StoredReques
 }
 
 /** Who a press's Audit row and a closing name: the person, or, on a Mac with no person, someone. */
-const actorOf = (by: Actor | null): RequestActor => (by ? { person: by } : { name: "someone" });
+export const actorOf = (by: Actor | null): RequestActor => (by ? { person: by } : { name: "someone" });
 
 /** A press ends the stall lines it answers, and adds none: only the daily check adds them. */
-async function clearStalls(teamId: string): Promise<void> {
+export async function clearStalls(teamId: string): Promise<void> {
   const [open, stalls, last] = await Promise.all([openRequestsOfTeam(teamId), teamStalls([teamId]), lastConversations([teamId])]);
   const events = await requestEvents(open.map((r) => r.id));
   const checked = open.map((r) => ({ id: r.id, createdAt: r.createdAt, events: events.get(r.id)! }));

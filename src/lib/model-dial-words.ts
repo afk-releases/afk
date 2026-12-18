@@ -29,6 +29,7 @@ export const MODELS_ROW_LABEL: Record<SessionJob, string> = {
   architect: ROLE_LABEL.architect,
   click_op: "Click op driver",
   go_ahead: "Go-ahead check",
+  conversation: "Conversation",
   do: "Do",
 };
 
@@ -51,6 +52,7 @@ export const JOB_WHO: Record<SessionJob, string> = {
   architect: "the architect",
   click_op: "every click op driver",
   go_ahead: "every go-ahead check",
+  conversation: "every conversation afk reads",
   do: "every Do",
 };
 

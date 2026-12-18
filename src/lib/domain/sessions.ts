@@ -703,11 +703,11 @@ export type AltitudeJob = (typeof ALTITUDE_JOBS)[number];
  * the slice the suite's setup loads (AFK-14389).
  */
 
-/** The jobs listed apart from Explorations: a standing role, on its own tab, a Verify (`offExplorations`, AFK-1746), a click op's driver (AFK-10220) and afk's go-ahead check (AFK-10942). */
-export const OFF_EXPLORATIONS: readonly SessionJob[] = [...ROLE_JOBS, "verify", "click_op", "go_ahead"];
+/** The jobs listed apart from Explorations: a standing role, on its own tab, a Verify (`offExplorations`, AFK-1746), a click op's driver (AFK-10220), afk's go-ahead check (AFK-10942) and a filed conversation's reader (AFK-14297). */
+export const OFF_EXPLORATIONS: readonly SessionJob[] = [...ROLE_JOBS, "verify", "click_op", "go_ahead", "conversation"];
 
-/** The jobs minted no ref of their own (`mintsNoRef`, AFK-1746): a Verify goes by the ref of what it verifies, a click op's driver by its click op's, afk's go-ahead check by its Do's todo (AFK-10942). */
-export const REFLESS_JOBS: readonly SessionJob[] = ["verify", "click_op", "go_ahead"];
+/** The jobs minted no ref of their own (`mintsNoRef`, AFK-1746): a Verify goes by the ref of what it verifies, a click op's driver by its click op's, afk's go-ahead check by its Do's todo (AFK-10942), a conversation's reader by its conversation (AFK-14297). */
+export const REFLESS_JOBS: readonly SessionJob[] = ["verify", "click_op", "go_ahead", "conversation"];
 
 /**
  * The job a product session row's mode marks (AFK-336): every job but

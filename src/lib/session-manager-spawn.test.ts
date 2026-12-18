@@ -614,13 +614,17 @@ describe("a product's jobs", () => {
     const specs: [string, Spec][] = [
       ...(await Promise.all(
         // A click op's driver's spec is built from its run alone (`click-op-spec.test.ts`), and afk's go-ahead
-        // check's from its wake, holding no browser (`question-routes-go-ahead.test.ts`, AFK-10942).
+        // check's from its wake, holding no browser (`question-routes-go-ahead.test.ts`, AFK-10942); a
+        // conversation's reader runs at a client alone, from its filed conversation, holding no browser
+        // either (`session-manager-conversation.test.ts`, AFK-14297).
         Object.entries(PRODUCT_JOBS)
-          .filter(([job]) => !["click_op", "go_ahead"].includes(job))
+          .filter(([job]) => !["click_op", "go_ahead", "conversation"].includes(job))
           .map(async ([job, spec]) => [job, await spec(product.id, "a-session")] as [string, Spec]),
       )),
       ...(await Promise.all(
-        Object.entries(CLIENT_JOBS).map(async ([job, spec]) => [`client ${job}`, await spec(client.id, "a-session")] as [string, Spec]),
+        Object.entries(CLIENT_JOBS)
+          .filter(([job]) => job !== "conversation")
+          .map(async ([job, spec]) => [`client ${job}`, await spec(client.id, "a-session")] as [string, Spec]),
       )),
       ["do", await TODO_MODES.do.spec(todo.id, "a-session")],
     ];

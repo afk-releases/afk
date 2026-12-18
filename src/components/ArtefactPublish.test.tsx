@@ -16,9 +16,16 @@ import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
 
 let view: ArtefactPublishView | null = null;
+/** What the dialog's own read (`?parent=1`) answers on top of `view`, and the reads asked. */
+let parentRead: Partial<ArtefactPublishView> | null = null;
+const asked: string[] = [];
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
-  useDetail: () => ({ data: view, failure: null, missing: false, refresh: async () => {} }),
+  useDetail: (url: string) => {
+    asked.push(url);
+    const data = url.endsWith("?parent=1") && view && parentRead ? { ...view, ...parentRead } : view;
+    return { data, failure: null, missing: false, refresh: async () => {} };
+  },
 }));
 
 const { ConfluenceFact, PublishPress, PublishRefusal } = await import("./ArtefactPublish");
@@ -36,6 +43,8 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   view = null;
+  parentRead = null;
+  asked.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -49,7 +58,7 @@ const inReview = (over: Partial<ArtefactPublishView> = {}): ArtefactPublishView 
   use: true,
   ...over,
 });
-const published = { version: 4, at: "2026-12-19T10:00:00.000Z", by: "Laurence Hartgill", words: null, place: ARCH, url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001" };
+const published = { version: 4, at: "2026-12-19T10:00:00.000Z", by: "Laurence Hartgill", words: null, place: ARCH, parentTitle: null, url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001" };
 
 const as = (role: "admin" | "member"): Sight => ({ all: null, clients: {}, products: { p1: role } }) as Sight;
 const pressFor = (role: "admin" | "member") =>
@@ -146,5 +155,57 @@ describe("the Confluence row and the refusal (AFK-14487)", () => {
     cleanup();
     view = inReview();
     expect(render(<PublishRefusal docId="a1" />).container.textContent).toBe("");
+  });
+});
+
+/** The dialog's facts, each as `term: what it says`. */
+const factsOf = (dialog: HTMLElement) => [...dialog.querySelectorAll("dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`);
+
+describe("the parent page by title (AFK-14528)", () => {
+  it("names the parent by the title the dialog's read found, and still sends its id", async () => {
+    view = inReview();
+    parentRead = { parentTitle: "Solution designs" };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ publish: { version: 4, at: published.at, by: "Laurence Hartgill", words: null } }), { status: 201 });
+    });
+    pressFor("admin");
+    expect(asked.some((u) => u.endsWith("?parent=1"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(asked.filter((u) => u.endsWith("?parent=1"))[0]).toBe("/api/docs/a1/publish?parent=1");
+    expect(factsOf(dialog)[1]).toBe("Parent page: Solution designs");
+    await expectAccessible(dialog, "ArtefactPublish dialog with a title");
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 4, space: "ARCH", parent: "123456" }]));
+  });
+
+  it("names the parent by id where the read failed, saying it couldn't read the title", async () => {
+    view = inReview();
+    parentRead = { parentUnread: "There is no page 123456 afk's account can see in ARCH." };
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456. afk couldn't read the title: There is no page 123456 afk's account can see in ARCH.");
+  });
+
+  it("names the parent by id while the read is on its way, and where it read another place", async () => {
+    view = inReview();
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456");
+    cleanup();
+    parentRead = { target: { version: 4, title: "HLD", place: { space: "ARCH", parent: "999" } }, parentTitle: "Elsewhere" };
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456");
+  });
+
+  it("names a published page's parent on the row by the title its publish read, and by id where none did", () => {
+    view = inReview({ target: null, published: { ...published, parentTitle: "Solution designs" } });
+    expect(render(<ConfluenceFact docId="a1" />).container.textContent).toBe(
+      "Version 4, published on 19 Dec 2026 by Laurence Hartgill, under Solution designs, in space ARCH. Open in Confluence",
+    );
+    expect(asked.some((u) => u.endsWith("?parent=1"))).toBe(false);
   });
 });

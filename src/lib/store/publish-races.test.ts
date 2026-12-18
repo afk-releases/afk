@@ -49,7 +49,7 @@ async function world(store: ReturnType<typeof open>) {
 
 const use = (productId: string, connectionId: string) => ({ id: randomUUID(), connectionId, productId, purpose: "publish" as const, scope: "acme.atlassian.net", public: false });
 const page = (claimId: string, documentId: string, productId: string) =>
-  ({ claimId, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123", title: "HLD", documentVersion: 1, pageVersion: 1 });
+  ({ claimId, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123", parentTitle: "Solution designs", title: "HLD", documentVersion: 1, pageVersion: 1 });
 
 /** A second process's driver on the same schema, so the side held is another's. */
 async function another(store: ReturnType<typeof open>) {

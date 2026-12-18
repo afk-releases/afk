@@ -26,12 +26,16 @@ export interface ArtefactPublishView {
   place: ArtefactPlace | null;
   /** What Publish would publish: the newest version sent for review, while it is newer than the one published. */
   target: { version: number; title: string; place: ArtefactPlace | null } | null;
-  published: (PressView & { place: ArtefactPlace; url: string }) | null;
+  /** `parentTitle` is the parent page's title as the publish read it, null where it hasn't. */
+  published: (PressView & { place: ArtefactPlace; parentTitle: string | null; url: string }) | null;
   /** The newest press, where it was refused. */
   refusal: PressView | null;
   publishing: boolean;
   /** Whether the product has a connection to publish through. */
   use: boolean;
+  /** With `?parent=1`, for an Admin: the title of the parent page the target goes under, read in Confluence, or why it wasn't. */
+  parentTitle?: string;
+  parentUnread?: string;
 }
 
 /** The endpoint of an artefact's publishing. */
@@ -41,7 +45,11 @@ export const publishOf = (docId: string) => `/api/docs/${encodeURIComponent(docI
 const WAIT_MS = 3 * 60_000;
 const ASK_AGAIN_MS = 3_000;
 
-const placeLine = (p: ArtefactPlace) => `under page ${p.parent}, in space ${p.space}`;
+/** Where a page goes: under its parent by title where afk has read it, by id otherwise (AFK-14528). */
+const placeLine = (p: ArtefactPlace, title?: string | null) => `under ${title ?? `page ${p.parent}`}, in space ${p.space}`;
+
+/** The publish dialog's read: the view with the parent page's title read in Confluence (AFK-14528). */
+const withParentOf = (docId: string) => `${publishOf(docId)}?parent=1`;
 
 /** A refusal's words as a sentence: a capital first, a stop last. */
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}${/[.!?…]$/.test(words) ? "" : "."}`;
@@ -134,6 +142,7 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
   const endpoint = `/api/docs/${encodeURIComponent(docId)}/publish`;
   const post = useWrite("POST", endpoint, productId);
   const { refresh } = useDetail<ArtefactPublishView>(publishOf(docId), { pollMs: null });
+  const { data: read } = useDetail<ArtefactPublishView>(withParentOf(docId), { pollMs: null });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const target = view.target!;
@@ -166,7 +175,7 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
             afk writes this version and the diagrams in it as a page under the parent page, through the client&rsquo;s Confluence connection. afk never writes over a page someone has edited in Confluence, and deletes nothing there.
           </DialogDescription>
         </DialogHeader>
-        <PublishFacts target={target} />
+        <PublishFacts target={target} parent={read ?? null} />
         {why && <p className="text-xs text-muted-foreground">{why}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
@@ -182,15 +191,23 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
   );
 }
 
+/** The parent page as the dialog names it: by title once read, by id while reading or where the read failed, saying why. */
+function parentWords(place: ArtefactPlace, read: ArtefactPublishView | null): string {
+  const same = read?.target?.place?.space === place.space && read.target.place.parent === place.parent;
+  if (same && read.parentTitle) return read.parentTitle;
+  if (same && read.parentUnread) return `Page ${place.parent}. afk couldn't read the title: ${sentence(read.parentUnread)}`;
+  return `Page ${place.parent}`;
+}
+
 /** What the dialog says is published: the space, the parent page, the page title and the version. */
-function PublishFacts({ target }: { target: NonNullable<ArtefactPublishView["target"]> }) {
+function PublishFacts({ target, parent }: { target: NonNullable<ArtefactPublishView["target"]>; parent: ArtefactPublishView | null }) {
   const place = target.place;
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
       <dt className="text-muted-foreground">Space</dt>
       <dd>{place?.space ?? "None set"}</dd>
       <dt className="text-muted-foreground">Parent page</dt>
-      <dd>{place ? `Page ${place.parent}` : "None set"}</dd>
+      <dd className="min-w-0 break-words">{place ? parentWords(place, parent) : "None set"}</dd>
       <dt className="text-muted-foreground">Page title</dt>
       <dd className="min-w-0 break-words">{target.title}</dd>
       <dt className="text-muted-foreground">Version</dt>
@@ -213,7 +230,7 @@ export function ConfluenceFact({ docId }: { docId: string }) {
   return (
     <>
       Version {pub.version}, published on {momentDayWords(pub.at)}
-      {pub.by ? ` by ${pub.by}` : ""}, {placeLine(pub.place)}.{doing}{" "}
+      {pub.by ? ` by ${pub.by}` : ""}, {placeLine(pub.place, pub.parentTitle)}.{doing}{" "}
       <OpenInConfluence url={pub.url} />
     </>
   );

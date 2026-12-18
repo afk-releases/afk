@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -46,6 +47,7 @@ const { GET, POST } = await import("./route");
 const { runPublish } = await import("@/lib/artefact-publish");
 const { getDocVersion } = await import("@/lib/store/bound/doc-versions");
 const { publishUseOf } = await import("@/lib/store/bound/connections");
+const { connection } = await import("@/lib/store/bound/connection");
 
 // The Admin who presses, as the proxy names a person signed in.
 const jo = await signInPerson({ issuer: "test", subject: `jo-${Math.random()}`, name: "Jo Bloggs" });
@@ -110,14 +112,14 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     const res = await pressed(doc.id, at());
     expect(await said(res)).toMatchObject({ status: 201, body: { publish: { version: 1, by: "Jo Bloggs" } } });
     const page = (await artefactPageOf(doc.id))!;
-    expect(page).toMatchObject({ pageId: "90001", place: `${SITE}/ARCH`, parent: "123456", title: doc.title, documentVersion: 1, pageVersion: 1 });
+    expect(page).toMatchObject({ pageId: "90001", place: `${SITE}/ARCH`, parent: "123456", parentTitle: "Solution designs", title: doc.title, documentVersion: 1, pageVersion: 1 });
     const held = publishedPage("confluence", SITE, page.pageId)!;
     expect({ space: held.space, parent: held.parent, files: [...held.files.keys()] }).toEqual({ space: "ARCH", parent: "123456", files: [`${reviewFences(BODY)[0].hash}.png`] });
     expect(held.body).toContain(`ri:filename="${reviewFences(BODY)[0].hash}.png"`);
     const { latest } = await artefactPublishes(doc.id);
     expect(latest).toMatchObject({ state: "published", version: 1, place: ARCH, pageId: "90001", pageVersion: 1, by: { name: "Jo Bloggs" } });
     // Published, nothing newer sent: no press is offered, and the row names the page.
-    expect(await read(doc.id)).toMatchObject({ target: null, published: { version: 1, by: "Jo Bloggs", place: ARCH, url: expect.stringContaining("/pages/90001") } });
+    expect(await read(doc.id)).toMatchObject({ target: null, published: { version: 1, by: "Jo Bloggs", place: ARCH, parentTitle: "Solution designs", url: expect.stringContaining("/pages/90001") } });
   });
 
   it("refuses every machine and session, and a Member, before anything is read or sent", async () => {
@@ -262,5 +264,70 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     const astray = await aWorld({ place: { space: "OPS", parent: "123456" } });
     await sendIt(astray.doc.id);
     expect(await said(await pressed(astray.doc.id, at({ space: "OPS", parent: "123456" })))).toMatchObject({ status: 422, body: { error: "Page 123456 is in space ARCH, not OPS." } });
+  });
+});
+
+/** The Publish dialog's read, with the parent page's title read in Confluence. */
+const readParent = async (id: string, headers: Record<string, string> = admin) =>
+  (await GET(new Request(`http://x/api/docs/${id}/publish?parent=1`, { headers }), params(id))).json() as Promise<Record<string, unknown>>;
+
+describe("the parent page's title (AFK-14528)", () => {
+  it("reads the title of the parent Publish would write under for an Admin's dialog, and only when asked", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect(await readParent(doc.id)).toMatchObject({ target: { version: 1, place: ARCH }, parentTitle: "Solution designs" });
+    const plain = await read(doc.id);
+    expect(["parentTitle" in plain, "parentUnread" in plain]).toEqual([false, false]);
+  });
+
+  it("reads nothing for a reader who isn't an Admin of the product, a Member included", async () => {
+    const { doc, product } = await aWorld();
+    await sendIt(doc.id);
+    for (const role of ["member", "viewer"]) {
+      const sight = { [PERSON_HEADER]: "person:sam", [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: { [product.id]: role } }) };
+      const answer = await readParent(doc.id, sight);
+      // Every read gives one of the two, so neither means none was made.
+      expect([role, answer.target, "parentTitle" in answer, "parentUnread" in answer]).toEqual([role, expect.objectContaining({ version: 1 }), false, false]);
+    }
+  });
+
+  it("reads the parent of the version Publish would publish, not the newest version's", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    await updateDoc(doc.id, { content: `${BODY}\nMoved.\n`, confluence: JSON.stringify({ space: "OPS", parent: "77" }) });
+    expect(await readParent(doc.id)).toMatchObject({ place: { space: "OPS", parent: "77" }, target: { version: 1, place: ARCH }, parentTitle: "Solution designs" });
+  });
+
+  it("reads nothing where there is no target, no place or no use", async () => {
+    const unsent = await aWorld();
+    const noPlace = await aWorld({ place: null });
+    await sendIt(noPlace.doc.id);
+    const noUse = await aWorld({ use: false });
+    await sendIt(noUse.doc.id);
+    for (const { doc } of [unsent, noPlace, noUse]) {
+      const answer = await readParent(doc.id);
+      expect(["parentTitle" in answer, "parentUnread" in answer]).toEqual([false, false]);
+    }
+  });
+
+  it("answers 200 with why where the read fails: Confluence's refusal, or a key afk can't read", async () => {
+    const astray = await aWorld({ place: { space: "OPS", parent: "123456" } });
+    await sendIt(astray.doc.id);
+    const res = await GET(new Request(`http://x/api/docs/${astray.doc.id}/publish?parent=1`, { headers: admin }), params(astray.doc.id));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ target: { version: 1 }, parentUnread: "Page 123456 is in space ARCH, not OPS." });
+    const keyless = await aWorld();
+    await sendIt(keyless.doc.id);
+    rmSync((await publishUseOf(keyless.product.id))!.connection.credentialRef);
+    const answer = await readParent(keyless.doc.id);
+    expect([answer.parentTitle, answer.parentUnread]).toEqual([undefined, expect.stringMatching(/^the connection's key .* can't be read$/)]);
+  });
+
+  it("names a published page's parent by id where no publish has read its title", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    await connection.db.prepare("UPDATE wiki_pages SET parent_title = NULL WHERE document_id = ?").run(doc.id);
+    expect(await read(doc.id)).toMatchObject({ published: { version: 1, place: ARCH, parentTitle: null } });
   });
 });

@@ -25,6 +25,7 @@ interface PageRow {
   url: string;
   place: string;
   parent: string;
+  parent_title: string | null;
   title: string;
   document_version: number | null;
   page_version: number | null;
@@ -81,6 +82,8 @@ export interface PageWrite {
   pageId: string;
   url: string;
   parent: string;
+  /** The parent page's title, as the publish's check of the parent read it. */
+  parentTitle: string;
   title: string;
   documentVersion: number | null;
   pageVersion: number;
@@ -136,10 +139,10 @@ export function makeArtefactPublishes(db: PgDb) {
   /** The page afk made for an artefact, by the artefact. */
   async function artefactPageOf(documentId: string): Promise<ArtefactPage | null> {
     const row = (await db
-      .prepare("SELECT page_id, url, place, parent, title, document_version, page_version FROM wiki_pages WHERE document_id = ?")
+      .prepare("SELECT page_id, url, place, parent, parent_title, title, document_version, page_version FROM wiki_pages WHERE document_id = ?")
       .get(documentId)) as PageRow | undefined;
     return row
-      ? { pageId: row.page_id, url: row.url, place: row.place, parent: row.parent, title: row.title, documentVersion: row.document_version, pageVersion: row.page_version }
+      ? { pageId: row.page_id, url: row.url, place: row.place, parent: row.parent, parentTitle: row.parent_title, title: row.title, documentVersion: row.document_version, pageVersion: row.page_version }
       : null;
   }
 
@@ -157,17 +160,17 @@ export function makeArtefactPublishes(db: PgDb) {
       if (claim?.state !== "publishing") throw new Error(LAPSED_WORDS);
       const updated = await db
         .prepare(
-          `UPDATE wiki_pages SET page_id = ?, url = ?, title = ?, place = ?, parent = ?, document_version = COALESCE(?, document_version), page_version = ?, updated_at = statement_timestamp()
+          `UPDATE wiki_pages SET page_id = ?, url = ?, title = ?, place = ?, parent = ?, parent_title = ?, document_version = COALESCE(?, document_version), page_version = ?, updated_at = statement_timestamp()
             WHERE document_id = ?`,
         )
-        .run(w.pageId, w.url, w.title, w.place, w.parent, w.documentVersion, w.pageVersion, w.documentId);
+        .run(w.pageId, w.url, w.title, w.place, w.parent, w.parentTitle, w.documentVersion, w.pageVersion, w.documentId);
       if (updated.changes > 0) return;
       await db
         .prepare(
-          `INSERT INTO wiki_pages (id, product_id, tool, place, page_id, url, parent, title, document_id, document_version, page_version)
-           VALUES (?, ?, 'confluence', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO wiki_pages (id, product_id, tool, place, page_id, url, parent, parent_title, title, document_id, document_version, page_version)
+           VALUES (?, ?, 'confluence', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(randomUUID(), w.productId, w.place, w.pageId, w.url, w.parent, w.title, w.documentId, w.documentVersion, w.pageVersion);
+        .run(randomUUID(), w.productId, w.place, w.pageId, w.url, w.parent, w.parentTitle, w.title, w.documentId, w.documentVersion, w.pageVersion);
     })();
   }
 

@@ -54,12 +54,33 @@ export interface PublishRun {
   connection: Pick<ClientConnectionRow, "tool" | "reach" | "credentialRef">;
 }
 
+/** The connection a publish goes through, and the client that holds it. */
+type Through = Pick<PublishRun, "connection"> & { clientId: string };
+
 /** The context a call to the connection's site goes in, for one space there. */
-async function contextOf(run: PublishRun): Promise<{ port: PublishPort; ctx: ConnectionContext }> {
-  const adapter = adapterFor(run.connection.tool);
+async function contextOf(through: Through, space: string): Promise<{ port: PublishPort; ctx: ConnectionContext }> {
+  const { connection } = through;
+  const adapter = adapterFor(connection.tool);
   if (!adapter?.publish) throw new ConnectionRefused("afk has no adapter that publishes to Confluence here.");
-  const credential = await readConnectionCredential(run.connection.credentialRef);
-  return { port: adapter.publish, ctx: { tool: run.connection.tool, place: pagePlace(run.connection.reach, run.place.space), reach: run.connection.reach, credential, clientId: run.doc.clientId } };
+  const credential = await readConnectionCredential(connection.credentialRef);
+  return { port: adapter.publish, ctx: { tool: connection.tool, place: pagePlace(connection.reach, space), reach: connection.reach, credential, clientId: through.clientId } };
+}
+
+/**
+ * The parent page's title, read as a publish checks the parent, through the
+ * same connection and context (AFK-14528): what the Publish dialog names
+ * the parent by. Never throws: a read that fails gives its words, in afk's
+ * or Confluence's, logged where they aren't a refusal.
+ */
+export async function parentTitleOf(through: Through, place: ArtefactPlace): Promise<{ title: string } | { unread: string }> {
+  try {
+    const { port, ctx } = await contextOf(through, place.space);
+    return { title: (await port.parent(ctx, place.space, place.parent)).title };
+  } catch (e) {
+    const words = (e as Error).message;
+    if (!(e instanceof ConnectionRefused)) log.error("artefacts", `reading the title of page ${place.parent} in space ${place.space}: ${words}`);
+    return { unread: words };
+  }
 }
 
 /** The version's diagrams, as the PNGs its send for review kept, each under the name its storage body gives it. */
@@ -116,16 +137,16 @@ async function writePage(run: PublishRun): Promise<{ id: string; version: number
   const made = await artefactPageOf(run.doc.id);
   const moved = movedRefusal(made, run.place);
   if (moved) throw new ConnectionRefused(`${moved}.`);
-  const { port, ctx } = await contextOf(run);
   const { space, parent } = run.place;
-  await port.parent(ctx, space, parent);
+  const { port, ctx } = await contextOf({ connection: run.connection, clientId: run.doc.clientId }, space);
+  const parentTitle = (await port.parent(ctx, space, parent)).title;
   const w: Writing = {
     port,
     ctx,
     body: markdownStorage(run.version.content),
     files: await diagramsOf(run),
     record: (pageId, url, pageVersion, documentVersion) =>
-      putArtefactPage({ claimId: run.claim.id, documentId: run.doc.id, productId: run.doc.productId, place: pagePlace(run.connection.reach, space), pageId, url, parent, title: run.version.title, documentVersion, pageVersion }),
+      putArtefactPage({ claimId: run.claim.id, documentId: run.doc.id, productId: run.doc.productId, place: pagePlace(run.connection.reach, space), pageId, url, parent, parentTitle, title: run.version.title, documentVersion, pageVersion }),
   };
   return made ? await updatePage(run, w, made) : await createPage(run, w);
 }

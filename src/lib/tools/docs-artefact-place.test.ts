@@ -37,7 +37,7 @@ async function anArtefact(w: Awaited<ReturnType<typeof aWorld>>, confluence?: un
 
 /** The page a publish records for the artefact, under page 123456 in ARCH. */
 const published = async (productId: string, documentId: string) =>
-  putArtefactPage({ claimId: (await claimPublish({ documentId, version: 1, place: ARCH, by: null }))!.id, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123456", title: "High-level design: orders", documentVersion: 1, pageVersion: 1 });
+  putArtefactPage({ claimId: (await claimPublish({ documentId, version: 1, place: ARCH, by: null }))!.id, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123456", parentTitle: "Solution designs", title: "High-level design: orders", documentVersion: 1, pageVersion: 1 });
 
 describe("an artefact's place in Confluence at write", () => {
   it("keeps exactly the space and parent on the version, carries it forward, and clears it on null", async () => {

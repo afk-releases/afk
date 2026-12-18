@@ -19,8 +19,8 @@ async function anArtefact() {
   return { product, doc };
 }
 
-const page = (claimId: string, documentId: string, productId: string, pageVersion = 1) =>
-  putArtefactPage({ claimId, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123", title: "HLD", documentVersion: 1, pageVersion });
+const page = (claimId: string, documentId: string, productId: string, over: { pageVersion?: number; parentTitle?: string } = {}) =>
+  putArtefactPage({ claimId, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123", parentTitle: "Solution designs", title: "HLD", documentVersion: 1, pageVersion: 1, ...over });
 
 describe("an artefact's publish claim (AFK-14487)", () => {
   it("holds one claim at a time, and a later press takes one that lapsed, ending it in words", async () => {
@@ -43,8 +43,9 @@ describe("an artefact's publish claim (AFK-14487)", () => {
     await expect(page(lapsed.id, doc.id, product.id)).rejects.toThrow(LAPSED_WORDS);
     expect(await artefactPageOf(doc.id)).toBeNull();
     await page(held.id, doc.id, product.id);
-    await page(held.id, doc.id, product.id, 2);
-    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", pageVersion: 2 });
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", pageVersion: 1, parentTitle: "Solution designs" });
+    await page(held.id, doc.id, product.id, { pageVersion: 2, parentTitle: "Solution designs (renamed)" });
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", pageVersion: 2, parentTitle: "Solution designs (renamed)" });
     expect((await connection.db.prepare("SELECT count(*)::int AS n FROM wiki_pages WHERE document_id = ?").get(doc.id)) as { n: number }).toEqual({ n: 1 });
   });
 

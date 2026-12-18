@@ -36,6 +36,8 @@ export interface ArtefactPage {
   place: string;
   /** The id of the page it sits under. */
   parent: string;
+  /** That page's title, as a publish's check of the parent read it; null where none has yet. */
+  parentTitle: string | null;
   title: string;
   /** The artefact's version afk last published there; null where a publish made the page and stopped before it ended. */
   documentVersion: number | null;

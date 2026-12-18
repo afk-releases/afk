@@ -11,11 +11,11 @@ import { readCappedJson } from "@/lib/capped-body";
 import { may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
 import { scanVersion } from "@/lib/artefact-scan";
-import { movedRefusal, runPublish, spaceOfPage } from "@/lib/artefact-publish";
+import { movedRefusal, parentTitleOf, runPublish, spaceOfPage, type PublishRun } from "@/lib/artefact-publish";
 import { outsideRequest } from "@/lib/request-note";
 import { log } from "@/lib/log";
 import type { ArtefactPlace, DocMeta } from "@/lib/domain/documents";
-import type { ArtefactPublish } from "@/lib/domain/artefact-publishes";
+import type { ArtefactPage, ArtefactPublish } from "@/lib/domain/artefact-publishes";
 
 export const dynamic = "force-dynamic";
 
@@ -70,28 +70,68 @@ const pressView = (p: ArtefactPublish) => ({ version: p.version, at: p.endedAt ?
  * newest version goes, what Publish would publish, the version published
  * with when, by whom and its page, a refusal since, and whether a publish is
  * under way. Read by anyone who reads the artefact, a machine included: it
- * holds no key and no host but the page's own address.
+ * holds no key and no host but the page's own address, and names a
+ * published page's parent by the title its publish read.
+ *
+ * With `?parent=1`, as the Publish dialog asks when it opens, and for an
+ * Admin of the product alone, it also reads in Confluence the title of the
+ * parent page Publish would write under, through the product's publish use
+ * as a publish reads it (AFK-14528): `parentTitle`, or `parentUnread` with
+ * why where the read fails. Anyone else's ask, and a plain read, reach
+ * nothing past the store.
  */
-export const GET = answering(async (_req: Request, { params }: Params) => {
+export const GET = answering(async (req: Request, { params }: Params) => {
   const { id } = await params;
   const doc = await artefactOf(id);
   const [page, presses, newest, use] = await Promise.all([artefactPageOf(id), artefactPublishes(id), artefactPlaceOf(id), publishUseOf(doc.productId)]);
-  // The newest press that published, with the page it wrote; a page made by a press that stopped before it ended publishes nothing yet.
-  const published = page && page.documentVersion !== null ? presses.published : null;
   const target = await targetOf(id, page?.documentVersion ?? null);
   const latest = presses.latest;
   return NextResponse.json(
     {
       place: newest,
       target,
-      published: published && page ? { ...pressView(published), version: page.documentVersion!, place: { space: spaceOfPage(page), parent: page.parent }, url: page.url } : null,
+      published: publishedView(page, presses.published),
       refusal: latest?.state === "refused" ? pressView(latest) : null,
       publishing: latest?.state === "publishing",
       use: !!use,
+      ...(await parentRead(req, doc.productId, target, use)),
     },
     { headers: { "cache-control": "no-store" } },
   );
 });
+
+/**
+ * The newest press that published, with the page it wrote and the parent's
+ * title its publish read; a page made by a press that stopped before it
+ * ended publishes nothing yet.
+ */
+function publishedView(page: ArtefactPage | null, published: ArtefactPublish | null) {
+  if (!page || !published) return null;
+  if (page.documentVersion === null) return null;
+  return { ...pressView(published), version: page.documentVersion, place: { space: spaceOfPage(page), parent: page.parent }, parentTitle: page.parentTitle, url: page.url };
+}
+
+/** Whether the request is the Publish dialog's ask for the parent's title, by an Admin of the product. */
+function askedForParent(req: Request, productId: string): boolean {
+  if (new URL(req.url).searchParams.get("parent") !== "1") return false;
+  return may(sightFrom(req), "admin", { kind: "product", id: productId });
+}
+
+/**
+ * The dialog's read of the parent page's title, through the product's
+ * publish use: the title, or why it wasn't read. Nothing where the request
+ * doesn't ask, the reader isn't an Admin of the product, or there is no
+ * place or use to read through.
+ */
+async function parentRead(req: Request, productId: string, target: { place: ArtefactPlace | null } | null, use: { connection: PublishRun["connection"] } | null) {
+  const place = target?.place;
+  if (!place || !use) return {};
+  if (!askedForParent(req, productId)) return {};
+  const product = await getProduct(productId);
+  if (!product) return { parentUnread: "afk couldn't find the product" };
+  const read = await parentTitleOf({ connection: use.connection, clientId: product.clientId }, place);
+  return "title" in read ? { parentTitle: read.title } : { parentUnread: read.unread };
+}
 
 /** What a press carries: the version and the place its dialog showed. */
 const PRESS = z.object({ version: z.number().int(), space: z.string(), parent: z.string() });

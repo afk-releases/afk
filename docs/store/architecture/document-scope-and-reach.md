@@ -177,6 +177,24 @@ afk never reads an artefact as what is true of the product.
   `artefact: true`. The product's Docs page lists them in an Artefacts section
   under the tree, and an artefact's byline reads *Artefact* where a folder
   goes, naming no writer.
+- **Where each version came from.** From the `hub` delivery that carries
+  AFK-14485's change, `create_doc`, `edit_doc` and `update_doc` on an artefact
+  take `sources`: the ids of at most 20 documents in the tree of the
+  artefact's product or of its client (`tools/artefact-sources.ts`). Each is refused, by id, where it is a
+  draft, a record, a plan, another artefact, a todo's attachment, a role's
+  document, another product's or another client's, or no document, and
+  `sources` on any document that is no artefact is refused. The version the
+  write makes keeps each source with the version it stood at then, as JSON
+  `[{id, version}]` in `document_versions.sources`, written in the same
+  statement; a write that names none leaves it NULL, so a version's sources
+  are those of the newest version at or before it that names them, and `[]`
+  clears them (`artefactSourcesOf`). `read_doc` (whole, by section or at a
+  version) and `list_docs`' `artefacts` group give each source with
+  `version`, `now` and `behind`, true where it has moved on, or `gone` where it
+  was deleted, named by the title its last version had. The artefact's page shows
+  them in a *Drawn from* row under the byline (`ArtefactFacts.tsx`), off
+  paper; a source in the client's tree, to a reader with no role at the
+  client, is marked and never named.
 
 ## An exploration's plans
 

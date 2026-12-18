@@ -249,7 +249,15 @@ docs and artefacts part of that count, without the designs. Where a product
 holds artefacts and no tree document, the tree's empty words say the tree is
 empty and point to the artefacts below. An artefact's byline reads
 `Artefact · updated …` with no writer, and on paper `Artefact · version n ·
-d MMM yyyy`.
+d MMM yyyy`. From the `hub` delivery that carries AFK-14485's change, an
+artefact that names sources shows its facts under the byline row and above the
+tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
+label in a `lg:w-28` column beside its line, the label over the line below
+`lg`, and off paper. Its one row so far, *Drawn from*, lists each source on a
+line, linked to it; a source changed since the version drew on it is followed
+by `text-warning` words with a `TriangleAlert`, "Changed since: this version
+drew on version n, and it is at version m now.", and a deleted one by
+"Deleted since this version drew on version n."
 
 A `design:` link in markdown (`[title](design:<id>[@n][#board.html])`) on a
 line of its own (`remark-design-lines` marks it: alone in its paragraph or list

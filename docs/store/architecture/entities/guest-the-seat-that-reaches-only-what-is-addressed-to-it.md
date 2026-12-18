@@ -32,7 +32,12 @@ From the `hub` delivery that carries AFK-14304's change, a Guest's own items (th
 - an Ask that Assign… gave them. Assign… on an Ask addressed to its Admins lists the client's Guests beside them (`ActOn`'s `guests` on an Ask, `assignMenu`'s *Guest at ⟨client⟩*). An Ask with an owner who is an Admin has no assign key, and its Assign… changes the owner, which names only people who steer;
 - a stored question a session asked naming them. `personNamed` takes a Guest at the session's client, and the briefing's Who's who lists each Guest as *⟨name⟩ (Guest: sees only what is addressed to them)*, with `GUEST_ASK_RULE`.
 
-The Inbox's addressing marks each such item's `to` with `guests`, the people it reaches as a Guest, and `guestClient`, the client they reach it at (`withGuests`, `withAssignment` in `inbox-address.ts`). `itemReaches` takes an item for a person it names in `guests`; nothing else at the client reaches a Guest. A team's people who hold Guest read its item in Yours (*One of ⟨team⟩'s people · it waits on ⟨holder⟩*), and its holder stays who it waits on. A History stay keeps `guests` and `guestClient`, and History lists it to that Guest at that client.
+From the `hub` delivery that carries AFK-14304's change, the Inbox reaches a Guest as follows:
+
+- The Inbox's addressing marks each such item's `to` with `guests`, the people it reaches as a Guest, and `guestClient`, the client they reach it at (`withGuests`, `withAssignment` in `inbox-address.ts`).
+- `itemReaches` takes an item for a person it names in `guests`; nothing else at the client reaches a Guest.
+- A team's people who hold Guest read its item in Yours (*One of ⟨team⟩'s people · it waits on ⟨holder⟩*), and its holder stays who it waits on.
+- A History stay keeps `guests` and `guestClient`, and History lists it to that Guest at that client.
 
 ## The gate
 

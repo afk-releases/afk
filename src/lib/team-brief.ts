@@ -1,10 +1,10 @@
 import { onHub } from "./hub";
-import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefAsk, type BriefIssue, type BriefRequest, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
+import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, TEAM_CONVERSATIONS_SHOWN, type BriefAsk, type BriefIssue, type BriefRequest, type BriefUnread, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
 import { tickCount } from "./domain/ask-ticks";
-import type { RequestEvents } from "./domain/requests";
+import type { ConversationHow, RequestEvents } from "./domain/requests";
 import type { ListedTodo } from "./domain/todos";
 import { guestAt, may, seesProduct, type Sight } from "./sight";
-import { teamFor, wholeTeam } from "./teams";
+import { liveReaders, teamFor, wholeTeam } from "./teams";
 import type { StoredRequest } from "./store/requests";
 import type { StoredTeam } from "./store/teams";
 import { requestStallWords, stallOf, teamStallWords } from "./requests/position";
@@ -55,10 +55,10 @@ type ClientOf = { id: string; slug: string; name: string; productsApart: boolean
 
 /** The brief of one team, whole. */
 export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date = new Date()): Promise<WholeBrief> {
-  const { openRequestsOfTeam, closedRequestsOfTeamSince, requestEvents, lastConversations, teamStalls, openAsksOfTeam } = await import("./store/bound/teams");
+  const { openRequestsOfTeam, closedRequestsOfTeamSince, requestEvents, lastConversations, teamStalls, openAsksOfTeam, unreadConversations } = await import("./store/bound/teams");
   const since = new Date(now.getTime() - BRIEF_ANSWERED_DAYS * 86_400_000).toISOString();
   const { teamIssues, teamPauses } = await import("./store/bound/teams");
-  const [open, closed, last, stalls, issues, pauses, naming] = await Promise.all([
+  const [open, closed, last, stalls, issues, pauses, naming, unread] = await Promise.all([
     openRequestsOfTeam(team.id),
     closedRequestsOfTeamSince(team.id, since, BRIEF_ANSWERED_MAX),
     lastConversations([team.id]),
@@ -66,6 +66,7 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     teamIssues([team.id]),
     teamPauses([team.id]),
     openAsksOfTeam(team.id),
+    unreadConversations(team.id, TEAM_CONVERSATIONS_SHOWN).then(readingOf),
   ]);
   const all = [...open, ...closed];
   const { needsForTodos } = await import("./store/bound/needs");
@@ -105,6 +106,7 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     issues: issues.map((i) => wholeIssue(i, waitingOf(i), nameOf, now)),
     asks: (await Promise.all(askIds.flatMap((id) => (asks.has(id) ? [wholeAsk(asks.get(id)!, waitingOf(asks.get(id)!), nameOf)] : [])))).sort(soonestFirst),
     answered: await Promise.all(closed.filter((r) => r.request.closed?.how === "answered" || r.request.closed?.how === "no").map((r) => whole(r, null))),
+    unread,
     hiddenRequests: 0,
     presses: true,
     answersTyped: false,
@@ -115,6 +117,15 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     under: names.filter((p) => p.clientId === client.id).map((p) => p.id),
     members,
   };
+}
+
+/** The filings afk hasn't read, as one reader is sent them: its holder's and its steerers' to read again, so one of its people who holds Guest gets none (AFK-14460). */
+const unreadFor = (unread: BriefUnread[], onlyMember: boolean): BriefUnread[] => (onlyMember ? [] : unread);
+
+/** Each filed conversation not read yet as the item lists it (AFK-14460): `reading` while its reader is live, else `not_read`, as the record reads it (`readStates`). */
+async function readingOf(rows: { id: string; at: string; how: ConversationHow; title: string | null; readerSessionId: string | null }[]): Promise<BriefUnread[]> {
+  const live = await liveReaders(rows.map((r) => r.readerSessionId));
+  return rows.map(({ readerSessionId, ...r }) => ({ ...r, read: readerSessionId && live.has(readerSessionId) ? "reading" : "not_read" }));
 }
 
 /** The team's people who hold Guest at its client, but its holder (AFK-14304): they read its item and record answers typed in afk. */
@@ -243,6 +254,7 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
   const holds = body.team.holder !== null && body.team.holder.id === personId;
   // One of the team's people who holds Guest (AFK-14304): reads it as the holder does, and records answers typed in afk.
   const member = !!personId && body.members.includes(personId);
+  const onlyMember = member && !holds;
   const admin = may(sight, "admin", at);
   const shown = (r: { productId: string }) => !body.apart || seesProduct(sight, r.productId);
   // An Ask naming the team is no Guest's own item (AFK-14304, the Security standard's *Scopes*): one who reads here as a Guest has those they can't open counted.
@@ -276,7 +288,8 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
     answered: body.answered.filter(shown).map(cut).map(tidyCut),
     hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length + body.asks.filter((a) => !askShown(a)).length,
     presses: holds || (body.team.holder === null && admin),
-    answersTyped: member && !holds,
+    answersTyped: onlyMember,
+    unread: unreadFor(body.unread, onlyMember),
     holds,
     admin,
     steers: may(sight, "steer", at),

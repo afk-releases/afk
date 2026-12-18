@@ -7,8 +7,9 @@
 // Answered folded with Correct it…, the dialogs' sends, and a reader who may
 // not press reading it with the foot that says who acts.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { format } from "date-fns/format";
 import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
 import type { Sight } from "@/lib/sight";
@@ -90,6 +91,7 @@ const BRIEF: TeamBrief = {
       events: { raises: [], answers: [{ id: "a1", at: "2026-12-04T10:30:00.000Z", how: "meeting", by: null, conversationId: "c", words: "Retries for 24 hours, backing off to hourly.", saidBy: "Dev Patel", fullness: "full", corrects: null, recordedAt: "2026-12-04T11:00:00.000Z" }] },
     }),
   ],
+  unread: [],
   asks: [],
   hiddenRequests: 0,
   presses: true,
@@ -122,6 +124,15 @@ const ITEM = {
 
 /** Whether a press is drawn as the pane's primary one: the system's filled variant. */
 const primary = (name: string) => /(^|\s)bg-primary(\s|$)/.test(screen.getByRole("button", { name }).className);
+
+/** A Guest at Acme Ltd alone: the team's holder where the brief says she holds it. */
+const GUEST: Sight = { all: null, clients: {}, products: {}, guest: ["c1"] };
+
+/** Two filed conversations afk hasn't read: one its reader stopped on, one afk reads now (AFK-14460). */
+const UNREAD: TeamBrief["unread"] = [
+  { id: "k1", at: "2026-12-16T10:00:00.000Z", how: "meeting", title: "Brand review", read: "not_read" },
+  { id: "k2", at: "2026-12-17T15:00:00.000Z", how: "call", title: null, read: "reading" },
+];
 
 /** Jo, a Member at acme-shop alone, who holds the team. */
 const JO: Sight = { all: null, clients: {}, products: { p1: "member" } };
@@ -268,12 +279,40 @@ describe("a team's Inbox item (AFK-14296)", () => {
     expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { how: "typed", words: "v2 stays until June." } });
   });
 
-  // AFK-14304: a Guest who holds the team raises and answers, and files no conversation.
-  it("draws a Guest holder no File a conversation…", () => {
-    page.brief = BRIEF;
-    render(<Pane sight={{ all: null, clients: {}, products: {}, guest: ["c1"] }} />);
+  // AFK-14460: a Guest who holds the team files a conversation and has one read again, as the Guest design draws it on Maria's item.
+  it("draws a Guest holder File a conversation…, and Read it again on a conversation not read yet", async () => {
+    page.brief = { ...BRIEF, unread: UNREAD };
+    render(<Pane sight={GUEST} />);
     expect(screen.getByRole("button", { name: "Mark raised…" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "File a conversation…" })).toBeTruthy();
+    const rows = within(screen.getByRole("region", { name: "Conversations afk hasn't read" })).getAllByRole("listitem");
+    // Each row's day is the reader's own, as the pane formats it.
+    const day = (at: string) => format(new Date(at), "d MMM");
+    expect(rows.map((r) => r.textContent)).toEqual([`${day(UNREAD[0].at)}Meeting · Brand reviewNot read yetRead it again`, `${day(UNREAD[1].at)}Callafk is reading it…`]);
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/conversations/k1/read" });
+  });
+
+  it("draws its holder no Read it again where the item reads in Others' or is settled", () => {
+    page.brief = { ...BRIEF, unread: UNREAD };
+    render(<Pane sight={JO} readOnly={readOnlyLine("Waiting on Jo Bell")} />);
+    expect(screen.getByText("Not read yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Read it again" })).toBeNull();
+  });
+
+  it("draws one of its people who holds Guest no File a conversation… and no conversation row, as the brief sends them none", () => {
+    page.brief = { ...BRIEF, presses: false, holds: false, steersUnder: false, answersTyped: true, unread: [] };
+    render(<Pane sight={GUEST} />);
     expect(screen.queryByRole("button", { name: "File a conversation…" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Conversations afk hasn't read" })).toBeNull();
+  });
+
+  it("draws Not read yet without Read it again for a reader who may not file", () => {
+    page.brief = { ...BRIEF, presses: false, holds: false, steers: false, unread: UNREAD };
+    render(<Pane sight={{ all: null, clients: {}, products: { p2: "member" } }} />);
+    expect(within(screen.getByRole("region", { name: "Conversations afk hasn't read" })).getByText("Not read yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Read it again" })).toBeNull();
   });
 
   it("reads in Others' with no press and readOnlyLine's foot, and a Viewer's foot for a Viewer", () => {

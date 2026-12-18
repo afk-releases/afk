@@ -8,7 +8,7 @@ import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { PEOPLE_NOTE, RunsList, holderWords, nextWords } from "./TeamParts";
 import { GiveSeat, TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
-import { FileConversationDialog } from "./ConversationDialog";
+import { FileConversationDialog, ReadAgain } from "./ConversationDialog";
 import { MessageSquare } from "lucide-react";
 import { GUEST_IN_AFK, NOT_SIGNED_IN } from "@/lib/guest-words";
 import { Button } from "@/components/ui/button";
@@ -237,7 +237,7 @@ function ConversationGave({ c, data, at, onRead }: { c: TeamConversation; data: 
           )}
         </p>
       )}
-      {c.read === "not_read" && <ReadAgain c={c} data={data} at={at} onRead={onRead} />}
+      {c.read === "not_read" && <ReadAgainLine c={c} data={data} at={at} onRead={onRead} />}
       <ul className="flex flex-col gap-1.5">
         {c.gave.map((g, i) => (
           <li key={i}>
@@ -250,32 +250,12 @@ function ConversationGave({ c, data, at, onRead }: { c: TeamConversation; data: 
   );
 }
 
-/** Not read yet, and Read it again for whoever may file a conversation: afk starts reading it afresh. */
-function ReadAgain({ c, data, at, onRead }: { c: TeamConversation; data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
-  const send = useWrite("POST", `/api/teams/${encodeURIComponent(data.team.id)}/conversations/${encodeURIComponent(c.id)}/read`, at, { holds: data.holds });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function go() {
-    if (!send) return;
-    setBusy(true);
-    setError(null);
-    const res = await send({});
-    if (!res.ok) {
-      setBusy(false);
-      return setError(res.line);
-    }
-    // The word holds until the record reads afk reading it, which takes this press away.
-    await onRead();
-  }
+/** A conversation its reader left: why it reads Not read yet, above the shared Read it again press. */
+function ReadAgainLine({ c, data, at, onRead }: { c: TeamConversation; data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
   return (
     <div className="flex flex-col gap-1">
       <p className="text-muted-foreground">afk stopped before it recorded what this conversation gave.</p>
-      {send && (
-        <Button variant="outline" size="sm" className="self-start" onClick={go} disabled={busy} focusableWhenDisabled>
-          {busy ? "Starting…" : "Read it again"}
-        </Button>
-      )}
-      <PressRefusal line={error} />
+      <ReadAgain teamId={data.team.id} conversationId={c.id} at={at} holds={data.holds} onRead={onRead} />
     </div>
   );
 }

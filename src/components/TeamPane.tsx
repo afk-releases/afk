@@ -2,22 +2,22 @@
 
 import { useState, type ReactNode } from "react";
 import { format } from "date-fns/format";
-import { UsersRound } from "lucide-react";
+import { MessageSquare, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useOnlyGuest } from "./SightProvider";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDetail } from "@/lib/client-data";
 import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { RoleScope } from "@/lib/domain/jobs";
 import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import { HOW_LABEL } from "@/lib/domain/requests";
 import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { HolderPicker, NOBODY, NOT_IN_AFK, NotInAfkFields } from "./TeamParts";
 import { useChoices, useTeamWrite } from "./TeamDialogs";
 import { Answered, AskRow, Foot, IssueRow, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
-import { FileConversationDialog } from "./ConversationDialog";
+import { FileConversationDialog, ReadAgain } from "./ConversationDialog";
 import { useInboxReadOnly } from "./inbox-read-only";
 import { useWrite } from "./useWrite";
 
@@ -30,7 +30,8 @@ import { useWrite } from "./useWrite";
  * client's Admins while nobody holds it); its open requests, the soonest
  * needed first, each with what it unblocks, its raises, what we know and its
  * stall line; its linked issues, requests raised in its tracker (AFK-14305);
- * Answered, folded, with Correct it…; and the foot, saying who
+ * Answered, folded, with Correct it…; the conversations filed with it
+ * that afk hasn't read, with Read it again (AFK-14460); and the foot, saying who
  * it waits on, with Assign… naming a new holder. A reader who may not press
  * reads it with the foot saying who acts.
  * ------------------------------------------------------------------------- */
@@ -43,7 +44,6 @@ type PaneDialog = { kind: "raise" } | { kind: "answer"; picked: string | null; c
 export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxItem; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
   const { data, missing, failure, refresh } = useDetail<TeamBrief>(`/api/teams/${encodeURIComponent(item.team!.id)}/brief`);
   const [dialog, setDialog] = useState<PaneDialog | null>(null);
-  const onlyGuest = useOnlyGuest();
   const backRow = back && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">{back}</div>;
   if (!data) return <PaneWaiting backRow={backRow} failure={failure} missing={missing} />;
   const done = async () => {
@@ -56,7 +56,7 @@ export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxIte
       {backRow}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         <p className="px-1 text-xs text-muted-foreground">{data.client.name}</p>
-        <Brief item={item} data={data} may={pressesOf(data, !readOnly && !item.settled, onlyGuest)} onDialog={setDialog} />
+        <Brief item={item} data={data} may={pressesOf(data, !readOnly && !item.settled)} onDialog={setDialog} onRead={done} />
       </div>
       {dialog && <PaneDialogs dialog={dialog} data={data} onClose={() => setDialog(null)} onDone={done} />}
     </div>
@@ -77,18 +77,18 @@ function PaneWaiting({ backRow, failure, missing }: { backRow: ReactNode; failur
 /**
  * Which presses the pane draws, where the item is live for its reader: the
  * holder's on requests (`presses`), and File a conversation… (AFK-14297)
- * for whoever holds the team or steers at its client.
+ * and Read it again for whoever holds the team, a Guest among them
+ * (AFK-14460), or steers at its client.
  */
-function pressesOf(data: TeamBrief, live: boolean, guest: boolean): { requests: boolean; files: boolean; answers: boolean } {
-  // A Guest holder files no conversation: the Guest terms give them no transcript to write (AFK-14304).
-  return { requests: live && data.presses, files: live && !guest && (data.holds || data.steers), answers: live && !!data.answersTyped };
+function pressesOf(data: TeamBrief, live: boolean): { requests: boolean; files: boolean; answers: boolean } {
+  return { requests: live && data.presses, files: live && (data.holds || data.steers), answers: live && !!data.answersTyped };
 }
 
 /** Whoever holds the team, as the raises lines name the reader "you". */
 const meOf = (data: TeamBrief): string | null => (data.holds ? (data.team.holder?.id ?? null) : null);
 
 /** The brief: who they are, the next conversation, the team's stall lines, the presses, the open requests, Answered and the foot. */
-function Brief({ item, data, may, onDialog }: { item: LeanInboxItem; data: TeamBrief; may: ReturnType<typeof pressesOf>; onDialog: (d: PaneDialog) => void }) {
+function Brief({ item, data, may, onDialog, onRead }: { item: LeanInboxItem; data: TeamBrief; may: ReturnType<typeof pressesOf>; onDialog: (d: PaneDialog) => void; onRead: () => Promise<unknown> }) {
   const presses = may.requests;
   const foot = useInboxReadOnly();
   const me = meOf(data);
@@ -110,6 +110,7 @@ function Brief({ item, data, may, onDialog }: { item: LeanInboxItem; data: TeamB
       )}
       <OpenRequests data={data} me={me} />
       {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
+      <Unread data={data} files={may.files} onRead={onRead} />
       <Foot item={item} data={data} readLine={readLine} onAssign={() => onDialog({ kind: "assign" })} />
     </article>
   );
@@ -157,6 +158,43 @@ function Presses({ data, raises, files, onDialog }: { data: TeamBrief; raises: b
         </Button>
       )}
     </div>
+  );
+}
+
+/**
+ * The conversations filed with the team that afk hasn't read (AFK-14460),
+ * as the Guest design's Conversations row draws one: when, how and its
+ * title, and afk reading it, or Not read yet with Read it again where the
+ * reader may file, in the place of Read the notes. Nothing where afk has
+ * read them all.
+ */
+function Unread({ data, files, onRead }: { data: TeamBrief; files: boolean; onRead: () => Promise<unknown> }) {
+  if (data.unread.length === 0) return null;
+  const at: RoleScope = { kind: "client", id: data.client.id };
+  return (
+    <section aria-label="Conversations afk hasn't read" className="flex flex-col gap-1">
+      <p className="text-2xs uppercase tracking-wide text-muted-foreground">Conversations afk hasn&rsquo;t read · {data.unread.length}</p>
+      <ul className="flex flex-col divide-y divide-border">
+        {data.unread.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
+            <MessageSquare aria-hidden className="size-3.5 text-muted-foreground" />
+            <span className="text-muted-foreground">{format(new Date(c.at), "d MMM")}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              {HOW_LABEL[c.how]}
+              {c.title ? ` · ${c.title}` : ""}
+            </span>
+            {c.read === "reading" ? (
+              <span className="text-xs text-muted-foreground">afk is reading it…</span>
+            ) : (
+              <>
+                <span className="text-xs text-muted-foreground">Not read yet</span>
+                {files && <ReadAgain teamId={data.team.id} conversationId={c.id} at={at} holds={data.holds} onRead={onRead} />}
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

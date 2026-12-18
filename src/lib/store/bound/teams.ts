@@ -53,6 +53,7 @@ export const {
   teamsWithStalls,
   lastConversations,
   teamConversations,
+  unreadConversations,
   teamStalls,
   setStalls,
   teamIssues,

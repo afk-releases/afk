@@ -268,6 +268,15 @@ describe("what a Guest reads of waiting work (AFK-14304, AFK-14302's bounds)", (
     expect(briefCut({ ...whole, apart: true }, sightIn(world, b.lucy.id), b.lucy.id).requests.flatMap((r) => r.unblocks)).toEqual([]);
   });
 
+  it("sends the filings afk hasn't read to the team's Guest holder and its Admin, and none to one of its people who holds Guest (AFK-14460)", async () => {
+    const b = await acme();
+    const row = { id: "k1", at: new Date().toISOString(), how: "meeting" as const, title: "Brand review", read: "not_read" as const };
+    const whole = { ...(await briefPayload((await getTeam(b.brand.id))!, (await getClient(b.client.id))!)), unread: [row] };
+    const world = await loadRoleWorld();
+    const unread = (p: Actor) => briefCut(whole, sightIn(world, p.id), p.id).unread;
+    expect([unread(b.maria), unread(b.sam), unread(b.lucy)]).toEqual([[row], [row], []]);
+  });
+
   it("counts an Ask naming the team for its Guests, holder and people alike, and sends them nothing of it (AFK-14303's Asks)", async () => {
     const b = await acme();
     const filer = await createSession("product", b.shop.id, "Ops manager", "ops_manager");

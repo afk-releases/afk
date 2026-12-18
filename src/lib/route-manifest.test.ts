@@ -814,12 +814,16 @@ describe("a Guest, below `read` on every route (AFK-14304)", () => {
   it("holds a team she holds to the Guest's presses: never its record's other routes", async () => {
     const holding: Lookups = { ...guestLookups, holds: async () => true };
     const ok = async (method: string, path: string) => (await decide(method, new URL(`http://afk.test${path}`), MARIA, holding)).ok === true;
-    // `addressed` admits a team's holder whatever their role, but a Guest only where the route is also hers (`own`).
+    // `addressed` admits a team's holder whatever their role, but a Guest only where the route is also hers (`own`): filing a conversation and reading one again too (AFK-14460).
     expect(await ok("POST", "/api/teams/out/notes")).toBe(false);
     expect(await ok("POST", "/api/teams/out/raises")).toBe(false);
     expect(await ok("POST", "/api/teams/mine/raises")).toBe(true);
     expect(await ok("PUT", "/api/teams/mine/holder")).toBe(false);
     expect(await ok("POST", "/api/teams/mine/guests")).toBe(false);
+    expect(await ok("POST", "/api/teams/mine/conversations")).toBe(true);
+    expect(await ok("POST", "/api/teams/mine/conversations/c-1/read")).toBe(true);
+    expect(await ok("POST", "/api/teams/out/conversations")).toBe(false);
+    expect(await ok("POST", "/api/teams/out/conversations/c-1/read")).toBe(false);
   });
 
   it("marks `own` only on the presses and reads the Security standard lets a Guest make", () => {
@@ -831,6 +835,8 @@ describe("a Guest, below `read` on every route (AFK-14304)", () => {
       "PATCH /api/todos/[id]",
       "POST /api/questions/[id]/answer",
       "POST /api/teams/[id]/answers",
+      "POST /api/teams/[id]/conversations",
+      "POST /api/teams/[id]/conversations/[conversation]/read",
       "POST /api/teams/[id]/raises",
       "POST /api/todos/[id]/send-back",
     ]);

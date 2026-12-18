@@ -107,6 +107,10 @@ export function makeTeamItem(db: PgDb) {
   const conversationsOf = db.prepare(
     `SELECT c.* FROM conversation_teams t JOIN team_conversations c ON c.id = t.conversation_id WHERE t.team_id = ? ORDER BY t.at DESC LIMIT ?`,
   );
+  const unreadOf = db.prepare(
+    `SELECT c.id, c.at, c.how, c.title, c.reader_session_id FROM (SELECT conversation_id, at FROM conversation_teams WHERE team_id = ? ORDER BY at DESC LIMIT ?) t
+      JOIN team_conversations c ON c.id = t.conversation_id WHERE c.recorded = 'filed' AND c.read_at IS NULL ORDER BY t.at DESC`,
+  );
   const teamsThere = db.prepare(
     `SELECT t.conversation_id, m.id, m.name FROM conversation_teams t JOIN teams m ON m.id = t.team_id WHERE t.conversation_id IN ${IDS} ORDER BY lower(m.name)`,
   );
@@ -309,6 +313,16 @@ export function makeTeamItem(db: PgDb) {
     }));
   }
 
+  /**
+   * Those of a team's newest conversations that were filed and are not read
+   * yet, newest first, each naming its reader (AFK-14460): what the team's
+   * item lists with Read it again, without what each gave.
+   */
+  async function unreadConversations(teamId: string, limit: number): Promise<{ id: string; at: string; how: ConversationHow; title: string | null; readerSessionId: string | null }[]> {
+    const rows = (await unreadOf.all(teamId, limit)) as { id: string; at: string | Date; how: ConversationHow; title: string | null; reader_session_id: string | null }[];
+    return rows.map((r) => ({ id: r.id, at: iso(r.at), how: r.how, title: r.title, readerSessionId: r.reader_session_id }));
+  }
+
   /** The stall lines on each team, by team id, oldest first. */
   async function teamStalls(teamIds: readonly string[]): Promise<Map<string, StoredStall[]>> {
     const out = new Map<string, StoredStall[]>();
@@ -375,7 +389,7 @@ export function makeTeamItem(db: PgDb) {
     return ((await pausesOf.all(ids, ids)) as Row[]).map((r) => ({ teamId: r.team_id, productId: r.id, productName: r.name, pausedAt: iso(r.agreement_paused_at) }));
   }
 
-  return { requestEvents, recordEvents, recordConversationEvents, fileConversation, getConversation, setConversationReader, conversationReadBy, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls, teamIssues, teamPauses };
+  return { requestEvents, recordEvents, recordConversationEvents, fileConversation, getConversation, setConversationReader, conversationReadBy, teamsWithStalls, lastConversations, teamConversations, unreadConversations, teamStalls, setStalls, teamIssues, teamPauses };
 }
 
 /** An event's answer columns, words, who said them, how far they answer and what they correct: on a raise, only the words it was asked in and who asked, where a filed conversation gave them. */

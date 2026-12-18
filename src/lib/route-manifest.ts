@@ -555,8 +555,9 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/teams/[id]/answers": { POST: guest("own", addressed(r("admin", team()))) },
   // Filing a conversation with a team and reading it again (AFK-14297): as
   // its notes are, by whoever steers at its client or holds it.
-  "/api/teams/[id]/conversations": { POST: addressed(r("steer", team())) },
-  "/api/teams/[id]/conversations/[conversation]/read": { POST: addressed(r("steer", team())) },
+  // A Guest files a conversation, and reads one again, only on a team they hold (AFK-14460), which the handlers hold them to.
+  "/api/teams/[id]/conversations": { POST: guest("own", addressed(r("steer", team()))) },
+  "/api/teams/[id]/conversations/[conversation]/read": { POST: guest("own", addressed(r("steer", team()))) },
   "/api/usage": { GET: r("adminAll", ALL, "scope"), POST: r("read", ANYONE) },
   "/api/version": { GET: r("read", ANYONE, "scope") },
   // A person's own clone or fetch, with no session's token; a push takes one.

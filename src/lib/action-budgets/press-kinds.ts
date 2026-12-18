@@ -228,7 +228,7 @@ export const SAYS: readonly string[] = [
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers",
   "src/components/RequestPresses.tsx useSend send",
   "src/components/ConversationDialog.tsx FileConversationDialog POST /api/teams/[id]/conversations",
-  "src/components/TeamRecord.tsx ReadAgain POST /api/teams/[id]/conversations/[conversation]/read",
+  "src/components/ConversationDialog.tsx ReadAgain POST /api/teams/[id]/conversations/[conversation]/read",
   "src/components/TeamsView.tsx AddTeam POST /api/clients/[id]/teams",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider DELETE /api/terminal/[id]",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider POST /api/terminal",

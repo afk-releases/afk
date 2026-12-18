@@ -86,14 +86,20 @@ export async function teamRecord(team: StoredTeam, before: string | null = null)
  * reader's id stays on the server.
  */
 export async function readStates(conversations: (TeamConversation & { readerSessionId?: string | null })[]): Promise<TeamConversation[]> {
-  const readers = conversations.filter((c) => c.read === "reading" && c.readerSessionId).map((c) => c.readerSessionId!);
-  const { sessionsByIds } = await import("./store/bound/sessions");
-  const live = readers.length ? await sessionsByIds(readers) : new Map();
+  const live = await liveReaders(conversations.filter((c) => c.read === "reading").map((c) => c.readerSessionId));
   return conversations.map(({ readerSessionId, ...c }) => {
     if (c.read !== "reading") return c;
-    const reader = readerSessionId ? live.get(readerSessionId) : undefined;
-    return { ...c, read: reader && isLiveStatus(reader.status) ? "reading" : "not_read" };
+    return { ...c, read: readerSessionId && live.has(readerSessionId) ? "reading" : "not_read" };
   });
+}
+
+/** Which of these conversations' readers are still live, by session id; none read where none is named. */
+export async function liveReaders(ids: readonly (string | null | undefined)[]): Promise<Set<string>> {
+  const readers = ids.filter((id): id is string => !!id);
+  if (readers.length === 0) return new Set();
+  const { sessionsByIds } = await import("./store/bound/sessions");
+  const live = await sessionsByIds(readers);
+  return new Set(readers.filter((id) => { const s = live.get(id); return !!s && isLiveStatus(s.status); }));
 }
 
 /**

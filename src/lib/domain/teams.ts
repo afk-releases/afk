@@ -311,6 +311,15 @@ export interface BriefAsk {
   hidden: number;
 }
 
+/** A filed conversation not read yet, as the team's item lists it (AFK-14460): afk reading it, or not read yet. */
+export interface BriefUnread {
+  id: string;
+  at: string;
+  how: ConversationHow;
+  title: string | null;
+  read: Exclude<ConversationRead, "read">;
+}
+
 /** What `GET /api/teams/<id>/brief` answers: the team's item's pane, the brief that is always current. */
 export interface TeamBrief {
   client: { id: string; slug: string; name: string };
@@ -332,6 +341,8 @@ export interface TeamBrief {
   asks: BriefAsk[];
   /** Its requests answered or refused in the last 30 days, newest first. */
   answered: BriefRequest[];
+  /** Its filed conversations not read yet, among its newest `TEAM_CONVERSATIONS_SHOWN`, newest first (AFK-14460): the item lists each, with Read it again where afk isn't reading it. */
+  unread: BriefUnread[];
   /** Where the client keeps its products apart, the open requests, linked issues and Asks on products the reader can't open, counted. */
   hiddenRequests: number;
   /** Whether the reader may press: the holder, or the client's Admins while nobody holds it (the routes admit Admins always). */

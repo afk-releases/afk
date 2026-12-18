@@ -286,6 +286,25 @@ describe("how far a filed conversation reads as read (AFK-14297)", () => {
     expect(await shown()).toMatchObject({ read: "not_read" });
     expect(reader.ref).toBeNull();
   });
+
+  it("lists it on the team's item while afk hasn't read it, as the record reads it, and not once it is read (AFK-14460)", async () => {
+    const { createSession, recordSessionStatus } = await import("../store/bound/sessions");
+    const { getClient } = await import("../store/bound/clients");
+    const { briefPayload } = await import("../team-brief");
+    const b = await board();
+    const reader = await createSession("client", b.acme.id, "Read it", "conversation");
+    const at = new Date(Date.now() - 60_000).toISOString();
+    const out = await fileConversationFrom(b.team.id, { at, how: "call", title: "Refunds", text: TRANSCRIPT }, { by: b.jo, sight: EVERYTHING }, async (c, from) => ((await setConversationReader(c.id, reader.id, from)) ? reader.id : null));
+    // A raise at a meeting makes a conversation too, typed rather than filed, which afk never reads.
+    const { raiseRequests } = await import("./team-press");
+    await raiseRequests(b.team.id, { requests: [b.split.id], at: new Date().toISOString(), how: "meeting" }, b.jo);
+    const unread = async () => (await briefPayload((await getTeam(b.team.id))!, (await getClient(b.acme.id))!)).unread;
+    expect(await unread()).toEqual([{ id: out.conversation, at, how: "call", title: "Refunds", read: "reading" }]);
+    await recordSessionStatus(reader.id, "ended");
+    expect(await unread()).toEqual([{ id: out.conversation, at, how: "call", title: "Refunds", read: "not_read" }]);
+    await recordConversationFor(reader.id, {});
+    expect(await unread()).toEqual([]);
+  });
 });
 
 describe("reading a conversation again (AFK-14297)", () => {

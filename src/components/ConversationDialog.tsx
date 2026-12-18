@@ -189,3 +189,35 @@ function TranscriptField({ transcript: t }: { transcript: ReturnType<typeof useT
     </div>
   );
 }
+
+/**
+ * Read it again (AFK-14297) on a filed conversation afk stopped reading
+ * before it recorded, for whoever may file one with the team: its holder, a
+ * Guest among them (AFK-14460), or anyone who steers at its client. afk
+ * starts reading it afresh, and the word holds until the reader's own
+ * refresh takes the press away. Nothing where the reader may not press it.
+ */
+export function ReadAgain({ teamId, conversationId, at, holds, onRead }: { teamId: string; conversationId: string; at: RoleScope; holds: boolean; onRead: () => Promise<unknown> }) {
+  const send = useWrite("POST", `/api/teams/${encodeURIComponent(teamId)}/conversations/${encodeURIComponent(conversationId)}/read`, at, { holds });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!send) return null;
+  async function go() {
+    setBusy(true);
+    setError(null);
+    const res = await send!({});
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    await onRead();
+  }
+  return (
+    <>
+      <Button variant="outline" size="sm" className="self-start" onClick={go} disabled={busy} focusableWhenDisabled>
+        {busy ? "Starting…" : "Read it again"}
+      </Button>
+      <PressRefusal line={error} />
+    </>
+  );
+}

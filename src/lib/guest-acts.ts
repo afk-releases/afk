@@ -56,23 +56,27 @@ export async function guestAnswer(res: Response): Promise<Response> {
 
 /**
  * A Guest's press on a team's item (AFK-14304): its holder has the holder's
- * presses (raising, answering, the next conversation), and one of its
- * people records answers typed in afk alone. Nothing else of the record.
+ * presses (raising, answering, the next conversation, and filing a
+ * conversation or reading one again, AFK-14460), and one of its people
+ * records answers typed in afk alone. Nothing else of the record.
  * Null where it may go on.
  */
-export async function guestTeamRefusal(req: Request, teamId: string, act: "raise" | "answer" | "record", body: Record<string, unknown>): Promise<Response | null> {
+export async function guestTeamRefusal(req: Request, teamId: string, act: TeamAct, body: Record<string, unknown>): Promise<Response | null> {
   const press = await guestTeamPress(req, teamId, act, body);
   return "refused" in press ? press.refused : null;
 }
 
+/** A press on a team's item, as a Guest's is held: raising, answering, a change to the record, or filing a conversation or reading one again. */
+type TeamAct = "raise" | "answer" | "record" | "file";
+
 /** `guestTeamRefusal`, saying too whether the press is a Guest's, whose answer then carries none of the record. */
-export async function guestTeamPress(req: Request, teamId: string, act: "raise" | "answer" | "record", body: Record<string, unknown>): Promise<{ refused: Response } | { asGuest: boolean }> {
+export async function guestTeamPress(req: Request, teamId: string, act: TeamAct, body: Record<string, unknown>): Promise<{ refused: Response } | { asGuest: boolean }> {
   const refusal = await teamRefusal(req, teamId, act, body);
   return refusal === undefined ? { asGuest: false } : refusal ? { refused: refusal } : { asGuest: true };
 }
 
 /** Undefined where the presser isn't a Guest alone there, null where a Guest may, else the refusal. */
-async function teamRefusal(req: Request, teamId: string, act: "raise" | "answer" | "record", body: Record<string, unknown>): Promise<Response | null | undefined> {
+async function teamRefusal(req: Request, teamId: string, act: TeamAct, body: Record<string, unknown>): Promise<Response | null | undefined> {
   const { teamAt } = await import("./store/bound/teams");
   const team = await teamAt(teamId);
   if (!team) return undefined;
@@ -84,6 +88,12 @@ async function teamRefusal(req: Request, teamId: string, act: "raise" | "answer"
     return holds && only ? null : refused("As a Guest you set the next conversation on a team you hold, and change nothing else of its record.");
   }
   if (holds) return null;
-  if (act === "answer" && body.how === "typed") return null;
-  return refused(act === "raise" ? "Its holder marks a request raised: as one of the team's people you record answers typed in afk." : "As one of the team's people you record answers typed in afk.");
+  return act === "answer" && body.how === "typed" ? null : refused(NOT_HOLDER[act]);
 }
+
+/** Why a press is refused to one of a team's people who holds Guest: theirs are answers typed in afk alone. */
+const NOT_HOLDER: Record<Exclude<TeamAct, "record">, string> = {
+  raise: "Its holder marks a request raised: as one of the team's people you record answers typed in afk.",
+  answer: "As one of the team's people you record answers typed in afk.",
+  file: "Its holder files a conversation with the team, or has afk read one again: as one of the team's people you record answers typed in afk.",
+};

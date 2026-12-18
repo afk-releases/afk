@@ -69,7 +69,7 @@ function openPlace(latestRaise: string | null, last: { at: string; fullness: str
 }
 
 /** A closed request's place, by how it closed. */
-const CLOSED_PLACE: Record<NonNullable<TodoRequest["closed"]>["how"], RequestPlace> = { answered: "answered", no: "no", unneeded: "closed", withdrawn: "closed" };
+const CLOSED_PLACE: Record<NonNullable<TodoRequest["closed"]>["how"], RequestPlace> = { answered: "answered", no: "no", unneeded: "closed", withdrawn: "closed", merged: "closed" };
 
 /** When the answer that stands came, else when it closed as answered, where no answer on record says when. */
 function answeredOf(last: { at: string } | null, closed: TodoRequest["closed"]): string | null {

@@ -1,5 +1,5 @@
 import type { Actor } from "./jobs";
-import type { ConversationHow, KnownLine, RequestEvents, RequestKind, RequestView, TodoRequest } from "./requests";
+import type { ConversationHow, KnownLine, MergedFrom, RequestEvents, RequestKind, RequestView, TodoRequest } from "./requests";
 import type { LinkedIssue } from "./todos";
 
 /**
@@ -215,6 +215,8 @@ export interface BriefRequest {
   tracker: { key: string; tool: string } | null;
   state: "open" | "closed";
   closed: TodoRequest["closed"];
+  /** The requests a tidy merged into this one (AFK-14298), cut for the reader; absent where none. */
+  merged?: MergedFrom;
 }
 
 /**
@@ -275,10 +277,16 @@ export interface TeamBrief {
   lastMet: { at: string; how: ConversationHow; title: string | null } | null;
   /** The team's own stall lines: no conversation for a while, never met, or a Working agreement it paused (AFK-14305). */
   stalls: { key: string; words: string }[];
-  /** Its open requests, the soonest needed first. */
+  /** Its open requests: in a tidy's order while it holds, then the soonest needed first. */
   requests: BriefRequest[];
   /** Its open linked issues, requests raised through a tracker, oldest first (AFK-14305). */
   issues: BriefIssue[];
+  /**
+   * Where a tidy's order holds (AFK-14298): the conversation's date it was
+   * made for, and whether requests filed since follow it, needed soonest
+   * first. Null where the list is needed soonest first alone.
+   */
+  order?: { for: string; later: boolean } | null;
   /** Its requests answered or refused in the last 30 days, newest first. */
   answered: BriefRequest[];
   /** Where the client keeps its products apart, the open requests and linked issues on products the reader can't open, counted. */

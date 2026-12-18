@@ -2799,6 +2799,11 @@ const STAND_IN_INBOX = 12;
   // A third, for a conversation filed on the team (AFK-14297): the scripted reader answers this and the one above, and raises the first.
   await fileRequestOf("Allow the stand-in's staging callback on the refund webhook", "The stand-in's staging callback URL allowed on the refund webhook.", "have_done");
   await store.recordEvents({ id: payments.id, clientId: platformStandIn.clientId }, [{ kind: "raise", requestId: splitRefunds.id, at: new Date(Date.now() - 2 * 86_400_000).toISOString(), how: "meeting" }], null);
+  // For a tidy before the team's next conversation (AFK-14298): a fourth asking what the first asks, filed from
+  // other work and never raised, and a fifth the client's refund policy already answers.
+  await fileRequestOf("Split refunds across two cards: is it supported?", "Whether one refund can be paid back to the two cards an order was paid with.");
+  await fileRequestOf("How long after a sale can a refund be made?", "How many days after a sale a refund can still be made.");
+  await store.createDoc({ clientId: platformStandIn.clientId }, "Refund policy", "Refunds are made up to 90 days after a sale, back to the card that paid.", "", null, "How long after a sale a refund can be made");
   // A changed journey (AFK-1862): complete, recorded once with three named steps, and answered by nobody.
   const journey = await store.addJourney({ productId: platformStandIn.id, title: "An idea explored and filed as a todo", roles: ["Admin"], why: "Most of afk's work starts as a conversation." });
   await store.completeJourneys(platformStandIn.id, [journey.ref]);

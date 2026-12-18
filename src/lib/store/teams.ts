@@ -3,7 +3,7 @@ import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
 import type { ConversationHow } from "../domain/requests";
 import type { TeamNote, TeamPerson } from "../domain/teams";
-import { makeRequests } from "./requests";
+import { makeRequests, makeTidies } from "./requests";
 import { makeTeamItem } from "./team-item";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
@@ -424,6 +424,8 @@ export function makeTeams(db: PgDb) {
     removeTeam,
     fillUnmanagedTeams,
     claimTeamsToTell,
+    // Its tidies before a conversation (AFK-14298).
+    ...makeTidies(db),
     // A team's requests (AFK-14295), kept on their todos.
     ...requests,
     // Their raises and answers, conversations and stall lines (AFK-14296).

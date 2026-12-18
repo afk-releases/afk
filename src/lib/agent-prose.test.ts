@@ -112,7 +112,7 @@ describe("the corpus is whole", () => {
      a real database empties them without failing anything else. */
   it("carries every seat, and every format", () => {
     expect(seats.map((s) => s.seat)).toEqual(
-      expect.arrayContaining(["docs", "client", "explore", "explore-off", "architecture-pass", "ux-pass", "do", "verify", "plan-verify", "range-verify", "pm", "ux", "tech", "ops", "security", "delivery", "architect", "conversation"]),
+      expect.arrayContaining(["docs", "client", "explore", "explore-off", "architecture-pass", "ux-pass", "do", "verify", "plan-verify", "range-verify", "pm", "ux", "tech", "ops", "security", "delivery", "architect", "conversation", "tidying"]),
     );
     for (const s of seats) {
       expect([s.seat, texts.some((t) => t.seat === s.seat && t.kind === "briefing")]).toEqual([s.seat, true]);
@@ -1087,6 +1087,8 @@ describe("the context budget", () => {
     architect: 4847,
     // A filed conversation's reader (AFK-14297), its briefing and first message.
     conversation: 380,
+    // The same job tidying a team's requests before a conversation (AFK-14298), its briefing and first message.
+    tidying: 410,
   };
 
   function words(text: string): number {

@@ -8,6 +8,8 @@ import { getClient } from "@/lib/store/bound/clients";
 import { getTeam, removeTeam, updateTeam } from "@/lib/store/bound/teams";
 import { bodyOf, notesBefore, readTeamPatch, refusedAnswer } from "@/lib/team-input";
 import { recordCut, recordPayload, writtenRecord } from "@/lib/teams";
+import { nudgeClock } from "@/lib/clock";
+import { TIDY_CLOCK } from "@/lib/requests/tidy-wake";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,10 @@ export async function PATCH(req: Request, { params }: Params) {
   if (refused) return refused;
   const { id } = await params;
   try {
-    const team = await updateTeam(id, readTeamPatch(await bodyOf(req)));
+    const patch = readTeamPatch(await bodyOf(req));
+    const team = await updateTeam(id, patch);
+    // A date within a day is tidied for now, not at the clock's next quarter hour (AFK-14298).
+    if (team && patch.nextConversationAt) nudgeClock(TIDY_CLOCK);
     return team ? NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) }) : NOT_FOUND();
   } catch (e) {
     return refusedAnswer(e);

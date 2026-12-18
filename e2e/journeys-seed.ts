@@ -219,6 +219,43 @@ export const CONVERSATION_SCRIPTS: Record<string, unknown[]> = {
 };
 
 /**
+ * A tidying session's script on a fixture board (AFK-14298): it reads the
+ * seeded team's requests through afk-tool, finds them by their needs, since
+ * a script can't know their refs ahead, finds the client's refund policy by
+ * search_docs, and tidies: the never-raised duplicate merged into the
+ * raised request, the one the policy answers closed citing it, and the rest
+ * ordered as read. Keyed by words its first message carries
+ * (`tidyFirstMessage`).
+ */
+const TIDYING_SHELL = [
+  "set -e",
+  "out=$(afk-tool read_team_requests <<'JSON'",
+  "{}",
+  "JSON",
+  ")",
+  "ref() { printf '%s\\n' \"$out\" | awk -v p=\"  - Need: $1\" '/^- [A-Z0-9]+-[0-9]+ on /{r=$2} index($0,p)==1{print r; exit}'; }",
+  'split=$(ref "Whether a refund can go back to two cards")',
+  'dup=$(ref "Whether one refund can be paid back")',
+  'window=$(ref "How many days after a sale")',
+  "rest=$(printf '%s\\n' \"$out\" | awk -v d=\"$dup\" -v w=\"$window\" '/^- [A-Z0-9]+-[0-9]+ on /{if ($2!=d && $2!=w) printf \"%s\\\"%s\\\"\", (n++?\",\":\"\"), $2}')",
+  "docs=$(afk-tool search_docs <<'JSON'",
+  '{"query":"Refund policy"}',
+  "JSON",
+  ")",
+  "doc=$(printf '%s' \"$docs\" | grep -o '\"id\": *\"[0-9a-f-]\\{36\\}\"' | head -n 1 | grep -o '[0-9a-f-]\\{36\\}')",
+  "afk-tool tidy_requests <<JSON",
+  '{"merges":[{"keep":"$split","merge":["$dup"]}],"answered":[{"request":"$window","where":"$doc","words":"Refunds are made up to 90 days after a sale, back to the card that paid."}],"order":[$rest]}',
+  "JSON",
+].join("\n");
+
+export const TIDYING_SCRIPTS: Record<string, unknown[]> = {
+  "contains:read them with read_team_requests, then tidy them with tidy_requests": [
+    { shell: TIDYING_SHELL },
+    { rest: { state: "finished", line: "Scripted tidy tidied the team's requests" } },
+  ],
+};
+
+/**
  * A shell step's command writing a one-board design folder under a fresh
  * temporary directory, its path on stdout, for a scripted session to
  * publish_design: a role's first write is no Write step, and a shell needs no hook.
@@ -735,7 +772,7 @@ const PRODUCT = "Journeys";
  * it is (Verification standard 2.42).
  */
 function writeScripts(scriptsPath: string): void {
-  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
+  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...TIDYING_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
   if (existsSync(scriptsPath) && readFileSync(scriptsPath, "utf8") === text) return;
   mkdirSync(path.dirname(scriptsPath), { recursive: true });
   const next = `${scriptsPath}.${process.pid}.next`;

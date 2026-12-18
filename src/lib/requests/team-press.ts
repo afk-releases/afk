@@ -148,7 +148,7 @@ export async function answerRequest(teamId: string, body: AnswerBody, by: Actor 
 }
 
 /** An answer as a body says it, read whole or refused. */
-function readAnswer(body: AnswerBody): Omit<Extract<NewEvent, { kind: "answer" }>, "kind"> {
+function readAnswer(body: AnswerBody): Omit<Extract<NewEvent, { kind: "answer"; how: ConversationHow }>, "kind"> {
   const requestId = typeof body.request === "string" ? body.request : refuse("Pick the request it answers.");
   const fullness = (FULLNESS as unknown[]).includes(body.fullness) ? (body.fullness as AnswerFullness) : refuse("Say whether it answers in full, in part, or is a no.");
   return {

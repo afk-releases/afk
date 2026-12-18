@@ -12,7 +12,9 @@ import type { Todo } from "@/lib/domain/todos";
 import { formatDay } from "@/lib/scheduled";
 import { journeyWhen } from "@/lib/journey-steps";
 import { momentWords } from "@/lib/moment-words";
-import { answeredLine, dayOf, eventRows, latestAnswer, raisedPill } from "@/lib/requests/words";
+import { answeredLine, answerHowWords, dayOf, eventRows, latestAnswer, mergedWords, raisedPill, recordedBy } from "@/lib/requests/words";
+import { tidyName } from "@/lib/conversation-words";
+import AnsweredWhere from "./AnsweredWhere";
 import IssueThread from "./IssueThread";
 import RefText from "./RefText";
 import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam } from "./RequestPresses";
@@ -31,7 +33,7 @@ import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam
 
 /** A request's position, as its pill says it. */
 export function requestPosition(todo: Pick<Todo, "state">, view: RequestView): Position {
-  if (todo.state === "closed") return answeredPosition(view) ?? closedPosition(view.closed);
+  if (todo.state === "closed") return answeredPosition(view) ?? closedPosition(view.closed, view.mergedInto);
   if (view.tracker) {
     const issue = view.tracker.need.issue!;
     return { word: `Raised ${journeyWhen(view.tracker.filedAt)} in their ${issue.tool} as ${issue.key}`, tone: "info", title: `afk filed it in ${view.tracker.need.productName}'s ${issue.tool}, which raised it` };
@@ -45,7 +47,8 @@ export function requestPosition(todo: Pick<Todo, "state">, view: RequestView): P
 type Position = { word: string; tone: "muted" | "info" | "success" | "destructive"; title: string };
 
 /** A closed request's position: the team's no, closed because nothing needs it, or answered. */
-function closedPosition(closed: RequestView["closed"]): Position {
+function closedPosition(closed: RequestView["closed"], into?: RequestView["mergedInto"]): Position {
+  if (closed?.how === "merged") return { word: `Closed: merged into ${mergedIntoWords(into)}`, tone: "muted", title: "A tidy before a conversation merged it into a request asking the same" };
   if (closed?.how === "no") return { word: "Closed: they said no", tone: "destructive", title: closed.reason ? `The team said no: ${closed.reason}` : "The team said no" };
   if (closed?.how === "unneeded") return { word: "Closed because no work needs it", tone: "muted", title: "No open work needed it any more, so it closed by itself" };
   if (closed?.how === "withdrawn") return { word: "Closed: withdrawn", tone: "muted", title: "Withdrawn: afk closed the issue it had filed in the team's tracker" };
@@ -57,7 +60,13 @@ function answeredPosition(view: RequestView): Position | null {
   const a = latestAnswer(view.events);
   if (view.closed?.how !== "answered") return null;
   if (!a || a.fullness !== "full") return null;
-  return { word: `Answered ${dayOf(a.at)} ${HOW_WORDS[a.how]}`, tone: "success", title: answeredLine(a) };
+  return { word: `Answered ${dayOf(a.at)} ${answerHowWords(a.how)}`, tone: "success", title: answeredLine(a) };
+}
+
+/** The request a merged one went into (AFK-14298), as the reader may name it: "ACME-15", or "a request on a product you can't see". */
+export function mergedIntoWords(into: RequestView["mergedInto"]): string {
+  if (into?.ref) return into.ref;
+  return into?.productName ? `a request on ${into.productName}` : "a request on a product you can't see";
 }
 
 const TONE: Record<Position["tone"], string> = {
@@ -184,6 +193,11 @@ export function RequestBody({ todo, view }: { todo: Pick<Todo, "id" | "state" | 
       </section>
       <section aria-label={todo.state === "closed" ? "What we knew before" : "What we already know"} className="border-t border-border pt-2">
         <Heading>{todo.state === "closed" ? "What we knew before" : "What we already know"}</Heading>
+        {view.mergedFrom && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            <RefText text={mergedWords(view.mergedFrom)} />
+          </p>
+        )}
         {view.known.length === 0 ? (
           <p className="mt-1 text-sm text-muted-foreground">Nothing yet.</p>
         ) : (
@@ -333,6 +347,15 @@ function AnswerBlock({ todo, view }: { todo: Pick<Todo, "id" | "state" | "title"
 
 /** Who said an answer, how and when, and who recorded it. */
 function AnswerSource({ a }: { a: RequestAnswer }) {
+  // One a tidy found elsewhere (AFK-14298) names where, and that afk recorded it for which conversation.
+  if (a.how === "elsewhere") {
+    return (
+      <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+        <AnsweredWhere a={a} />, {dayOf(a.at)}
+        <span className="block">Recorded by {recordedBy(a, null)}</span>
+      </p>
+    );
+  }
   return (
     <p className="min-w-0 flex-1 text-xs text-muted-foreground">
       <span className="font-medium text-foreground/80">{a.saidBy}</span> · {HOW_WORDS[a.how]}, {dayOf(a.at)}
@@ -370,7 +393,14 @@ export function RequestDetails({ view }: { view: RequestView }) {
 }
 
 /** How History says each closing. */
-const CLOSED_ROW: Record<NonNullable<RequestView["closed"]>["how"], string> = { answered: "Closed: done", no: "Closed: they said no", unneeded: "Closed: no work needs it", withdrawn: "Closed: withdrawn" };
+const CLOSED_ROW: Record<NonNullable<RequestView["closed"]>["how"], string> = { answered: "Closed: done", no: "Closed: they said no", unneeded: "Closed: no work needs it", withdrawn: "Closed: withdrawn", merged: "Closed: merged" };
+
+/** History's closing row: a merge names what it went into and the tidy that made it (AFK-14298). */
+function closedRow(view: RequestView): { what: string; by: string | null } {
+  const closed = view.closed!;
+  if (closed.how !== "merged") return { what: CLOSED_ROW[closed.how], by: closed.reason };
+  return { what: `Closed: merged into ${mergedIntoWords(view.mergedInto)}`, by: closed.tidiedFor ? `by afk, tidying for ${tidyName(closed.tidiedFor)}` : "by afk" };
+}
 
 /** History: the filing, a tracker's raise, and the closing, newest first. */
 export function RequestHistory({ todo, view, filedBy }: { todo: Pick<Todo, "createdAt" | "state">; view: RequestView; filedBy: string | null }) {
@@ -378,7 +408,7 @@ export function RequestHistory({ todo, view, filedBy }: { todo: Pick<Todo, "crea
   if (view.tracker) rows.push({ at: view.tracker.filedAt, what: `Raised in their ${view.tracker.need.issue!.tool} as ${view.tracker.need.issue!.key}`, by: "afk filed it" });
   // Each raise, answer and correction (AFK-14296), with who recorded it.
   if (view.events) rows.push(...eventRows(view.events, null));
-  if (todo.state === "closed" && view.closed) rows.push({ at: view.closed.at, what: CLOSED_ROW[view.closed.how], by: view.closed.reason });
+  if (todo.state === "closed" && view.closed) rows.push({ at: view.closed.at, ...closedRow(view) });
   rows.sort((a, b) => b.at.localeCompare(a.at));
   return (
     <section aria-label="History" className="mt-3 border-t border-border pt-2">

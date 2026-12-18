@@ -10,6 +10,7 @@ import { toolName, trackerLines } from "./requests/team-figures";
 import { silenceOf } from "./asked";
 import { noReplyLine, pausedLine } from "./upstream/issue-words";
 import { format } from "date-fns/format";
+import { closedFor, eventsFor, mergedFor, tidyHolds } from "./requests/tidy-cut";
 
 /**
  * The team's Inbox item's pane (AFK-14296, part C of AFK-14150's plan): the
@@ -75,6 +76,8 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
   const requests = await Promise.all(
     open.map(async (r) => ({ ...(await whole(r, requestLine(r, events.get(r.id)!, lines, now))), neededBy: await neededByOf(r, waitingOf(r)) })),
   );
+  // A tidy's order, while it holds for the team's next conversation (AFK-14298).
+  const ranks = new Map(open.flatMap((r) => (r.request.tidy && tidyHolds(r.request.tidy.for, team.nextConversationAt, now) ? [[r.id, r.request.tidy.rank] as const] : [])));
   return {
     client: { id: client.id, slug: client.slug, name: client.name },
     apart: client.productsApart,
@@ -85,7 +88,8 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
       if (kind !== "quiet" && kind !== "kickoff") return [];
       return [{ key, words: teamStallWords(kind, { name: team.name, lastConversationAt: lastMet?.at ?? null, waiting: open.length }, now) }];
     }).concat(pausedLines(pauses)),
-    requests: requests.sort(soonestFirst),
+    requests: requests.sort(tidiedFirst(ranks)),
+    order: ranks.size > 0 ? { for: team.nextConversationAt!, later: ranks.size < requests.length } : null,
     // Oldest first, as filed: a linked issue reads no Needed by, which would read Plan's schedule for each work waiting on it.
     issues: issues.map((i) => wholeIssue(i, waitingOf(i), nameOf, now)),
     answered: await Promise.all(closed.filter((r) => r.request.closed?.how === "answered" || r.request.closed?.how === "no").map((r) => whole(r, null))),
@@ -161,6 +165,7 @@ async function wholeRequest(r: StoredRequest, { events, waiting, nameOf, stall, 
     tracker: (r.request.linkedTodoId && trackers.get(r.request.linkedTodoId)) || null,
     state: r.state,
     closed: r.request.closed,
+    ...(r.request.mergedFrom?.length ? { merged: { named: r.request.mergedFrom.map((m) => ({ ref: m.ref, productId: m.productId, productName: nameOf.get(m.productId) ?? "" })), hidden: 0 } } : {}),
   };
 }
 
@@ -175,6 +180,11 @@ async function trackersOf(requests: StoredRequest[]): Promise<Trackers> {
   const out: Trackers = new Map();
   for (const [id, todo] of await todosByIds(ids)) if (todo.issue) out.set(id, { key: todo.issue.key, tool: todo.issue.tool });
   return out;
+}
+
+/** In a tidy's order where it holds, then the rest needed soonest first (AFK-14298). */
+function tidiedFirst(ranks: Map<string, number>): (a: WholeRequest, b: WholeRequest) => number {
+  return (a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity) || soonestFirst(a, b);
 }
 
 /** Needed now first, then by date, then those with no date, each tie by when it was filed (its ref). */
@@ -207,14 +217,17 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
     // `rest` lacks only what is set back here, which TypeScript can't follow through the spread.
     return { ...rest, opens: seesProduct(sight, productId), unblocks, hidden } as unknown as Omit<R, "productId" | "waiting">;
   };
+  // What a tidy wrote on a request, cut as the waiting work is (AFK-14298).
+  const reader = { sight, holds, apart: body.apart };
+  const tidyCut = (r: BriefRequest): BriefRequest => ({ ...r, closed: closedFor(r.closed), events: eventsFor(r.events, reader), ...(r.merged ? { merged: mergedFor(r.merged, reader) } : {}) });
   const { apart, requests: _requests, answered: _answered, issues: _issues, under, ...rest } = body;
   return {
     ...rest,
     team: teamFor(body.team, sight, apart),
-    requests: body.requests.filter(shown).map(cut),
+    requests: body.requests.filter(shown).map(cut).map(tidyCut),
     // A linked issue is its unmanaged product's, its key, state and replies with it: a reader who can't open that product has it counted (AFK-14305).
     issues: body.issues.filter((i) => seesProduct(sight, i.productId)).map(cut),
-    answered: body.answered.filter(shown).map(cut),
+    answered: body.answered.filter(shown).map(cut).map(tidyCut),
     hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length,
     presses: holds || (body.team.holder === null && admin),
     holds,

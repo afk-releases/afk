@@ -174,6 +174,14 @@ export const GO_AHEAD_SURFACE: ReadonlySet<string> = new Set([
  */
 export const CONVERSATION_SURFACE: ReadonlySet<string> = new Set(["read_conversation", "record_conversation"]);
 
+/**
+ * What the same job may call in its tidying mode (AFK-14298): the team's
+ * open requests and the client's answered ones, read; the client's
+ * documents, searched and read, where a request may have been answered
+ * since; and its one write, the tidy. No asking, no filing, no message.
+ */
+export const TIDYING_SURFACE: ReadonlySet<string> = new Set(["read_team_requests", "tidy_requests", "search_docs", "read_doc"]);
+
 /** The CLI's own tools the go-ahead check holds (AFK-10942): reads over its clone, and nothing that runs or writes. */
 export const GO_AHEAD_BUILT_INS = ["Read", "Grep", "Glob"] as const;
 
@@ -234,8 +242,11 @@ const role = (noun: string, skills: readonly string[] = PRODUCT_SKILLS): JobProf
 /**
  * A filed conversation's reader (AFK-14297): afk's server starts it when a
  * person files a conversation, and it reads the transcript, records what it
- * gave and ends with its turn. It asks nobody anything, files nothing and
- * keeps no memory; its title is the conversation's (`conversationTitle`).
+ * gave and ends with its turn. In its tidying mode (AFK-14298) afk starts it
+ * a day before a team's next conversation, and it tidies the team's open
+ * requests and ends. It asks nobody anything, files nothing and keeps no
+ * memory; its title is the wake's (`conversationTitle`, `tidyTitle`), and
+ * its surface both modes' tools, each spec serving its own.
  */
 const CONVERSATION_PROFILE: JobProfile = {
   family: "reader",
@@ -244,8 +255,8 @@ const CONVERSATION_PROFILE: JobProfile = {
   answersNothing: true,
   mintsNoRef: true,
   offExplorations: true,
-  notByHand: "afk reads a conversation when someone files it on a team's record, not as an exploration",
-  surface: CONVERSATION_SURFACE,
+  notByHand: "afk reads a conversation when someone files it on a team's record, and tidies a team's requests the day before its next conversation, not as an exploration",
+  surface: new Set([...CONVERSATION_SURFACE, ...TIDYING_SURFACE]),
   keepsNoMemory: true,
 };
 

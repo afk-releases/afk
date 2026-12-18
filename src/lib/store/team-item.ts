@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
-import type { AnswerFullness, ConversationHow, RequestAnswer, RequestEvents, RequestRaise } from "../domain/requests";
+import type { AnswerFullness, AnswerHow, AnswerSource, ConversationHow, RequestAnswer, RequestEvents, RequestRaise } from "../domain/requests";
 import type { LinkedIssue } from "../domain/todos";
 import type { StoredStall, StoredTeamIssue, StoredTeamPause, TeamConversation } from "../domain/teams";
 
@@ -20,7 +20,7 @@ type EventRow = {
   request_id: string;
   kind: "raise" | "answer";
   at: string | Date;
-  how: ConversationHow;
+  how: AnswerHow;
   words: string | null;
   said_by: string | null;
   fullness: AnswerFullness | null;
@@ -29,6 +29,7 @@ type EventRow = {
   by_person_id: string | null;
   by_person_name: string | null;
   recorded_at: string | Date;
+  source: string | AnswerSource | null;
 };
 
 type ConversationRow = {
@@ -66,21 +67,24 @@ const iso = (v: string | Date): string => (v instanceof Date ? v : new Date(v)).
 const byOf = (id: string | null, name: string | null): { id: string | null; name: string } | null => (name === null ? null : { id, name });
 
 function raiseOf(r: EventRow): RequestRaise {
-  return { id: r.id, at: iso(r.at), how: r.how, by: byOf(r.by_person_id, r.by_person_name), conversationId: r.conversation_id };
+  return { id: r.id, at: iso(r.at), how: r.how as ConversationHow, by: byOf(r.by_person_id, r.by_person_name), conversationId: r.conversation_id };
 }
 
 function answerOf(r: EventRow): RequestAnswer {
-  return { ...raiseOf(r), words: r.words ?? "", saidBy: r.said_by ?? "", fullness: r.fullness ?? "part", corrects: r.corrects, recordedAt: iso(r.recorded_at) };
+  const source = typeof r.source === "string" ? (JSON.parse(r.source) as AnswerSource) : r.source;
+  return { ...raiseOf(r), how: r.how, ...(source ? { source } : {}), words: r.words ?? "", saidBy: r.said_by ?? "", fullness: r.fullness ?? "part", corrects: r.corrects, recordedAt: iso(r.recorded_at) };
 }
 
 /**
  * An event to write: a raise, or an answer with its words. One read from a
  * filed conversation (AFK-14297) names it, and a raise there may carry the
- * words it was asked in and who asked.
+ * words it was asked in and who asked. An answer a tidy found elsewhere
+ * (AFK-14298) is of how `elsewhere` and names where, in no conversation.
  */
 export type NewEvent = (
   | { kind: "raise"; requestId: string; at: string; how: ConversationHow; words?: string; saidBy?: string }
   | { kind: "answer"; requestId: string; at: string; how: ConversationHow; words: string; saidBy: string; fullness: AnswerFullness; corrects: string | null }
+  | { kind: "answer"; requestId: string; at: string; how: "elsewhere"; source: AnswerSource; words: string; saidBy: string; fullness: AnswerFullness; corrects: null }
 ) & { conversationId?: string };
 
 /** The day a time falls on, in UTC: what a conversation joins another by. */
@@ -183,15 +187,16 @@ export function makeTeamItem(db: PgDb) {
 
   /** One raise or answer, in the team's conversation of its how that day where it is one (an answer, or a raise at a meeting or on a call). */
   async function insertEvent(team: { id: string; clientId: string }, e: NewEvent, by: Actor | null): Promise<string> {
+    // An answer found elsewhere (AFK-14298) is no conversation with the team.
     const talked = e.kind === "answer" || e.how === "meeting" || e.how === "call";
-    const conversationId = e.conversationId ?? (talked ? await conversationFor(team, e.at, e.how, by) : null);
+    const conversationId = e.conversationId ?? (talked && e.how !== "elsewhere" ? await conversationFor(team, e.at, e.how, by) : null);
     const id = randomUUID();
     await db
       .prepare(
-        `INSERT INTO request_events (id, request_id, team_id, kind, at, how, words, said_by, fullness, corrects, conversation_id, by_person_id, by_person_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO request_events (id, request_id, team_id, kind, at, how, words, said_by, fullness, corrects, conversation_id, by_person_id, by_person_name, source)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)`,
       )
-      .run(id, e.requestId, team.id, e.kind, e.at, e.how, ...answerColumns(e), conversationId, ...byColumns(by));
+      .run(id, e.requestId, team.id, e.kind, e.at, e.how, ...answerColumns(e), conversationId, ...byColumns(by), "source" in e ? JSON.stringify(e.source) : null);
     return id;
   }
 

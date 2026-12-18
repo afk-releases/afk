@@ -504,6 +504,28 @@ export class SessionStarts {
   }
 
   /**
+   * Start a team's tidy before its next conversation (AFK-14298): a client
+   * session of job `conversation` in its tidying mode, titled as its wake
+   * is, owned by nobody since it asks nobody anything. It is named the
+   * team's tidier for the date claimed before its spec is built; a start
+   * that finds the claim moved on ends at once. Returns the session's id,
+   * or null where the claim was no longer this one.
+   */
+  async startTidier(t: { teamId: string; clientId: string; team: string; for: string }): Promise<string | null> {
+    assertSessionsWired("Starting a session");
+    await refuseOnKillSwitch("Starting a session");
+    const { setTidier } = await import("./store/bound/teams");
+    const { tidyFirstMessage, tidyTitle } = await import("./conversation-words");
+    const record = await createSession("client", t.clientId, tidyTitle(t), "conversation", null);
+    if (!(await setTidier(t.teamId, record.id, t.for))) {
+      await recordSessionStatus(record.id, "ended");
+      return null;
+    }
+    const session = await this.launch(record, () => specFor(record), { text: tidyFirstMessage(t), attachments: [], wake: {} }, { job: "conversation" });
+    return session.id;
+  }
+
+  /**
    * Whether the newest Do on this todo is a fresh start that never came up
    * and nothing else will bring back (AFK-4262): it has no resume handle,
    * nothing is live, starting or awaiting adoption on the todo, and no person

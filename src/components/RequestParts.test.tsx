@@ -210,3 +210,33 @@ describe("a request's page with the team's Inbox item (AFK-14296)", () => {
     expect(screen.queryAllByRole("button")).toEqual([]);
   });
 });
+
+describe("a request's page after a tidy (AFK-14298)", () => {
+  const CLOSED = { ...OPEN, state: "closed" as const };
+
+  it("reads a merged request as closed into the one kept, and History names the tidy that merged it", () => {
+    const view: RequestView = { ...VIEW, closed: { how: "merged", reason: "Merged into ACME-160", at: "2026-12-17T10:00:00.000Z", into: { id: "r0", ref: "ACME-160", productId: "p1" }, tidiedFor: "2026-12-18T10:00:00.000Z" }, mergedInto: { ref: "ACME-160", productName: "acme-shop" } };
+    render(<Page todo={CLOSED} view={view} />);
+    // The pill, and History's closing row.
+    expect(screen.getAllByText("Closed: merged into ACME-160")).toHaveLength(2);
+    expect(document.body.textContent).toContain("by afk, tidying for the 18 Dec conversation");
+    expect([null, { ref: null, productName: "acme-shop" }].map((mergedInto) => requestPosition(CLOSED, { ...view, mergedInto }).word)).toEqual([
+      "Closed: merged into a request on a product you can't see",
+      "Closed: merged into a request on acme-shop",
+    ]);
+  });
+
+  it("names on the kept request what was merged into it", () => {
+    render(<Page todo={OPEN} view={{ ...VIEW, mergedFrom: { named: [{ ref: "ACME-162", productName: "acme-billing" }], hidden: 0 } }} />);
+    expect(document.body.textContent).toContain("Merged from ACME-162 (acme-billing)");
+  });
+
+  it("reads an answer found elsewhere with where, and afk and the conversation it tidied for as who recorded it", () => {
+    const answer = { id: "a8", at: "2026-12-17T10:00:00.000Z", how: "elsewhere" as const, source: { kind: "todo" as const, todoId: "r5", ref: "ACME-155", productId: "p1", productName: "acme-shop", tidiedFor: "2026-12-18T10:00:00.000Z" }, by: null, conversationId: null, words: "Done on Monday", saidBy: "ACME-155", fullness: "full" as const, corrects: null, recordedAt: "2026-12-17T10:00:00.000Z" };
+    const view: RequestView = { ...VIEW, closed: { how: "answered", reason: "Answered in ACME-155: Done on Monday", at: "2026-12-17T10:00:00.000Z" }, events: { raises: [], answers: [answer] } };
+    render(<Page todo={CLOSED} view={view} />);
+    expect(screen.getByText("Answered 17 Dec elsewhere")).toBeTruthy();
+    // The answer's block, then History's row.
+    expect(document.body.textContent).toMatch(/Answered in ACME-155, 17 DecRecorded by afk, tidying for the 18 Dec conversation[\s\S]*Answered in ACME-155by afk, tidying for the 18 Dec conversation/);
+  });
+});

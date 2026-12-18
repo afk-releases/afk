@@ -60,6 +60,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "clip-retention-sweep", load: async () => (await import("./clip-retention-sweep")).clipRetentionClock },
   { from: "teams", load: async () => (await import("./teams")).teamsMadeClock },
   { from: "requests/stall-check", load: async () => (await import("./requests/stall-check")).teamStallClock },
+  { from: "requests/tidy-wake", load: async () => (await import("./requests/tidy-wake")).tidyClock },
   { from: "browser-errors-sweep", load: async () => (await import("./browser-errors-sweep")).browserErrorsClock },
   { from: "gateway/sweep", load: async () => (await import("./gateway/sweep")).gatewayLogClock },
   { from: "gateway/sweep", load: async () => (await import("./gateway/sweep")).egressClock },

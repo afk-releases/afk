@@ -9,6 +9,9 @@ import { issueRepliesFor } from "../store/bound/upstream";
 import { needIssue } from "../need-issue";
 import type { StoredRequest } from "../store/requests";
 import { todoSchedule } from "../todo-schedule";
+import type { Sight } from "../sight";
+import { listProductNames } from "../store/bound/products";
+import { closedFor, eventsFor, mergedFor, namedFor } from "./tidy-cut";
 
 /**
  * A request's own part of its page (AFK-14295, part B of the request page
@@ -33,6 +36,18 @@ export async function requestViewFor(todo: Pick<Todo, "id" | "productId" | "hold
     tracker: r.linkedTodoId ? await trackerOf(r.linkedTodoId) : null,
     closed: r.closed,
     ...part,
+    ...(await tidiedPart(r)),
+  };
+}
+
+/** What a tidy wrote on the request (AFK-14298), whole, before a reader's cut: what it took in, and what it went into. */
+async function tidiedPart(r: StoredRequest["request"]): Promise<Pick<RequestView, "mergedFrom" | "mergedInto">> {
+  if (!r.mergedFrom?.length && !r.closed?.into) return {};
+  const names = new Map((await listProductNames()).map((p) => [p.id, p.name]));
+  const named = (m: { ref: string; productId: string }) => ({ ref: m.ref, productId: m.productId, productName: names.get(m.productId) ?? "" });
+  return {
+    ...(r.mergedFrom?.length ? { mergedFrom: { named: r.mergedFrom.map(named), hidden: 0 } } : {}),
+    ...(r.closed?.into ? { mergedInto: named(r.closed.into) } : {}),
   };
 }
 
@@ -62,13 +77,28 @@ async function teamOf(team: { id: string; name: string; holder: { id: string; na
     holder: team.holder?.name ?? null,
     holderId: team.holder?.id ?? null,
     ...(clientId ? { clientId } : {}),
+    ...(client ? { apart: client.productsApart } : {}),
     ...(client ? { inboxHref: `/c/${client.slug}/inbox?item=${encodeURIComponent(`team:${team.id}`)}` } : {}),
   };
 }
 
-/** A request's pane cut for one reader (AFK-14296): whether they hold its team, which draws its presses. */
-export function requestFor(view: RequestView, personId: string | null): RequestView {
-  return view.team ? { ...view, team: { ...view.team, holds: personId !== null && view.team.holderId === personId } } : view;
+/**
+ * A request's pane cut for one reader (AFK-14296): whether they hold its
+ * team, which draws its presses; and, with their sight, what a tidy wrote
+ * on it, cut as the team's item cuts it (AFK-14298).
+ */
+export function requestFor(view: RequestView, personId: string | null, sight?: Sight): RequestView {
+  const holds = personId !== null && view.team?.holderId === personId;
+  const held = view.team ? { ...view, team: { ...view.team, holds } } : view;
+  if (!sight) return held;
+  const reader = { sight, holds, apart: view.team?.apart ?? true };
+  return {
+    ...held,
+    closed: closedFor(held.closed),
+    ...(held.events ? { events: eventsFor(held.events, reader) } : {}),
+    ...(held.mergedFrom ? { mergedFrom: mergedFor(held.mergedFrom, reader) } : {}),
+    ...(held.mergedInto ? { mergedInto: namedFor(held.mergedInto, reader) } : {}),
+  };
 }
 
 /** A waiting work's ref where it sits on the request's own list, which every reader of the request reads; null elsewhere. */

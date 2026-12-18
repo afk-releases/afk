@@ -1,4 +1,4 @@
-import type { RequestClosing } from "../domain/requests";
+import type { RequestClosing, RequestRef } from "../domain/requests";
 import { BY_PLATFORM, type Todo, type TodoActor } from "../domain/todos";
 import { log } from "../log";
 import type { PlatformText } from "../platform-text";
@@ -38,15 +38,17 @@ export interface Closing {
   how: RequestClosing;
   reason: string | null;
   by: RequestActor;
+  /** Merged by a tidy (AFK-14298): the request kept, and the conversation's date it tidied for. */
+  merged?: { into: RequestRef; tidiedFor: string };
 }
 
 const AFK: RequestActor = { name: "afk" };
 
 /** The outcome each closing gives the request's todo. */
-const OUTCOME: Record<RequestClosing, "done" | "wont_do"> = { answered: "done", no: "wont_do", unneeded: "wont_do", withdrawn: "wont_do" };
+const OUTCOME: Record<RequestClosing, "done" | "wont_do"> = { answered: "done", no: "wont_do", unneeded: "wont_do", withdrawn: "wont_do", merged: "wont_do" };
 
 /** How Audit says each closing. */
-const CLOSED_WORDS: Record<RequestClosing, string> = { answered: "answered", no: "the team said no", unneeded: "no open work needs it", withdrawn: "withdrawn, its issue closed by afk" };
+const CLOSED_WORDS: Record<RequestClosing, string> = { answered: "answered", no: "the team said no", unneeded: "no open work needs it", withdrawn: "withdrawn, its issue closed by afk", merged: "merged" };
 
 /** Close an open request as `closing` says, by `by` as its history names them, and do what the closing asks. */
 export async function closeRequest(request: StoredRequest, closing: Closing, by: { actor: TodoActor | null; closedBy: string | null }, tell: RequestTellers = sessionTellers): Promise<void> {
@@ -60,7 +62,7 @@ export async function closeRequest(request: StoredRequest, closing: Closing, by:
  * needs it told. A wake that reaches nobody is logged, never thrown.
  */
 export async function requestClosed(request: StoredRequest, closing: Closing, tell: RequestTellers = sessionTellers): Promise<void> {
-  await setRequestClosed(request.id, { how: closing.how, reason: closing.reason, at: new Date().toISOString() });
+  await setRequestClosed(request.id, { how: closing.how, reason: closing.reason, at: new Date().toISOString(), ...(closing.merged ? { into: closing.merged.into, tidiedFor: closing.merged.tidiedFor } : {}) });
   await requestClosedTold(request, closing, tell);
 }
 

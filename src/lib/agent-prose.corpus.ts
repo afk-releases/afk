@@ -406,6 +406,8 @@ export const SOURCE_FILES = [
   "src/lib/ask-results.ts", "src/lib/command-card.ts", "src/lib/apply-edit.ts",
   // The attachment worker's own answers and the zip's refusals, the fallback for an error the worker didn't word among them (AFK-10338, AFK-10339).
   "src/lib/wiki-attachments/worker.mts", "src/lib/wiki-attachments/zip.ts",
+  // A tidy's refusals, a hop past tidy_requests' handler (AFK-14298).
+  "src/lib/requests/tidy-plan.ts", "src/lib/requests/tidy-source.ts",
 ];
 
 /** Words a builder's file holds beside code an agent never reads, by the declarations that hold them: a Kiro session's steering notes and the refusal Kiro's memory tool meets (AFK-6741, AFK-8675), the note on `afk-tool` (AFK-7507), and the line on a backslash typed before a quote (AFK-8105). */

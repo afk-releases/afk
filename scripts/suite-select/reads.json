@@ -1531,6 +1531,7 @@
   "src/lib/requests/signal-store.test.ts",
   "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
+  "src/lib/requests/tidy.test.ts",
   "src/lib/research/research.test.ts",
   "src/lib/research/view.test.ts",
   "src/lib/research/worker-kiro.test.ts",
@@ -1869,6 +1870,7 @@
   "src/lib/thread-held.global.test.ts",
   "src/lib/thread-share.test.ts",
   "src/lib/throwaway-sweep-alert.test.ts",
+  "src/lib/tidying-spec.test.ts",
   "src/lib/title-cut.test.ts",
   "src/lib/todo-account.test.ts",
   "src/lib/todo-filing-backfill.test.ts",
@@ -3781,8 +3783,10 @@
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
   "src/lib/requests/signal-store.test.ts",
+  "src/lib/requests/signal.test.ts",
   "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
+  "src/lib/requests/tidy.test.ts",
   "src/lib/research/research.test.ts",
   "src/lib/research/view.test.ts",
   "src/lib/research/worker-kiro.test.ts",
@@ -4145,6 +4149,7 @@
   "src/lib/thread-held.global.test.ts",
   "src/lib/thread-share.test.ts",
   "src/lib/throwaway-sweep-alert.test.ts",
+  "src/lib/tidying-spec.test.ts",
   "src/lib/title-cut.test.ts",
   "src/lib/todo-account.test.ts",
   "src/lib/todo-filing-backfill.test.ts",
@@ -4349,6 +4354,7 @@
    "src/lib/session-manager-starts.test.ts",
    "src/lib/session-manager-tools-by-command.test.ts",
    "src/lib/session-manager-wakes.test.ts",
+   "src/lib/tidying-spec.test.ts",
    "src/test-shards.test.ts"
   ],
   ".afk": [
@@ -13779,6 +13785,9 @@
   "src/lib/__snapshots__/throwaway-sweep-alert.test.ts.snap": [
    "src/lib/throwaway-sweep-alert.test.ts"
   ],
+  "src/lib/__snapshots__/tidying-spec.test.ts.snap": [
+   "src/lib/tidying-spec.test.ts"
+  ],
   "src/lib/__snapshots__/title-cut.test.ts.snap": [
    "src/lib/title-cut.test.ts"
   ],
@@ -15525,6 +15534,9 @@
   "src/lib/requests/__snapshots__/team-item.test.ts.snap": [
    "src/lib/requests/team-item.test.ts"
   ],
+  "src/lib/requests/__snapshots__/tidy.test.ts.snap": [
+   "src/lib/requests/tidy.test.ts"
+  ],
   "src/lib/requests/*": [
    "scripts/check-reach.test.ts"
   ],
@@ -16624,6 +16636,7 @@
    "src/lib/requests/signal-store.test.ts",
    "src/lib/requests/team-issues.test.ts",
    "src/lib/requests/team-item.test.ts",
+   "src/lib/requests/tidy.test.ts",
    "src/lib/research/research.test.ts",
    "src/lib/reset-asks-board.global.test.ts",
    "src/lib/reset-asks.test.ts",
@@ -16855,6 +16868,7 @@
    "src/lib/tab-title-server.test.ts",
    "src/lib/takeover.test.ts",
    "src/lib/target-holds.test.ts",
+   "src/lib/tidying-spec.test.ts",
    "src/lib/todo-account.test.ts",
    "src/lib/todo-filing-backfill.test.ts",
    "src/lib/todo-journey.test.ts",

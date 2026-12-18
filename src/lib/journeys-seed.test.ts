@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CONVERSATION_SCRIPTS, ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, ONE_TURN_SCRIPTS, PASS_SCRIPTS, PRODUCT_MANAGER_SCRIPTS, SCRIPTED_ONE_TURN, STAND_IN_SCRIPTS } from "../../e2e/journeys-seed";
+import { CONVERSATION_SCRIPTS, TIDYING_SCRIPTS, ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, ONE_TURN_SCRIPTS, PASS_SCRIPTS, PRODUCT_MANAGER_SCRIPTS, SCRIPTED_ONE_TURN, STAND_IN_SCRIPTS } from "../../e2e/journeys-seed";
 import { containedScript, fromResults } from "../../runner/scripted-cli.mts";
 import { PASS_KINDS, SCHEDULED_PASS_KINDS } from "./domain/sessions";
 import { SCHEDULED_PASS_TASK } from "./guardrails/scheduled-pass";
@@ -46,7 +46,7 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     const clobbered = statSync(scripts).ino;
     expect(await ensureJourneys(store, scripts)).toContain("kept");
     expect(await count()).toBe(1);
-    expect(JSON.parse(readFileSync(scripts, "utf8"))).toEqual({ [exploreAndFile.prompt]: exploreAndFile.script, ...ONE_TURN_SCRIPTS, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...SCRIPTED_ONE_TURN });
+    expect(JSON.parse(readFileSync(scripts, "utf8"))).toEqual({ [exploreAndFile.prompt]: exploreAndFile.script, ...ONE_TURN_SCRIPTS, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...TIDYING_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...SCRIPTED_ONE_TURN });
     // Replaced whole, by a rename, with nothing left beside it.
     const replaced = statSync(scripts);
     expect(replaced.ino).not.toBe(clobbered);

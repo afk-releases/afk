@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { HOW_WORDS, REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
-import { answeredLine, dayOf, latestAnswer, raisesLine, roleWords } from "@/lib/requests/words";
+import { answeredLine, dayOf, latestAnswer, mergedWords, raisesLine, recordedBy, roleWords } from "@/lib/requests/words";
+import AnsweredWhere from "./AnsweredWhere";
 import RefText from "./RefText";
 import RefIcon from "./RefIcon";
 import { stateWord } from "./IssueThread";
@@ -109,6 +110,15 @@ function neededWords(r: Pick<BriefRequest, "neededBy">): string | null {
   return "now" in by ? "Needed now" : `Needed by ${dayOf(by.date)}`;
 }
 
+function MergedLine({ merged }: { merged: BriefRequest["merged"] }) {
+  if (!merged) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <RefText text={mergedWords(merged)} />
+    </p>
+  );
+}
+
 export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
   const needed = neededWords(r);
   return (
@@ -129,6 +139,7 @@ export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
           So far: &ldquo;{latestAnswer(r.events)!.words}&rdquo; · {answeredLine(latestAnswer(r.events)!)}
         </p>
       )}
+      <MergedLine merged={r.merged} />
       {r.known.length > 0 && (
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
           <span className="text-2xs uppercase tracking-wide text-muted-foreground">What we know</span>
@@ -212,8 +223,8 @@ export function Answered({ data, me, presses, onCorrect }: { data: TeamBrief; me
               {a ? (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    {answeredLine(a)}
-                    {a.by ? ` · recorded by ${a.by.id === me ? "you" : a.by.name}` : ""}
+                    <AnsweredWhere a={a} />
+                    {recordedBy(a, me) ? ` · recorded by ${recordedBy(a, me)}` : ""}
                   </p>
                   <blockquote className="border-l-2 border-border pl-2 text-sm">{a.words}</blockquote>
                   {presses && (

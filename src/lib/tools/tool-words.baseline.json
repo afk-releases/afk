@@ -6771,6 +6771,18 @@
       }
     }
   ],
+  "read_team_requests": [
+    {
+      "on": [
+        "tidying"
+      ],
+      "words": {
+        "": [
+          "Read the open requests of the team you were started to tidy, on every product of its client: each with its ref, product, position, need, why, what we know, any answer in part and the work it unblocks; then the client's requests answered in the last 30 days, to any team, with their answers."
+        ]
+      }
+    }
+  ],
   "read_teams": [
     {
       "on": [
@@ -10759,6 +10771,56 @@
         ],
         "$.cut": [
           "Optional, not with date: the UTC day, YYYY-MM-DD, after which a hold whose event never came lapses"
+        ]
+      }
+    }
+  ],
+  "tidy_requests": [
+    {
+      "on": [
+        "tidying"
+      ],
+      "words": {
+        "": [
+          "Tidy the team's open requests, in one call: merge each set of duplicates into the one kept; close each request a document or another request now answers whole, naming where and quoting the words; rewrite each title and need that someone on the team couldn't read cold; and give the order of every request left open. ",
+          "Name requests by their refs from read_team_requests. ",
+          "Where any part is refused, nothing is written and the answer says why."
+        ],
+        "$.merges": [
+          "Each set of requests that ask the team the same thing"
+        ],
+        "$.merges[].keep": [
+          "The request to keep: the one furthest along"
+        ],
+        "$.merges[].merge": [
+          "The duplicates to merge into it"
+        ],
+        "$.answered": [
+          "Each request answered whole elsewhere since it was filed"
+        ],
+        "$.answered[].request": [
+          "The request's ref"
+        ],
+        "$.answered[].where": [
+          "Where it was answered: a document's id from search_docs, or a request's ref from read_team_requests"
+        ],
+        "$.answered[].words": [
+          "The words that answer it, quoted from there"
+        ],
+        "$.rewrites": [
+          "Each request whose title or need is rewritten to read cold"
+        ],
+        "$.rewrites[].request": [
+          "The request's ref"
+        ],
+        "$.rewrites[].title": [
+          "Its new title"
+        ],
+        "$.rewrites[].need": [
+          "Its new need: what we need from the team and why, in their terms"
+        ],
+        "$.order": [
+          "Every request left open after the merges and closes, by ref, first first"
         ]
       }
     }

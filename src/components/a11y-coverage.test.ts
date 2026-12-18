@@ -29,6 +29,8 @@ const DIR = __dirname;
 /** Each, by the held component whose axe test draws it (AFK-2804 read which from the fibers each test drew). */
 const DRAWN_BY: Record<string, string> = {
   AttachedDesigns: "DocsView",
+  // Where a tidy found an answer (AFK-14298), drawn under Answered in the team's item.
+  AnsweredWhere: "TeamPane",
   Attachments: "SessionPanel",
   BackControl: "TodoBoard",
   // The hosts by kind (AFK-11817), drawn whole in every declared platform's row.

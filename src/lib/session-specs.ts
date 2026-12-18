@@ -772,12 +772,17 @@ export const CLIENT_JOBS: Record<ClientJob, (clientId: string, sessionId: string
  * A row that reads no conversation throws, and so never starts.
  */
 async function conversationSpec(clientId: string, sessionId: string): Promise<SessionSpec> {
-  const { conversationReadBy, getConversation } = await import("./store/bound/teams");
+  const { conversationReadBy, getConversation, teamTidiedBy } = await import("./store/bound/teams");
   const { conversationPreamble } = await import("./conversation-words");
   const { CONVERSATION_SURFACE } = await import("./job-profiles");
   const id = await conversationReadBy(sessionId);
   const conversation = id ? await getConversation(id) : null;
   const client = await getClient(clientId);
+  // Its tidying mode (AFK-14298): a row that tidies a team reads no conversation.
+  if (!conversation && client) {
+    const tidies = await teamTidiedBy(sessionId);
+    if (tidies) return await tidyingSpec(client, sessionId, tidies);
+  }
   if (!conversation || !client) throw new Error("a conversation's reader starts only on a filed conversation");
   return {
     cwd: WORKSPACE_DIR,
@@ -787,6 +792,31 @@ async function conversationSpec(clientId: string, sessionId: string): Promise<Se
     autoAllowToolPrefixes: ["mcp__harness__"],
     skills: [],
     systemPromptAppend: conversationPreamble({ client: client.name, filedBy: conversation.by?.name ?? null, at: conversation.at, how: conversation.how, teams: conversation.teams }),
+  };
+}
+
+/**
+ * The `conversation` job in its tidying mode (AFK-14298): fixed by afk's
+ * server at spawn from the team whose tidier the row is. Its harness holds
+ * its two tools and the client's two document reads (`TIDYING_SURFACE`), its
+ * CLI none of its own, no other MCP server and no memory, and its briefing
+ * names the team and the conversation it tidies for.
+ */
+async function tidyingSpec(client: { id: string; name: string }, sessionId: string, tidies: { teamId: string; for: string }): Promise<SessionSpec> {
+  const { getTeam } = await import("./store/bound/teams");
+  const { tidyPreamble } = await import("./conversation-words");
+  const { TIDYING_SURFACE } = await import("./job-profiles");
+  const team = await getTeam(tidies.teamId);
+  if (!team) throw new Error("a tidy starts only on a team that is still there");
+  const reads = sessionFactory("clientDocsTools")(client.id, sessionId).filter((t) => TIDYING_SURFACE.has(t.name));
+  return {
+    cwd: WORKSPACE_DIR,
+    name: clientSessionName(client.name, `tidy-${team.id.slice(0, 8)}`),
+    mcpServers: { harness: await serve([...sessionFactory("tidyingTools")(sessionId), ...reads]) },
+    onlyTools: [...TIDYING_SURFACE].map((t) => `mcp__harness__${t}`),
+    autoAllowToolPrefixes: ["mcp__harness__"],
+    skills: [],
+    systemPromptAppend: tidyPreamble({ client: client.name, team: team.name, holder: team.holder?.name ?? null, for: tidies.for }),
   };
 }
 

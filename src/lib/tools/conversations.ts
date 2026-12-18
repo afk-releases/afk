@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { ANSWER_LIMITS } from "../domain/requests";
+import { ANSWER_LIMITS, REQUEST_LIMITS } from "../domain/requests";
 import { TEAM_NOTE_MAX, TEAM_PEOPLE_MAX, TEAM_PERSON_MAX } from "../domain/teams";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { readConversationFor } from "../requests/conversation-read";
 import { RECORD_LIMITS, recordConversationFor } from "../requests/conversation-record";
+import { tidyRequestsFor } from "../requests/tidy";
+import { TIDY_LIMITS } from "../requests/tidy-plan";
+import { readTeamRequestsFor } from "../requests/tidy-read";
 
 /**
  * A filed conversation's reader's two tools (AFK-14297, part D of
@@ -58,6 +61,58 @@ export function conversationTools(sessionId: string): HarnessTool[] {
           .describe("What the conversation showed of how a team works, a sentence or two each"),
       },
       async (gave) => await recordConversationFor(sessionId, gave),
+    ),
+  ];
+}
+
+/**
+ * The same job's two tools in its tidying mode (AFK-14298, part E of
+ * AFK-14150's plan): the team's requests it was started to tidy, read, and
+ * the tidy, written once. Each reaches only the team afk's server started
+ * this session on, so neither takes its id.
+ */
+export function tidyingTools(sessionId: string): HarnessTool[] {
+  return [
+    defTool(
+      "read_team_requests",
+      "Read the open requests of the team you were started to tidy, on every product of its client: each with its ref, product, position, need, why, what we know, any answer in part and the work it unblocks; then the client's requests answered in the last 30 days, to any team, with their answers.",
+      {},
+      async () => await readTeamRequestsFor(sessionId),
+    ),
+    defTool(
+      "tidy_requests",
+      "Tidy the team's open requests, in one call: merge each set of duplicates into the one kept; close each request a document or another request now answers whole, naming where and quoting the words; rewrite each title and need that someone on the team couldn't read cold; and give the order of every request left open. Name requests by their refs from read_team_requests. Where any part is refused, nothing is written and the answer says why.",
+      {
+        merges: z
+          .array(z.object({ keep: z.string().min(1).max(40).describe("The request to keep: the one furthest along"), merge: z.array(z.string().min(1).max(40)).min(1).max(TIDY_LIMITS.requests).describe("The duplicates to merge into it") }))
+          .max(TIDY_LIMITS.requests)
+          .optional()
+          .describe("Each set of requests that ask the team the same thing"),
+        answered: z
+          .array(
+            z.object({
+              request: z.string().min(1).max(40).describe("The request's ref"),
+              where: z.string().min(1).max(TIDY_LIMITS.where).describe("Where it was answered: a document's id from search_docs, or a request's ref from read_team_requests"),
+              words: z.string().min(1).max(ANSWER_LIMITS.words).describe("The words that answer it, quoted from there"),
+            }),
+          )
+          .max(TIDY_LIMITS.requests)
+          .optional()
+          .describe("Each request answered whole elsewhere since it was filed"),
+        rewrites: z
+          .array(
+            z.object({
+              request: z.string().min(1).max(40).describe("The request's ref"),
+              title: z.string().min(1).max(REQUEST_LIMITS.title).describe("Its new title"),
+              need: z.string().min(1).max(REQUEST_LIMITS.need).describe("Its new need: what we need from the team and why, in their terms"),
+            }),
+          )
+          .max(TIDY_LIMITS.requests)
+          .optional()
+          .describe("Each request whose title or need is rewritten to read cold"),
+        order: z.array(z.string().min(1).max(40)).max(TIDY_LIMITS.requests).optional().describe("Every request left open after the merges and closes, by ref, first first"),
+      },
+      async (gave) => await tidyRequestsFor(sessionId, gave),
     ),
   ];
 }

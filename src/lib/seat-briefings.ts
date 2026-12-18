@@ -7,7 +7,7 @@ import { teamsBriefing } from "@/lib/requests/teams-feed";
 import { type DocMeta } from "@/lib/domain/documents";
 import { ROLE_JOBS, type RoleJob } from "@/lib/domain/jobs";
 import { productSurface } from "@/lib/harness-mcp";
-import { CLIENT_JOB_PROFILE, JOB_PROFILE, PASS_NOUN, PLATFORM_SKILLS, servesWikiTools } from "@/lib/job-profiles";
+import { CLIENT_JOB_PROFILE, JOB_PROFILE, PASS_NOUN, PLATFORM_SKILLS, servesWikiTools, TIDYING_SURFACE } from "@/lib/job-profiles";
 import { assembleProductContext } from "@/lib/context";
 import {
   architecturePreamble,
@@ -33,8 +33,8 @@ import { roleReference } from "@/lib/role-reference";
 import { productManagerExtra } from "@/lib/session-specs";
 import { PASS_PROBES, PROBES, ROLE_SURFACE } from "@/lib/tools/whole-catalogue";
 import { clientDocsTools, docsTools } from "@/lib/tools/surfaces";
-import { conversationTools } from "@/lib/tools/conversations";
-import { conversationFirstMessage, conversationPreamble } from "@/lib/conversation-words";
+import { conversationTools, tidyingTools } from "@/lib/tools/conversations";
+import { conversationFirstMessage, conversationPreamble, tidyFirstMessage, tidyPreamble } from "@/lib/conversation-words";
 import type { HarnessTool } from "@/lib/harness-tool";
 import { NO_CLICK_OPS, handRule } from "@/lib/walls";
 import { CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "@/lib/click-op-platforms";
@@ -172,6 +172,24 @@ async function teamWaitedOn(clientId: string, productId: string): Promise<void> 
   });
 }
 
+/**
+ * The same job in its tidying mode (AFK-14298), a seat of its own since its
+ * spec serves it other tools: its briefing and first message, and its tools,
+ * its own two and the client's two document reads.
+ */
+function tidyingSeat(clientId: string): SeatBriefing {
+  const t = { client: "C", team: "Payments platform", holder: "Jo", for: "2026-12-18T10:00:00.000Z" };
+  return {
+    seat: "tidying",
+    briefings: [
+      { name: "tidying", text: tidyPreamble(t) },
+      { name: "tidying first message", text: tidyFirstMessage(t) },
+    ],
+    skills: CLIENT_JOB_PROFILE.conversation.skills,
+    tools: [...tidyingTools("seat-tidying"), ...clientDocsTools(clientId, "seat-tidying", { answerQuestions: noop, answerStale: noop }, undefined, noop).filter((t) => TIDYING_SURFACE.has(t.name))],
+  };
+}
+
 /** Every seat's briefing, skills and tools, on a fixture product and client. */
 export async function seatBriefings(): Promise<SeatBriefing[]> {
   const client = await createClient(`Seat client ${Math.random().toString(36).slice(2)}`);
@@ -212,6 +230,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
       tools: clientDocsTools(client.id, "seat-client", { answerQuestions: noop, answerStale: noop }, undefined, noop),
     },
     conversationSeat(),
+    tidyingSeat(client.id),
     // An exploration on a product whose product manager is on, and one where it is off (AFK-10210): the first is
     // served neither place_item nor create_epic and hears that the product manager takes what it files; the second
     // places what it files and writes its criteria.

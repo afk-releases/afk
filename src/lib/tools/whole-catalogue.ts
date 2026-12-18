@@ -1,4 +1,4 @@
-import { conversationTools } from "./conversations";
+import { conversationTools, tidyingTools } from "./conversations";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { putConnection, putUse } from "@/lib/store/bound/connections";
@@ -123,6 +123,8 @@ export async function everySurface(): Promise<{ surface: string; tool: HarnessTo
     ["kiro", peerTools({ send: noop, list: noop })],
     // A filed conversation's reader at a client, its two tools alone (AFK-14297).
     ["conversation", conversationTools("probe-conversation")],
+    // The same job in its tidying mode (AFK-14298): its two tools; its document reads are the client's own.
+    ["tidying", tidyingTools("probe-tidying")],
     ...(await Promise.all(
       PROBES.map(async (probe): Promise<[string, HarnessTool[]]> => [
         probe.surface,

@@ -8187,6 +8187,18 @@
       }
     }
   ],
+  "read_team_requests": [
+    {
+      "on": [
+        "tidying"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
   "read_teams": [
     {
       "on": [
@@ -15963,6 +15975,117 @@
           "line",
           "event"
         ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "tidy_requests": [
+    {
+      "on": [
+        "tidying"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "merges": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "keep": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "merge": {
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                }
+              },
+              "required": [
+                "keep",
+                "merge"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "answered": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "where": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "words": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "request",
+                "where",
+                "words"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "rewrites": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "request": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "need": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "request",
+                "title",
+                "need"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "order": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          }
+        },
         "additionalProperties": false
       }
     }

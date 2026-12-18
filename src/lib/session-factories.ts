@@ -50,6 +50,8 @@ export interface SessionFactories {
   ) => Promise<TellResult>;
   /** A filed conversation's reader's two tools (AFK-14297), reaching only the conversation it was started on. */
   conversationTools: (sessionId: string) => HarnessTool[];
+  /** The same job's two tools in its tidying mode (AFK-14298), reaching only the team it was started to tidy. */
+  tidyingTools: (sessionId: string) => HarnessTool[];
   /** A Kiro session's `send_message` and `list_agents` (AFK-6743), on the relay its runner hands in. */
   peerTools: (peers: PeerChannel) => HarnessTool[];
 }

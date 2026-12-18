@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HOW_WORDS, type ConversationHow, type RequestAnswer, type RequestEvents } from "../domain/requests";
 import { standingAnswers } from "../requests/position";
+import { answerHowWords } from "../requests/words";
 import type { ListedTodo } from "../domain/todos";
 import { listProductNames } from "../store/bound/products";
 import { closedRequestsOfTeamSince, lastConversations, listTeams, requestEvents, teamConversations } from "../store/bound/teams";
@@ -150,7 +151,7 @@ function eventsOf(events: RequestEvents) {
   const raises = [...events.raises].sort((a, b) => a.at.localeCompare(b.at)).map((e) => ({ at: e.at, how: HOW_WORDS[e.how] }));
   const answers = standingAnswers(events.answers)
     .sort((a, b) => a.at.localeCompare(b.at))
-    .map((e) => ({ at: e.at, how: HOW_WORDS[e.how], answers: FULLNESS_WORDS[e.fullness], by: e.saidBy }));
+    .map((e) => ({ at: e.at, how: answerHowWords(e.how), answers: FULLNESS_WORDS[e.fullness], by: e.saidBy }));
   return { ...(raises.length ? { raises } : {}), ...(answers.length ? { answers } : {}) };
 }
 

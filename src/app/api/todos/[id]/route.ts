@@ -37,11 +37,11 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
   const todo = await getTodo(id);
   if (!todo) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json(await todoPaneFor(todo));
-}, { memo: true, sight: async (pane: TodoPane, sight, req) => requestPane(await paneFor(pane, sight), personIdOf(personFrom(req))) });
+}, { memo: true, sight: async (pane: TodoPane, sight, req) => requestPane(await paneFor(pane, sight), personIdOf(personFrom(req)), sight) });
 
-/** A request's pane says whether the reader holds its team (AFK-14296), which draws its presses. */
-function requestPane(pane: TodoPane, personId: string | null): TodoPane {
-  return pane.request ? { ...pane, request: requestFor(pane.request, personId) } : pane;
+/** A request's pane says whether the reader holds its team (AFK-14296), which draws its presses, and what a tidy wrote on it, cut for them (AFK-14298). */
+function requestPane(pane: TodoPane, personId: string | null, sight: Parameters<typeof requestFor>[2]): TodoPane {
+  return pane.request ? { ...pane, request: requestFor(pane.request, personId, sight) } : pane;
 }
 
 export async function PATCH(req: Request, { params }: Params) {

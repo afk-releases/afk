@@ -253,3 +253,61 @@ describe("a team's Inbox item (AFK-14296)", () => {
     await expectAccessible(document.body, "TeamPane");
   });
 });
+
+describe("a team's Inbox item after a tidy (AFK-14298)", () => {
+  const ELSEWHERE = request({
+    id: "r8",
+    ref: "ACME-157",
+    title: "How long after a sale can a refund be made?",
+    state: "closed",
+    closed: { how: "answered", reason: "Answered in the document Refund policy: Refunds are made up to 90 days after a sale.", at: "2026-12-17T10:00:00.000Z" },
+    events: {
+      raises: [],
+      answers: [{ id: "a8", at: "2026-12-17T10:00:00.000Z", how: "elsewhere", source: { kind: "doc", docId: "d1", title: "Refund policy", productId: null, clientId: "c1", tidiedFor: "2026-12-18T10:00:00.000Z" }, by: null, conversationId: null, words: "Refunds are made up to 90 days after a sale.", saidBy: "the document Refund policy", fullness: "full", corrects: null, recordedAt: "2026-12-17T10:00:00.000Z" }],
+    },
+  });
+  const TIDIED: TeamBrief = {
+    ...BRIEF,
+    order: { for: "2026-12-18T10:00:00.000Z", later: false },
+    requests: [BRIEF.requests[0], request({ merged: { named: [{ ref: "ACME-162", productName: "acme-billing" }, { ref: null, productName: "acme-site" }], hidden: 1 } })],
+    answered: [ELSEWHERE],
+  };
+
+  it("captions the list with the tidy's order, adding the rest's order only where a later request follows", () => {
+    page.brief = TIDIED;
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("Open requests · 2 afk's order for the 18 Dec conversation");
+    expect(document.body.textContent).not.toContain("then needed soonest first");
+    cleanup();
+    page.brief = { ...TIDIED, order: { for: "2026-12-18T10:00:00.000Z", later: true } };
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("afk's order for the 18 Dec conversation, then needed soonest first");
+    cleanup();
+    page.brief = { ...TIDIED, order: null };
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("Open requests · 2 needed soonest first");
+  });
+
+  it("names on the kept row what was merged into it, by ref, by product alone, and counted", () => {
+    page.brief = TIDIED;
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("Merged from ACME-162 (acme-billing), a request on acme-site, 1 request on a product you can't see");
+  });
+
+  it("lists an answer found elsewhere under Answered, naming the document as a link, afk and the conversation it tidied for, with Correct it…", async () => {
+    page.brief = TIDIED;
+    render(<Pane sight={JO} />);
+    fireEvent.click(screen.getByRole("button", { name: /Answered · 1/ }));
+    expect(document.body.textContent).toContain("Answered in the document Refund policy · recorded by afk, tidying for the 18 Dec conversation");
+    expect(screen.getByRole("link", { name: "Refund policy" }).getAttribute("href")).toBe("/docs/d1");
+    expect(screen.getByText("Refunds are made up to 90 days after a sale.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Correct it…" })).toBeTruthy();
+    cleanup();
+    const unread = { ...ELSEWHERE.events.answers[0], source: { kind: "doc" as const, docId: null, title: null, productId: null, clientId: "c1", tidiedFor: "2026-12-18T10:00:00.000Z" } };
+    page.brief = { ...TIDIED, answered: [{ ...ELSEWHERE, events: { raises: [], answers: [unread] } }] };
+    render(<Pane sight={JO} />);
+    fireEvent.click(screen.getByRole("button", { name: /Answered · 1/ }));
+    expect(document.body.textContent).toContain("Answered in a document you can't open · recorded by afk, tidying for the 18 Dec conversation");
+    await expectAccessible(document.body, "TeamPane");
+  });
+});

@@ -26,10 +26,47 @@ export interface KnownLine {
 
 /**
  * How a request closed: answered in full (done), the team's no (won't do,
- * with their reason), by itself once no open work needed it (won't do), or
- * withdrawn by a session that closed the issue afk filed for it (won't do).
+ * with their reason), by itself once no open work needed it (won't do),
+ * withdrawn by a session that closed the issue afk filed for it (won't do),
+ * or merged into another request asking the same by a tidy before a
+ * conversation (won't do, AFK-14298).
  */
-export type RequestClosing = "answered" | "no" | "unneeded" | "withdrawn";
+export type RequestClosing = "answered" | "no" | "unneeded" | "withdrawn" | "merged";
+
+/** A request another names: merged into it, or merged from it (AFK-14298). */
+export interface RequestRef {
+  id: string;
+  ref: string;
+  productId: string;
+}
+
+/**
+ * A request another names, as a reader sees it (AFK-14298): its ref where
+ * they open its product; its product's name alone to the team's holder, as
+ * plain words; or neither. `productId` rides only on the whole form, before
+ * a reader's cut.
+ */
+export interface RequestNamed {
+  ref: string | null;
+  productName: string | null;
+  productId?: string;
+}
+
+/** The requests a tidy merged into one, as a reader sees them: those they may name, and how many more they can't. */
+export interface MergedFrom {
+  named: RequestNamed[];
+  hidden: number;
+}
+
+/**
+ * The order a tidy before a conversation gave a team's open requests
+ * (AFK-14298): each request's place, from 1, and the conversation's date
+ * it was made for, which it holds for until that day ends or the date moves.
+ */
+export interface TidyRank {
+  rank: number;
+  for: string;
+}
 
 /** What a request holds beside its todo, kept on the todo's `request` column. */
 export interface TodoRequest {
@@ -48,8 +85,17 @@ export interface TodoRequest {
    * request, and its close moves the request (`upstream/follow.ts`).
    */
   linkedTodoId: string | null;
-  /** How it closed, why in words where the team gave a reason or the answer came from somewhere, and when. Null while open, and again once reopened. */
-  closed: { how: RequestClosing; reason: string | null; at: string } | null;
+  /**
+   * How it closed, why in words where the team gave a reason or the answer
+   * came from somewhere, and when; and, merged, the request it was merged
+   * into and the conversation's date the tidy that merged it was for. Null
+   * while open, and again once reopened.
+   */
+  closed: { how: RequestClosing; reason: string | null; at: string; into?: RequestRef; tidiedFor?: string } | null;
+  /** The requests a tidy merged into this one, oldest merge first (AFK-14298). */
+  mergedFrom?: RequestRef[];
+  /** Its place in the order the last tidy gave its team's open requests (AFK-14298). */
+  tidy?: TidyRank | null;
 }
 
 /** The most of each part of a request: a need is a sentence or two, not a brief. */
@@ -66,7 +112,7 @@ export interface RequestView {
    * and id, and its client; null where the team has been removed. `holds`
    * says the reader holds it, cut for each reader (AFK-14296).
    */
-  team: { id: string; name: string; href: string; holder: string | null; holderId?: string | null; clientId?: string; holds?: boolean; inboxHref?: string } | null;
+  team: { id: string; name: string; href: string; holder: string | null; holderId?: string | null; clientId?: string; holds?: boolean; inboxHref?: string; apart?: boolean } | null;
   /** Its raises and answers, oldest first (AFK-14296); absent from a server before part C. */
   events?: RequestEvents;
   /** The daily check's stall line on it, in words, where there is one (AFK-14296). */
@@ -83,6 +129,10 @@ export interface RequestView {
   /** On the tracker route, the linked todo as a need whose issue `IssueThread` draws, with when afk filed it. */
   tracker: { need: TodoNeed; filedAt: string } | null;
   closed: TodoRequest["closed"];
+  /** The requests a tidy merged into this one (AFK-14298), cut for the reader. */
+  mergedFrom?: MergedFrom;
+  /** Merged by a tidy (AFK-14298): the request it was merged into, cut for the reader. */
+  mergedInto?: RequestNamed | null;
 }
 
 /**
@@ -119,11 +169,31 @@ export interface RequestRaise {
 }
 
 /**
+ * How an answer came: one of the ways a conversation is had, or found
+ * elsewhere, in a document or another todo, by a tidy before a conversation
+ * (AFK-14298), which is no conversation with the team.
+ */
+export type AnswerHow = ConversationHow | "elsewhere";
+
+/**
+ * Where an answer found elsewhere was found (AFK-14298): a document, or a
+ * todo, with the conversation's date the tidy was for. Whole, as the store
+ * keeps it; a reader's cut leaves `docId` and `title`, or `ref`, null where
+ * they can't open it, and keeps a product's name only for the team's holder.
+ */
+export type AnswerSource =
+  | { kind: "doc"; docId: string | null; title: string | null; productId: string | null; clientId: string | null; tidiedFor: string }
+  | { kind: "todo"; todoId: string | null; ref: string | null; productId: string | null; productName: string | null; tidiedFor: string };
+
+/**
  * An answer to a request, in the team's words: who said them, when, how,
  * whether it answers in full, in part or is a no, who recorded it, the
- * conversation it was, and the earlier answer it corrects, if any.
+ * conversation it was, and the earlier answer it corrects, if any. One a
+ * tidy found elsewhere names where (`source`).
  */
-export interface RequestAnswer extends RequestRaise {
+export interface RequestAnswer extends Omit<RequestRaise, "how"> {
+  how: AnswerHow;
+  source?: AnswerSource | null;
   words: string;
   saidBy: string;
   fullness: AnswerFullness;

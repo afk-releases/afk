@@ -151,17 +151,23 @@ function Presses({ data, raises, files, onDialog }: { data: TeamBrief; raises: b
   );
 }
 
+/** The caption beside the open requests' count: a tidy's order while it holds (AFK-14298), else needed soonest first. */
+export function orderCaption(order: TeamBrief["order"]): string {
+  if (!order) return "needed soonest first";
+  return `afk's order for the ${format(new Date(order.for), "d MMM")} conversation${order.later ? ", then needed soonest first" : ""}`;
+}
+
 /**
- * The open requests, the soonest needed first, then the linked issues in
- * the team's tracker, which are requests raised there (AFK-14305), and a
- * count of those on products a client keeps apart.
+ * The open requests, in a tidy's order or the soonest needed first, then
+ * the linked issues in the team's tracker, which are requests raised there
+ * (AFK-14305), and a count of those on products a client keeps apart.
  */
 function OpenRequests({ data, me }: { data: TeamBrief; me: string | null }) {
   const hidden = data.hiddenRequests;
   return (
     <section aria-label="Open requests" className="flex flex-col gap-2">
       <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-        Open requests · {data.requests.length + data.issues.length + hidden} <span className="ml-1 normal-case tracking-normal">needed soonest first</span>
+        Open requests · {data.requests.length + data.issues.length + hidden} <span className="ml-1 normal-case tracking-normal">{orderCaption(data.order)}</span>
       </p>
       {data.requests.map((r) => (
         <RequestRow key={r.id} r={r} me={me} />

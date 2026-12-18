@@ -255,6 +255,8 @@ const trackerOf = (requests: PressRequest[], id: string): boolean => requests.fi
 /** What Record an answer… starts from: the picked request, and the answer it corrects where it corrects one. */
 function answerStart(requests: PressRequest[], picked: string | null, correcting: RequestAnswer | undefined) {
   const request = picked ?? requests[0]?.id ?? "";
+  // An answer a tidy found elsewhere (AFK-14298) names no one who said it: the person correcting it says who, and how.
+  if (correcting?.how === "elsewhere") return { request, words: correcting.words, saidBy: "", how: "teams" as ConversationHow, fullness: correcting.fullness, day: days()[0][0] };
   if (correcting) return { request, words: correcting.words, saidBy: correcting.saidBy, how: correcting.how, fullness: correcting.fullness, day: format(new Date(correcting.at), "yyyy-MM-dd") };
   return { request, words: "", saidBy: "", how: "teams" as ConversationHow, fullness: (trackerOf(requests, request) ? "part" : "full") as AnswerFullness, day: days()[0][0] };
 }

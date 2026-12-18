@@ -39,6 +39,7 @@ A first sign-in makes the person; a later one refreshes their name and email fro
 | an origin's answer overridden | `byPerson` on `answer_overridden` |
 | an amendment accepted or declined, and the policy it accepted | `policy_amendments.answered_by_person_*`, `documents.accepted_by_person_*` |
 | a design share made or revoked | `design_shares.created_by_person_*`, `revoked_by_person_*` |
+| an artefact's version sent for review, by link or print, and its link revoked (AFK-14486, from the `hub` delivery that carries AFK-14486's change) | `artefact_reviews.person_*`, `artefact_shares.created_by_person_*`, `revoked_by_person_*` |
 | a reach grant given or revoked | `reach_grants.given_by_person_id`, `revoked_by_person_id` |
 | Install now | the `hub` delivery's judgement, "on <name>'s Install now" (ADR 0085); until AFK-2282, a Mac's release run log's header (`<id>/<name>`) |
 | a settings write | a row of `setting_writes`: who, the scope (`all`, `client:<id>`, `product:<id>`), what, and the value, never a secret's |

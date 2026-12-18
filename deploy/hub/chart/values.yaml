@@ -202,6 +202,13 @@ seed:
   # Rendered as AFK_SEED_PROOF_SESSION. Refused with seedFixture false or
   # realBoard true.
   proofSession: false
+  # The fixture Atlassian site (AFK-14488), as fixture.atlassian.net: the
+  # one site a proof's steps may set a managed fixture product's publish use
+  # through, on a Confluence connection its client holds there. Staging's
+  # values alone set it. Rendered as AFK_FIXTURE_ATLASSIAN_SITE. Empty: the
+  # steps set no publish use. Refused with seedFixture false or realBoard
+  # true.
+  fixtureAtlassianSite: ""
   # A keyless Bedrock account (AFK-1073) the seed makes at this exact id,
   # signing in as roleArn in region, so its tokens' subject is
   # account:<accountId> on every rebuild: the subject the AWS bootstrap's

@@ -204,8 +204,10 @@ paths:
   # Where staging's board takes a fixture product's use of a connection from
   # a proof's steps: a code, tracker or wiki use of a connection the same
   # fixture client holds, at a place inside its reach, on an unmanaged
-  # product, marked with the session, and a change or stop of a use the
-  # steps added alone (AFK-13709, on the Security lead's AFK-13725).
+  # product, or a managed product's publish use through a Confluence
+  # connection on the fixture Atlassian site, marked with the session, and a
+  # change or stop of a use the steps added alone (AFK-13709, on the Security
+  # lead's AFK-13725; AFK-14488, on AFK-14474).
   - src/lib/steps-connections.ts
   - src/app/api/products/[id]/connections/route.ts
   - src/app/api/products/[id]/connections/[connectionId]/route.ts

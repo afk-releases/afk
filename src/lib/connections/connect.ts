@@ -885,13 +885,21 @@ export function readPublishInput(body: unknown): { connectionId: string } | null
  * replaces the product's use of that purpose, which it hands back as
  * `replaced` for the record of before and after. Who may set it, the
  * client's Admin or an Admin at All clients, is the route's to hold.
+ * A proof's steps' use (`steps`, AFK-14488) is marked as theirs, goes only
+ * through a connection on the fixture Atlassian site `steps.site`, and
+ * replaces only a use the steps added: a person's stands, and is refused.
  */
-export async function useForPublishing(product: Product, connectionId: string): Promise<{ view: ConnectionView; replaced: UseRow | null }> {
+export async function useForPublishing(product: Product, connectionId: string, steps?: StepsMark & { site: string }): Promise<{ view: ConnectionView; replaced: UseRow | null }> {
   if (product.managed === false) throw new ConnectionRefused(`${product.name} is a product another team runs: afk publishes only a managed product's artefacts.`);
   const conn = await clientsConnection(product.clientId, connectionId);
-  if (conn.tool !== "confluence") throw new ConnectionRefused(`${conn.name ?? connectionLabel(conn.tool, conn.reach)} isn't a Confluence connection: choose one of the client's Confluence connections.`);
-  const put = await putUse({ id: randomUUID(), connectionId, productId: product.id, purpose: "publish", scope: conn.reach, public: false });
+  const named = conn.name ?? connectionLabel(conn.tool, conn.reach);
+  if (conn.tool !== "confluence") throw new ConnectionRefused(`${named} isn't a Confluence connection: choose one of the client's Confluence connections.`);
+  // A proof's steps publish through the fixture Atlassian site alone (AFK-14488).
+  if (steps && conn.reach.toLowerCase() !== steps.site) throw new ConnectionRefused(`${named} isn't on ${steps.site}, the fixture Atlassian site, so a proof's steps never publish through it.`);
+  const write = { id: randomUUID(), connectionId, productId: product.id, purpose: "publish" as const, scope: conn.reach, public: false, addedBy: steps?.by };
+  const put = steps ? await putUse(write, undefined, steps.own) : await putUse(write);
   if (!put) throw new ConnectionRefused("That connection was disconnected meanwhile, so nothing was changed.");
+  if ("kept" in put) throw new ConnectionRefused(`${product.name}'s publish use is a person's, which a proof's steps never replace.`);
   const view = (await connectionViews(product.id)).find((v) => v.id === put.row.id);
   if (!view) throw new ConnectionRefused("That use was stopped meanwhile.");
   return { view, replaced: put.replaced };

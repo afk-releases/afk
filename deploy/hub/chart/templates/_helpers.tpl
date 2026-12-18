@@ -286,6 +286,13 @@ postgres://afk@afk-pg-rw.{{ .Release.Namespace }}.svc:5432/{{ .Values.postgres.d
 # Proof session (AFK-9601), the fixture identity a proof's steps answer as.
 - { name: AFK_SEED_PROOF_SESSION, value: "1" }
 {{- end }}
+{{- with .fixtureAtlassianSite }}
+{{- if not $.Values.seedFixture }}{{ fail "seed.fixtureAtlassianSite is for a fixture board: a real board (seedFixture false) has no fixture Atlassian site" }}{{ end }}
+{{- if $.Values.realBoard }}{{ fail "seed.fixtureAtlassianSite is for a fixture board: the real board (realBoard true) has no fixture Atlassian site" }}{{ end }}
+# The fixture Atlassian site (AFK-14488): the one site a proof's steps set a
+# managed fixture product's publish use through.
+- { name: AFK_FIXTURE_ATLASSIAN_SITE, value: {{ . | quote }} }
+{{- end }}
 {{- with (.bedrock | default dict) }}{{ if .accountId }}
 # Its keyless Bedrock account at a fixed id (AFK-2146): the subject
 # account:<id> the AWS bootstrap's trust pins.

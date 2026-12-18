@@ -500,7 +500,7 @@ const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/api\/accounts\/[^/]+\/check$/ },
   // A fixture product's egress list (AFK-13476): an entry afk's own product lists, under the hub's seal, or the removal of one the steps added (`stepsEgress`).
   { method: "POST", path: /^\/api\/products\/[^/]+\/egress$/ },
-  // A fixture product's uses of its client's connections (AFK-13709), and the read the Do picks them from: a code, tracker or wiki use, changed or stopped only where the steps added it (`steps-connections.ts`).
+  // A fixture product's uses of its client's connections (AFK-13709), and the read the Do picks them from: a code, tracker or wiki use, or a managed product's publish use (AFK-14488), changed or stopped only where the steps added it (`steps-connections.ts`).
   { method: "GET", path: /^\/api\/products\/[^/]+\/connections$/ },
   { method: "POST", path: /^\/api\/products\/[^/]+\/connections$/ },
   { method: "PATCH", path: /^\/api\/products\/[^/]+\/connections\/[^/]+$/ },

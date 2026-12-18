@@ -112,6 +112,13 @@ describe.skipIf(!helm)("the hub chart's rebuild with no person (AFK-2146)", () =
     expect(() => aws("seed.proofSession=true", "realBoard=true")).toThrow(/the real board \(realBoard true\) has no Proof session/);
   });
 
+  it("names the fixture Atlassian site only where seed.fixtureAtlassianSite does, and refuses it on a real board (AFK-14488)", () => {
+    expect(env(aws("seed.fixtureAtlassianSite=fixture.atlassian.net")).AFK_FIXTURE_ATLASSIAN_SITE).toBe("fixture.atlassian.net");
+    expect([env(aws()).AFK_FIXTURE_ATLASSIAN_SITE, env(azure()).AFK_FIXTURE_ATLASSIAN_SITE]).toEqual([undefined, undefined]);
+    expect(() => aws("seed.fixtureAtlassianSite=fixture.atlassian.net", "seedFixture=false")).toThrow(/a real board \(seedFixture false\) has no fixture Atlassian site/);
+    expect(() => aws("seed.fixtureAtlassianSite=fixture.atlassian.net", "realBoard=true")).toThrow(/the real board \(realBoard true\) has no fixture Atlassian site/);
+  });
+
   it("leaves the AWS sample itself unseeded, naming no secret or role its bootstrap doesn't make (AFK-5004)", () => {
     const sample = render(["examples/aws/hub/values.yaml"]);
     expect(sample.filter((d) => ["SecretStore", "ExternalSecret"].includes(d.kind))).toEqual([]);

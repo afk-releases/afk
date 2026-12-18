@@ -43,6 +43,9 @@ const { PERSON_HEADER } = await import("@/lib/sign-in");
 const { SIGHT_HEADER } = await import("@/lib/access");
 const { signInPerson } = await import("@/lib/store/bound/people");
 const { GET, POST } = await import("./route");
+const { runPublish } = await import("@/lib/artefact-publish");
+const { getDocVersion } = await import("@/lib/store/bound/doc-versions");
+const { publishUseOf } = await import("@/lib/store/bound/connections");
 
 // The Admin who presses, as the proxy names a person signed in.
 const jo = await signInPerson({ issuer: "test", subject: `jo-${Math.random()}`, name: "Jo Bloggs" });
@@ -218,6 +221,23 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     expect((await pressed(doc.id, at())).status).toBe(201);
     expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", documentVersion: 1, pageVersion: 2 });
     expect(publishedPage("confluence", SITE, "90002")).toBeUndefined();
+  });
+
+  it("reads the page again under its claim, so a press that passed with no page refuses once another made one elsewhere, leaving it unmoved", async () => {
+    const { doc, product } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    // A press that read no page before its claim, for a version naming OPS: by the time it holds the claim, the page stands under ARCH.
+    const claim = (await claimPublish({ documentId: doc.id, version: 1, place: { space: "OPS", parent: "77" }, by: null }))!;
+    const ended = await runPublish({
+      claim,
+      doc: { id: doc.id, productId: product.id, clientId: product.clientId },
+      version: (await getDocVersion(doc.id, 1))!,
+      place: { space: "OPS", parent: "77" },
+      connection: (await publishUseOf(product.id))!.connection,
+    });
+    expect(ended).toMatchObject({ state: "refused", words: expect.stringMatching(/^afk published this artefact as page 90001, under page 123456 in space ARCH, and a published page stays where it is/) });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ space: "ARCH", parent: "123456", version: 1 });
   });
 
   it("refuses a press while another holds the artefact's claim, and takes one that lapsed", async () => {

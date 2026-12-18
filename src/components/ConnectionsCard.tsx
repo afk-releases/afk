@@ -148,7 +148,9 @@ function UseRow({
   const patch = useWrite("PATCH", url, product.id);
   const repoint = useWrite("POST", `/api/products/${encodeURIComponent(product.id)}/connections`, product.id);
   const removeSend = useWrite("DELETE", url, product.id);
-  const { change, remove } = rowPresses(c, clientAdmin, { patch, repoint, remove: removeSend });
+  const presses = rowPresses(c, clientAdmin);
+  const change = presses.change === "repoint" ? repoint : presses.change === "patch" ? patch : null;
+  const remove = presses.remove ? removeSend : null;
   const [open, setOpen] = useState<"change" | "stop" | null>(null);
   const { label, text, shape } = rowWords(c);
   const done = () => onChanged().then(() => setOpen(null));
@@ -190,10 +192,10 @@ function UseRow({
  * so its Change where… picks another of the client's, and only the client's
  * Admin changes or stops it (AFK-14487).
  */
-function rowPresses(c: ConnectionView, clientAdmin: boolean, senders: { patch: Sender | null; repoint: Sender | null; remove: Sender | null }) {
-  if (c.purpose === "publish") return clientAdmin ? { change: senders.repoint, remove: senders.remove } : { change: null, remove: null };
+function rowPresses(c: ConnectionView, clientAdmin: boolean): { change: "patch" | "repoint" | null; remove: boolean } {
+  if (c.purpose === "publish") return { change: clientAdmin ? "repoint" : null, remove: clientAdmin };
   const lands = c.purpose === "land" || c.purpose === "import";
-  return { change: lands ? null : senders.patch, remove: c.everyProduct ? null : senders.remove };
+  return { change: lands ? null : "patch", remove: !c.everyProduct };
 }
 
 /** A use's row as it reads: its label, its act, and its shape for the page's own tests. */

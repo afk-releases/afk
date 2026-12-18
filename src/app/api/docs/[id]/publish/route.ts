@@ -13,6 +13,7 @@ import { sightFrom } from "@/lib/sight-header";
 import { scanVersion } from "@/lib/artefact-scan";
 import { movedRefusal, runPublish, spaceOfPage } from "@/lib/artefact-publish";
 import { outsideRequest } from "@/lib/request-note";
+import { log } from "@/lib/log";
 import type { ArtefactPlace, DocMeta } from "@/lib/domain/documents";
 import type { ArtefactPublish } from "@/lib/domain/artefact-publishes";
 
@@ -129,7 +130,11 @@ export const POST = answering(async function publish(req: Request, { params }: P
   if (scan.state === "running") return NextResponse.json({ checking: true }, { status: 202 });
   if (scan.state === "refused") refuse(`${scan.words}, so version ${target.version} wasn't published.`);
   const claim = (await claimPublish({ documentId: id, version: target.version, place, by: await actorFrom(req) })) ?? refuse("another publish of this artefact is under way: wait for it to end.", 409);
-  const run = outsideRequest(() => runPublish({ claim, doc: { id, productId: doc.productId, clientId: product.clientId }, version, place, connection: use.connection }));
+  const run = outsideRequest(() => runPublish({ claim, doc: { id, productId: doc.productId, clientId: product.clientId }, version, place, connection: use.connection })).catch((e: unknown) => {
+    // Nothing awaits it once the press has answered 202: what ended it is logged, and its claim lapses.
+    log.error("artefacts", `publishing ${id} version ${target.version} ended unrecorded: ${(e as Error).message}`);
+    return null;
+  });
   return await answerOf(run);
 });
 

@@ -88,7 +88,17 @@ export async function runPublish(run: PublishRun): Promise<ArtefactPublish | nul
   } catch (e) {
     const words = (e as Error).message;
     if (!(e instanceof ConnectionRefused)) log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version}: ${words}`);
+    return await endRefused(run, words);
+  }
+}
+
+/** Ends the claim refused in `words`; where the store fails that write too, says so in the log, and the claim stands until it lapses. */
+async function endRefused(run: PublishRun, words: string): Promise<ArtefactPublish | null> {
+  try {
     return await endPublish(run.claim.id, { state: "refused", words });
+  } catch (e) {
+    log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version} was refused (${words}), and ending its claim failed: ${(e as Error).message}`);
+    return null;
   }
 }
 
@@ -102,6 +112,10 @@ interface Writing {
 }
 
 async function writePage(run: PublishRun): Promise<{ id: string; version: number }> {
+  // Read again under the claim, before anything is sent: a press that read no page may have passed while another made one elsewhere (AFK-14470's term d).
+  const made = await artefactPageOf(run.doc.id);
+  const moved = movedRefusal(made, run.place);
+  if (moved) throw new ConnectionRefused(`${moved}.`);
   const { port, ctx } = await contextOf(run);
   const { space, parent } = run.place;
   await port.parent(ctx, space, parent);
@@ -113,7 +127,6 @@ async function writePage(run: PublishRun): Promise<{ id: string; version: number
     record: (pageId, url, pageVersion, documentVersion) =>
       putArtefactPage({ claimId: run.claim.id, documentId: run.doc.id, productId: run.doc.productId, place: pagePlace(run.connection.reach, space), pageId, url, parent, title: run.version.title, documentVersion, pageVersion }),
   };
-  const made = await artefactPageOf(run.doc.id);
   return made ? await updatePage(run, w, made) : await createPage(run, w);
 }
 

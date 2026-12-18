@@ -82,6 +82,17 @@ export interface DocWithWriter extends Doc {
 }
 
 /**
+ * Where an artefact goes in Confluence (AFK-14487): a space's key and the id
+ * of the page it goes under, on the site its product's publish use names.
+ * Never a URL or a host, so the connection's own check decides where afk
+ * sends.
+ */
+export interface ArtefactPlace {
+  space: string;
+  parent: string;
+}
+
+/**
  * A tree document an artefact's version drew on (AFK-14485): the version it
  * stood at when the artefact's write named it, and the version it stands at
  * now, null where it was deleted since, when `title` is the one its last

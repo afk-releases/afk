@@ -110,7 +110,7 @@ describe("Drawn from", () => {
   it("leaves Drawn from out for an artefact that names none, and draws nothing for a document that is no artefact", () => {
     for (const sources of [undefined, []]) {
       const { container } = render(<ArtefactFacts doc={artefact(sources)} />);
-      expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review"]);
+      expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review", "Confluence"]);
       cleanup();
     }
     expect(render(<ArtefactFacts doc={artefact([source({ id: "d1", title: "Order events", version: 1, now: 2 })], false)} />).container.innerHTML).toBe("");
@@ -120,7 +120,7 @@ describe("Drawn from", () => {
 describe("Review (AFK-14486)", () => {
   it("comes first, saying which version was sent, when, and until when its link opens", () => {
     const { container } = render(<ArtefactFacts doc={artefact([source({ id: "d1", title: "Order events", version: 1, now: 1 })])} />);
-    expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review", "Drawn from"]);
+    expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review", "Confluence", "Drawn from"]);
     expect(container.querySelector("dd")?.textContent).toMatch(/^Version 4, sent on 18 Dec 2026\. The link is open until 17 Jan 2099\./);
   });
 });

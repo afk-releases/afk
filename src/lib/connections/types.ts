@@ -281,6 +281,36 @@ export interface WikiPort {
   readPage(ctx: ConnectionContext, id: string): Promise<{ title: string; body: string }>;
 }
 
+/**
+ * Publishing an artefact's version as a page (AFK-14487), on the site its
+ * connection reaches, at a place the artefact names: a space and the page
+ * it goes under. afk deletes nothing there, and a refusal comes back in the
+ * tool's own words.
+ */
+export interface PublishPort {
+  /** The page `parent` in `space`, by its title: refused where the space or the page isn't one the key sees, or the page is in another space. */
+  parent(ctx: ConnectionContext, space: string, parent: string): Promise<{ title: string }>;
+  /** A page by its id, as it stands: its version, and who changed it last and when; null where it is gone. */
+  page(ctx: ConnectionContext, id: string): Promise<PublishedPage | null>;
+  /** A new page under `parent`, at version 1. */
+  create(ctx: ConnectionContext, page: { space: string; parent: string; title: string; body: string }): Promise<{ id: string; version: number; url: string }>;
+  /** The page `id` written at `version`, the one after the version it stands at. */
+  update(ctx: ConnectionContext, page: { id: string; space: string; parent: string; title: string; body: string; version: number }): Promise<{ version: number; url: string }>;
+  /** A file on the page, made or written again under its name. */
+  attach(ctx: ConnectionContext, pageId: string, file: { name: string; bytes: Uint8Array }): Promise<void>;
+}
+
+/** A page as publishing reads it before writing it again. */
+export interface PublishedPage {
+  version: number;
+  space: string;
+  /** Who made the page's newest version, by the name the tool shows. */
+  by: string | null;
+  /** When, an ISO time. */
+  at: string | null;
+  url: string;
+}
+
 /** A page a wiki search found (AFK-9816). */
 export interface WikiHit {
   id: string;
@@ -395,6 +425,8 @@ export interface ConnectionAdapter {
   wiki?: WikiPort;
   /** Reading the wiki for the client's sessions (AFK-9816). */
   wikiRead?: WikiReadPort;
+  /** Publishing a managed product's artefacts (AFK-14487). */
+  publish?: PublishPort;
 }
 
 /** A refusal a connection's check or call gives, which a route answers with 409 and a form shows on the row. */

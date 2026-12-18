@@ -1513,13 +1513,20 @@
         "$.artefact": [
           "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. ",
           "Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. ",
-          "An artefact takes no folder, and stays an artefact: move_doc moves none."
+          "An artefact takes no folder, and stays an artefact: move_doc moves none. ",
+          "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
           "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     },
@@ -1604,13 +1611,20 @@
         "$.artefact": [
           "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. ",
           "Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. ",
-          "An artefact takes no folder, and stays an artefact: move_doc moves none."
+          "An artefact takes no folder, and stays an artefact: move_doc moves none. ",
+          "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
           "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     },
@@ -1695,13 +1709,20 @@
         "$.artefact": [
           "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. ",
           "Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. ",
-          "An artefact takes no folder, and stays an artefact: move_doc moves none."
+          "An artefact takes no folder, and stays an artefact: move_doc moves none. ",
+          "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
           "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     },
@@ -1775,13 +1796,20 @@
         "$.artefact": [
           "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. ",
           "Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. ",
-          "An artefact takes no folder, and stays an artefact: move_doc moves none."
+          "An artefact takes no folder, and stays an artefact: move_doc moves none. ",
+          "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
           "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     },
@@ -1863,13 +1891,20 @@
         "$.artefact": [
           "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. ",
           "Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. ",
-          "An artefact takes no folder, and stays an artefact: move_doc moves none."
+          "An artefact takes no folder, and stays an artefact: move_doc moves none. ",
+          "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
           "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     }
@@ -2764,6 +2799,12 @@
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     }
@@ -11048,6 +11089,12 @@
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
           "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+        ],
+        "$.confluence": [
+          "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
+          "Set the place the client's documentation calls for. ",
+          "Left out, the version keeps the place the one before named; null clears it. ",
+          "Once the artefact is published its place is fixed, and a write naming another is refused."
         ]
       }
     }

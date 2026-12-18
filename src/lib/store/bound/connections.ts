@@ -27,6 +27,7 @@ export const {
   setIssuesSeenAt,
   setHostKey,
   listLandUses,
+  publishUseOf,
   listUnclaimed,
   getUnclaimed,
   giveConnection,

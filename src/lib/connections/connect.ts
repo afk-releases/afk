@@ -15,6 +15,7 @@ import {
   giveConnection,
   listLandUses,
   listUnclaimed,
+  publishUseOf,
   setHostKey,
   listClientConnections,
   listConnections,
@@ -202,7 +203,7 @@ function toView(row: ConnectionRow, conn?: Pick<ClientConnectionRow, "name">): C
 /** The line in place of *Disconnect…* while products use a connection, as *Remove…* reads on a model account. */
 function inUseLine(lines: UseLine[]): string | null {
   if (lines.length === 0) return null;
-  const said = lines.map((l) => `${l.purpose === "read" ? "Every session" : (l.productName ?? "Every product")} ${l.words}`);
+  const said = lines.map((l) => `${l.purpose === "read" ? "Every session" : (l.productName ?? "Every product")} ${l.words.replace(/ here$/, "")}`);
   const what = said.length === 1 ? said[0] : `${said.slice(0, -1).join(", ")} and ${said[said.length - 1]}`;
   // A Vercel target's use goes with the target (AFK-9817), which a product's delivery declarations hold.
   if (lines.every((l) => l.purpose === "deliver")) return `${what} through it. Remove ${lines.length === 1 ? "that target" : "those targets"} before you disconnect this one.`;
@@ -240,9 +241,11 @@ async function readsNothing(clientId: string, rows: ClientConnectionRow[], uses:
   return out;
 }
 
-/** A use's words on its connection's row: a publish target's use of afk's GitHub App names the repo it publishes to (AFK-12418). */
+/** A use's words on its connection's row: a publish target's use of afk's GitHub App names the repo it publishes to (AFK-12418), and a publish use says no place (AFK-14487). */
 function lineWords(row: Pick<ClientConnectionRow, "tool" | "reach">, u: UseRow, publishes: ReadonlyMap<string, string>): string {
   if (row.tool === "github-app" && u.purpose === "deliver") return `publishes to ${publishes.get(`${u.productId}\0${u.scope}`) ?? u.scope}`;
+  // A managed product's artefacts (AFK-14487): the use names the connection alone, so each artefact says where it goes.
+  if (u.purpose === "publish") return "publishes artefacts here";
   return useWords(toolForUse(row.tool, KIND_OF_PURPOSE[u.purpose] ?? "code"), row.reach, u.purpose, u.scope);
 }
 
@@ -808,11 +811,12 @@ export async function connect(
 /** A product's uses as its pages show them. */
 export async function connectionViews(productId: string): Promise<ConnectionView[]> {
   const product = await getProduct(productId);
-  const [rows, lands] = await Promise.all([listConnections(productId), product ? listLandUses(product.clientId, productId) : []]);
-  if (rows.length === 0 && lands.length === 0) return [];
+  const [rows, lands, publish] = await Promise.all([listConnections(productId), product ? listLandUses(product.clientId, productId) : [], publishUseOf(productId)]);
+  if ([...rows, ...lands].length === 0 && !publish) return [];
   const names = new Map((product ? await listClientConnections(product.clientId) : []).map((c) => [c.id, c]));
   return [
     ...lands.map((u) => landView(u)),
+    ...(publish ? [publishView(publish.use, publish.connection)] : []),
     ...(await Promise.all(
       rows.map(async (row) => ({
         ...toView(row, names.get(row.connectionId) ?? undefined),
@@ -843,6 +847,54 @@ function landView(u: LandUseRow): ConnectionView {
     purpose: u.purpose,
     ...(u.productId === null ? { everyProduct: true } : {}),
   };
+}
+
+/** The use a managed product publishes its artefacts through (AFK-14487), as its Settings show it: the connection's site, which each artefact's place is on. */
+function publishView(u: UseRow, c: ClientConnectionRow): ConnectionView {
+  return {
+    id: u.id,
+    connectionId: c.id,
+    kind: "wiki",
+    tool: c.tool,
+    toolName: toolNameOf(c.tool, c.reach),
+    place: u.scope,
+    public: false,
+    identity: c.identity,
+    identityLine: identityLine(c.identity),
+    lapsesAt: shownLapse(c),
+    checkedAt: c.checkedAt,
+    connectionName: c.name ?? connectionLabel(c.tool, c.reach),
+    signIn: signInWords(c.tool, c.identity),
+    act: `publishes artefacts to ${c.reach}`,
+    purpose: "publish",
+  };
+}
+
+/** Read a managed product's publish use from a request body (AFK-14487): `{ purpose: "publish", connectionId }`. */
+export function readPublishInput(body: unknown): { connectionId: string } | null {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (b.purpose !== "publish") return null;
+  return { connectionId: typeof b.connectionId === "string" ? b.connectionId : "" };
+}
+
+/**
+ * *Publishes artefacts* in a managed product's *+ Use a connection*
+ * (AFK-14487, the Security standard's *Routes*, an artefact's publishing):
+ * one of the client's Confluence connections, named alone, so its scope is
+ * the connection's site and each artefact records its own place on it. It
+ * replaces the product's use of that purpose, which it hands back as
+ * `replaced` for the record of before and after. Who may set it, the
+ * client's Admin or an Admin at All clients, is the route's to hold.
+ */
+export async function useForPublishing(product: Product, connectionId: string): Promise<{ view: ConnectionView; replaced: UseRow | null }> {
+  if (product.managed === false) throw new ConnectionRefused(`${product.name} is a product another team runs: afk publishes only a managed product's artefacts.`);
+  const conn = await clientsConnection(product.clientId, connectionId);
+  if (conn.tool !== "confluence") throw new ConnectionRefused(`${conn.name ?? connectionLabel(conn.tool, conn.reach)} isn't a Confluence connection: choose one of the client's Confluence connections.`);
+  const put = await putUse({ id: randomUUID(), connectionId, productId: product.id, purpose: "publish", scope: conn.reach, public: false });
+  if (!put) throw new ConnectionRefused("That connection was disconnected meanwhile, so nothing was changed.");
+  const view = (await connectionViews(product.id)).find((v) => v.id === put.row.id);
+  if (!view) throw new ConnectionRefused("That use was stopped meanwhile.");
+  return { view, replaced: put.replaced };
 }
 
 /** Read a managed product's land or import use from a request body (AFK-9811): `{ connectionId, purpose, repos }`, the repos by name. */

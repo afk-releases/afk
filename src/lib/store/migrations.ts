@@ -3201,6 +3201,8 @@ export const STEP_CODE: Record<number, StepCode> = {
   20261204153150: { outside: async (driver) => await backfillNeedsYouRests(driver) },
   // AFK-8894: today's check runs by their end, which only Metrics' recent read names, built without holding writes to check_runs.
   20261204180103: { outside: async (driver) => await endedRunsIndex(driver) },
+  // AFK-14487: an artefact's page in Confluence by the artefact, built without holding writes to wiki_pages.
+  20261218184330: { outside: async (driver) => await artefactPagesIndex(driver) },
 };
 
 /**
@@ -3318,6 +3320,23 @@ export async function unheardIndexes(driver: Driver): Promise<void> {
     if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
     await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON ${on}`, []);
   }
+}
+
+/**
+ * An artefact's page in Confluence by the artefact (AFK-14487), which every
+ * publish reads before it writes. Built `CONCURRENTLY`, so no write to
+ * `wiki_pages` waits on it, and again from anywhere, as `endedRunsIndex` is.
+ * Not unique: one publish at a time writes an artefact's row, held by its
+ * claim in `artefact_publishes`, and a unique key new on an existing table
+ * is a contraction (`contractions.ts`).
+ */
+export async function artefactPagesIndex(driver: Driver): Promise<void> {
+  const index = "idx_wiki_pages_document";
+  const found = (
+    await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)", [quoted(index)])
+  ).rows[0] as { valid: boolean } | undefined;
+  if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
+  await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON wiki_pages (document_id) WHERE document_id IS NOT NULL`, []);
 }
 
 /** How far back `backfillSessionMoves` copies: past the 16 days the averages and a cell's use read. */

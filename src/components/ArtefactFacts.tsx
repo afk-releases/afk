@@ -5,10 +5,13 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
 import { ReviewFact } from "./ArtefactReview";
+import { ConfluenceFact, PublishRefusal } from "./ArtefactPublish";
 
 /**
  * An artefact's facts under its byline ([the design](design:7e6981a1-530a-4296-b9fc-05faf21c1ff9@3)):
- * its Review row (AFK-14486), which version was sent for review, and its
+ * its Review row (AFK-14486), which version was sent for review; its
+ * Confluence row (AFK-14487), where it goes or was published, under the
+ * refusal of its newest publish where there is one; and its
  * Drawn from row (AFK-14485, `artefact-source-changed.html`), the tree
  * documents its newest version drew on, one to a line. A source that has
  * moved on since is marked in the warning colour with a triangle, so it
@@ -21,23 +24,29 @@ export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWrit
   if (!doc.artefact) return null;
   const sources = doc.sources ?? [];
   return (
-    <dl className="mb-4 divide-y divide-border rounded-md border border-border text-xs print:hidden">
-      <Fact label="Review">
-        <ReviewFact docId={doc.id} />
-      </Fact>
-      {sources.length > 0 && (
-        <Fact label="Drawn from">
-          <ul className="flex flex-col gap-1">
-            {sources.map((s, i) => (
-              <li key={s.id || `hidden-${i}`}>
-                <SourceName source={s} onNavigateDoc={onNavigateDoc} />
-                <SourceMark source={s} />
-              </li>
-            ))}
-          </ul>
+    <>
+      <PublishRefusal docId={doc.id} />
+      <dl className="mb-4 divide-y divide-border rounded-md border border-border text-xs print:hidden">
+        <Fact label="Review">
+          <ReviewFact docId={doc.id} />
         </Fact>
-      )}
-    </dl>
+        <Fact label="Confluence">
+          <ConfluenceFact docId={doc.id} />
+        </Fact>
+        {sources.length > 0 && (
+          <Fact label="Drawn from">
+            <ul className="flex flex-col gap-1">
+              {sources.map((s, i) => (
+                <li key={s.id || `hidden-${i}`}>
+                  <SourceName source={s} onNavigateDoc={onNavigateDoc} />
+                  <SourceMark source={s} />
+                </li>
+              ))}
+            </ul>
+          </Fact>
+        )}
+      </dl>
+    </>
   );
 }
 

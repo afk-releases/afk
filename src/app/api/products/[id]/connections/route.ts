@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getProduct } from "@/lib/store/bound/products";
+import type { Product } from "@/lib/domain/products";
 import { getClient } from "@/lib/store/bound/clients";
-import { connectionChoices, connectionViews, readLandInput, readUseInput, useConnection, useForLanding } from "@/lib/connections/connect";
+import { connectionChoices, connectionViews, readLandInput, readPublishInput, readUseInput, useConnection, useForLanding, useForPublishing } from "@/lib/connections/connect";
 import { ConnectionRefused } from "@/lib/connections/types";
 import { OpenBaoError } from "@/lib/openbao";
 import { readRoute } from "@/lib/read-memo";
@@ -29,8 +30,8 @@ const read = readRoute(
     const client = await getClient(product.clientId);
     return NextResponse.json({
       connections: await connectionViews(id),
-      // A managed product picks a git connection to land or import through (AFK-9811), an unmanaged one its code, tracker and wiki.
-      choices: (await connectionChoices(product.clientId)).filter((c) => product.managed === false || c.lands),
+      // A managed product picks a git connection to land or import through (AFK-9811), or a Confluence one to publish its artefacts through (AFK-14487); an unmanaged one its code, tracker and wiki.
+      choices: (await connectionChoices(product.clientId)).filter((c) => product.managed === false || c.lands || c.tool === "confluence"),
       client: client ? { id: client.id, name: client.name, slug: client.slug } : null,
     });
   },
@@ -73,7 +74,7 @@ export async function POST(req: Request, { params }: Params) {
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
   // A proof's steps on staging's fixture board: a use of the client's connection, never a landing or import (AFK-13709).
-  const steps = await stepsUse(req, product, body);
+  const steps = (await stepsUse(req, product, body)) ?? (await publishUse(req, product, body));
   if (steps) return steps;
   let made;
   try {
@@ -90,4 +91,36 @@ export async function POST(req: Request, { params }: Params) {
   // Who used what (AFK-1036): the connection, what for and where, never a key.
   await noteSettingWrite(req, `product:${id}`, "product.connection.use", { use: made.id, connection: made.connectionId, kind: made.kind, purpose: made.purpose, place: made.place });
   return NextResponse.json({ connection: made, connections: await connectionViews(id) }, { status: 201 });
+}
+
+/**
+ * *Publishes artefacts* (AFK-14487, the Security standard's *Routes*, an
+ * artefact's publishing), where the body asks for it, else null: only the
+ * client's Admin or an Admin at All clients sets or changes it, beyond the
+ * route's need, an Admin of the product. The record holds the use before
+ * and after.
+ */
+async function publishUse(req: Request, product: Product, body: unknown): Promise<NextResponse | null> {
+  const publishing = readPublishInput(body);
+  if (!publishing) return null;
+  const sight = sightFrom(req);
+  if (!may(sight, "admin", { kind: "client", id: product.clientId })) {
+    return NextResponse.json({ error: "Only an Admin of the client, or an Admin at All clients, sets where a product publishes its artefacts." }, { status: 403 });
+  }
+  let made;
+  try {
+    made = await useForPublishing(product, publishing.connectionId);
+  } catch (err) {
+    if (err instanceof ConnectionRefused) return NextResponse.json({ error: err.message }, { status: 409 });
+    return NextResponse.json({ error: (err as Error).message }, { status: err instanceof OpenBaoError ? 503 : 500 });
+  }
+  const { view, replaced } = made;
+  await noteSettingWrite(req, `product:${product.id}`, "product.connection.use", {
+    use: view.id,
+    connection: view.connectionId,
+    purpose: "publish",
+    before: replaced ? { use: replaced.id, connection: replaced.connectionId, place: replaced.scope } : null,
+    after: { use: view.id, connection: view.connectionId, place: view.place },
+  });
+  return NextResponse.json({ connection: view, connections: await connectionViews(product.id) }, { status: 201 });
 }

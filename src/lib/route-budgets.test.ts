@@ -966,6 +966,8 @@ const BUDGETS: Record<string, Budget> = {
   "/api/docs/doc": { url: (b) => `/api/docs/doc?id=${b.products[0].lastDoc}` },
   // An artefact's review (AFK-14486), a person's read alone: its newest version's diagrams, its live links and its newest send, none growing with the board.
   "/api/docs/[id]/reviews": { params: (b) => ({ id: b.artefact }), headers: () => ({ [PERSON_HEADER]: "loopback" }) },
+  // An artefact's Confluence row (AFK-14487): its newest place, its publish use, the newest version sent, its page and its two newest presses, none growing with the board.
+  "/api/docs/[id]/publish": { params: (b) => ({ id: b.artefact }) },
   // A document's History (AFK-1974): one page of 20 versions, and one version's diff, neither growing with the board.
   "/api/docs/history": { url: (b) => `/api/docs/history?id=${b.products[0].lastDoc}` },
   "/api/docs/version": { url: (b) => `/api/docs/version?id=${b.products[0].lastDoc}&version=1` },

@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { connection } from "./bound/connection";
+import { createDoc } from "./bound/docs";
+import { createProduct } from "./bound/products";
+import { artefactPageOf, artefactPublishes, claimPublish, endPublish, putArtefactPage } from "./bound/artefact-publishes";
+import { CLAIM_LAPSE_MS, LAPSED_WORDS } from "./artefact-publishes";
+
+/**
+ * An artefact's publishes (AFK-14487): one claim at a time, a lapsed one
+ * ended in words and its page record refused, and its presses read newest
+ * first by insertion where two share an instant (Verification standard 2.38).
+ */
+
+const ARCH = { space: "ARCH", parent: "123" };
+
+async function anArtefact() {
+  const product = await createProduct(`Published ${Math.random().toString(36).slice(2, 8)}`);
+  const doc = await createDoc({ productId: product.id, artefact: true }, "High-level design", "A body.");
+  return { product, doc };
+}
+
+const page = (claimId: string, documentId: string, productId: string, pageVersion = 1) =>
+  putArtefactPage({ claimId, documentId, productId, place: "acme.atlassian.net/ARCH", pageId: "90001", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001", parent: "123", title: "HLD", documentVersion: 1, pageVersion });
+
+describe("an artefact's publish claim (AFK-14487)", () => {
+  it("holds one claim at a time, and a later press takes one that lapsed, ending it in words", async () => {
+    const { doc } = await anArtefact();
+    const first = (await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }, Date.now() - CLAIM_LAPSE_MS - 1000))!;
+    expect(await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }, Date.now() - CLAIM_LAPSE_MS + 60_000)).toBeNull();
+    const second = (await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }))!;
+    expect(second.id).not.toBe(first.id);
+    const rows = (await connection.db.prepare("SELECT id, state, words FROM artefact_publishes WHERE document_id = ? ORDER BY seq").all(doc.id)) as { id: string; state: string; words: string | null }[];
+    expect(rows).toEqual([
+      { id: first.id, state: "refused", words: LAPSED_WORDS },
+      { id: second.id, state: "publishing", words: null },
+    ]);
+  });
+
+  it("refuses a page record from a publish whose claim has lapsed, and takes the one holding it", async () => {
+    const { doc, product } = await anArtefact();
+    const lapsed = (await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }, Date.now() - CLAIM_LAPSE_MS - 1000))!;
+    const held = (await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }))!;
+    await expect(page(lapsed.id, doc.id, product.id)).rejects.toThrow(LAPSED_WORDS);
+    expect(await artefactPageOf(doc.id)).toBeNull();
+    await page(held.id, doc.id, product.id);
+    await page(held.id, doc.id, product.id, 2);
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", pageVersion: 2 });
+    expect((await connection.db.prepare("SELECT count(*)::int AS n FROM wiki_pages WHERE document_id = ?").get(doc.id)) as { n: number }).toEqual({ n: 1 });
+  });
+
+  it("reads the later of two presses at one instant first", async () => {
+    const { doc } = await anArtefact();
+    const ids = [];
+    for (let i = 0; i < 5; i++) {
+      const c = (await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null }))!;
+      await endPublish(c.id, { state: i % 2 ? "published" : "refused", words: i % 2 ? null : "no" });
+      ids.push(c.id);
+    }
+    await connection.db.prepare("UPDATE artefact_publishes SET at = ? WHERE document_id = ?").run("2026-12-18T12:00:00.000Z", doc.id);
+    const read = await artefactPublishes(doc.id);
+    expect({ latest: read.latest?.id, published: read.published?.id }).toEqual({ latest: ids[4], published: ids[3] });
+  });
+});

@@ -26,7 +26,7 @@ import { putMoved } from "../store/bound/connections";
 import { rmSync } from "node:fs";
 import { READER_APP_PATH, readReaderApp, writeReaderApp } from "../connections/github-reader";
 import { readVercelIntegration, writeVercelIntegration } from "../connections/vercel-integration";
-import { connectClient } from "../connections/connect";
+import { connectClient, useForPublishing } from "../connections/connect";
 import { CREDENTIALS_DIR } from "../repo-path";
 import { writeDeliverySecret } from "../delivery/secrets";
 import { PERSON_HEADER } from "../sign-in";
@@ -53,9 +53,15 @@ export async function clientsSetup(b: Board) {
   // An artefact with one diagram, whose sends the review's presses make (AFK-14486).
   b.kept.artefact = (await createDoc({ productId: p.id, artefact: true }, "High-level design", REVIEWED)).id;
   b.kept.ownClient = (await getProduct(p.id))!.clientId;
+  // The product's publish use (AFK-14487), on a Confluence connection of its client the stand-in plays, holding the page its artefacts go under.
+  const wiki = await connectClient(b.kept.ownClient, { tool: "confluence", reach: "example.atlassian.net", credential: { value: "service: afk-budget\npage: ARCH | 123 | Designs | - | x" }, lapsesAt: "2027-02-03" }, { personId: null });
+  await useForPublishing((await getProduct(p.id))!, wiki.id);
   // A client of its own for the teams' presses (AFK-14294), whose unmanaged products grow apart from the kept client's.
   b.kept.teams = (await createClient("Budget teams")).id;
 }
+
+/** Where a published artefact goes: the page the stand-in holds in space ARCH. */
+const PUBLISHED_AT = { space: "ARCH", parent: "123" };
 
 /** The artefact a review's presses send: one mermaid diagram. */
 const REVIEWED = "# Flow\n\n```mermaid\nflowchart LR\n  a --> b\n```\n";
@@ -212,6 +218,18 @@ const ACTIONS: Record<string, ActionBudget> = {
       const fences = reviewFences(REVIEWED);
       const pngs = fences.map(aPng);
       return { params: { id: doc }, body: frameSend({ version: 1, how: "link", days: 30, diagrams: fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) }, pngs), headers: you(b) };
+    },
+  },
+  // A publish of an artefact's version sent for review (AFK-14487), its gitleaks verdict in hand, to Confluence as the stand-in plays it: a new artefact each call, titled apart, as a space refuses a title twice.
+  "POST /api/docs/[id]/publish": {
+    status: 201,
+    arrange: async (b) => {
+      const p = b.products[0];
+      const title = `Published design ${b.step} ${Math.random().toString(36).slice(2, 8)}`;
+      const doc = (await createDoc({ productId: p.id, artefact: true }, title, REVIEWED, "", null, { confluence: JSON.stringify(PUBLISHED_AT) })).id;
+      await passedScan(doc);
+      await sendForReview({ documentId: doc, version: 1, how: "link", lastsMs: 86_400_000, diagrams: reviewFences(REVIEWED).map((f) => ({ hash: f.hash, bytes: aPng() })), by: null });
+      return { params: { id: doc }, body: { version: 1, ...PUBLISHED_AT }, headers: you(b) };
     },
   },
   "DELETE /api/docs/[id]/reviews/[share]": {

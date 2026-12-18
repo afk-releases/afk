@@ -14,4 +14,5 @@ export const {
   purgeDocVersions,
   sourceCandidates,
   artefactSourcesOf,
+  artefactPlaceOf,
 } = docVersionsArea;

@@ -11,6 +11,7 @@ import ArtefactFacts from "./ArtefactFacts";
 import DocByline, { DocDescription } from "./DocByline";
 import { DocTabs } from "./DocHistory";
 import { SendForReviewPress } from "./ArtefactReview";
+import { PublishPress } from "./ArtefactPublish";
 import AttachedDesigns from "./AttachedDesigns";
 import { DOC_GONE } from "@/lib/doc-words";
 import {
@@ -348,7 +349,14 @@ function OpenDoc({ doc, onSelect }: { doc: DocWithWriter; onSelect: (id: string)
           </>
         }
         byline={<p className="text-xs text-muted-foreground"><DocByline doc={doc} /></p>}
-        presses={doc.artefact && doc.productId ? <SendForReviewPress docId={doc.id} productId={doc.productId} /> : undefined}
+        presses={
+          doc.artefact && doc.productId ? (
+            <>
+              <SendForReviewPress docId={doc.id} productId={doc.productId} />
+              <PublishPress docId={doc.id} productId={doc.productId} />
+            </>
+          ) : undefined
+        }
         facts={<ArtefactFacts doc={doc} onNavigateDoc={onSelect} />}
       />
     </article>

@@ -35,6 +35,8 @@ import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
 import { artefactFindings, artefactRefusal } from "../artefact-check";
 import { refuseSourcesOff, sourcesField, sourcesFor, versionWithSources, withSources, type SourceView } from "./artefact-sources";
+import { confluenceField, placeFor, withPlace } from "./artefact-place";
+import type { ArtefactPlace } from "../domain/documents";
 import {
   EDIT_HINT,
   NEW_STRING_HINT,
@@ -1117,7 +1119,7 @@ const WIKI_HINT =
   "Write this as a page in the wiki of a product afk doesn't manage (AFK-2655), named by product_id, rather than as afk's own document: it goes under the Working agreement's parent page, through the reach gate, the agreement's terms and afk's judge, and leaves afk for that team to read. A later call with the same title updates the page afk made, and afk updates no other. Without it, create_doc writes afk's store, which keeps afk's own model of that product.";
 
 export const ARTEFACT_HINT =
-  "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. An artefact takes no folder, and stays an artefact: move_doc moves none.";
+  "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. An artefact takes no folder, and stays an artefact: move_doc moves none. Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for.";
 
 /**
  * Every write of an artefact is refused while it holds anything of afk's
@@ -1146,6 +1148,14 @@ function refuseArtefactMove(doc: DocMeta): void {
   if (doc.artefact) throw new Error(`"${doc.title}" is an artefact, and an artefact stays one where it was written: move_doc moves no document into or out of the artefacts. Write a new document with create_doc instead. Nothing was moved.`);
 }
 
+/** What create_doc, update_doc and edit_doc take of an artefact alone: its sources (AFK-14485) and its place in Confluence (AFK-14487). */
+const artefactFields = { ...sourcesField, ...confluenceField };
+
+/** update_doc's and edit_doc's `sources` and `confluence`, each as the JSON the version keeps, or undefined where the write names none. */
+async function artefactWritesFor(doc: Doc, sources: string[] | undefined, confluence: ArtefactPlace | null | undefined): Promise<[string | undefined, string | undefined]> {
+  return [await artefactSourcesFor(doc, sources), await placeFor(doc, confluence)];
+}
+
 /** update_doc's and edit_doc's `sources` (AFK-14485): refused off an artefact, checked on one, as the JSON its version keeps. */
 async function artefactSourcesFor(doc: Doc, sources: string[] | undefined): Promise<string | undefined> {
   refuseSourcesOff(doc, sources);
@@ -1159,6 +1169,7 @@ interface CreateArgs {
   content: string;
   artefact?: boolean;
   sources?: string[];
+  confluence?: ArtefactPlace | null;
   product_id?: string;
   client_id?: string;
   todo_id?: string;
@@ -1179,6 +1190,7 @@ function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<strin
   return async (args) => {
     if (args.artefact) return await createArtefact(args, ctx);
     refuseSourcesOff({ artefact: false }, args.sources);
+    await placeFor({ id: null, artefact: false }, args.confluence);
     return await handler(args);
   };
 }
@@ -1189,7 +1201,7 @@ function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<strin
  * checked before it is written.
  */
 async function createArtefact(args: CreateArgs, { writer, product, gate }: WriteContext): Promise<string> {
-  const { title, description, content, artefact: _artefact, sources, product_id, epic_id, session_id, ...others } = args;
+  const { title, description, content, artefact: _artefact, sources, confluence, product_id, epic_id, session_id, ...others } = args;
   const owners = { product_id, epic_id, session_id };
   const doc = { title, description, content };
   const clash = Object.entries(others).filter(([, v]) => v !== undefined && v !== false).map(([k]) => k);
@@ -1200,7 +1212,12 @@ async function createArtefact(args: CreateArgs, { writer, product, gate }: Write
   await gate?.(null);
   await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
   const drawnFrom = await sourcesFor(named.productId, sources);
-  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, { description: doc.description ?? "", sources: drawnFrom ?? null });
+  const place = await placeFor({ id: null, artefact: true }, confluence);
+  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, {
+    description: doc.description ?? "",
+    sources: drawnFrom ?? null,
+    confluence: place ?? null,
+  });
   return JSON.stringify({
     id: made.id,
     title: made.title,
@@ -1334,7 +1351,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
     async ({ doc_id, section, version, paths, repo }) => {
       refuseMisplacedPaths({ section, version, paths, repo });
       if (version !== undefined) {
-        const v = await versionWithSources(await readDocVersion(doc_id, version, writer, product), doc_id, version);
+        const v = await withPlace(await versionWithSources(await readDocVersion(doc_id, version, writer, product), doc_id, version), doc_id, version);
         if (section === undefined) return JSON.stringify(v, null, 2);
         const found = sectionOf(v.content, section);
         if (!found || "candidates" in found) {
@@ -1354,7 +1371,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
         );
       }
       await requireReadable(doc, writer, product);
-      const [withDrawn] = await withSources([doc]);
+      const withDrawn = await withPlace((await withSources([doc]))[0], doc.id);
       if (section === undefined) return JSON.stringify(await wholeOrPartsMet(withDrawn, paths, repo), null, 2);
       // One section of a long document (AFK-1742): a Verify applies one rule to one diff.
       const found = sectionOf(doc.content, section);
@@ -1420,10 +1437,10 @@ export function docsSurface(scope: DocsSurfaceScope) {
           : {}),
         wiki: z.boolean().optional().describe(WIKI_HINT),
         artefact: z.boolean().optional().describe(ARTEFACT_HINT),
-        ...sourcesField,
+        ...artefactFields,
       },
       // An artefact (AFK-14482) goes to createArtefact before this handler, which never sees one.
-      artefactFirst(async ({ title, description, folder, content, draft, record, why, headline, wiki, sources: _sources, ...owners }) => {
+      artefactFirst(async ({ title, description, folder, content, draft, record, why, headline, wiki, sources: _sources, confluence: _confluence, ...owners }) => {
         // A page in the wiki of an unmanaged product's team (AFK-2655): it leaves afk, through the gates.
         if (wiki) return await wikiPage(owners, { title, content, folder, description, draft: draft as boolean | undefined, record: record as boolean | undefined, why, headline }, writer, product);
         const named = await ownerFrom(owners);
@@ -1496,17 +1513,17 @@ export function docsSurface(scope: DocsSurfaceScope) {
       description: docDescriptionSchema(),
       folder: z.string().max(200).optional().describe(UPDATE_FOLDER_HINT),
       content: z.string().optional().describe("The complete new markdown body"),
-      ...sourcesField,
+      ...artefactFields,
     },
-    async ({ doc_id, title, description, folder, content, sources }) => {
-      if ([title, content, folder, description, sources].every((v) => v === undefined)) {
-        throw new Error("nothing to update: pass title, description, folder, content and/or an artefact's sources");
+    async ({ doc_id, title, description, folder, content, sources, confluence }) => {
+      if ([title, content, folder, description, sources, confluence].every((v) => v === undefined)) {
+        throw new Error("nothing to update: pass title, description, folder, content and/or an artefact's sources or confluence");
       }
       const before = await requireDoc(doc_id);
       await requireWritable(before, writer, product);
       await scope.gate?.(before.roleJob);
       await requireArtefactUpdate(before, { title, description, content, folder });
-      const drawnFrom = await artefactSourcesFor(before, sources);
+      const [drawnFrom, place] = await artefactWritesFor(before, sources, confluence);
       const after = { roleJob: before.roleJob, title: title ?? before.title };
       if (title !== undefined && title !== before.title) requireReferencePlace({ productId: before.productId, ...after });
       if (title !== undefined || folder !== undefined) {
@@ -1540,7 +1557,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
         if ("declined" in verdict) return verdict.declined;
         acceptedBy = verdict.by;
       }
-      const updated = (await updateDoc(doc_id, { title, content, folder, description, sources: drawnFrom }, writer, { read: before.content }))!;
+      const updated = (await updateDoc(doc_id, { title, content, folder, description, sources: drawnFrom, confluence: place }, writer, { read: before.content }))!;
       const doc = policy ? (await stampAccepted(doc_id, isSignedDoc(updated), acceptedBy, writer))! : updated;
       return JSON.stringify({
         id: doc.id,
@@ -1636,15 +1653,15 @@ export function docsSurface(scope: DocsSurfaceScope) {
       old_string: z.string().min(1).describe(OLD_STRING_HINT),
       new_string: z.string().describe(NEW_STRING_HINT),
       replace_all: z.boolean().optional().describe(REPLACE_ALL_HINT),
-      ...sourcesField,
+      ...artefactFields,
     },
-    async ({ doc_id, old_string, new_string, replace_all, sources }) => {
+    async ({ doc_id, old_string, new_string, replace_all, sources, confluence }) => {
       const doc = await requireDoc(doc_id);
       await requireWritable(doc, writer, product);
       await scope.gate?.(doc.roleJob);
       const content = applyEdit(doc.content, old_string, new_string, replace_all ?? false);
       await requireArtefactEdit(doc, content);
-      const drawnFrom = await artefactSourcesFor(doc, sources);
+      const [drawnFrom, place] = await artefactWritesFor(doc, sources, confluence);
       await requireNothingPrivate(storedOwner(doc), { id: doc.id, title: doc.title, folder: doc.folder, content }, doc);
       await requireQualityReferenceShape({ ...doc, content }, doc.content);
       const policy = isSignedDoc(doc);
@@ -1672,7 +1689,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       // accepted this exact text, against the policy as it stood.
       const write = async (read: Doc) => {
         const edited = read === doc ? content : applyEdit(read.content, old_string, new_string, replace_all ?? false);
-        return await updateDoc(doc_id, { content: edited, sources: drawnFrom }, writer, { ifContent: read.content });
+        return await updateDoc(doc_id, { content: edited, sources: drawnFrom, confluence: place }, writer, { ifContent: read.content });
       };
       const written = (await write(doc)) ?? (policy ? null : await write(await requireDoc(doc_id)));
       if (!written) {

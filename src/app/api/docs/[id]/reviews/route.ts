@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDoc } from "@/lib/store/bound/docs";
 import { getDocVersion, latestDocVersion } from "@/lib/store/bound/doc-versions";
-import { getProduct } from "@/lib/store/bound/products";
 import { latestArtefactReview, listLiveArtefactShares, sendForReview } from "@/lib/store/bound/artefact-reviews";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
@@ -9,12 +8,9 @@ import { readCappedBytes } from "@/lib/capped-body";
 import { designOriginFor } from "@/lib/design-links";
 import { designPort } from "@/lib/design-origin";
 import { currentRules } from "@/lib/redaction-rules";
-import { placeFor } from "@/lib/check-place";
-import { diagramsRefusal, lastsMs, redactedPlaces, reviewFences, scanKey, scannedFiles } from "@/lib/artefact-review";
+import { diagramsRefusal, lastsMs, redactedPlaces, reviewFences, scannedFiles } from "@/lib/artefact-review";
+import { scanVersion } from "@/lib/artefact-scan";
 import { readSend, SEND_BODY_MAX } from "@/lib/review-send";
-import { secretsVerdict } from "@/lib/artefact-secrets";
-import { outsideRequest } from "@/lib/request-note";
-import { outsideCount } from "@/lib/store/connection";
 import type { ArtefactShare } from "@/lib/domain/artefact-reviews";
 import type { DocMeta } from "@/lib/domain/documents";
 
@@ -116,12 +112,10 @@ export const POST = answering(async (req: Request, { params }: Params) => {
   const doc = await artefactOf(id);
   const send = await sendOf(req);
   const version = (await versionOf(id, send.header.version)) ?? refuse(`this artefact has no version ${send.header.version}`, 400);
-  const files = scannedFiles(version);
-  const redacted = redactedPlaces(files, await currentRules());
-  if (redacted.length > 0) refuse(`afk's redaction rules read a secret in ${redacted.join(", ")}, so version ${version.version} wasn't sent. Take it out and write a new version.`);
+  await redactionPassed(version);
   const wrong = diagramsRefusal(reviewFences(version.content), send.diagrams);
   if (wrong) refuse(`${wrong}, so nothing was sent`);
-  await secretsPassed(doc, version.version, files);
+  await secretsPassed(doc, version);
   const review = await sendForReview({
     documentId: id,
     version: version.version,
@@ -141,22 +135,16 @@ async function sendOf(req: Request) {
   return "refused" in send ? refuse(send.refused, 400) : send;
 }
 
-/** gitleaks' verdict on the version, at the product's check place: answered 202 while it runs, refused on anything but a pass. */
-async function secretsPassed(doc: DocMeta, version: number, files: { path: string; text: string }[]): Promise<void> {
-  const product = await getProduct(doc.productId!);
-  const repo = product?.repos.find((r) => r.cloned) ?? product?.repos[0];
-  const verdict = secretsVerdict(scanKey(doc.id, version, files), () => {
-    // A product with no repo, or a board with no check place, can't run gitleaks, so the send fails closed (AFK-14470's answer).
-    if (!product || !repo) return { refused: "this artefact's product has no repo for gitleaks to read it under" };
-    if (placeFor(product).where === "none") return { refused: "this board has no check place to run gitleaks in" };
-    // Outside the request: the press is answered before the scan's clone, pod and forks are done, and they are no part of its cost (AFK-1806).
-    return outsideRequest(() => outsideCount(() => import("@/lib/lander").then((l) => l.secretsOfText(product, repo, files))));
-  });
-  if (verdict.state === "passed") return;
-  if (verdict.state === "running") throw new Answer(NextResponse.json({ checking: true }, { status: 202 }));
-  refuse(
-    verdict.state === "found"
-      ? `gitleaks found a secret in ${verdict.places.join(", ")}, so version ${version} wasn't sent. Take it out and write a new version.`
-      : `${verdict.words}, so version ${version} wasn't sent.`,
-  );
+/** The redaction rules' reading of the version, which refuses before its diagrams are matched. */
+async function redactionPassed(version: { version: number; title: string; description: string; content: string }): Promise<void> {
+  const redacted = redactedPlaces(scannedFiles(version), await currentRules());
+  if (redacted.length > 0) refuse(`afk's redaction rules read a secret in ${redacted.join(", ")}, so version ${version.version} wasn't sent. Take it out and write a new version.`);
+}
+
+/** gitleaks' verdict on the version, at the product's check place (`scanVersion`): answered 202 while it runs, refused on anything but a pass. */
+async function secretsPassed(doc: DocMeta, version: { version: number; title: string; description: string; content: string }): Promise<void> {
+  const scan = await scanVersion(doc, version);
+  if (scan.state === "passed") return;
+  if (scan.state === "running") throw new Answer(NextResponse.json({ checking: true }, { status: 202 }));
+  refuse(/^gitleaks found/.test(scan.words) ? `${scan.words}, so version ${version.version} wasn't sent. Take it out and write a new version.` : `${scan.words}, so version ${version.version} wasn't sent.`);
 }

@@ -62,6 +62,7 @@ DECLARE
     'alert_sources',
     'architect_state',
     'artefact_diagrams',
+    'artefact_publishes',
     'artefact_reviews',
     'assets',
     'audit_decisions',

@@ -18,6 +18,8 @@ import { CHOICE_INPUT, CheckMark } from "@/components/ChoiceMark";
 import Card from "./SettingsCard";
 import Loading from "./Loading";
 import { useWrite, type Sender } from "./useWrite";
+import { useSight } from "./SightProvider";
+import { may } from "@/lib/sight";
 import { CheckLine, KIND_LABEL, KindIcon, apartLine } from "./ConnectionFields";
 
 /** One of the client's connections, as a product picks from them. */
@@ -60,6 +62,8 @@ export default function ConnectionsCard({ product, clientName, clientHref }: { p
   const { data, failure, refresh } = useDetail<Read>(base);
   const use = useWrite("POST", base, product.id);
   const [adding, setAdding] = useState(false);
+  // Where a managed product publishes its artefacts is its client's Admin's to set (AFK-14487).
+  const clientAdmin = may(useSight(), "admin", { kind: "client", id: product.clientId });
   const connections = data?.connections ?? null;
   const unmanaged = product.managed === false;
   const clientLink = (
@@ -93,12 +97,20 @@ export default function ConnectionsCard({ product, clientName, clientHref }: { p
       ) : (
         <div className="flex flex-col divide-y divide-border">
           {connections.map((c) => (
-            <UseRow key={c.id} product={product} connection={c} choices={data?.choices ?? []} clientName={clientName} clientHref={clientHref} onChanged={refresh} />
+            <UseRow key={c.id} product={product} connection={c} choices={data?.choices ?? []} clientName={clientName} clientHref={clientHref} clientAdmin={clientAdmin} onChanged={refresh} />
           ))}
         </div>
       )}
       {adding && use && !unmanaged && (
-        <LandDialog product={product} clientName={clientName} choices={data?.choices ?? []} send={use} onClose={() => setAdding(false)} onDone={() => refresh().then(() => setAdding(false))} />
+        <LandDialog
+          product={product}
+          clientName={clientName}
+          choices={data?.choices ?? []}
+          send={use}
+          publishes={clientAdmin}
+          onClose={() => setAdding(false)}
+          onDone={() => refresh().then(() => setAdding(false))}
+        />
       )}
       {adding && use && unmanaged && (
         <UseDialog
@@ -121,6 +133,7 @@ function UseRow({
   choices,
   clientName,
   clientHref,
+  clientAdmin,
   onChanged,
 }: {
   product: Product;
@@ -128,20 +141,19 @@ function UseRow({
   choices: ConnectionChoice[];
   clientName: string;
   clientHref: string;
+  clientAdmin: boolean;
   onChanged: () => Promise<unknown>;
 }) {
   const url = `/api/products/${encodeURIComponent(product.id)}/connections/${encodeURIComponent(c.id)}`;
-  const lands = c.purpose === "land" || c.purpose === "import";
-  // A land or import use's place is changed by stopping it and using the connection again; one serving every product is the client's.
   const patch = useWrite("PATCH", url, product.id);
+  const repoint = useWrite("POST", `/api/products/${encodeURIComponent(product.id)}/connections`, product.id);
   const removeSend = useWrite("DELETE", url, product.id);
-  const change = lands ? null : patch;
-  const remove = c.everyProduct ? null : removeSend;
+  const { change, remove } = rowPresses(c, clientAdmin, { patch, repoint, remove: removeSend });
   const [open, setOpen] = useState<"change" | "stop" | null>(null);
-  const label = c.purpose === "land" ? "Lands on" : c.purpose === "import" ? "Imports" : KIND_LABEL[c.kind];
-  const text = lands ? c.act.replace(/^(lands on|imports) /, "") : actOf(c);
+  const { label, text, shape } = rowWords(c);
+  const done = () => onChanged().then(() => setOpen(null));
   return (
-    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:gap-4" data-connection={lands ? c.purpose : c.kind}>
+    <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-start sm:gap-4" data-connection={shape}>
       <div className="flex items-start justify-between gap-2 sm:w-28 sm:shrink-0">
         <span className="flex items-start gap-2">
           <KindIcon kind={c.kind} />
@@ -165,21 +177,37 @@ function UseRow({
         )}
       </div>
       <span className="hidden sm:block">{(change || remove) && <Menu name={label} patch={!!change} remove={!!remove} onOpen={setOpen} />}</span>
-      {open === "change" && change && (
-        <UseDialog
-          product={product}
-          clientName=""
-          choices={choices}
-          used={[]}
-          send={change}
-          changing={c}
-          onClose={() => setOpen(null)}
-          onDone={() => onChanged().then(() => setOpen(null))}
-        />
-      )}
-      {open === "stop" && remove && <StopDialog product={product} connection={c} send={remove} onClose={() => setOpen(null)} onDone={() => onChanged().then(() => setOpen(null))} />}
+      {open === "change" && change && <ChangeDialog product={product} connection={c} choices={choices} send={change} onClose={() => setOpen(null)} onDone={done} />}
+      {open === "stop" && remove && <StopDialog product={product} connection={c} send={remove} onClose={() => setOpen(null)} onDone={done} />}
     </div>
   );
+}
+
+/**
+ * Which of a use's presses its row offers: a land or import use's place is
+ * changed by stopping it and using the connection again, and one serving
+ * every product is the client's; a publish use names its connection alone,
+ * so its Change where… picks another of the client's, and only the client's
+ * Admin changes or stops it (AFK-14487).
+ */
+function rowPresses(c: ConnectionView, clientAdmin: boolean, senders: { patch: Sender | null; repoint: Sender | null; remove: Sender | null }) {
+  if (c.purpose === "publish") return clientAdmin ? { change: senders.repoint, remove: senders.remove } : { change: null, remove: null };
+  const lands = c.purpose === "land" || c.purpose === "import";
+  return { change: lands ? null : senders.patch, remove: c.everyProduct ? null : senders.remove };
+}
+
+/** A use's row as it reads: its label, its act, and its shape for the page's own tests. */
+function rowWords(c: ConnectionView): { label: string; text: string; shape: string } {
+  const named: Partial<Record<ConnectionView["purpose"], string>> = { land: "Lands on", import: "Imports", publish: "Publishes" };
+  const label = named[c.purpose];
+  if (!label) return { label: KIND_LABEL[c.kind], text: actOf(c), shape: c.kind };
+  return { label, text: c.act.replace(/^(lands on|imports|publishes) /, ""), shape: c.purpose };
+}
+
+/** A use's *Change where…*: a publish use's picks another of the client's Confluence connections (AFK-14487), any other's its place. */
+function ChangeDialog({ product, connection: c, choices, send, onClose, onDone }: { product: Product; connection: ConnectionView; choices: ConnectionChoice[]; send: Sender; onClose: () => void; onDone: () => Promise<unknown> }) {
+  if (c.purpose === "publish") return <LandDialog product={product} clientName="" choices={choices} send={send} publishes changing={c} onClose={onClose} onDone={onDone} />;
+  return <UseDialog product={product} clientName="" choices={choices} used={[]} send={send} changing={c} onClose={onClose} onDone={onDone} />;
 }
 
 function Menu({ name, patch, remove, onOpen }: { name: string; patch: boolean; remove: boolean; onOpen: (what: "change" | "stop") => void }) {
@@ -395,12 +423,14 @@ function StopDialog({ product, connection: c, send, onClose, onDone }: { product
         <DialogHeader>
           <DialogTitle>
             Stop using {c.connectionName} for {product.name}&rsquo;s{" "}
-            {c.purpose === "land" ? "landings" : c.purpose === "import" ? "imports" : KIND_LABEL[c.kind].toLowerCase()}?
+            {c.purpose === "land" ? "landings" : c.purpose === "import" ? "imports" : c.purpose === "publish" ? "artefacts" : KIND_LABEL[c.kind].toLowerCase()}?
           </DialogTitle>
           <DialogDescription className="text-xs">
             {c.purpose === "land"
               ? `afk stops pushing ${c.act.replace(/^lands on /, "")} through it, or opening pull requests there, and each repo lands by its own remote again. The connection stays the client’s.`
-              : `afk stops reaching ${c.place} for ${product.name}. The connection stays the client’s.`}
+              : c.purpose === "publish"
+                ? `Nobody can publish ${product.name}’s artefacts until a connection is used again. The pages afk published stay in Confluence, and the connection stays the client’s.`
+                : `afk stops reaching ${c.place} for ${product.name}. The connection stays the client’s.`}
           </DialogDescription>
         </DialogHeader>
         <CheckLine error={error} />
@@ -429,29 +459,62 @@ function remoteHost(url: string | null): string | null {
   }
 }
 
+/** What a managed product uses a connection for: landing, importing, or publishing its artefacts (AFK-14487). */
+type ManagedPurpose = "land" | "import" | "publish";
+
+/** What each purpose picks: a git connection and repos to land or import, a Confluence connection alone to publish. */
+const PICKS: Record<ManagedPurpose, { fits: (c: ConnectionChoice) => boolean; repos: boolean; lead: (client: string) => string }> = {
+  land: { fits: (c) => !!c.lands, repos: true, lead: (client) => `Pick one of ${client}’s git connections and the repos it reaches. afk checks each before it saves.` },
+  import: { fits: (c) => !!c.lands, repos: true, lead: (client) => `Pick one of ${client}’s git connections and the repos it reaches. afk checks each before it saves.` },
+  publish: { fits: (c) => c.tool === "confluence", repos: false, lead: (client) => `Pick one of ${client}’s Confluence connections. afk checks it before it saves.` },
+};
+
+const PURPOSE_WORDS: Record<ManagedPurpose, string> = {
+  land: "afk clones each repo through it, and pushes main there after every landing, or a repo's push branch where it has one, or opens a pull request where the repo lands through them, fast-forward only.",
+  import: "afk clones each repo through it when the repo is added, and the repo lands by its own remote.",
+  publish: "An Admin of the product publishes each artefact through it, as a page at the place the artefact names on this Confluence site. Only an Admin of the client sets it.",
+};
+
 /**
  * *+ Use a connection* on a managed product (AFK-9811,
  * `product-managed.html`): one of the client's git connections, to land
  * some of the product's repos, pushing main there after each landing, or
  * only to import them. The repos offered are those whose remotes are on the
- * connection's host. The server checks each one before it saves.
+ * connection's host. The server checks each one before it saves. For an
+ * Admin of the client it also offers *Publishes artefacts* (AFK-14487): one
+ * of the client's Confluence connections, named alone, which a publish
+ * use's *Change where…* opens on too.
  */
-function LandDialog({ product, clientName, choices, send, onClose, onDone }: { product: Product; clientName: string; choices: ConnectionChoice[]; send: Sender; onClose: () => void; onDone: () => Promise<unknown> }) {
-  const fits = choices.filter((c) => c.lands);
-  const [picked, setPicked] = useState<string>("");
-  const connectionId = fits.some((c) => c.id === picked) ? picked : (fits[0]?.id ?? "");
-  const choice = fits.find((c) => c.id === connectionId);
-  const [purpose, setPurpose] = useState<"land" | "import">("land");
+function LandDialog({
+  product,
+  clientName,
+  choices,
+  send,
+  publishes,
+  changing,
+  onClose,
+  onDone,
+}: {
+  product: Product;
+  clientName: string;
+  choices: ConnectionChoice[];
+  send: Sender;
+  publishes: boolean;
+  changing?: ConnectionView;
+  onClose: () => void;
+  onDone: () => Promise<unknown>;
+}) {
+  const [purpose, setPurpose] = useState<ManagedPurpose>(changing ? "publish" : "land");
+  const picks = PICKS[purpose];
+  const [picked, setPicked] = useState<string>(changing?.connectionId ?? "");
   const [repos, setRepos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const host = choice ? remoteHost(choice.reach) : null;
-  const onHost = product.repos.filter((r) => host && remoteHost(r.remoteUrl) === host);
-  const chosen = repos.filter((r) => onHost.some((o) => o.name === r));
+  const { fits, connectionId, host, chosen } = pickOf(product, choices, purpose, { picked, repos });
   async function save() {
     setBusy(true);
     setError(null);
-    const res = await send<{ error?: string }>({ body: { connectionId, purpose, repos: chosen } });
+    const res = await send<{ error?: string }>({ body: { connectionId, purpose, ...(picks.repos ? { repos: chosen } : {}) } });
     if (!res.ok) {
       setBusy(false);
       return setError(res.line);
@@ -459,88 +522,123 @@ function LandDialog({ product, clientName, choices, send, onClose, onDone }: { p
     // Checking… stands until the connections are read back, and the dialog closes on them.
     await onDone();
   }
-  const items = Object.fromEntries(fits.map((c) => [c.id, choiceLabel(c)]));
+  const client = clientName || "the client";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>Use a connection for {product.name}</DialogTitle>
-          <DialogDescription className="text-xs">Pick one of {clientName}&rsquo;s git connections and the repos it reaches. afk checks each before it saves.</DialogDescription>
+          <DialogTitle>{changing ? `Change which connection ${product.name} publishes artefacts through` : `Use a connection for ${product.name}`}</DialogTitle>
+          <DialogDescription className="text-xs">
+            {picks.lead(client)}
+          </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-muted-foreground">What for</span>
-          <Segmented
-            label="What for"
-            options={[
-              ["land", "Lands on"],
-              ["import", "Imports"],
-            ]}
-            value={purpose}
-            onChange={(v) => (setPurpose(v), setError(null))}
-          />
-          <span className="text-xs text-muted-foreground">
-            {purpose === "land"
-              ? "afk clones each repo through it, and pushes main there after every landing, or a repo's push branch where it has one, or opens a pull request where the repo lands through them, fast-forward only."
-              : "afk clones each repo through it when the repo is added, and the repo lands by its own remote."}
-          </span>
-        </div>
-        {fits.length === 0 ? (
-          <p className="text-xs text-muted-foreground">None of {clientName}&rsquo;s connections is a token or a deploy key on a git host. The client&rsquo;s Settings adds one.</p>
-        ) : (
-          <div className="flex flex-col gap-1">
-            <span id="land-connection" className="text-xs text-muted-foreground">
-              Connection
-            </span>
-            <Select items={items} value={connectionId} onValueChange={(v) => (setPicked(v as string), setRepos([]), setError(null))}>
-              <SelectTrigger className="w-full" aria-labelledby="land-connection">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {fits.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {items[c.id]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {choice && (
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-xs text-muted-foreground">Repos</legend>
-            {onHost.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                None of {product.name}&rsquo;s repos has a remote on {host}.
-              </p>
-            ) : (
-              onHost.map((r) => (
-                <label key={r.name} className="relative flex min-h-11 items-center gap-2 text-xs lg:min-h-8" htmlFor={`land-repo-${r.name}`}>
-                  <input
-                    id={`land-repo-${r.name}`}
-                    type="checkbox"
-                    className={CHOICE_INPUT}
-                    checked={chosen.includes(r.name)}
-                    onChange={(e) => (setRepos((was) => (e.target.checked ? [...was, r.name] : was.filter((x) => x !== r.name))), setError(null))}
-                  />
-                  <CheckMark />
-                  <span className="min-w-0 break-words">
-                    {r.name} <span className="font-mono text-muted-foreground">{r.remoteUrl}</span>
-                  </span>
-                </label>
-              ))
-            )}
-          </fieldset>
-        )}
+        <PurposeField purpose={purpose} publishes={publishes} fixed={!!changing} onPick={(v) => (setPurpose(v), setPicked(""), setRepos([]), setError(null))} />
+        <ConnectionField fits={fits} connectionId={connectionId} purpose={purpose} client={client} onPick={(v) => (setPicked(v), setRepos([]), setError(null))} />
+        {host !== null && <ReposField product={product} host={host} chosen={chosen} onChange={(next) => (setRepos(next), setError(null))} />}
         <CheckLine error={error} />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={save} disabled={busy || !connectionId || chosen.length === 0} focusableWhenDisabled>
+          <Button onClick={save} disabled={busy || !connectionId || (picks.repos && chosen.length === 0)} focusableWhenDisabled>
             {busy ? "Checking…" : "Check and use"}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What the dialog has picked: the connections that fit, the one picked or the first, its host where repos are picked, and the repos picked on it. */
+function pickOf(product: Product, choices: ConnectionChoice[], purpose: ManagedPurpose, { picked, repos }: { picked: string; repos: string[] }) {
+  const picks = PICKS[purpose];
+  const fits = choices.filter(picks.fits);
+  const choice = fits.find((c) => c.id === picked) ?? fits[0];
+  const host = choice && picks.repos ? remoteHost(choice.reach) : null;
+  const onHost = new Set(product.repos.filter((o) => remoteHost(o.remoteUrl) === host).map((o) => o.name));
+  return { fits, connectionId: choice?.id ?? "", host, chosen: repos.filter((r) => onHost.has(r)) };
+}
+
+/** What for: *Lands on*, *Imports*, and for an Admin of the client *Publishes artefacts* (AFK-14487), with what each does; none to pick where the dialog changes a publish use. */
+function PurposeField({ purpose, publishes, fixed, onPick }: { purpose: ManagedPurpose; publishes: boolean; fixed: boolean; onPick: (purpose: ManagedPurpose) => void }) {
+  const purposes: [ManagedPurpose, string][] = [
+    ["land", "Lands on"],
+    ["import", "Imports"],
+    ...(publishes ? [["publish", "Publishes artefacts"] as [ManagedPurpose, string]] : []),
+  ];
+  return (
+    <div className="flex flex-col gap-1">
+      {!fixed && (
+        <>
+          <span className="text-xs text-muted-foreground">What for</span>
+          <Segmented label="What for" options={purposes} value={purpose} onChange={onPick} />
+        </>
+      )}
+      <span className="text-xs text-muted-foreground">{PURPOSE_WORDS[purpose]}</span>
+    </div>
+  );
+}
+
+/** One of the client's connections that fits the purpose: a git one to land or import, a Confluence one to publish. */
+function ConnectionField({ fits, connectionId, purpose, client, onPick }: { fits: ConnectionChoice[]; connectionId: string; purpose: ManagedPurpose; client: string; onPick: (id: string) => void }) {
+  if (fits.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {purpose === "publish"
+          ? `None of ${client}’s connections is a Confluence connection. The client’s Settings adds one.`
+          : `None of ${client}’s connections is a token or a deploy key on a git host. The client’s Settings adds one.`}
+      </p>
+    );
+  }
+  const items = Object.fromEntries(fits.map((c) => [c.id, choiceLabel(c)]));
+  return (
+    <div className="flex flex-col gap-1">
+      <span id="land-connection" className="text-xs text-muted-foreground">
+        Connection
+      </span>
+      <Select items={items} value={connectionId} onValueChange={(v) => onPick(v as string)}>
+        <SelectTrigger className="w-full" aria-labelledby="land-connection">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {fits.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {items[c.id]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** The product's repos whose remotes are on the connection's host, to land or import. */
+function ReposField({ product, host, chosen, onChange }: { product: Product; host: string; chosen: string[]; onChange: (repos: string[]) => void }) {
+  const onHost = product.repos.filter((r) => remoteHost(r.remoteUrl) === host);
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-xs text-muted-foreground">Repos</legend>
+      {onHost.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          None of {product.name}&rsquo;s repos has a remote on {host}.
+        </p>
+      ) : (
+        onHost.map((r) => (
+          <label key={r.name} className="relative flex min-h-11 items-center gap-2 text-xs lg:min-h-8" htmlFor={`land-repo-${r.name}`}>
+            <input
+              id={`land-repo-${r.name}`}
+              type="checkbox"
+              className={CHOICE_INPUT}
+              checked={chosen.includes(r.name)}
+              onChange={(e) => onChange(e.target.checked ? [...chosen, r.name] : chosen.filter((x) => x !== r.name))}
+            />
+            <CheckMark />
+            <span className="min-w-0 break-words">
+              {r.name} <span className="font-mono text-muted-foreground">{r.remoteUrl}</span>
+            </span>
+          </label>
+        ))
+      )}
+    </fieldset>
   );
 }

@@ -118,6 +118,29 @@ export async function atl<T>(ctx: ConnectionContext, tool: AtlassianTool, method
 }
 
 /**
+ * A file sent to Confluence as a form's one part (AFK-14487), as its
+ * attachment calls take one, with the header that lets a call without a
+ * browser's session through. The file is at most 2 MiB (an artefact's
+ * diagram), so it goes within the bound one call gets.
+ */
+export async function atlUpload(ctx: ConnectionContext, tool: AtlassianTool, path: string, file: { name: string; bytes: Uint8Array; type: string }): Promise<{ status: number; data: unknown }> {
+  const { authorization, base } = await reach(ctx, tool);
+  const form = new FormData();
+  form.append("file", new Blob([file.bytes as BlobPart], { type: file.type }), file.name);
+  form.append("minorEdit", "true");
+  const res = await atlFetch(
+    `${base}${path}`,
+    { method: "PUT", headers: { accept: "application/json", "accept-language": "en", authorization, "user-agent": "afk", "x-atlassian-token": "no-check" }, body: form },
+    tool === "jira" ? "Jira" : "Confluence",
+  );
+  let data: unknown = res.text;
+  try {
+    data = res.text ? JSON.parse(res.text) : null;
+  } catch {}
+  return { status: res.status, data };
+}
+
+/**
  * How long a download from Confluence runs, every redirect and its body
  * together (AFK-10338): a file won't come within the 3 s bound a call
  * gets. A harness call over MCP is cut at 7 days (`MCP_CALL_TIMEOUT_MS` in

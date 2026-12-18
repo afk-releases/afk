@@ -10,9 +10,9 @@ import { ConnectionRefused, TOOLS } from "./types";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { sizeWords } from "../wiki-attachments/limits";
-import { customerRefusal } from "./atlassian";
+import { customerRefusal, siteAlone } from "./atlassian";
 import { storageMarkdown, storagePlain } from "./confluence-storage";
-import { PAGE_ID, searchCql } from "./confluence";
+import { PAGE_ID, checkPlace, searchCql } from "./confluence";
 
 /**
  * The test adapter (AFK-2649): a stand-in that plays any tool, in the suite
@@ -66,6 +66,14 @@ import { PAGE_ID, searchCql } from "./confluence";
  * Its tracker and wiki keep what afk files in memory, per place, so a test
  * can file, comment and read back, and play the team's own acts on an issue
  * (`playTeam`, AFK-2656): a state, a reply, a label, a move or a deletion.
+ *
+ * Its publishing (AFK-14487) keeps the pages afk makes in memory, per site,
+ * each with its version, who made that version and when, and its files: a
+ * space is one a `page:` line names, and a parent a `page:` line's page or
+ * one afk made. `attaching: <words>` has it refuse each file in those words,
+ * as a space without the permission does. `playWikiEdit` plays a person's
+ * edit of such a page in Confluence, which moves its version on under their
+ * name.
  */
 
 interface Played {
@@ -87,8 +95,27 @@ interface Played {
   pages: { id: string; parent: string; title: string; body: string }[];
 }
 
-const g = globalThis as unknown as { __afkTestConnections?: Map<string, Played>; __afkTestRepos?: Map<string, { dir: string; bytes?: number }> };
+/** A page afk published through the stand-in (AFK-14487), as Confluence would keep it. */
+interface PlayedPage {
+  id: string;
+  space: string;
+  parent: string;
+  title: string;
+  body: string;
+  version: number;
+  by: string;
+  at: string;
+  files: Map<string, number>;
+}
+
+const g = globalThis as unknown as {
+  __afkTestConnections?: Map<string, Played>;
+  __afkTestRepos?: Map<string, { dir: string; bytes?: number }>;
+  __afkTestPublished?: Map<string, PlayedPage[]>;
+};
 const played = (g.__afkTestConnections ??= new Map());
+// The pages afk published, by `<tool> <site>`, so a page's id is the site's own whatever its space (AFK-14487).
+const published = (g.__afkTestPublished ??= new Map<string, PlayedPage[]>());
 // The repos a test plays a code host's with (AFK-2651): a local repo the mirror fetches, by `<tool> <owner/repo>`.
 const repos = (g.__afkTestRepos ??= new Map());
 
@@ -116,6 +143,31 @@ export function playedAt(tool: ConnectionTool, place: string): Played | undefine
 export function resetTestConnections(): void {
   played.clear();
   repos.clear();
+  published.clear();
+}
+
+/** The pages afk published at a site through the stand-in, made on first use (AFK-14487). */
+function publishedAt(tool: ConnectionTool, site: string): PlayedPage[] {
+  const key = `${tool} ${site}`;
+  let list = published.get(key);
+  if (!list) published.set(key, (list = []));
+  return list;
+}
+
+/** For tests: the page afk published at a site through the stand-in, by its id (AFK-14487). */
+export function publishedPage(tool: ConnectionTool, site: string, id: string): Readonly<PlayedPage> | undefined {
+  return published.get(`${tool} ${site}`)?.find((p) => p.id === id);
+}
+
+/**
+ * For tests: a person's edit of a page afk published (AFK-14487), made in
+ * Confluence's own editor, so the page moves to its next version under
+ * their name, stamped `at`.
+ */
+export function playWikiEdit(tool: ConnectionTool, site: string, id: string, edit: { by: string; at?: string }): void {
+  const page = publishedPage(tool, site, id) as PlayedPage | undefined;
+  if (!page) throw new Error(`no page ${id} afk published at ${tool} ${site}`);
+  Object.assign(page, { version: page.version + 1, by: edit.by, at: edit.at ?? new Date().toISOString() });
 }
 
 /** What the team does to one of afk's issues, as `playTeam` plays it. */
@@ -235,6 +287,11 @@ function fixtureBytes(name: string): Uint8Array {
   const dir = fixturesDir();
   if (!readdirSync(/*turbopackIgnore: true*/ dir).includes(name)) throw new ConnectionRefused(`The test adapter has no fixture ${name}.`);
   return new Uint8Array(readFileSync(/*turbopackIgnore: true*/ path.join(dir, name)));
+}
+
+/** A page afk published, at the address Confluence gives one. */
+function publishedAddress(ctx: ConnectionContext, page: { id: string; space: string; title: string }): string {
+  return pageAddress(siteAlone(ctx.place), page);
 }
 
 /** Whether a `page:` line's text is storage format rather than plain text: it holds a tag. */
@@ -363,6 +420,50 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
         const page = placeOf(ctx).pages.find((x) => x.id === id);
         if (!page) throw new Error(`no page ${id}`);
         return { title: page.title, body: page.body };
+      },
+    };
+    adapter.publish = {
+      async parent(ctx, space, parent) {
+        checkPlace(space, parent);
+        const said = pagesSaid(ctx.credential);
+        const mine = publishedAt(ctx.tool, siteAlone(ctx.place));
+        if (!said.some((p) => p.space.toUpperCase() === space.toUpperCase()) && !mine.some((p) => p.space === space)) {
+          throw new ConnectionRefused(`Confluence has no space ${space} that afk's account can see.`);
+        }
+        const page = said.find((p) => p.id === parent) ?? mine.find((p) => p.id === parent);
+        if (!page) throw new ConnectionRefused(`There is no page ${parent} afk's account can see in ${space}.`);
+        if (page.space.toUpperCase() !== space.toUpperCase()) throw new ConnectionRefused(`Page ${parent} is in space ${page.space}, not ${space}.`);
+        return { title: page.title };
+      },
+      async page(ctx, id) {
+        const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id);
+        return page ? { version: page.version, space: page.space, by: page.by, at: page.at, url: publishedAddress(ctx, page) } : null;
+      },
+      async create(ctx, page) {
+        const site = siteAlone(ctx.place);
+        const mine = publishedAt(ctx.tool, site);
+        // As Confluence refuses a title its space already has, in its own words.
+        if (mine.some((p) => p.space === page.space && p.title === page.title) || pagesSaid(ctx.credential).some((p) => p.space === page.space && p.title === page.title)) {
+          throw new Error(`Making the page ${page.title} in ${page.space}: Confluence said 400 A page with this title already exists: A page already exists with the same TITLE in this space`);
+        }
+        const made: PlayedPage = { ...page, id: String(90001 + mine.length), version: 1, by: selfOf(ctx.credential), at: new Date().toISOString(), files: new Map() };
+        mine.push(made);
+        return { id: made.id, version: 1, url: publishedAddress(ctx, made) };
+      },
+      async update(ctx, page) {
+        const held = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === page.id);
+        if (!held) throw new Error(`Writing page ${page.id}: Confluence said 404`);
+        // Confluence takes only the version after the one a page stands at.
+        if (page.version !== held.version + 1) throw new Error(`Writing page ${page.id}: Confluence said 409 Version must be incremented on update. Current version is: ${held.version}`);
+        Object.assign(held, { space: page.space, parent: page.parent, title: page.title, body: page.body, version: page.version, by: selfOf(ctx.credential), at: new Date().toISOString() });
+        return { version: held.version, url: publishedAddress(ctx, held) };
+      },
+      async attach(ctx, pageId, file) {
+        const held = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === pageId);
+        if (!held) throw new Error(`Attaching ${file.name} to page ${pageId}: Confluence said 404`);
+        const refused = lines(ctx.credential).get("attaching");
+        if (refused) throw new Error(`Attaching ${file.name} to page ${pageId}: Confluence said 403 ${refused}`);
+        held.files.set(file.name, file.bytes.byteLength);
       },
     };
     adapter.wikiRead = {

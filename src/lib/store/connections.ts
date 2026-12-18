@@ -39,8 +39,8 @@ export interface ClientConnectionRow {
  */
 export type UnclaimedConnectionRow = Omit<ClientConnectionRow, "clientId"> & { clientId: null };
 
-/** What a use is for, as the plan names them (AFK-9778): `mirror`, `tracker`, `wiki` and `deliver` (AFK-9817) a product writes, `land` and `import` a managed product and Another host's move (AFK-9811). */
-export type UsePurpose = "import" | "land" | "mirror" | "tracker" | "wiki" | "deliver" | "read";
+/** What a use is for, as the plan names them (AFK-9778): `mirror`, `tracker`, `wiki` and `deliver` (AFK-9817) a product writes, `land` and `import` a managed product and Another host's move (AFK-9811), and `publish` a managed product's artefacts to Confluence (AFK-14487). */
+export type UsePurpose = "import" | "land" | "mirror" | "tracker" | "wiki" | "deliver" | "read" | "publish";
 
 export interface UseRow {
   id: string;
@@ -209,6 +209,9 @@ function toUse(r: RawUse): UseRow {
 /** The kind of a product's use, and the use of a kind. */
 export const KIND_OF_PURPOSE: Partial<Record<UsePurpose, ConnectionKind>> = { mirror: "code", tracker: "tracker", wiki: "wiki" };
 export const PURPOSE_OF_KIND: Record<ConnectionKind, UsePurpose> = { code: "mirror", tracker: "tracker", wiki: "wiki", deliver: "deliver" };
+
+/** A purpose a product has at most one use of: a code host, a tracker and a wiki, and the use that publishes its artefacts (AFK-14487). */
+const oneToAProduct = (purpose: UsePurpose): boolean => purpose === "publish" || !!KIND_OF_PURPOSE[purpose];
 
 const CONNECTION_COLUMNS = `c.id, c.client_id, c.tool, c.reach, c.place, c.name, c.identity_kind, c.identity_name, c.credential_ref, c.lapses_at, c.lapse_typed, c.installation_id, c.host_key, c.fixture, c.checked_at, c.created_at`;
 const PURPOSE_ORDER = "CASE u.purpose WHEN 'mirror' THEN 0 WHEN 'tracker' THEN 1 WHEN 'wiki' THEN 2 ELSE 3 END";
@@ -426,6 +429,7 @@ export function makeConnections(db: PgDb) {
     return db.transaction(async () => {
       const conn = (await db.prepare(`SELECT id, tool FROM connections WHERE id = ? FOR SHARE`).get(write.connectionId)) as { tool: string } | undefined;
       if (!conn) return null;
+      await takeTurn(write);
       const before = await replacedBy(write, replacing);
       if (before === null) return null;
       const kept = keptFrom(before, own);
@@ -444,10 +448,16 @@ export function makeConnections(db: PgDb) {
     })();
   }
 
+  /** A product's one publish use (AFK-14487) has no unique key, so two writes of it take turns on the product's row. */
+  async function takeTurn(write: UseWrite): Promise<void> {
+    if (write.purpose !== "publish") return;
+    await db.prepare(`SELECT id FROM products WHERE id = ? FOR UPDATE`).get(write.productId);
+  }
+
   /** The use a write replaces, locked: the one `replacing` names, null where it no longer stands on the product, or else the product's use of the same purpose. */
   async function replacedBy(write: UseWrite, replacing: string | undefined): Promise<RawUse | undefined | null> {
     if (replacing === undefined) {
-      if (write.productId === null || !KIND_OF_PURPOSE[write.purpose]) return undefined;
+      if (write.productId === null || !oneToAProduct(write.purpose)) return undefined;
       return (await db.prepare(`SELECT * FROM connection_uses WHERE product_id = ? AND purpose = ? FOR UPDATE`).get(write.productId, write.purpose)) as RawUse | undefined;
     }
     const before = (await db.prepare(`SELECT * FROM connection_uses WHERE id = ? FOR UPDATE`).get(replacing)) as RawUse | undefined;
@@ -631,6 +641,27 @@ export function makeConnections(db: PgDb) {
     return rows.map((r) => ({ useId: r.use_id, purpose: r.purpose, productId: r.use_product, scope: r.scope, connection: toConnection(r) }));
   }
 
+  /**
+   * The use a managed product publishes its artefacts through (AFK-14487),
+   * with its connection: one of its client's own, so one of no client's
+   * publishes nothing.
+   */
+  async function publishUseOf(productId: string): Promise<{ use: UseRow; connection: ClientConnectionRow } | null> {
+    const row = (await db
+      .prepare(
+        `SELECT ${CONNECTION_COLUMNS}, u.id AS use_id, u.product_id AS use_product, u.purpose, u.scope, u.public AS use_public, u.issues_seen_at, u.created_at AS use_created
+           FROM connection_uses u JOIN connections c ON c.id = u.connection_id
+          WHERE u.product_id = ? AND u.purpose = 'publish' AND c.client_id IS NOT NULL
+          ORDER BY u.created_at DESC, u.id LIMIT 1`,
+      )
+      .get(productId)) as (Raw & { use_id: string; use_product: string; purpose: UsePurpose; scope: string; use_public: boolean; issues_seen_at: string | Date | null; use_created: string | Date }) | undefined;
+    if (!row) return null;
+    return {
+      connection: toConnection(row),
+      use: toUse({ id: row.use_id, connection_id: row.id, product_id: row.use_product, purpose: row.purpose, scope: row.scope, public: row.use_public, issues_seen_at: row.issues_seen_at, created_at: row.use_created }),
+    };
+  }
+
   /** The connections Another host's move found no client for (AFK-9811), with their uses. */
   async function listUnclaimed(): Promise<{ rows: UnclaimedConnectionRow[]; uses: UseRow[] }> {
     const rows = (await db.prepare(`SELECT ${CONNECTION_COLUMNS} FROM connections c WHERE c.client_id IS NULL AND c.product_id IS NULL ORDER BY c.created_at, c.id`).all()) as Raw[];
@@ -719,6 +750,7 @@ export function makeConnections(db: PgDb) {
     setIssuesSeenAt,
     setHostKey,
     listLandUses,
+    publishUseOf,
     listUnclaimed,
     getUnclaimed,
     giveConnection,

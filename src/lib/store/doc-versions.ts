@@ -1,5 +1,5 @@
 import type { PgDb } from "./connection";
-import type { ArtefactSource, DocEditKind, DocVersion, DocVersionMeta } from "../domain/documents";
+import type { ArtefactPlace, ArtefactSource, DocEditKind, DocVersion, DocVersionMeta } from "../domain/documents";
 import type { Actor } from "../domain/jobs";
 import { applyDelta, deltaLength, deltaSize, makeDelta, type Delta } from "../doc-delta";
 
@@ -39,10 +39,17 @@ const VERSION_COLUMNS = `document_id, version, kind, title, description, folder,
 
 /**
  * The columns a write's own version is written with: the sources an
- * artefact's write named (AFK-14485), as JSON, or NULL where it named none.
- * A `found` or `purge` version names none.
+ * artefact's write named (AFK-14485) and the place in Confluence it named
+ * (AFK-14487), each as JSON, or NULL where it named none. A `found` or
+ * `purge` version names neither.
  */
-const KEPT_COLUMNS = `${VERSION_COLUMNS}, sources`;
+const KEPT_COLUMNS = `${VERSION_COLUMNS}, sources, confluence`;
+
+/** A version's kept place as JSON: `{"space", "parent"}`, or `{}` where its write cleared it. */
+export function placeOfJson(json: string): ArtefactPlace | null {
+  const p = JSON.parse(json) as Partial<ArtefactPlace>;
+  return typeof p.space === "string" && typeof p.parent === "string" ? { space: p.space, parent: p.parent } : null;
+}
 
 /** What a listing reads of a version: everything but the text. */
 const META_COLUMNS = `document_id, version, kind, title, description, folder, added, removed, writer_session_id, person_id, person_name, ${OWNER}, at`;
@@ -114,7 +121,7 @@ function versionCtes(kind: VersionKind, before: string, prevRow: string): string
              CASE WHEN s.snap THEN NULL ELSE s.d END,
              CASE WHEN s.snap THEN 0 ELSE s.c + s.dl END,
              md5(s.content), @added::int, @removed::int, @writer::text, @personId::text, @personName::text,
-             ${OWNER.split(", ").map((c) => `s.${c}`).join(", ")}, @sources::text
+             ${OWNER.split(", ").map((c) => `s.${c}`).join(", ")}, @sources::text, @confluence::text
         FROM (SELECT *, d <> '${UNCHANGED}' AND c + dl >= length(content) AS snap FROM step) s
     )`;
 }
@@ -178,6 +185,7 @@ export function versionedUpdate(
           SELECT * FROM written`,
     params: {
       sources: null,
+      confluence: null,
       ...setParams,
       id,
       ...textParams(text),
@@ -198,11 +206,11 @@ export function versionedCreate(insert: string, insertParams: Record<string, unk
           kept AS (
             INSERT INTO document_versions (${KEPT_COLUMNS})
             SELECT w.id, 1, '${kind}', w.title, w.description, w.folder, w.content, NULL, 0, md5(w.content), length(w.content), 0,
-                   @writer::text, @personId::text, @personName::text, ${W_OWNER}, @sources::text
+                   @writer::text, @personId::text, @personName::text, ${W_OWNER}, @sources::text, @confluence::text
               FROM written w
           )
           SELECT * FROM written`,
-    params: { sources: null, ...insertParams, writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
+    params: { sources: null, confluence: null, ...insertParams, writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
   };
 }
 
@@ -222,7 +230,7 @@ export function versionedDelete(id: string, by: VersionBy): VersionedWrite {
           ),
           ${versionCtes("delete", "p.content", "prev")}
           SELECT * FROM gone`,
-    params: { id, sources: null, ...textParams(null), writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
+    params: { id, sources: null, confluence: null, ...textParams(null), writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
   };
 }
 
@@ -594,7 +602,25 @@ export function makeDocVersions(db: PgDb) {
     return out;
   }
 
-  return { listDocVersions, listTodoVersions, listProductVersions, getDocVersion, docVersionAt, latestDocVersion, purgeDocVersions, sourceCandidates, artefactSourcesOf };
+  /**
+   * Where an artefact's version goes in Confluence (AFK-14487), at version
+   * `at` where given and at the newest otherwise: the place of the newest
+   * version at or before it whose write named one, by one backward seek on
+   * the versions' key. Null where none names one, or the newest that does
+   * cleared it (`{}`).
+   */
+  async function artefactPlaceOf(id: string, at?: number): Promise<ArtefactPlace | null> {
+    const row = (await db
+      .prepare(
+        `SELECT confluence FROM document_versions
+          WHERE document_id = @id AND confluence IS NOT NULL AND (@at::int IS NULL OR version <= @at::int)
+          ORDER BY version DESC LIMIT 1`,
+      )
+      .get({ id, at: at ?? null })) as { confluence: string } | undefined;
+    return row ? placeOfJson(row.confluence) : null;
+  }
+
+  return { listDocVersions, listTodoVersions, listProductVersions, getDocVersion, docVersionAt, latestDocVersion, purgeDocVersions, sourceCandidates, artefactSourcesOf, artefactPlaceOf };
 }
 
 export type DocVersions = ReturnType<typeof makeDocVersions>;

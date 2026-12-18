@@ -999,3 +999,21 @@ describe("history-grants.sql names every table the steps make (AFK-2046)", () =>
     ]);
   });
 });
+
+describe("an artefact's page in Confluence, by the artefact (AFK-14487)", () => {
+  const VERSION = 20261218184330;
+  const valid = async (driver: Driver) =>
+    ((await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass('idx_wiki_pages_document')", [])).rows[0] as { valid: boolean } | undefined)?.valid;
+
+  it("finishes after a crash mid-build, rebuilding an index the crash left invalid", async () => {
+    const driver = await pgliteDriver(undefined, { pooled: true });
+    await runPgMigrations(driver);
+    await driver.query("DELETE FROM schema_migrations WHERE version = $1", [VERSION]);
+    await driver.query("UPDATE pg_index SET indisvalid = false WHERE indexrelid = to_regclass('idx_wiki_pages_document')", []);
+    expect(await valid(driver)).toBe(false);
+
+    await runPgMigrations(driver);
+    expect(await valid(driver)).toBe(true);
+    expect((await driver.query("SELECT 1 FROM schema_migrations WHERE version = $1", [VERSION])).rows).toHaveLength(1);
+  });
+});

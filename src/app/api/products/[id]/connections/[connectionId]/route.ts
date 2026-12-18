@@ -6,7 +6,7 @@ import { changeUse, connectionViews, stopUse } from "@/lib/connections/connect";
 import { ConnectionRefused } from "@/lib/connections/types";
 import { OpenBaoError } from "@/lib/openbao";
 import { noteSettingWrite } from "@/lib/people";
-import { adminAll } from "@/lib/sight";
+import { adminAll, may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
 import { stepsChange, stepsStop } from "@/lib/steps-connections";
 
@@ -66,7 +66,7 @@ export async function DELETE(req: Request, { params }: Params) {
   const product = await getProduct(id);
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
   // A proof's steps stop only a use they added (AFK-13709).
-  const steps = await stepsStop(req, product, connectionId);
+  const steps = (await stepsStop(req, product, connectionId)) ?? (await publishStopRefusal(req, product, connectionId));
   if (steps) return steps;
   let gone;
   try {
@@ -77,4 +77,11 @@ export async function DELETE(req: Request, { params }: Params) {
   if (!gone) return NextResponse.json({ error: "no such use" }, { status: 404 });
   await noteSettingWrite(req, `product:${id}`, "product.connection.stop", { use: gone.id, connection: gone.connectionId, before: { purpose: gone.purpose, place: gone.scope } });
   return NextResponse.json({ connections: await connectionViews(id) });
+}
+
+/** Where a product publishes its artefacts is the client's Admin's to stop, as to set (AFK-14487): anyone else's stop of that use is refused. */
+async function publishStopRefusal(req: Request, product: Product, useId: string): Promise<NextResponse | null> {
+  const use = await getUse(useId);
+  if (use?.purpose !== "publish" || may(sightFrom(req), "admin", { kind: "client", id: product.clientId })) return null;
+  return NextResponse.json({ error: "Only an Admin of the client, or an Admin at All clients, stops where a product publishes its artefacts." }, { status: 403 });
 }

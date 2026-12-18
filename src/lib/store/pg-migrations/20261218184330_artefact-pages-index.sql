@@ -1,0 +1,6 @@
+-- AFK-14487. An artefact's page in Confluence, found by the artefact: an
+-- index over the column the step before added, built outside a transaction
+-- (`artefactPagesIndex` in STEP_CODE), which runs before a step's own SQL,
+-- so it is a step of its own after it. Not unique: one publish at a time
+-- writes an artefact's row, held by its claim.
+-- Expanding: a non-unique index.

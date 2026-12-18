@@ -221,13 +221,15 @@ function ownerColumn(owner: DocOwner): [string, string] {
 }
 
 /** The fields an update writes, bound as its statement takes them: null for each it leaves as it was. */
-function patchParams(patch: { title?: string; folder?: string; description?: string; sources?: string }): Record<string, unknown> {
+function patchParams(patch: { title?: string; folder?: string; description?: string; sources?: string; confluence?: string }): Record<string, unknown> {
   return {
     title: patch.title ?? null,
     description: patch.description !== undefined ? normalizeDescription(patch.description) : null,
     folder: patch.folder !== undefined ? normalizeFolder(patch.folder) : null,
     // An artefact's sources, kept on the version this write makes (AFK-14485).
     sources: patch.sources ?? null,
+    // Where an artefact's version goes in Confluence, kept on the version this write makes (AFK-14487).
+    confluence: patch.confluence ?? null,
   };
 }
 
@@ -342,7 +344,8 @@ export function makeDocs(
   /**
    * `writer` is the session that wrote it; null where a human did, or nobody
    * is recorded. `sources` is what an artefact's first version drew on, as
-   * JSON (AFK-14485), kept on that version.
+   * JSON (AFK-14485), and `confluence` where it goes in Confluence
+   * (AFK-14487), each kept on that version.
    */
   async function createDoc(
     owner: DocOwner,
@@ -350,7 +353,7 @@ export function makeDocs(
     content: string,
     folder = "",
     writer: string | null = null,
-    { description = "", sources = null }: { description?: string; sources?: string | null } = {},
+    { description = "", sources = null, confluence = null }: { description?: string; sources?: string | null; confluence?: string | null } = {},
   ): Promise<Doc> {
     owner = await resolveOwner(owner);
     const [productId, clientId, todoId, sessionId, record, roleJob, plan, artefact] = ownerColumns(owner);
@@ -359,7 +362,7 @@ export function makeDocs(
       `INSERT INTO documents (id, product_id, client_id, todo_id, session_id, record, role_job, plan, artefact, title, description, folder, content, creator_session_id, version)
        VALUES (@id, @productId, @clientId, @todoId, @sessionId, @record, @roleJob, @plan, @artefact, @title, @description, @folder, @content, @writer, 1)
        RETURNING *`,
-      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, artefact, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content, sources },
+      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, artefact, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content, sources, confluence },
       { writer },
     );
     const row = (await db.prepare(write.sql).get(write.params)) as DocRow;
@@ -556,7 +559,7 @@ export function makeDocs(
 
   async function updateDoc(
     id: string,
-    patch: { title?: string; content?: string; folder?: string; description?: string; sources?: string },
+    patch: { title?: string; content?: string; folder?: string; description?: string; sources?: string; confluence?: string },
     writer: string | null = null,
     { ifContent, read }: { ifContent?: string; read?: string } = {},
   ): Promise<Doc | null> {

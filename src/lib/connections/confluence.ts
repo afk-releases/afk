@@ -1,7 +1,7 @@
-import { atl, atlDownload, atlError, siteAlone, siteOf, whoIs, type AtlassianUser } from "./atlassian";
+import { atl, atlDownload, atlError, atlUpload, siteAlone, siteOf, whoIs, type AtlassianUser } from "./atlassian";
 import { sizeWords } from "../wiki-attachments/limits";
 import { storageMarkdown, storagePlain } from "./confluence-storage";
-import { ConnectionRefused, type ConnectionAdapter, type ConnectionContext, type WikiAttachment, type WikiAttachmentFile, type WikiFilters, type WikiHit, type WikiPage, type WikiPort, type WikiReadPort } from "./types";
+import { ConnectionRefused, type ConnectionAdapter, type ConnectionContext, type WikiAttachment, type WikiAttachmentFile, type WikiFilters, type WikiHit, type PublishPort, type WikiPage, type WikiPort, type WikiReadPort } from "./types";
 
 /**
  * Confluence's wiki adapter (AFK-2652), as afk's service account or a
@@ -340,6 +340,78 @@ function attachmentOf(c: Content): WikiAttachment {
   return { id: c.id, name: c.title, mediaType: c.extensions?.mediaType ?? c.metadata?.mediaType ?? "", size: typeof size === "number" ? size : null };
 }
 
+/** Refuses a place whose space or parent isn't one Confluence could name, before anything is sent (AFK-14487). */
+export function checkPlace(space: string, parent: string): void {
+  if (!SPACE_KEY.test(space)) throw new ConnectionRefused(`${space} is not a Confluence space's key.`);
+  if (!PAGE_ID.test(parent)) throw new ConnectionRefused(`${parent} is not a Confluence page's id.`);
+}
+
+/** A page as v1 gives one with its version: who made that version is `version.by`. */
+type Versioned = Content & { version?: { number: number; when?: string; by?: AtlassianUser } };
+
+/** A page's version as publishing reads it: its number, and who made it and when. */
+function versionOf(page: Versioned): { version: number; by: string | null; at: string | null } {
+  const v = page.version;
+  const by = v?.by ? (v.by.displayName ?? v.by.publicName ?? null) : null;
+  return { version: v?.number ?? 1, by, at: isoTime(v?.when) ?? null };
+}
+
+/**
+ * Publishing an artefact's version (AFK-14487), on the v1 REST API as afk's
+ * own pages are written, at the site the connection reaches. The place is
+ * the artefact's own, a space and a page under it, checked here against
+ * what the key sees: no list of allowed spaces, since the account's own
+ * permissions bound it. It deletes nothing.
+ */
+const publish: PublishPort = {
+  async parent(ctx, space, parent) {
+    checkPlace(space, parent);
+    const s = await atl(ctx, API, "GET", `/space/${encodeURIComponent(space)}`);
+    if (s.status === 404) throw new ConnectionRefused(`Confluence has no space ${space} that afk's account can see.`);
+    if (s.status !== 200) throw atlError(API, `Reading space ${space} failed`, s);
+    const p = await atl<Content>(ctx, API, "GET", `/content/${parent}?expand=space`);
+    if (p.status === 404) throw new ConnectionRefused(`There is no page ${parent} afk's account can see in ${space}.`);
+    if (p.status !== 200) throw atlError(API, `Reading page ${parent} failed`, p);
+    if (p.data.space?.key?.toUpperCase() !== space.toUpperCase()) throw new ConnectionRefused(`Page ${parent} is in space ${p.data.space?.key ?? "another"}, not ${space}.`);
+    return { title: p.data.title };
+  },
+  async page(ctx, id) {
+    if (!PAGE_ID.test(id)) throw new ConnectionRefused(`${id} is not a Confluence page's id.`);
+    const r = await atl<Versioned>(ctx, API, "GET", `/content/${id}?expand=space,version`);
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw atlError(API, `Reading page ${id} failed`, r);
+    return { ...versionOf(r.data), space: r.data.space?.key ?? "", url: urlOf(ctx, r.data) };
+  },
+  async create(ctx, page) {
+    const r = await atl<Versioned>(ctx, API, "POST", "/content", {
+      type: "page",
+      title: page.title,
+      space: { key: page.space },
+      ancestors: [{ id: page.parent }],
+      body: { storage: { value: page.body, representation: "storage" } },
+    });
+    if (r.status !== 200) throw atlError(API, `Making the page ${page.title} in ${page.space}`, r);
+    return { id: r.data.id, version: r.data.version?.number ?? 1, url: urlOf(ctx, r.data) };
+  },
+  async update(ctx, page) {
+    const r = await atl<Versioned>(ctx, API, "PUT", `/content/${page.id}`, {
+      id: page.id,
+      type: "page",
+      title: page.title,
+      space: { key: page.space },
+      ancestors: [{ id: page.parent }],
+      version: { number: page.version },
+      body: { storage: { value: page.body, representation: "storage" } },
+    });
+    if (r.status !== 200) throw atlError(API, `Writing page ${page.id}`, r);
+    return { version: r.data.version?.number ?? page.version, url: urlOf(ctx, r.data) };
+  },
+  async attach(ctx, pageId, file) {
+    const r = await atlUpload(ctx, API, `/content/${pageId}/child/attachment`, { name: file.name, bytes: file.bytes, type: "image/png" });
+    if (r.status !== 200) throw atlError(API, `Attaching ${file.name} to page ${pageId}`, r);
+  },
+};
+
 /** Confluence: afk's service account, or a person's API token (AFK-9813), in one space. */
 export const confluenceAdapter: ConnectionAdapter = {
   tool: "confluence",
@@ -355,4 +427,5 @@ export const confluenceAdapter: ConnectionAdapter = {
   },
   wiki,
   wikiRead,
+  publish,
 };

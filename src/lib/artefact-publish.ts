@@ -1,0 +1,150 @@
+import type { ArtefactPlace } from "./domain/documents";
+import type { ArtefactPage, ArtefactPublish } from "./domain/artefact-publishes";
+import type { ClientConnectionRow } from "./store/connections";
+import { adapterFor } from "./connections/check";
+import { readConnectionCredential } from "./connections/credential";
+import { ConnectionRefused, type ConnectionContext, type PublishedPage, type PublishPort } from "./connections/types";
+import { markdownStorage } from "./connections/confluence-markdown";
+import { reviewFences } from "./artefact-review";
+import { getArtefactDiagram } from "./store/bound/artefact-reviews";
+import { artefactPageOf, endPublish, putArtefactPage } from "./store/bound/artefact-publishes";
+import { log } from "./log";
+
+/**
+ * Publishing an artefact's version to its client's Confluence (AFK-14487,
+ * the Security standard's *Routes*, an artefact's publishing): the page and
+ * its diagrams under the parent the artefact records, through the product's
+ * publish use. It writes only a page it made, found by the artefact, and
+ * only while that page stands at the version afk last wrote, so an edit
+ * someone made in Confluence is never written over. It deletes nothing.
+ */
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** An instant as a refusal names it, in UTC, as the server reads it: `20 Dec 2026 at 14:05 UTC`. */
+export function whenWords(iso: string): string {
+  const d = new Date(iso);
+  const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} at ${hm} UTC`;
+}
+
+/** A page's place as afk's wiki pages record it: `<site>/<space>`. */
+export const pagePlace = (site: string, space: string) => `${site}/${space}`;
+
+/** The space a recorded page's place names. */
+export const spaceOfPage = (page: Pick<ArtefactPage, "place">) => page.place.split("/")[1] ?? "";
+
+/**
+ * Why a version may not go to `place` once afk has made the artefact's page
+ * (AFK-14470's term d): a page stays where afk made it, since moving a
+ * published page is no part of publishing. Null where it may.
+ */
+export function movedRefusal(page: ArtefactPage | null, place: ArtefactPlace): string | null {
+  if (!page) return null;
+  if (spaceOfPage(page) === place.space && page.parent === place.parent) return null;
+  return `afk published this artefact as page ${page.pageId}, under page ${page.parent} in space ${spaceOfPage(page)}, and a published page stays where it is, so a version going under page ${place.parent} in space ${place.space} isn't published`;
+}
+
+/** What one publish writes: the version, where, through which connection, and the claim it ends. */
+export interface PublishRun {
+  claim: ArtefactPublish;
+  doc: { id: string; productId: string; clientId: string };
+  version: { version: number; title: string; content: string };
+  place: ArtefactPlace;
+  connection: Pick<ClientConnectionRow, "tool" | "reach" | "credentialRef">;
+}
+
+/** The context a call to the connection's site goes in, for one space there. */
+async function contextOf(run: PublishRun): Promise<{ port: PublishPort; ctx: ConnectionContext }> {
+  const adapter = adapterFor(run.connection.tool);
+  if (!adapter?.publish) throw new ConnectionRefused("afk has no adapter that publishes to Confluence here.");
+  const credential = await readConnectionCredential(run.connection.credentialRef);
+  return { port: adapter.publish, ctx: { tool: run.connection.tool, place: pagePlace(run.connection.reach, run.place.space), reach: run.connection.reach, credential, clientId: run.doc.clientId } };
+}
+
+/** The version's diagrams, as the PNGs its send for review kept, each under the name its storage body gives it. */
+async function diagramsOf(run: PublishRun): Promise<{ name: string; bytes: Uint8Array }[]> {
+  const out: { name: string; bytes: Uint8Array }[] = [];
+  for (const f of reviewFences(run.version.content)) {
+    const bytes = await getArtefactDiagram(run.doc.id, run.version.version, f.hash);
+    if (!bytes) throw new ConnectionRefused(`afk holds no picture of a diagram of version ${run.version.version}: send it for review again, then publish`);
+    out.push({ name: `${f.hash}.png`, bytes: new Uint8Array(bytes) });
+  }
+  return out;
+}
+
+/**
+ * Writes the version as the artefact's page and ends the claim: published
+ * with the page and its version, or refused in afk's words or Confluence's.
+ * A page is recorded the moment Confluence hands back its id or its new
+ * version, before its files go, so a publish that stops after it writes that
+ * page next time; and read again once they have gone, so a version the
+ * files made is the one afk last wrote.
+ */
+export async function runPublish(run: PublishRun): Promise<ArtefactPublish | null> {
+  try {
+    const page = await writePage(run);
+    return await endPublish(run.claim.id, { state: "published", pageId: page.id, pageVersion: page.version });
+  } catch (e) {
+    const words = (e as Error).message;
+    if (!(e instanceof ConnectionRefused)) log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version}: ${words}`);
+    return await endPublish(run.claim.id, { state: "refused", words });
+  }
+}
+
+/** What writing the page works with: the port and its context, the body and files, and how a write of the page is recorded. */
+interface Writing {
+  port: PublishPort;
+  ctx: ConnectionContext;
+  body: string;
+  files: { name: string; bytes: Uint8Array }[];
+  record: (pageId: string, url: string, pageVersion: number, documentVersion: number | null) => Promise<void>;
+}
+
+async function writePage(run: PublishRun): Promise<{ id: string; version: number }> {
+  const { port, ctx } = await contextOf(run);
+  const { space, parent } = run.place;
+  await port.parent(ctx, space, parent);
+  const w: Writing = {
+    port,
+    ctx,
+    body: markdownStorage(run.version.content),
+    files: await diagramsOf(run),
+    record: (pageId, url, pageVersion, documentVersion) =>
+      putArtefactPage({ claimId: run.claim.id, documentId: run.doc.id, productId: run.doc.productId, place: pagePlace(run.connection.reach, space), pageId, url, parent, title: run.version.title, documentVersion, pageVersion }),
+  };
+  const made = await artefactPageOf(run.doc.id);
+  return made ? await updatePage(run, w, made) : await createPage(run, w);
+}
+
+/** A new page under the parent, recorded at once, then its files, then recorded with the version. */
+async function createPage(run: PublishRun, w: Writing): Promise<{ id: string; version: number }> {
+  const created = await w.port.create(w.ctx, { ...run.place, title: run.version.title, body: w.body });
+  await w.record(created.id, created.url, created.version, null);
+  return await filed(run, w, created.id, created);
+}
+
+/** The artefact's own page written again, refused where it has moved on from the version afk last wrote. */
+async function updatePage(run: PublishRun, w: Writing, made: ArtefactPage): Promise<{ id: string; version: number }> {
+  const stands = await w.port.page(w.ctx, made.pageId);
+  if (!stands) throw new ConnectionRefused(`The page afk published this artefact as, page ${made.pageId}, is gone from Confluence, and afk makes no page in its place`);
+  if (made.pageVersion !== null && stands.version !== made.pageVersion) throw new ConnectionRefused(editedWords(stands, made));
+  const written = await w.port.update(w.ctx, { id: made.pageId, ...run.place, title: run.version.title, body: w.body, version: stands.version + 1 });
+  await w.record(made.pageId, written.url, written.version, null);
+  return await filed(run, w, made.pageId, written);
+}
+
+/** The page's files sent, then the page read again, so a version the files made is the one afk last wrote, and recorded with the artefact's version. */
+async function filed(run: PublishRun, w: Writing, pageId: string, wrote: { version: number; url: string }): Promise<{ id: string; version: number }> {
+  for (const f of w.files) await w.port.attach(w.ctx, pageId, f);
+  const now = (await w.port.page(w.ctx, pageId)) ?? wrote;
+  await w.record(pageId, now.url, now.version, run.version.version);
+  return { id: pageId, version: now.version };
+}
+
+/** Who edited the page in Confluence and when, after which version of afk's. */
+function editedWords(stands: PublishedPage, made: ArtefactPage): string {
+  const when = stands.at ? ` on ${whenWords(stands.at)}` : "";
+  const after = made.documentVersion !== null ? `after afk published version ${made.documentVersion}` : "after afk made it";
+  return `${stands.by ?? "Someone"} edited the page in Confluence${when}, ${after}, so afk left the page as it is`;
+}

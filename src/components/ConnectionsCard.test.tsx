@@ -15,6 +15,8 @@ import type { Product } from "@/lib/domain/products";
 import type { ConnectionView } from "@/lib/connections/connect";
 import type { ConnectionChoice } from "./ConnectionsCard";
 import { expectAccessible } from "./test-a11y";
+import { SightProvider } from "./SightProvider";
+import type { Sight } from "@/lib/sight";
 
 const uses: ConnectionView[] = [
   {
@@ -96,6 +98,25 @@ const lands: ConnectionView[] = [
     everyProduct: true,
   },
 ];
+
+/** A managed product's publish use (AFK-14487): the client's Confluence connection, named alone. */
+const publishUse: ConnectionView = {
+  id: "u-publish",
+  connectionId: "k-wiki",
+  kind: "wiki",
+  tool: "confluence",
+  toolName: "Confluence",
+  place: "example.atlassian.net",
+  public: false,
+  identity: { kind: "service", name: "afk-fixture" },
+  identityLine: "afk-fixture, a service account",
+  lapsesAt: null,
+  checkedAt: new Date("2026-11-02T08:00:00.000").toISOString(),
+  connectionName: "example.atlassian.net on Confluence",
+  signIn: "A service account",
+  act: "publishes artefacts to example.atlassian.net",
+  purpose: "publish",
+};
 
 // The card's read, which a press awaits before its word lifts (AFK-11892): it lands at once unless a case holds it.
 const refresh = vi.fn(() => Promise.resolve());
@@ -247,6 +268,54 @@ describe("a product's Settings › Connections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check and use" }));
     await waitFor(() => expect(sent[0]).toEqual({ method: "POST", url: "/api/products/p2/connections", body: { connectionId: "k-key", purpose: "land", repos: ["web"] } }));
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("offers an Admin of the client Publishes artefacts, picking a Confluence connection and nothing else (AFK-14487)", async () => {
+    detail.connections = [];
+    render(card({ ...managed, clientId: "c1" } as Product));
+    fireEvent.click(screen.getByRole("button", { name: "+ Use a connection" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Publishes artefacts" }));
+    expect(screen.getByText(/An Admin of the product publishes each artefact through it/)).toBeTruthy();
+    expect(screen.queryByText("Repos")).toBeNull();
+    await expectAccessible(document.body, "ConnectionsCard, publish open");
+    fireEvent.click(screen.getByRole("button", { name: "Check and use" }));
+    await waitFor(() => expect(sent[0]).toEqual({ method: "POST", url: "/api/products/p2/connections", body: { connectionId: "k-wiki", purpose: "publish" } }));
+  });
+
+  it("offers an Admin of the product alone no Publishes artefacts, and no change or stop of the use (AFK-14487)", async () => {
+    detail.connections = [publishUse];
+    const productAdmin = { all: null, clients: { c1: "member" }, products: { p2: "admin" } } as Sight;
+    render(<SightProvider sight={productAdmin}>{card({ ...managed, clientId: "c1" } as Product)}</SightProvider>);
+    expect(screen.getByText("Publishes")).toBeTruthy();
+    expect(screen.getByText("artefacts to example.atlassian.net")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More for Publishes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "+ Use a connection" }));
+    expect(screen.queryByRole("radio", { name: "Publishes artefacts" })).toBeNull();
+  });
+
+  it("lets an Admin of the client change which connection publishes, and stop it, never reading Wiki (AFK-14487)", async () => {
+    detail.connections = [publishUse];
+    render(card({ ...managed, clientId: "c1" } as Product));
+    expect(screen.queryByText("Wiki")).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "More for Publishes" })[0]);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Change where…" }));
+    });
+    expect(screen.getByRole("heading", { name: "Change which connection checkout publishes artefacts through" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Check and use" }));
+    await waitFor(() => expect(sent[0]).toEqual({ method: "POST", url: "/api/products/p2/connections", body: { connectionId: "k-wiki", purpose: "publish" } }));
+    cleanup();
+    render(card({ ...managed, clientId: "c1" } as Product));
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "More for Publishes" })[0]);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Stop using…" }));
+    });
+    expect(screen.getByRole("heading", { name: "Stop using example.atlassian.net on Confluence for checkout’s artefacts?" })).toBeTruthy();
+    expect(screen.getByText(/The pages afk published stay in Confluence/)).toBeTruthy();
   });
 
   it("claims no rows until /connections answers, then says it couldn't be read (AFK-8506)", () => {

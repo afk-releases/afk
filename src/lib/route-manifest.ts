@@ -267,6 +267,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // An artefact's review links (AFK-14486, the Security standard's *Routes*): a person's alone, at the artefact, as a design's share links are.
   "/api/docs/[id]/reviews": { GET: r("read", { at: "doc", param: "id" }, "scope"), POST: r("steer", { at: "doc", param: "id" }) },
   "/api/docs/[id]/reviews/[share]": { DELETE: r("steer", { at: "doc", param: "id" }) },
+  // An artefact's publishing to its client's Confluence (AFK-14487): its Confluence row read as the artefact is, and Publish an Admin of the product's press alone.
+  "/api/docs/[id]/publish": { GET: r("read", { at: "doc", param: "id" }, "scope"), POST: r("admin", { at: "doc", param: "id" }) },
   // A document's History (AFK-1974): gated at the document, each version cut to where it was written.
   "/api/docs/history": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
   "/api/docs/version": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
@@ -632,6 +634,8 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   // Sending an artefact's version for review, its links and their revoke (AFK-14486, the Security standard's *Routes*).
   "/api/docs/[id]/reviews",
   "/api/docs/[id]/reviews/[share]",
+  // Publishing an artefact's version to its client's Confluence (AFK-14487, the same section).
+  "/api/docs/[id]/publish",
 ];
 
 export const PAGES: Record<string, Rule> = {

@@ -2021,6 +2021,33 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "confluence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "space": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "space",
+                  "parent"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2101,6 +2128,33 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "confluence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "space": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "space",
+                  "parent"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2183,6 +2237,33 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "confluence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "space": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "space",
+                  "parent"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3133,6 +3214,33 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "confluence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "space": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "space",
+                  "parent"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16356,6 +16464,33 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "confluence": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "space": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "space",
+                  "parent"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

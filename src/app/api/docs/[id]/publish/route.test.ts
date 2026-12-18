@@ -1,0 +1,246 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Publishing an artefact's version to its client's Confluence (AFK-14487,
+ * the Security standard's *Routes*, an artefact's publishing), against the
+ * test adapter playing Confluence: a person's press alone, an Admin of the
+ * product's; the newest version sent for review, at the place it records,
+ * which the press must carry; the scans again; the page and its diagrams
+ * under the parent, recorded by the artefact; and a later version refused
+ * where someone edited the page in Confluence since. Each refusal is held.
+ */
+vi.hoisted(() => {
+  const fs = require("node:fs");
+  const p = require("node:path");
+  process.env.AFK_HOME = fs.mkdtempSync(p.join(require("node:os").tmpdir(), "afk-artefact-publish-"));
+});
+
+vi.mock("@/lib/shell-env", () => ({
+  shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
+}));
+
+const scan = vi.hoisted(() => ({ found: false }));
+vi.mock("@/lib/lander", () => ({
+  secretsOfText: async () =>
+    scan.found ? { state: "failed", output: "", exitCode: 3, gitleaks: true } : { state: "passed", output: "" },
+}));
+vi.mock("@/lib/public-guard", async (orig) => ({ ...(await orig<typeof import("@/lib/public-guard")>()), gitleaksFound: (o: { exitCode?: number }) => o.exitCode === 3 }));
+// A cell to scan in: the suite's board is a dev server's, which has none.
+vi.mock("@/lib/check-place", () => ({ placeFor: () => ({ where: "cell" }) }));
+
+const { createClient } = await import("@/lib/store/bound/clients");
+const { createProduct, createProductRepo, getProduct } = await import("@/lib/store/bound/products");
+const { createDoc, updateDoc } = await import("@/lib/store/bound/docs");
+const { sendForReview } = await import("@/lib/store/bound/artefact-reviews");
+const { artefactPageOf, artefactPublishes, claimPublish } = await import("@/lib/store/bound/artefact-publishes");
+const { connectClient, useForPublishing } = await import("@/lib/connections/connect");
+const { readConnectionCredential, writeConnectionCredential } = await import("@/lib/connections/credential");
+const { listClientConnections } = await import("@/lib/store/bound/connections");
+const { playWikiEdit, publishedPage, resetTestConnections } = await import("@/lib/connections/test-adapter");
+const { reviewFences } = await import("@/lib/artefact-review");
+const { forgetScans } = await import("@/lib/artefact-secrets");
+const { PERSON_HEADER } = await import("@/lib/sign-in");
+const { SIGHT_HEADER } = await import("@/lib/access");
+const { signInPerson } = await import("@/lib/store/bound/people");
+const { GET, POST } = await import("./route");
+
+// The Admin who presses, as the proxy names a person signed in.
+const jo = await signInPerson({ issuer: "test", subject: `jo-${Math.random()}`, name: "Jo Bloggs" });
+
+const tag = () => Math.random().toString(36).slice(2, 8);
+const SITE = "acme.atlassian.net";
+const ARCH = { space: "ARCH", parent: "123456" };
+const BODY = "## Context\n\nPlain words.\n\n```mermaid\nflowchart LR\n  a --> b\n```\n";
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+const admin: Record<string, string> = { [PERSON_HEADER]: `person:${jo.id}` };
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
+const read = async (id: string, headers: Record<string, string> = admin) => (await GET(new Request(`http://x/api/docs/${id}/publish`, { headers }), params(id))).json();
+const press = (id: string, body: Record<string, unknown>, headers: Record<string, string> = admin) =>
+  POST(new Request(`http://x/api/docs/${id}/publish`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), params(id));
+/** A press made again while the scan reads the version, as the dialog asks again. */
+async function pressed(id: string, body: Record<string, unknown>, headers: Record<string, string> = admin) {
+  let res = await press(id, body, headers);
+  for (let i = 0; res.status === 202 && i < 20; i++) {
+    await new Promise((done) => setImmediate(done));
+    res = await press(id, body, headers);
+  }
+  return res;
+}
+const said = async (res: Response) => ({ status: res.status, body: (await res.json()) as Record<string, unknown> });
+
+/** A managed product of its own client, with a repo, publishing through the client's Confluence connection, and an artefact at ARCH. */
+async function aWorld({ place = ARCH as { space: string; parent: string } | null, use = true, said = "" } = {}) {
+  const client = await createClient(`Acme ${tag()}`);
+  const credential = { value: `service: afk-acme\npage: ARCH | 123456 | Solution designs | - | Designs live here.\npage: OPS | 77 | Runbooks | - | x${said}` };
+  const wiki = await connectClient(client.id, { tool: "confluence", reach: SITE, credential, lapsesAt: "2027-02-03" }, { personId: null });
+  const product = (await getProduct((await createProduct(`Shop ${tag()}`, { clientId: client.id })).id))!;
+  await createProductRepo(product.id, "app");
+  if (use) await useForPublishing(product, wiki.id);
+  const doc = await createDoc({ productId: product.id, artefact: true }, `High-level design ${tag()}`, BODY, "", null, { confluence: place ? JSON.stringify(place) : null });
+  return { client, product, doc };
+}
+
+/** Version `version` sent for review, with its diagram, as the review route writes it. */
+const sendIt = (id: string, version = 1, content = BODY) =>
+  sendForReview({ documentId: id, version, how: "link", lastsMs: 86_400_000, diagrams: reviewFences(content).map((f) => ({ hash: f.hash, bytes: PNG })), by: { id: "jo", name: "Jo Bloggs" } });
+
+/** A new version of the artefact, sent for review. */
+async function nextVersion(id: string, version: number, content = `${BODY}\nMore.\n`) {
+  await updateDoc(id, { content });
+  await sendIt(id, version, content);
+}
+
+const at = (place = ARCH) => ({ version: 1, ...place });
+
+beforeEach(() => {
+  forgetScans();
+  scan.found = false;
+});
+afterEach(() => resetTestConnections());
+
+describe("/api/docs/[id]/publish (AFK-14487)", () => {
+  it("publishes an Admin's press: the page and its diagram under the parent, recorded by the artefact, with who and which version", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect(await read(doc.id)).toMatchObject({ place: ARCH, target: { version: 1, title: doc.title, place: ARCH }, published: null, refusal: null, publishing: false, use: true });
+    const res = await pressed(doc.id, at());
+    expect(await said(res)).toMatchObject({ status: 201, body: { publish: { version: 1, by: "Jo Bloggs" } } });
+    const page = (await artefactPageOf(doc.id))!;
+    expect(page).toMatchObject({ pageId: "90001", place: `${SITE}/ARCH`, parent: "123456", title: doc.title, documentVersion: 1, pageVersion: 1 });
+    const held = publishedPage("confluence", SITE, page.pageId)!;
+    expect({ space: held.space, parent: held.parent, files: [...held.files.keys()] }).toEqual({ space: "ARCH", parent: "123456", files: [`${reviewFences(BODY)[0].hash}.png`] });
+    expect(held.body).toContain(`ri:filename="${reviewFences(BODY)[0].hash}.png"`);
+    const { latest } = await artefactPublishes(doc.id);
+    expect(latest).toMatchObject({ state: "published", version: 1, place: ARCH, pageId: "90001", pageVersion: 1, by: { name: "Jo Bloggs" } });
+    // Published, nothing newer sent: no press is offered, and the row names the page.
+    expect(await read(doc.id)).toMatchObject({ target: null, published: { version: 1, by: "Jo Bloggs", place: ARCH, url: expect.stringContaining("/pages/90001") } });
+  });
+
+  it("refuses every machine and session, and a Member, before anything is read or sent", async () => {
+    const { doc, product } = await aWorld();
+    await sendIt(doc.id);
+    for (const who of ["runner:abc", "driver:somehost", "mac:m1", "cell:c1"]) {
+      expect([who, await said(await press(doc.id, at(), { [PERSON_HEADER]: who }))]).toEqual([who, { status: 403, body: { error: expect.stringMatching(/a person's press alone, never a session's, a driver's or a machine's/) } }]);
+    }
+    expect((await press(doc.id, at(), {})).status).toBe(403);
+    const member = { [PERSON_HEADER]: "person:sam", [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: { [product.id]: "member" } }) };
+    expect(await said(await press(doc.id, at(), member))).toEqual({ status: 403, body: { error: "Only an Admin of the product publishes the product's artefacts" } });
+    expect(await artefactPageOf(doc.id)).toBeNull();
+    expect((await artefactPublishes(doc.id)).latest).toBeNull();
+  });
+
+  it("refuses a version not sent for review, a press naming another version, and one with nothing newer to publish", async () => {
+    const { doc } = await aWorld();
+    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/no version of this artefact has been sent for review/) } });
+    await sendIt(doc.id);
+    await updateDoc(doc.id, { content: `${BODY}\nUnsent.\n` });
+    expect(await said(await press(doc.id, { ...at(), version: 2 }))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/version 1 is the newest sent for review, not version 2/) } });
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/version 1 is published already/) } });
+  });
+
+  it("refuses a press whose place differs from the one the version records, and a version that records none", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect(await said(await press(doc.id, at({ space: "ARCH", parent: "999" })))).toMatchObject({
+      status: 409,
+      body: { error: "the dialog showed page 999 in space ARCH, and version 1 records page 123456 in space ARCH, so nothing was published. Open Publish to Confluence… again." },
+    });
+    const bare = await aWorld({ place: null });
+    await sendIt(bare.doc.id);
+    expect(await said(await press(bare.doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/version 1 names no place in Confluence/) } });
+    expect(await artefactPageOf(doc.id)).toBeNull();
+  });
+
+  it("refuses a product with no publish use, and a version holding a secret, sending nothing", async () => {
+    const none = await aWorld({ use: false });
+    await sendIt(none.doc.id);
+    expect(await said(await press(none.doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/has no connection to publish through/) } });
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    scan.found = true;
+    expect(await said(await pressed(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/^gitleaks found a secret in .*, so version 1 wasn't published\.$/) } });
+    expect([await artefactPageOf(doc.id), (await artefactPublishes(doc.id)).latest]).toEqual([null, null]);
+  });
+
+  it("updates its own page with a later version, retitled, by the artefact and never by its title", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    await updateDoc(doc.id, { title: "High-level design, retitled", content: `${BODY}\nMore.\n` });
+    await sendIt(doc.id, 2, `${BODY}\nMore.\n`);
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", title: "High-level design, retitled", documentVersion: 2, pageVersion: 2 });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ title: "High-level design, retitled", version: 2 });
+    expect(publishedPage("confluence", SITE, "90002")).toBeUndefined();
+  });
+
+  it("refuses a later version where someone edited the page in Confluence since, naming who and when, and leaves the page as it is", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    playWikiEdit("confluence", SITE, "90001", { by: "Priya Shah", at: "2026-12-20T14:05:00.000Z" });
+    const before = publishedPage("confluence", SITE, "90001")!.body;
+    await nextVersion(doc.id, 2);
+    const res = await pressed(doc.id, { ...at(), version: 2 });
+    expect(await said(res)).toMatchObject({
+      status: 422,
+      body: { error: "Priya Shah edited the page in Confluence on 20 Dec 2026 at 14:05 UTC, after afk published version 1, so afk left the page as it is" },
+    });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 2, by: "Priya Shah", body: before });
+    expect(await read(doc.id)).toMatchObject({ refusal: { version: 2, by: "Jo Bloggs", words: expect.stringMatching(/^Priya Shah edited the page/) }, published: { version: 1 }, target: { version: 2 } });
+  });
+
+  it("refuses a version whose place differs from the published page's, naming the page", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    // A version written before the first publish may name another place (AFK-14470's term d): written here as the store would hold one.
+    await updateDoc(doc.id, { content: `${BODY}\nMoved.\n`, confluence: JSON.stringify({ space: "OPS", parent: "77" }) });
+    await sendIt(doc.id, 2, `${BODY}\nMoved.\n`);
+    expect(await said(await press(doc.id, { version: 2, space: "OPS", parent: "77" }))).toMatchObject({
+      status: 422,
+      body: { error: expect.stringMatching(/^afk published this artefact as page 90001, under page 123456 in space ARCH, and a published page stays where it is/) },
+    });
+  });
+
+  it("records a new page the moment Confluence makes it, so a publish whose files were refused writes that page next time", async () => {
+    const { doc, client } = await aWorld({ said: "\nattaching: You don't have permission to add attachments" });
+    await sendIt(doc.id);
+    expect(await said(await pressed(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/Confluence said 403 You don't have permission to add attachments/) } });
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", documentVersion: null, pageVersion: 1 });
+    expect(await read(doc.id)).toMatchObject({ published: null, target: { version: 1 }, refusal: { version: 1 } });
+    // The client's Admin grants the permission: the same connection, its key said again without the refusal.
+    const [wiki] = (await listClientConnections(client.id)).filter((c) => c.tool === "confluence");
+    await writeConnectionCredential(client.id, wiki.id, { value: "service: afk-acme\npage: ARCH | 123456 | Solution designs | - | Designs live here." });
+    expect((await readConnectionCredential(wiki.credentialRef)).value).not.toMatch(/attaching/);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", documentVersion: 1, pageVersion: 2 });
+    expect(publishedPage("confluence", SITE, "90002")).toBeUndefined();
+  });
+
+  it("refuses a press while another holds the artefact's claim, and takes one that lapsed", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    await claimPublish({ documentId: doc.id, version: 1, place: ARCH, by: null });
+    expect(await said(await pressed(doc.id, at()))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/another publish of this artefact is under way/) } });
+    expect((await read(doc.id)).publishing).toBe(true);
+    const lapsed = await aWorld();
+    await sendIt(lapsed.doc.id);
+    await claimPublish({ documentId: lapsed.doc.id, version: 1, place: ARCH, by: null }, Date.now() - 11 * 60_000);
+    expect((await pressed(lapsed.doc.id, at())).status).toBe(201);
+  });
+
+  it("gives Confluence's own refusal in its words, recorded, and a parent outside the space in afk's", async () => {
+    const clash = await aWorld();
+    // A page titled as the artefact's version already stands in the space.
+    await updateDoc(clash.doc.id, { title: "Solution designs" });
+    await sendIt(clash.doc.id, 2);
+    expect(await said(await pressed(clash.doc.id, { ...at(), version: 2 }))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/Confluence said 400 A page with this title already exists/) } });
+    expect((await artefactPublishes(clash.doc.id)).latest).toMatchObject({ state: "refused", words: expect.stringMatching(/Confluence said 400/) });
+    const astray = await aWorld({ place: { space: "OPS", parent: "123456" } });
+    await sendIt(astray.doc.id);
+    expect(await said(await pressed(astray.doc.id, at({ space: "OPS", parent: "123456" })))).toMatchObject({ status: 422, body: { error: "Page 123456 is in space ARCH, not OPS." } });
+  });
+});

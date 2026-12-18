@@ -6511,5 +6511,218 @@
     "fact": null
    }
   ]
+ },
+ {
+  "name": "AFK-14295 at the ask",
+  "ref": "AFK-14295",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "Sessions file requests to a team, which their work waits on (AFK-14295)\n\nA fourth hold, `request` (TodoHold, step 20261217162839 widening\ntodos_hold_check and adding todos.request, a TodoRequest in\ndomain/requests.ts). store/requests.ts reads and moves it, spread into the\nteams area; fileHold writes it in the filing's transaction.\n\nfile_request (tools/requests.ts, beside add_todo in sideDoorTools) runs\nfileRequest (requests/file.ts): the work must be open, no hold, readable\nand on one client's products; the team is found by name among the\nclient's, an unknown one refused naming the teams it has; the team's open\nrequests come back unfiled unless the call names `join` (adding each work's\nneed on that request, unjudged) or `checked_open: true`. The request judge\n(requests/judge.ts, one turn as call `request-judge`, failing closed) reads\nthe request, the team and the client's other teams, and on the tracker\nroute that product's Working agreement. Where `about` names an unmanaged\nproduct the team runs that has a tracker, the request also goes in through\nfileUpstream and names the linked todo it made.\n\nClosings (requests/close.ts): close_todo and a person's close on the page\nrecord answered, the team's no (waking each waiting work's Do with\nrequestNotWantedMessage) or unneeded; the issue sweep closes requests no\nopen work needs. upstream/follow.ts moves a request with the linked todo\nthat raised it (done, not planned, reopened), and pause.ts worksOf counts\nthe work needing such a request, so replies reach it. close_todo refuses\ndone on a tracker request and closes its issue first on won't do; the\ntodo route refuses a person's close of one.\n\nAudit gains the kind `request` (requests/record.ts): filing, join, each\njudge refusal and each closing, named by session or afk, with no person.\n\nThe page: requests/view.ts reads the pane's `request` (team and holder,\nNeeded by from a parked Do, a hard date or Plan's start, a tracker issue);\nRequestParts.tsx draws the pills, byline, Needed by, need, why, known\nlines, IssueThread lines, Details' rows and History in TodoDetail, with no\npath line, no Work section and a back to Todos rather than the Inbox.\nRefIcon\ndraws MessageCircleQuestion in sky; holdRefusal, readySelfBlock,\nplaceUnavailable, HOLD_BEHIND, HOLD_ACT and PLACE_BADGE name a request.\nneedIssue moved from todo-maps.ts to need-issue.ts so the view and the\npane share it without a cycle.\n\nCode health, where the change takes a function or file past a limit\nbecause it adds the fourth hold to a choice made per hold, or one more\nbranch to a route that already decides per field:\n\n- src/components/RefIcon.tsx Glyph and refKindWord: complexity, cognitive\n  complexity and returns, one more branch each for the request's glyph and\n  word, beside the ask's, trust's and issue's; the file's average\n  complexity moves with them.\n- src/components/PlaceButton.tsx placeUnavailable and src/lib/ready.ts\n  readySelfBlock: complexity and returns, one more case in a switch over\n  placeRefusal that the compiler holds whole; each file's average\n  complexity moves with it.\n- src/lib/wait-kinds.ts behindWords: operators in a condition, the request\n  joining the holds HOLD_BEHIND words.\n- src/components/TodoDetail.tsx TodoDetailLoaded: complexity, cognitive\n  complexity and lines, where the request's parts sit in the slots the\n  component gives each hold; the file's average complexity moves with it.\n- src/app/api/todos/[id]/route.ts PATCH: complexity, cognitive complexity,\n  lines and returns, one refusal and one call for a request beside the\n  route's other per-field checks; the file's average complexity moves too.\n- src/app/todos/[ref]/page.tsx TodoPage and\n  src/app/todos/[ref]/[section]/page.tsx RefSectionPage: complexity, one\n  more condition keeping a request's back on Todos; each file's average\n  complexity moves with it.\n- src/lib/tools/side-door.ts closeTodo: complexity, cognitive complexity,\n  lines and bumps, two calls into requests/close.ts around the close; the\n  file's average complexity moves with it.\n- src/lib/store/needs.ts an anonymous function, the transaction inside\n  fileHold: complexity, one more optional write, the request's part.\n- src/lib/upstream/follow.ts follow: complexity and cognitive complexity,\n  the calls that move a raised request with each of the issue's moves.\n- src/lib/upstream/pause.ts worksOf: complexity, cognitive complexity and\n  nesting, the work behind a raised request joining the work list.\n- src/lib/need-issue.ts: average complexity, needIssue moved whole from\n  todo-maps.ts, its `??` defaults unchanged.\n- src/lib/requests/record.ts: average complexity, two short functions whose\n  `??` and branches name a session or afk.\n- src/lib/requests/view.ts: average complexity, a file of small readers,\n  each a few defaults.\n- src/lib/requests/file.ts: file complexity, the filing's refusals each a\n  branch of its own (work, team, join, open, about, tracker, judge).\n- src/lib/requests/requests.test.ts: assertion blocks, end-to-end cases\n  that assert the store, the needs, the judge's prompt and Audit after one\n  filing, as upstream.test.ts does.\n\nThe copy's scripted account answers the request judge\n(e2e/journeys-seed.ts): it refuses a request asking for an email, and\nallows the rest. tool-words.baseline.json records file_request's words.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+   ],
+   "paths": [
+    "e2e/journeys-seed.ts",
+    "src/app/api/todos/[id]/route.ts",
+    "src/app/todos/[ref]/[section]/page.tsx",
+    "src/app/todos/[ref]/page.tsx",
+    "src/components/PlaceButton.tsx",
+    "src/components/RefIcon.tsx",
+    "src/components/RefPreview.tsx",
+    "src/components/RequestParts.test.tsx",
+    "src/components/RequestParts.tsx",
+    "src/components/TodoDetail.tsx",
+    "src/lib/agent-prose.corpus.ts",
+    "src/lib/audit.ts",
+    "src/lib/domain/delivery-chains.ts",
+    "src/lib/domain/requests.ts",
+    "src/lib/domain/route-contracts.ts",
+    "src/lib/domain/todos.ts",
+    "src/lib/holds.ts",
+    "src/lib/issue-sweep.ts",
+    "src/lib/journey-steps.ts",
+    "src/lib/need-issue.ts",
+    "src/lib/one-turn-line.ts",
+    "src/lib/one-turn.ts",
+    "src/lib/ready.ts",
+    "src/lib/requests/close.ts",
+    "src/lib/requests/file.ts",
+    "src/lib/requests/judge.test.ts",
+    "src/lib/requests/judge.ts",
+    "src/lib/requests/record.ts",
+    "src/lib/requests/requests.test.ts",
+    "src/lib/requests/view.ts",
+    "src/lib/store/bound/teams.ts",
+    "src/lib/store/needs.ts",
+    "src/lib/store/pg-migrations/20261217162839_requests.sql",
+    "src/lib/store/requests.ts",
+    "src/lib/store/teams.ts",
+    "src/lib/todo-maps.ts",
+    "src/lib/tools/requests.ts",
+    "src/lib/tools/side-door.ts",
+    "src/lib/tools/tool-words.baseline.json",
+    "src/lib/upstream/follow.ts",
+    "src/lib/upstream/pause.ts",
+    "src/lib/wait-kinds.ts",
+    "src/lib/wakes.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "978204d0-378a-4667-9809-67ee367a31f9",
+    "title": "Holds: a linked todo stands for an issue in another team's tracker",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14295's change, a linked todo that a request raised through `file_request` moves that request with it in the same path: done answers it, the team's not-planned is their no, which wakes the Do on each work that needs the request (`requestNotWantedMessage`), and a reopen reopens it; afk's own close moves none, and `close_todo` with `wont_do` on the linked todo closes the requests it raised too ([Holds: a request](doc:7866d13a-4e49-4004-b09a-05601788ab29)). `worksOf` counts the work that needs such a request as waiting on the issue, so its replies and the Questions that follow up on silence reach that work."
+    ],
+    "contexts": [
+     "Part 3 of [Holds: asks and trust todos](doc:6f81bd81-0482-4f59-b078-c158ec5c9e40), which says what a hold is, how one is filed and why it is never Do work. This part holds the linked todo, which stands for an issue afk filed in another team's tracker, moved from it word for word on 26 Nov 2026 (AFK-9197).\n\n**A linked todo stands for an issue afk filed in another team's tracker** (AFK-2655, U8 of AFK-2418's plan).\n- **Where it comes from.** `add_todo` naming an unmanaged product files an issue in that product's tracker connection, and makes the linked todo on that product's list. It has an afk ref of its own, with the issue's key beside it in `todos.issue` (JSON `LinkedIssue`: `key`, `url`, `connectionId`, `tool`, `place`, `restricted`, `forRef`). It is filed through `fileHold` with no work needing it. The session decides whether its work waits, adding the linked todo to that work's needs with `update_todo`, and `add_todo`'s answer says so and gives the call.\n- **The gates.** Every write into a team's tools goes through four gates in order, in `src/lib/upstream/`, and the first refusal ends it, naming its gate and the field or section. The writes are an issue, `comment_on_issue` on an issue afk filed, and `create_doc` with `wiki: true`, which writes a page under the agreement's parent and updates only a page afk made (`wiki_pages`).\n  1. **Reach** (`reachGate`): a session whose edit set holds the product. Never one of afk's own, and never a call with no session behind it.\n  2. **The t …\n\n- **It follows its issue** (AFK-2656, `upstream/follow.ts`, run by the issue sweep, `issue-sweep.ts`, every five minutes). Each unmanaged product's tracker connection is asked first for the stop label (`pause.ts`), then for afk's issues that moved since the use's `connection_uses.issues_seen_at`, stamped with the time before the call so what moves during it is read again. From the `hub` delivery that carried AFK-12404's change at 20:00 UTC on 30 Nov 2026, the sweep, the terms gate and the *Team paused afk* Questions read the linked todos the tracker's use filed itself, wherever *Change where…* has pointed it since, and every other linked todo the product has at the use's tool and place, whatever connection of the client afk filed it through (`linkedOf` in `pause.ts`, `linkedTodosAt` in the store), and the tracker is asked about those filed through another use by key, beside the issues its account filed, for what moved and for the stop label (`also` on the port's `changedSince` and `pausedBy`). So from that delivery a tracker moved to another connection at the same place, under another account, drops none of them. From the `hub` delivery that carried AFK-12462's change at 16:07 UTC  …"
+    ]
+   },
+   {
+    "documentId": "55a9e738-f7ea-46c2-bbee-cf757ca4217e",
+    "title": "0079 Approvals name who may give them: approver groups checked at answer time, and approvals needed per group",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14295's change, it also holds a request's rows under the kind `request` (its filing, each refusal by its judge and its closing), which a session or afk makes rather than a person, so such a row names no person and its Who is the session or afk (`requests/record.ts`)."
+    ],
+    "contexts": [
+     "**Status:** accepted, AFK-1041 (part P6 of [the multi-user plan](doc:083c88f2-b10f-46d5-96f1-e33fafd19727), epic AFK-1035), 17 Oct 2026. Builds on [ADR 0076](doc:8b7074cd-0306-4d9e-9f2f-b2fbd114b716) (roles and approver groups), [ADR 0077](doc:926d2f29-00e9-4f12-be83-58f52df7520d) (reach) and [ADR 0078](doc:b75bd5d6-7f9b-43b4-bab5-dbb62ef9dd29) (addressing). Amends [ADR 0005](doc:5577a7a5-4f5b-4d6a-bb2b-6a4005f3d2c1).\n\n## Decision\n\n**Each gate names its approver group** (`card-groups.ts`, `approvals.ts`):\n\nIt covers gate votes, answers, plain tool permissions, role grants and mapping edits, Approvals needed, and held settings asked, approved, declined and withdrawn. … A gate's count is read back from its votes here."
+    ]
+   },
+   {
+    "documentId": "6f81bd81-0482-4f59-b078-c158ec5c9e40",
+    "title": "Holds: asks and trust todos",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14295's change, `todos.hold` may also be `request` (step `20261217162839`), a **request** to a team outside afk that work waits on, described in [its own part](doc:7866d13a-4e49-4004-b09a-05601788ab29).",
+     "5. [Holds: a request asks a team outside afk for what work needs](doc:7866d13a-4e49-4004-b09a-05601788ab29): from the `hub` delivery that carries AFK-14295's change, the request hold, `file_request` and its judge, the tracker route through a linked todo, its closings, Audit's rows and its page."
+    ],
+    "contexts": [
+     "### Holds: asks and trust todos\n\nA todo can be a **hold** rather than work (AFK-525): `todos.hold` is `ask`, `trust` or `issue`, nullable, set once at filing (migration 72; `issue` since step `20261109114459`). A **linked todo** (`issue`, AFK-2655) is described in [its own part](doc:978204d0-378a-4667-9809-67ee367a31f9). … An **ask** is a todo whose next step is the narrow act one of the four walls leaves the user (AFK-464, `src/lib/walls.ts`: *No machine access* — stored as `not_invited` —, *kept for a named person*, *an identity check*, *physical*) — a credential only the user can make or grant, a dashboard act, a named person's act, a check, a physical act, as steps the user follows themselves, never the task behind it. From the `hub` delivery that carried AFK-10228's change at 16:58 UTC on 27 Nov 2026, with the Click ops switch on, an act at *No machine access* or *kept for a named person* is filed as a click op wherever one can do it, which a person approves and signs in for and afk does, and stays steps the user follows at *an identity check* and *physical*, or where afk's list names no such platform ([A click op's driver](doc:f1c76911-e244-4e34-a237-f8f153611c15)). No agent holds a login of its own (AFK-682 …",
+     "### Holds: asks and trust todos\n\nA todo can be a **hold** rather than work (AFK-525): `todos.hold` is `ask`,\n`trust` or `issue`, nullable, set once at filing (migration 72; `issue` since\nstep `20261109114459`). A **linked todo** (`issue`, AFK-2655) is described\nin [its own part](doc:978204d0-378a-4667-9809-67ee367a31f9). From the `hub` delivery that carries AFK-14295's change, `todos.hold` may also be `request` (step `20261217162839`), a **request** to a team outside afk that work waits on, described in [its own part](doc:7866d13a-4e49-4004-b09a-05601788ab29). An **ask** is a todo\nwhose next step is the narrow act one of the four walls leaves the user\n(AFK-464, `src/lib/walls.ts`: *No machine access* — stored as\n`not_invited` —, *kept for a named person*, *an identity check*,\n*physical*) — a credential only the user can make or grant, a dashboard\nact, a named person's act, a check, a physical act, as steps the user\nfollows themselves, never the task behind it. From the `hub` delivery that\ncarried AFK-10228's change at 16:58 UTC on 27 Nov 2026, with the Click ops switch on, an act at *No\nmachine access* or *kept for a named person* is filed as a click op\nwherever one can do it, which a person approves and signs in  …\n\n**Its four parts.** The rest of this document moved word for word into four parts of its own in `architecture/entities/holds` on 26 Nov 2026, once it outgrew one read (AFK-9197). Read and edit each part there:\n1. [Holds: an amendment is answered in the Inbox](doc:a33c04bb-85af-49ee-a22a-9e8b4137b935): the pending amendment's Inbox item and its route, the roles told of each answer and told again, a note read as a rule, closing a trust todo, and the amendment slides of past decks.\n2. [Holds: a question the user is not there for is stored](doc:6bd3dd5f-c307-4798-bb79-2b2cd0ad8b7f): the `deferred_questions` row and what is told and heard of it, held rows and batches, origin and role questions, subjects, pictures and pinned designs, presence, the store check, the chain, and a past deck's passes.\n3. [Holds: a linked todo stands for an issue in another team's tracker](doc:978204d0-378a-4667-9809-67ee367a31f9): filing through the four gates, the footer, the two routes that wait on a person, the caps, following the issue and closing it, replies, follow-ups, pauses, moves and the todo pane.\n4. [Holds: an ask shows its working, is handed back or closes on its check](doc:5a1720fe-18bd-45af-93f …"
+    ]
+   },
+   {
+    "documentId": "7866d13a-4e49-4004-b09a-05601788ab29",
+    "title": "Holds: a request asks a team outside afk for what work needs",
+    "lines": [
+     "### Holds: a request asks a team outside afk for what work needs",
+     "From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "**Its own part** is the todo's `request` column (step `20261217162839`), a `TodoRequest` (`domain/requests.ts`): `teamId`, `kind` (`know` or `have_done`), `need`, `why`, `known` (each line with its `source`), `neededBy` (a hard date the team set, with where, or null), `about` (the unmanaged product it is about, where the team runs one), `linkedTodoId` (on the tracker route) and `closed` (`how`: `answered`, `no` or `unneeded`, a `reason`, and `at`). `store/requests.ts` reads and moves it, spread into the teams area; the todo's state moves by the ordinary todo writes beside it. The body holds the same need, why and known lines as markdown, so `search_todos` and `read_todo` read them.",
+     "**Filing** is `file_request` (`tools/requests.ts`, served beside `add_todo` to every session), whose work is `fileRequest` in `requests/file.ts`. It refuses work that is closed, a hold, unreadable, or on another client's product, and a session that files nothing on the product the first work is on. It finds the team by name among the client's (`listTeams`); a team the client lacks is refused, naming the teams it has and saying to ask a person. Where the team has open requests (`openRequestsOfTeam`) and the call names neither `join` nor `checked_open: true`, it files nothing and hands them back. `join` names an open request of that team and adds the need of each work on it, with no judge. Otherwise the request judge reads it (`requests/judge.ts`): one turn with no tools through `oneTurnOrWhy` as call `request-judge`, on the account of the filing session, its spend booked as \"request judge\". The judge is shown the request; the team, with the roles of its people and the products it runs; and the other teams of the client with theirs. On the tracker route it is also shown the four sections of the Working agreement of that product. It refuses for the first of *Means*, *Already answered*, *Another team*, *A form* and *Agreement* that holds, and fails closed. A refusal files nothing and goes to the session with the reason. Its replay is [this record](doc:40b191c8-4ce0-4e74-9908-1e4635c937eb).",
+     "**The tracker route.** Where `about` names an unmanaged product the team runs that has a tracker connection, the request also goes into that tracker through `fileUpstream`, its four gates and the upstream judge, as `add_todo` files an issue there: a linked todo on that product stands for the issue, and the request names it as `linkedTodoId`. Filing it raised it. The linked todo is the one that moves: where the issue sweep (`upstream/follow.ts`) closes it done, it closes each request it raised done (`answered`); where it reads the not-planned of the team, as their no (`no`, with the reason the tracker gives); where it reopens it, it reopens them. afk's own close (`closedByAfkAt`) moves no request, since the close that made it already did. `worksOf` (`upstream/pause.ts`) counts the work that needs a request the issue raised as waiting on the issue, so a reply reaches the Do on that work. On a tracker request `close_todo` refuses done, and won't do closes the issue first and then the linked todo and the request; a person's close on its page is refused.",
+     "**Closing** (`requests/close.ts`). A session's `close_todo` and a person's close on the request's page record it with how: done is `answered`; won't do is `no` while open work still needs it, else `unneeded`. `closeRequest` closes it and records how. On a no, the Do on each open work that needs it is told (`requestNotWantedMessage` in `wakes.ts`), as the filer of a linked todo is told of a not-planned issue. The issue sweep's clock (`issue-sweep.ts`, every five minutes) also closes every open request no open work needs any more as `unneeded` (`closeUnneededRequests`). A reopen clears `closed`.",
+     "**Audit** records each filing, each join, each refusal by the judge and each closing under the kind `request` (`requests/record.ts`): no person, so the row's Who is the session (\"the Do on AFK-131\", a role's name) or afk.",
+     "**Its page** (`RequestParts.tsx`, drawn by `TodoDetail` from the pane's `request`, which `requestViewFor` in `requests/view.ts` reads for the pane alone) shows the Request pill with its kind and the position pill (*Not raised*, *Raised … in their Jira as …*, *Answered …*, *Closed: they said no*, *Closed because no work needs it*); \"For <team> · held by <person>\", the team linking to its record; Needed by; What we need, Why and What we already know (What we knew before once closed); for a tracker request, the `IssueThread` lines under *In their tracker*; the Holder, Team, Tracker and Filed rows of Details; Unblocks; and the Filed, raised and closed rows of History. **Needed by** reads *Needed now* where a Do on open work that needs it is parked on it, by name or on its needs; else a hard date the team set; else the earliest start Plan's schedule gives the waiting work (`todoSchedule`). The page has no press of its own until the team's Inbox item exists. A request wears lucide's MessageCircleQuestion in sky (`text-person-sky`) wherever `RefIcon` draws a ref, named *Request to another team*."
+    ],
+    "contexts": [
+     "",
+     "### Holds: a request asks a team outside afk for what work needs",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`).",
+     "### Holds: a request asks a team outside afk for what work needs\n\nFrom the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**: what work needs from one of the client's teams (`store/teams.ts` keeps them), to know or to have done, and why. It sits on the list of the product the first work it is for is on, each such work needs it through `todo_needs`, and no Do is ever started on it (`holdRefusal`)."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14295's change\", and its later sentence goes on describing that same path.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14295's change\" for the Audit rows it adds.",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14295's change\".",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "The list item names \"from the `hub` delivery that carries AFK-14295's change\" for the part it links.",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's title, a heading the opening paragraph under it ties \"From the `hub` delivery that carries AFK-14295's change\".",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, which opens \"From the `hub` delivery that carries AFK-14295's change\".",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 3,
+    "label": "pass",
+    "sentence": null,
+    "why": "AFK-14295's ask at 18:18:17 UTC on 17 Dec 2026 refused 26 sentences of this document's passages 3 to 7, by index. Its asks at 17:53:37 and 18:08:43 read the same twelve passages, the documents unchanged since 17:02, and refused none. The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 4,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 5,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 6,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 7,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown as the context under its title, says \"From the `hub` delivery that carries AFK-14295's change, a todo whose `hold` is `request` is a **request**\", and this paragraph goes on describing that request (AFK-14203).",
+    "fact": null
+   }
+  ]
  }
 ]

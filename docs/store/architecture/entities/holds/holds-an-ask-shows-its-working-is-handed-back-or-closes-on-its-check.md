@@ -79,12 +79,15 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   `todos.ask_team_id` (`20261218000324_ask-teams.sql`, no foreign key) and
   written in the filing's transaction behind `lockTeam`, so the team's Inbox
   item lists the ask ([A client's teams](../a-clients-teams.md)).
-  `close_todo`'s `superseded_by` closes an open ask won't do in favour of an
-  open request on the same client (`requests/supersede.ts`): the work
-  waiting on the ask comes to need the request, `todos.ask_superseded`
-  keeps the request's ref and the team's name, a dated line goes on the
-  body, and History reads "Superseded by ACME-160, a request to Payments
-  platform" (`askSettled`). The scripted account answers the judge
+  From the `hub` delivery that carries AFK-14303's change, `close_todo`'s
+  `superseded_by` closes an open ask won't do in favour of an open request
+  on the same client, in one store transaction (`supersedeAsk` in
+  `store/needs.ts`, holding both rows FOR UPDATE and reading each open
+  again): the work waiting on the ask comes to need the request,
+  `todos.ask_superseded` keeps the request's ref and the team's name, a line
+  goes on the body, and History reads "Superseded by ACME-160, a request to
+  Payments platform" (`rowSettled` in `inbox/asks.ts`, from what
+  `settledRows` reads in one batch). The scripted account answers the judge
   (`SCRIPTED_ONE_TURN` in `e2e/journeys-seed.ts`), refusing steps that send
   something "by email" and allowing the rest.
 - **No window.** `ask_url` (migration 87) and `ask_where` (migration 96)

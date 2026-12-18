@@ -4,6 +4,8 @@ import { getSetting, setSetting } from "./store/bound/settings";
 import { INBOX_BOARD_READER, INBOX_REPLACE_MS, INBOX_RETURN_MS, INBOX_SETTLED_MS, INBOX_STUCK_COOL_MS, beingSetUp, openInboxItems, stuckCause, type InboxItem, type InboxPayload, type InboxPush, type InboxRead, type InboxStayRow } from "./domain/activity";
 import { fromLine } from "./inbox-format";
 import { CLICK_OP_LABEL } from "./click-op";
+import { toldWords } from "./domain/person-state";
+import { personFor } from "./ref-sight";
 import { NOT_SET_UP } from "./by-eye-words";
 import { NEW_DECISION } from "./domain/amendments";
 import { onNudge } from "./live";
@@ -159,14 +161,19 @@ const APPEARANCE: Partial<Record<InboxItem["kind"], (item: InboxItem) => string 
   team: (item) => item.at,
   // So does What to place next, prepared again after a Redirect (AFK-1952).
   place_next: (item) => item.at,
-  // An ask raised again after it was sent back is a new arrival (AFK-864).
-  ask: (item) => item.ask?.todo.askRaisedAt ?? null,
+  // An ask raised again after it was sent back is a new arrival (AFK-864), and so is one afk put back to On it, telling whoever set it (AFK-14300).
+  ask: (item) => latest(item.ask?.todo.askRaisedAt ?? null, item.ask?.person?.told?.at ?? null),
   // A stuck item's cause (AFK-3127): it leaves and comes back, and is new only for another.
   stuck: (item) => stuckCause(item) ?? null,
   question: (item) => item.at,
   // A device check set up, or not, after a press (AFK-11897): when it came back.
   by_eye: (item) => (item.byEye?.setUp && !beingSetUp(item) ? item.byEye.setUp.at : null),
 };
+
+/** The later of two times, either of which may be missing. */
+function latest(a: string | null, b: string | null): string | null {
+  return a && b ? (a > b ? a : b) : (a ?? b);
+}
 
 /**
  * When an item's current appearance began, where its appearance is a time
@@ -268,6 +275,9 @@ export function itemPush(item: InboxItem): { title: string; body: string } {
   const setUp = item.byEye?.setUp?.state;
   if (setUp === "ready") return { title: fromLine(item), body: clip(`Ready to check: ${item.subject}`) };
   if (setUp === "not_set_up") return { title: fromLine(item), body: NOT_SET_UP };
+  // An Ask afk put back to On it says why (AFK-14300): "Submit the change form: On it · Ana Ruiz did their part".
+  const told = item.ask?.person?.told;
+  if (told && told.at === item.at) return { title: fromLine(item), body: clip(`${item.subject}: On it · ${toldWords(told.why)}`) };
   const snippet = item.snippet.replace(/\s+/g, " ").trim();
   const subject = pushSubject(item);
   return { title: fromLine(item), body: clip(snippet && snippet !== item.subject ? `${subject}: ${snippet}` : subject) };
@@ -619,9 +629,16 @@ async function sortFor(world: InboxPushWorld, items: InboxItem[], id: string): P
     if (!itemReaches(reachFactsOf(i), id, sight)) continue;
     const why = leftOut(world, i, id, reads);
     if (why) left.push([i.key, why]);
-    else mine.push(i);
+    else mine.push(askSeen(i, sight));
   }
   return { mine, left };
+}
+
+/** An item with its Ask's person's word as the addressee may see it (`personFor`), so a push names no request they can't open (AFK-14300). */
+function askSeen(item: InboxItem, sight: Sight): InboxItem {
+  const person = item.ask?.person;
+  const seen = person && personFor(person, sight);
+  return seen === person ? item : { ...item, ask: { ...item.ask!, person: seen } };
 }
 
 /** Why an addressee is left out of an item's push: they have seen it, or have its session on screen; null where they are pushed it. */

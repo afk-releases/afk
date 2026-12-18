@@ -56,3 +56,27 @@ describe("a conversation reader's turn end (AFK-14297)", () => {
     expect(await turnEnds(undefined)).toEqual([]);
   });
 });
+
+describe("a filing session's turn end (AFK-14300)", () => {
+  it("leaves the Ask it wrote for saying afk couldn't write the request, where the turn filed nothing", async () => {
+    const { createProduct } = await import("@/lib/store/bound/products");
+    const { fileHold } = await import("@/lib/store/bound/todo-writes");
+    const { changePersonState, personStates } = await import("@/lib/store/bound/teams");
+    const client = await createClient(`Acme ${Math.random().toString(36).slice(2, 8)}`);
+    const shop = await createProduct(`acme-shop-${Math.random().toString(36).slice(2, 8)}`, { clientId: client.id });
+    const working = { wall: "not_invited" as const, platform: "the portal", why: "no API", tried: "https://example.com/api" };
+    const { hold: ask } = await fileHold({ productId: shop.id, hold: "ask", title: "Submit the form", body: "", action: null, steps: [{ text: "Submit it" }], check: null, working, filedBy: { creator: "agent", sessionId: null }, forTodos: [] });
+    const record = await createSession("client", client.id, "File a request with Payments platform", "conversation");
+    const team = { id: "t1", name: "Payments platform" };
+    const at = new Date().toISOString();
+    await changePersonState(ask.id, () => ({ state: "blocked", at, by: { id: "jo", name: "Jo Bell" }, block: { on: "team", team, words: "Who signs it?", request: null, failed: null }, told: null, writing: { sessionId: record.id, at, team, words: "Who signs it?" } }));
+    const cli = new ScriptedCli();
+    const session = new LiveSession(record.id, async () => testSpec(), { query: cli.fn });
+    await running(cli, session);
+    cli.push(resultMessage());
+    await until(async () => (await payloads(record.id, "session_ended")).length > 0, 500);
+    await until(async () => (await personStates([ask.id])).get(ask.id)?.writing === null, 500);
+    expect((await personStates([ask.id])).get(ask.id)).toMatchObject({ state: "blocked", block: { failed: { refused: null } }, writing: null });
+  });
+});
+

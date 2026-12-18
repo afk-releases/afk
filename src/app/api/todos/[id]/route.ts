@@ -21,6 +21,7 @@ import { pressedByFrom } from "@/lib/proof-session";
 import { writtenAt } from "@/lib/written-at";
 import { requestPressed } from "@/lib/requests/press";
 import { requestFor } from "@/lib/requests/view";
+import { personPatch, saysWhereTheyStand } from "@/lib/person-state/route";
 import { personFrom, personIdOf } from "@/lib/sign-in";
 import type { TodoPane } from "@/lib/domain/route-contracts";
 
@@ -52,6 +53,11 @@ export async function PATCH(req: Request, ctx: Params) {
   const target = await getTodo(id);
   const guest = target ? await guestTodoPress(req, target.productId, body as Record<string, unknown>) : { asGuest: false };
   if ("refused" in guest) return guest.refused;
+  // Where the person stands on an Ask or a request (AFK-14300): a press of its own, beside nothing else.
+  if (target && saysWhereTheyStand(body)) {
+    const { sessionStarts } = await import("@/lib/session-starts");
+    return await personPatch(req, { todo: target, body: body.person, guest: guest.asGuest, start: (f, claim) => sessionStarts.startRequestFiler(f, claim) });
+  }
   const res = await patchTodo(req, id, body);
   return guest.asGuest ? guestAnswer(res) : res;
 }

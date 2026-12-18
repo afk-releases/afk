@@ -52,6 +52,8 @@ export interface SessionFactories {
   conversationTools: (sessionId: string) => HarnessTool[];
   /** The same job's two tools in its tidying mode (AFK-14298), reaching only the team it was started to tidy. */
   tidyingTools: (sessionId: string) => HarnessTool[];
+  /** Its one tool in its filing mode (AFK-14300), reaching only the Ask and the team it was started for. */
+  filingTools: (sessionId: string) => HarnessTool[];
   /** A Kiro session's `send_message` and `list_agents` (AFK-6743), on the relay its runner hands in. */
   peerTools: (peers: PeerChannel) => HarnessTool[];
 }

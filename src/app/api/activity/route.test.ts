@@ -430,3 +430,21 @@ describe("Activity's card whose chain ends at a request", () => {
     expect(behind).toMatchObject({ act: "request", ref: filed.ref, requestId: filed.id, request: { team: "Payments platform", place: "not_raised", holder: null } });
   });
 });
+
+// AFK-14300: a chain ending at an Ask carries where its person stands on it, read once for the cards.
+describe("Activity's card whose chain ends at an Ask", () => {
+  beforeEach(() => vi.stubEnv("AFK_HUB", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("carries the Ask's person's state on its end", async () => {
+    const { p, t: front } = await onBoard();
+    const working = { wall: "not_invited" as const, platform: "the portal", why: "no API", tried: "https://example.com/api" };
+    const ask = (await fileHold({ productId: p.id, hold: "ask", title: "Submit the form", body: "", action: null, steps: [{ text: "Submit it" }], check: null, working, filedBy: { creator: "agent", sessionId: null }, forTodos: [front.ref] })).hold;
+    const { changePersonState } = await import("@/lib/store/bound/teams");
+    await changePersonState(ask.id, () => ({ state: "on_it", at: new Date().toISOString(), by: { id: "jo", name: "Jo Bell" }, block: null, told: null, writing: null }));
+    await setTodoWait(BY_PLATFORM, front.id, { on: { kind: "todo", todoId: ask.id, ref: ask.ref }, why: "its ask" });
+    const { adminAtAll } = await people(p.id);
+    const behind = (await look(adminAtAll, activityUrl({ products: [p.id], limits: {}, todo: front.ref }))).board.cards.map(cardFromWire).find((c) => c.todo.id === front.id)!.chain?.behind;
+    expect(behind).toMatchObject({ act: "ask", ref: ask.ref, askId: ask.id, person: { state: "on_it", by: { name: "Jo Bell" } } });
+  });
+});

@@ -49,6 +49,12 @@ export interface RequestInput {
   checkedOpen?: boolean;
   sessionId: string | null | undefined;
   ownProductId?: string;
+  /**
+   * The open Ask a filing session writes for (AFK-14300), by id: the one
+   * hold `for` may name, since the Ask, not its waiting work, waits on what
+   * it files. Only the filing mode's tool sets it.
+   */
+  forAsk?: string;
 }
 
 /** What a caller can swap: the judges and the spend, in tests. */
@@ -74,21 +80,37 @@ export type RequestFiled =
 /** A refusal: the words go to the session as they are. */
 export class RequestRefused extends Error {}
 
-/** One work the request is for, as `for` names it: open, no hold, and readable by the caller. */
-async function workNamed(caller: Caller, ref: string): Promise<Todo> {
+/** The judge's refusal, with its reason as a person reads it (AFK-14300): the box of an Ask afk wrote the request for gives it. */
+export class JudgeRefused extends RequestRefused {
+  constructor(
+    message: string,
+    readonly said: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Whether a todo is work a request may be for: no hold, or the Ask a filing session writes for (AFK-14300). */
+function isWork(todo: Todo, forAsk: string | undefined): boolean {
+  if (todo.hold === null) return true;
+  return todo.hold === "ask" && todo.id === forAsk;
+}
+
+/** One work the request is for, as `for` names it: open, no hold but the Ask a filing session writes for, and readable by the caller. */
+async function workNamed(caller: Caller, ref: string, forAsk: string | undefined): Promise<Todo> {
   const todo = await getTodo(ref);
   const readable = todo ? await mayRead(caller, { productId: todo.productId }, { what: `todo ${ref}` }) : false;
   if (!todo || !readable) throw new RequestRefused(`no todo ${ref} — \`for\` takes the refs of the work that waits on the request`);
   if (todo.state !== "open") throw new RequestRefused(`${todo.ref} is closed, and only open work waits on a request`);
-  if (todo.hold !== null) throw new RequestRefused(`${todo.ref} is itself a hold, not work: name the work that waits on it`);
+  if (!isWork(todo, forAsk)) throw new RequestRefused(`${todo.ref} is itself a hold, not work: name the work that waits on it`);
   return todo;
 }
 
 /** The work the request is for, each named as `workNamed` takes it, and all on one client's products. */
-async function worksOf(caller: Caller, refs: readonly string[]): Promise<{ works: Todo[]; product: Product }> {
+async function worksOf(caller: Caller, refs: readonly string[], forAsk?: string): Promise<{ works: Todo[]; product: Product }> {
   if (refs.length === 0) throw new RequestRefused("name the work the request is for in `for`: a request no open work needs closes by itself");
   const works: Todo[] = [];
-  for (const ref of refs) works.push(await workNamed(caller, ref));
+  for (const ref of refs) works.push(await workNamed(caller, ref, forAsk));
   const product = await getProduct(works[0].productId);
   if (!product) throw new RequestRefused(`no product for ${works[0].ref}`);
   for (const w of works.slice(1)) {
@@ -165,7 +187,7 @@ async function filingOf(input: RequestInput): Promise<Filing> {
   const sessionId = input.sessionId;
   if (!sessionId) throw new RequestRefused("only a session files a request");
   const caller = await callerFor(sessionId, input.ownProductId);
-  const { works, product } = await worksOf(caller, input.for);
+  const { works, product } = await worksOf(caller, input.for, input.forAsk);
   if (caller.kind === "session" && !caller.edit.has(product.id)) throw new RequestRefused(`this session files nothing on ${product.name}, the product ${works[0].ref} is on`);
   const teams = await listTeams(product.clientId);
   const team = teamNamed(teams, input.team, (await clientName(product)) ?? "this client");
@@ -205,7 +227,7 @@ async function judgeOrRefuse(f: Filing, judged: JudgedRequest, deps: RequestDeps
   if (verdict.ok) return;
   const said = `${verdict.reason ? `${verdict.reason}: ` : ""}${verdict.why}`;
   await recordRequest({ productId: f.product.id, on: f.works[0].ref, by: { name: f.by }, what: `The judge refused a request to ${f.team.name}, "${judged.title}": ${said}` });
-  throw new RequestRefused(`afk's judge refused this request, so nothing was filed. ${said} A request says what the work needs from ${f.team.name} and why, never the means; asks only what that team alone gives; and never what a document or the code already answers. A form their process requires is an Ask, not a request.`);
+  throw new JudgeRefused(`afk's judge refused this request, so nothing was filed. ${said} A request says what the work needs from ${f.team.name} and why, never the means; asks only what that team alone gives; and never what a document or the code already answers. A form their process requires is an Ask, not a request.`, said);
 }
 
 /** File it in the tracker of the product it is about, as `add_todo` files an issue there, once its team is still there: the linked todo that raised it. */
@@ -268,6 +290,7 @@ export async function fileRequest(input: RequestInput, deps: RequestDeps = {}): 
     request: requestOf(f, about?.id ?? null, raised?.id ?? null),
     filedBy: { creator: "agent", sessionId: f.sessionId },
     forTodos: refsOf(f.works),
+    forAsk: input.forAsk,
     before: () => refuseRemovedTeam(f),
   });
   return await filed(f, hold, raised);

@@ -124,6 +124,18 @@ export interface NeedsOf {
 }
 
 /**
+ * A todo a hold may be filed for: open work, or the one open Ask a filing
+ * session writes a request for (AFK-14300). Throws on anything else.
+ */
+function holdableWork(todo: Todo | undefined, ref: string, forAsk: string | undefined): Todo {
+  if (!todo) throw new Error(`no todo ${ref}`);
+  if (todo.state !== "open") throw new Error(`${todo.ref} is closed — a hold holds open work`);
+  const theAsk = todo.hold === "ask" && todo.id === forAsk;
+  if (todo.hold !== null && !theAsk) throw new Error(`${todo.ref} is itself a hold, not work`);
+  return todo;
+}
+
+/**
  * Needs edges between todos (AFK-170, ADR 0019): `todo_id` cannot be started
  * until `needs_todo_id` is done.
  *
@@ -580,6 +592,8 @@ export function makeNeeds(db: PgDb, products: Products) {
     before?: () => Promise<void>;
     filedBy: TodoFiledBy;
     forTodos: string[];
+    /** The one open Ask `forTodos` may name, by id (AFK-14300): a request a filing session writes for it, which the Ask alone needs. */
+    forAsk?: string;
   }): Promise<{ hold: Todo; work: Todo[] }> {
     // The checks of the work sit inside the transaction: a close between
     // them and the write would leave a hold on closed work.
@@ -588,11 +602,7 @@ export function makeNeeds(db: PgDb, products: Products) {
       const found = await products.todosByKeys(args.forTodos);
       const work: Todo[] = [];
       for (const ref of args.forTodos) {
-        const todo = found.get(ref);
-        if (!todo) throw new Error(`no todo ${ref}`);
-        if (todo.state !== "open") throw new Error(`${todo.ref} is closed — a hold holds open work`);
-        if (todo.hold !== null) throw new Error(`${todo.ref} is itself a hold, not work`);
-        work.push(todo);
+        work.push(holdableWork(found.get(ref), ref, args.forAsk));
       }
       const filed = await products.createTodo(args.productId, args.title, args.filedBy, args.body);
       let hold = (await products.setTodoHold(filed.id, args.hold, args.action, args.check, args.working ?? null, args.steps ?? null, args.due ?? null, args.clickOp ?? null))!;

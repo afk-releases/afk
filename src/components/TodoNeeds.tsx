@@ -5,6 +5,7 @@ import type { ListedTodo, TargetHold, TodoNeed, TodoNeeds } from "@/lib/domain/t
 import { isAbandoned, isMet, needState } from "@/lib/needs";
 import { hiddenRow } from "@/lib/hidden-line";
 import { positionWords } from "@/lib/requests/signal";
+import { waitOnAskWords } from "@/lib/domain/person-state";
 import { Section, type RowAction } from "./ReferenceRow";
 import IssueThread from "./IssueThread";
 import Loading from "./Loading";
@@ -143,7 +144,7 @@ function holdRows(hold: TargetHold, from: ListedTodo): ReferenceRow[] {
 function rowFor(need: TodoNeed, from: ListedTodo): ReferenceRow {
   const foreign = need.productId !== from.productId;
   // A request says where it stands with its team, open or closed (AFK-14299).
-  const meta = [foreign ? need.productName : "", need.request ? positionWords(need.request, new Date()) : need.state === "closed" ? needState(need) : ""]
+  const meta = [foreign ? need.productName : "", need.request ? positionWords(need.request, new Date()) : need.person ? (waitOnAskWords(need.person) ?? "") : need.state === "closed" ? needState(need) : ""]
     .filter(Boolean)
     .join(" · ");
   return {
@@ -157,6 +158,6 @@ function rowFor(need: TodoNeed, from: ListedTodo): ReferenceRow {
     at: null,
     closed: isMet(need),
     abandoned: isAbandoned(need),
-    ...(need.request ? { stacked: true as const } : {}),
+    ...(need.request || need.person ? { stacked: true as const } : {}),
   };
 }

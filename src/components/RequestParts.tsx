@@ -17,6 +17,9 @@ import { tidyName } from "@/lib/conversation-words";
 import AnsweredWhere from "./AnsweredWhere";
 import IssueThread from "./IssueThread";
 import RefText from "./RefText";
+import { StateControl, usePersonState } from "./AskState";
+import { BlockedBox } from "./AskStateBox";
+import type { PersonState } from "@/lib/domain/person-state";
 import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam } from "./RequestPresses";
 
 /**
@@ -261,6 +264,37 @@ function FootDialog({ kind, team, todo, view, onClose }: { kind: "raise" | "answ
   return <RecordAnswerDialog team={team} requests={one} picked={todo.id} onClose={onClose} onDone={onClose} />;
 }
 
+/**
+ * The State row on a request's page (AFK-14300, the State control in Details
+ * on *A request's page*): Not started until it is raised, Raised after, and
+ * Blocked on one of our people, for its holder; Raised opens Mark raised….
+ * A closed request reads Done. A reader who isn't its holder reads it alone.
+ */
+export function RequestState({ todo, view, read }: { todo: Pick<Todo, "id" | "ref" | "title" | "productId" | "state">; view: RequestView; read: PersonState | null }) {
+  const { team, raise } = usePresses(view);
+  const [raising, setRaising] = useState(false);
+  const { person, setPerson, statePatch } = usePersonState(todo, read);
+  if (todo.state === "closed") return <ClosedState />;
+  const send = view.team?.holds === true ? statePatch : null;
+  return (
+    <>
+      <StateControl todo={todo} person={person} mode="request" send={send} raised={isRaised(view)} onSaved={setPerson} onRaise={raise ? () => setRaising(true) : undefined} />
+      <BlockedBox todo={todo} person={person} mode="request" send={send} onSaved={setPerson} />
+      {raising && team && <FootDialog kind="raise" team={team} todo={todo} view={view} onClose={() => setRaising(false)} />}
+    </>
+  );
+}
+
+/** A closed request's state: Done, answered or not, as the design draws it. */
+function ClosedState() {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <CircleCheck aria-hidden className="size-3.5 text-success" />
+      Done
+    </span>
+  );
+}
+
 /** Raised by its holder, or by filing it in a tracker. */
 const isRaised = (view: RequestView): boolean => (view.events?.raises.length ?? 0) > 0 || view.tracker !== null;
 
@@ -365,9 +399,15 @@ function AnswerSource({ a }: { a: RequestAnswer }) {
 }
 
 /** Details' rows a request has in place of a Do's: its holder, its team and, filed in a tracker, which. */
-export function RequestDetails({ view }: { view: RequestView }) {
+export function RequestDetails({ view, state }: { view: RequestView; state?: React.ReactNode }) {
   return (
     <>
+      {state && (
+        <>
+          <dt className="text-muted-foreground">State</dt>
+          <dd className="min-w-0">{state}</dd>
+        </>
+      )}
       <dt className="text-muted-foreground">Holder</dt>
       <dd className="min-w-0">{view.team?.holder ?? "Nobody yet"}</dd>
       <dt className="text-muted-foreground">Team</dt>

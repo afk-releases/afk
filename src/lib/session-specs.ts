@@ -782,17 +782,15 @@ export const CLIENT_JOBS: Record<ClientJob, (clientId: string, sessionId: string
  * A row that reads no conversation throws, and so never starts.
  */
 async function conversationSpec(clientId: string, sessionId: string): Promise<SessionSpec> {
-  const { conversationReadBy, getConversation, teamTidiedBy } = await import("./store/bound/teams");
+  const { conversationReadBy, getConversation } = await import("./store/bound/teams");
   const { conversationPreamble } = await import("./conversation-words");
   const { CONVERSATION_SURFACE } = await import("./job-profiles");
   const id = await conversationReadBy(sessionId);
   const conversation = id ? await getConversation(id) : null;
   const client = await getClient(clientId);
-  // Its tidying mode (AFK-14298): a row that tidies a team reads no conversation.
-  if (!conversation && client) {
-    const tidies = await teamTidiedBy(sessionId);
-    if (tidies) return await tidyingSpec(client, sessionId, tidies);
-  }
+  // Its tidying mode (AFK-14298) and its filing mode (AFK-14300): a row that tidies a team, or writes a request for an Ask, reads no conversation.
+  const other = !conversation && client ? await otherModeSpec(client, sessionId) : null;
+  if (other) return other;
   if (!conversation || !client) throw new Error("a conversation's reader starts only on a filed conversation");
   return {
     cwd: WORKSPACE_DIR,
@@ -827,6 +825,44 @@ async function tidyingSpec(client: { id: string; name: string }, sessionId: stri
     autoAllowToolPrefixes: ["mcp__harness__"],
     skills: [],
     systemPromptAppend: tidyPreamble({ client: client.name, team: team.name, holder: team.holder?.name ?? null, for: tidies.for }),
+  };
+}
+
+/** The `conversation` job's spec in its tidying or its filing mode, where the row tidies a team or writes a request for an Ask; null where it does neither. */
+async function otherModeSpec(client: { id: string; name: string }, sessionId: string): Promise<SessionSpec | null> {
+  const { teamTidiedBy } = await import("./store/bound/teams");
+  const tidies = await teamTidiedBy(sessionId);
+  if (tidies) return await tidyingSpec(client, sessionId, tidies);
+  const { filingOf } = await import("./person-state/filing");
+  const filing = await filingOf(sessionId);
+  return filing ? await filingSpec(client, sessionId, filing) : null;
+}
+
+/**
+ * The `conversation` job in its filing mode (AFK-14300): fixed by afk's
+ * server at spawn from the Ask whose writer the row is. Its harness holds its
+ * one tool and the client's two document reads (`FILING_SURFACE`), its CLI
+ * none of its own, no other MCP server and no memory, and its briefing names
+ * the Ask, the team and the person's words.
+ */
+async function filingSpec(client: { id: string; name: string }, sessionId: string, filing: { askId: string; writing: { team: { name: string }; words: string } }): Promise<SessionSpec> {
+  const { filingPreamble } = await import("./conversation-words");
+  const { FILING_READS, FILING_SURFACE } = await import("./job-profiles");
+  const { askStepsOf } = await import("./holds");
+  const { personStates } = await import("./store/bound/teams");
+  const ask = await getTodo(filing.askId);
+  if (!ask) throw new Error("a filing starts only on an Ask that is still there");
+  const by = (await personStates([ask.id])).get(ask.id)?.by.name ?? "Someone";
+  // The client's two document reads, never its own file_request, which the filing mode's own replaces.
+  const reads = sessionFactory("clientDocsTools")(client.id, sessionId).filter((t) => FILING_READS.has(t.name));
+  return {
+    cwd: WORKSPACE_DIR,
+    name: clientSessionName(client.name, `filing-${ask.id.slice(0, 8)}`),
+    mcpServers: { harness: await serve([...sessionFactory("filingTools")(sessionId), ...reads]) },
+    onlyTools: [...FILING_SURFACE].map((t) => `mcp__harness__${t}`),
+    autoAllowToolPrefixes: ["mcp__harness__"],
+    skills: [],
+    systemPromptAppend: filingPreamble({ client: client.name, team: filing.writing.team.name, person: by, ask: { ref: ask.ref, title: ask.title, steps: askStepsOf(ask).map((s) => s.text) }, words: filing.writing.words }),
   };
 }
 

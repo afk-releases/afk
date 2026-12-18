@@ -1,4 +1,6 @@
 import { listOpenHoldsIn, todosByIds, todoPeople } from "../store/bound/products";
+import { personStates } from "../store/bound/teams";
+import type { PersonState } from "../domain/person-state";
 import { sessionsByIds } from "../store/bound/sessions";
 import { supersededLine } from "../requests/supersede";
 import { askStepsOf, isSentBack } from "../holds";
@@ -23,13 +25,16 @@ async function askItems(products: Product[], storedAsks: Map<string, number>): P
   );
   if (asks.length === 0) return [];
   // An ask is a hold, outside every order, so its reading's placing is NO_PLACING (AFK-1184).
-  const [readings, froms] = await Promise.all([
+  const [readings, froms, states] = await Promise.all([
     todoReadingsFor(asks, { asks: storedAsks }),
     askFroms(asks, products),
+    personStates(asks.map((t) => t.id)),
   ]);
   const items: InboxItem[] = [];
   for (const t of asks) {
     const product = products.find((p) => p.id === t.productId)!;
+    // Where its person stands (AFK-14300), but on a click op, which takes no state.
+    const person = t.clickOp ? undefined : states.get(t.id);
     items.push(standingFor({
       ...fresh(),
       key: `ask:${t.id}`,
@@ -42,12 +47,18 @@ async function askItems(products: Product[], storedAsks: Map<string, number>): P
       subject: t.title,
       // A click op leads with its effect (AFK-10219), an ask with its first step.
       snippet: plainSnippet(t.clickOp ? t.clickOp.effect : (askStepsOf(t)[0]?.text ?? "")),
-      at: t.askRaisedAt ?? t.createdAt,
+      at: toldAt(t.askRaisedAt ?? t.createdAt, person),
       due: t.askDue,
-      ask: { todo: t, product: { id: product.id, name: product.name }, ...readings[t.ref] },
+      ask: { todo: t, product: { id: product.id, name: product.name }, ...readings[t.ref], ...(person ? { person } : {}) },
     }, t.id));
   }
   return items;
+}
+
+/** An Ask's time: its raising, or later, when afk told whoever set its state that it is back to On it (AFK-14300), which reads it unread. */
+function toldAt(raised: string, person: PersonState | undefined): string {
+  const told = person?.told?.at;
+  return told && told > raised ? told : raised;
 }
 
 /**

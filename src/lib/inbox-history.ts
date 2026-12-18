@@ -73,7 +73,7 @@ export async function readHistoryStay(id: string, products: Set<string> | null =
 
 /** A stay as its reader reads it: cut as the live Inbox cut it for a Guest it reached (AFK-14304), as it is for anyone else. */
 function asReaderReads(stay: InboxStay, item: InboxItem, reader: HistoryReader | null): InboxItem {
-  return reader?.personId && stay.row?.guests?.includes(reader.personId) ? guestCut(item, rulesNow()) : item;
+  return reader?.personId && stay.row?.guests?.includes(reader.personId) ? guestCut(item, rulesNow(), reader.personId) : item;
 }
 
 /**

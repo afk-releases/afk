@@ -4,6 +4,7 @@ import type { AskWall } from "../walls";
 import type { EpicColour } from "../epic-colour";
 import type { AmendedDocument } from "./amendments";
 import type { RequestSignal } from "./request-signal";
+import type { PersonState } from "./person-state";
 import type { ClickOp } from "./click-ops";
 import type { AskKeyPaste, CredentialScope } from "./credentials";
 import type { Actor, ReviewerRole, RoleJob, RoleScope } from "./jobs";
@@ -1226,6 +1227,8 @@ export interface TodoNeed {
   issueProductName?: string;
   /** Where a request stands with its team (AFK-14299): its row says it. Absent on every other need. */
   request?: RequestSignal;
+  /** On an open Ask, where its person stands on it, once one is set (AFK-14300): its row says it. Absent on every other need. */
+  person?: PersonState;
   /**
    * On a product the reader holds no role on (AFK-1131): the ref, title and
    * product are blank and `id` is an opaque key, stable within a server's

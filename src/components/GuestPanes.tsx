@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { format } from "date-fns/format";
 import { ListChecks, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,13 +16,16 @@ import PressRefusal from "./PressRefusal";
 import Markdown from "./Markdown";
 import { AskFindingBanner, AskOutcomes, AskSentBackLine, AskSteps, pressDone, type AskDrafts, type AskFinding } from "./AskPane";
 import { useOwnWriter, useWrite } from "./useWrite";
+import { StateControl } from "./AskState";
+import type { PersonState } from "@/lib/domain/person-state";
 
 /* ---------------------------------------------------------------------------
  * A Guest's panes (AFK-14304, the Guest design a023f000 version 3): an Ask
  * assigned to them and a question that names them, each as their own item
  * and nothing past it. The Ask reads `GET /api/todos/<id>/guest`, which
  * sends it whole beside the title and product of the work waiting on it as
- * plain words; its presses are Done and Can't do this… alone. A question is
+ * plain words; its presses are Done, Can't do this… and where they stand on
+ * it, Not started or On it (AFK-14300), alone. A question is
  * its words and options, as the Inbox sent them, and its answer.
  * ------------------------------------------------------------------------- */
 
@@ -79,11 +82,32 @@ export function GuestAskPane({ item, onActed, back }: { item: LeanInboxItem; onA
       </p>
       {todo.body && <Markdown>{todo.body}</Markdown>}
       {open && <AskSentBackLine todo={todo} />}
-      <AskSteps todo={todo} onFinding={setFinding} drafts={drafts} finding={finding} answerable={!item.settled} />
-      {open && finding && <AskFindingBanner finding={finding} closing={false} onCloseAnyway={() => void done()} />}
-      {open && !item.settled && <AskOutcomes todo={todo} busy={checking} onDone={() => void done()} guest />}
+      <GuestAskSteps todo={todo} settled={!!item.settled} read={data.person ?? null} ask={{ drafts, finding, setFinding, checking, done }} />
       <GuestUnblocks unblocks={data.unblocks} hidden={data.hidden} />
     </Frame>
+  );
+}
+
+/**
+ * A Guest's own Ask's steps, headed by where they stand on it (AFK-14300):
+ * Not started or On it, as the pane read it or a press here last wrote it,
+ * with Can't do this… in its menu; what Done found; and Done and Can't do
+ * this… beneath.
+ */
+function GuestAskSteps({ todo, settled, read, ask }: { todo: GuestAsk["todo"]; settled: boolean; read: PersonState | null; ask: { drafts: RefObject<AskDrafts>; finding: AskFinding | null; setFinding: (f: AskFinding | null) => void; checking: boolean; done: () => Promise<void> } }) {
+  const writer = useOwnWriter();
+  const [held, setHeld] = useState<{ from: PersonState | null; person: PersonState | null } | null>(null);
+  const [sendBackAt, setSendBackAt] = useState(0);
+  const person = held?.from === read ? held.person : read;
+  const live = todo.state === "open" && !settled;
+  const send = live ? writer("PATCH", `/api/todos/${encodeURIComponent(todo.id)}`, todo.productId) : null;
+  const control = <StateControl todo={todo} person={person} mode="guest" send={send} onSaved={(p) => setHeld({ from: read, person: p })} onSendBack={() => setSendBackAt(Date.now())} />;
+  return (
+    <>
+      <AskSteps todo={todo} onFinding={ask.setFinding} drafts={ask.drafts} finding={ask.finding} answerable={!settled} state={todo.state === "open" ? { control } : undefined} />
+      {todo.state === "open" && ask.finding && <AskFindingBanner finding={ask.finding} closing={false} onCloseAnyway={() => void ask.done()} />}
+      {live && <AskOutcomes todo={todo} busy={ask.checking} onDone={() => void ask.done()} guest sendBackAt={sendBackAt} />}
+    </>
   );
 }
 

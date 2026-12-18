@@ -1,3 +1,4 @@
+import type { PersonState } from "./domain/person-state";
 import { describe, expect, it } from "vitest";
 import type { TodoWait } from "./domain/todos";
 import { columnFor } from "./activity";
@@ -181,6 +182,26 @@ describe("WAIT_KINDS", () => {
       "AFK-5 closing · behind an answer on AFK-6",
       "AFK-5 closing · behind your answer on AFK-6",
     ]);
+  });
+
+  // AFK-14300: a chain ending at an Ask says where its person stands on it, once one is set, and nothing for Not started or a hidden end.
+  it("says where the person on the Ask a chain ends at stands", () => {
+    const wait: TodoWait = { kind: "todo", todoId: "t-5", ref: "AFK-5" };
+    const at = new Date().toISOString();
+    const by = { id: "jo", name: "Jo Bell" };
+    const ask = (person?: PersonState, hidden = false) => ({ behind: { act: "ask" as const, ref: "AFK-6", productId: "p", direct: false, askId: "a6", ...(person ? { person } : {}), ...(hidden ? { hidden: true as const } : {}) }, fixes: [] });
+    expect([
+      waitLine(wait, ask({ state: "on_it", at, by, block: null, told: null, writing: null })),
+      waitLine(wait, ask({ state: "blocked", at, by, block: { on: "person", person: { id: "ana", name: "Ana Ruiz" }, why: "x" }, told: null, writing: null })),
+      waitLine(wait, ask()),
+      waitLine(wait, ask({ state: "not_started", at, by, block: null, told: null, writing: null })),
+    ]).toEqual([
+      "AFK-5 closing · behind the ask AFK-6 · Jo Bell · on it since today",
+      "AFK-5 closing · behind the ask AFK-6 · Jo Bell · blocked on Ana Ruiz since today",
+      "AFK-5 closing · behind the ask AFK-6",
+      "AFK-5 closing · behind the ask AFK-6",
+    ]);
+    expect(waitLine(wait, ask({ state: "on_it", at, by, block: null, told: null, writing: null }, true))).not.toContain("Jo Bell");
   });
 
   it("keeps an Accept every steerer's own whoever reads it, and names nobody only where asked to", () => {

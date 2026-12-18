@@ -1,6 +1,7 @@
 /* ---------- route response contracts ---------- */
 
 import type { RequestSignal, RequestView } from "./requests";
+import type { PersonState } from "./person-state";
 import type { EpicColour } from "../epic-colour";
 import type { TodoReading, TodoRevive, TodoVerify } from "./activity";
 import type { AmendedDocument } from "./amendments";
@@ -203,6 +204,8 @@ export interface TodoPane extends TodoReading {
   sentBackOutput?: string;
   /** On a request, its own part of the page (AFK-14295); absent on every other todo. */
   request?: RequestView;
+  /** On an open Ask or request, where its person stands on it, once one is set (AFK-14300); absent otherwise. */
+  person?: PersonState;
 }
 
 /**
@@ -452,6 +455,10 @@ export interface WaitChain {
      * and where the request is on a product the reader can't see.
      */
     request?: RequestSignal;
+    /** The Ask it ends at, by its todo's id (AFK-14300): absent at any other end. */
+    askId?: string;
+    /** Where that Ask's person stands on it (AFK-14300), where one is set and the surface reads it (`withRequests`). */
+    person?: PersonState;
   } | null;
   /** A delivery wait on a target a failed release Verify holds: that target's open fixes, in ref order. */
   fixes: { ref: string; productId: string }[];

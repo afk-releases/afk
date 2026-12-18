@@ -182,6 +182,17 @@ export const CONVERSATION_SURFACE: ReadonlySet<string> = new Set(["read_conversa
  */
 export const TIDYING_SURFACE: ReadonlySet<string> = new Set(["read_team_requests", "tidy_requests", "search_docs", "read_doc"]);
 
+/**
+ * What the same job may call in its filing mode (AFK-14300): the client's
+ * documents, searched and read, for what is already known; and its one
+ * write, the request it files for the Ask it was started on. No asking, no
+ * other filing, no message.
+ */
+export const FILING_SURFACE: ReadonlySet<string> = new Set(["file_request", "search_docs", "read_doc"]);
+
+/** The client's own tools the filing mode is served beside its `file_request`: the two document reads. */
+export const FILING_READS: ReadonlySet<string> = new Set(["search_docs", "read_doc"]);
+
 /** The CLI's own tools the go-ahead check holds (AFK-10942): reads over its clone, and nothing that runs or writes. */
 export const GO_AHEAD_BUILT_INS = ["Read", "Grep", "Glob"] as const;
 
@@ -244,9 +255,12 @@ const role = (noun: string, skills: readonly string[] = PRODUCT_SKILLS): JobProf
  * person files a conversation, and it reads the transcript, records what it
  * gave and ends with its turn. In its tidying mode (AFK-14298) afk starts it
  * a day before a team's next conversation, and it tidies the team's open
- * requests and ends. It asks nobody anything, files nothing and keeps no
- * memory; its title is the wake's (`conversationTitle`, `tidyTitle`), and
- * its surface both modes' tools, each spec serving its own.
+ * requests and ends. In its filing mode (AFK-14300) afk starts it when a
+ * person sets an Ask Blocked on another team with words, and it files one
+ * request from them and ends. It asks nobody anything, files nothing else
+ * and keeps no memory; its title is the wake's (`conversationTitle`,
+ * `tidyTitle`, `filingTitle`), and its surface every mode's tools, each spec
+ * serving its own.
  */
 const CONVERSATION_PROFILE: JobProfile = {
   family: "reader",
@@ -255,8 +269,8 @@ const CONVERSATION_PROFILE: JobProfile = {
   answersNothing: true,
   mintsNoRef: true,
   offExplorations: true,
-  notByHand: "afk reads a conversation when someone files it on a team's record, and tidies a team's requests the day before its next conversation, not as an exploration",
-  surface: new Set([...CONVERSATION_SURFACE, ...TIDYING_SURFACE]),
+  notByHand: "afk reads a conversation when someone files it on a team's record, tidies a team's requests the day before its next conversation, and writes a request when someone sets an Ask blocked on a team, not as an exploration",
+  surface: new Set([...CONVERSATION_SURFACE, ...TIDYING_SURFACE, ...FILING_SURFACE]),
   keepsNoMemory: true,
 };
 

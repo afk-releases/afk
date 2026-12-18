@@ -1,5 +1,6 @@
 import type { InboxItem, LeanInboxItem } from "./domain/activity";
 import { redactValue, type Rules } from "./redaction";
+import { ownStatePart, type PersonState } from "./domain/person-state";
 
 /**
  * An Inbox item as a Guest it reaches reads it (AFK-14304, the Security
@@ -27,7 +28,7 @@ const ASK_KEEPS = ["key", "kind", "ref", "title", "product", "client", "subject"
 
 /** An item's address as a Guest reads it: who it reaches, and nothing of whose work it is. */
 function guestTo(to: InboxItem["to"]): InboxItem["to"] {
-  return to ? { ...to, owner: null, who: [], seenBy: undefined } : to;
+  return to ? { ...to, owner: null, who: [], seenBy: undefined, blockedOn: undefined } : to;
 }
 
 /**
@@ -37,7 +38,7 @@ function guestTo(to: InboxItem["to"]): InboxItem["to"] {
  * that filed it; what waits on it, its stuck line and its todo's row stay on
  * the server; a lean row keeps its raised and ticked marks.
  */
-function guestAskCut<T extends GuestCuttable>(item: T): T {
+function guestAskCut<T extends GuestCuttable>(item: T, personId: string | null): T {
   const kept: Record<string, unknown> = {};
   for (const k of ASK_KEEPS) if (k in item) kept[k] = (item as Record<string, unknown>)[k];
   const ask = leanAsk(item.ask);
@@ -48,15 +49,20 @@ function guestAskCut<T extends GuestCuttable>(item: T): T {
     behind: 0,
     settled: guestSettled(item.settled),
     ...(item.to ? { to: guestTo(item.to) } : {}),
-    ...(ask ? { ask } : {}),
+    ...(ask ? { ask: { ...ask, ...ownStatePart(personOf(item.ask), personId) } } : {}),
   } as unknown as T;
 }
 
-/** A lean row's raised and ticked marks, which a Guest's row wears; nothing of a whole item's todo row. */
+/** A lean row's raised and ticked marks, which a Guest's row wears; nothing of a whole item's todo row. Where they stand on it is cut apart (`ownStatePart`). */
 function leanAsk(ask: GuestCuttable["ask"]): LeanInboxItem["ask"] | null {
   if (!ask || "todo" in ask) return null;
   const { raisedAt, clickOp, ticked } = ask as NonNullable<LeanInboxItem["ask"]>;
   return { raisedAt, ...(clickOp ? { clickOp } : {}), ...(ticked ? { ticked } : {}) };
+}
+
+/** Where its person stands, as a lean row carries it (AFK-14300); none on a whole item's todo row. */
+function personOf(ask: GuestCuttable["ask"]): PersonState | undefined {
+  return ask && "person" in ask ? ask.person : undefined;
 }
 
 /** How it settled, to a Guest: how, when and by whom, and nothing of what it led to next. */
@@ -68,8 +74,8 @@ function guestSettled(settled: InboxItem["settled"]): InboxItem["settled"] {
 type GuestCuttable = Pick<InboxItem, "kind" | "title" | "subject" | "snippet" | "product" | "settled"> & { question?: InboxItem["question"]; to?: InboxItem["to"]; ask?: InboxItem["ask"] | { raisedAt: string | null } };
 
 /** An item cut for a Guest it reaches: a question to its words and options alone, redacted; an Ask to itself; a team's item as it is. */
-export function guestCut<T extends GuestCuttable>(item: T, rules: Rules): T {
-  if (item.kind === "ask") return guestAskCut(item);
+export function guestCut<T extends GuestCuttable>(item: T, rules: Rules, personId: string | null = null): T {
+  if (item.kind === "ask") return guestAskCut(item, personId);
   if (item.kind !== "question") return item;
   const q = item.question;
   const words = redactValue({ title: item.title, subject: item.subject, snippet: item.snippet, question: q?.question ?? "", header: q?.header ?? null, options: q?.options ?? [] }, rules).value;

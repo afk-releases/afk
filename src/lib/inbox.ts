@@ -14,6 +14,7 @@ import { changeCount } from "./live";
 import { liveSessions } from "./live-sessions";
 import { livePresence } from "./live-presence";
 import { addressed, addressOf, assignOfAddressed, withAssignment, withGuests } from "./inbox-address";
+import { withBlock } from "./inbox-block";
 import { listInboxAssignments } from "./store/bound/inbox-assignments";
 import { isUnread } from "./inbox-unread";
 import { gateStates } from "./approvals";
@@ -191,8 +192,8 @@ async function addressItems(items: InboxItem[]): Promise<void> {
     const address = addressOf(item, { owner, world, to: item.question?.toPerson });
     // And who it reaches as a Guest at its client (AFK-14304).
     const to = withGuests(item, addressed(item, address, world), world);
-    // Each by name, for the row's "Waiting on …" (AFK-13843).
-    item.to = { ...to, who: to.people.map((id) => ({ id, name: names.get(id) ?? "someone" })) };
+    // Each by name, for the row's "Waiting on …" (AFK-13843); then the person an Ask is blocked on, whom it doesn't wait on (AFK-14300).
+    item.to = withBlock(item, { ...to, who: to.people.map((id) => ({ id, name: names.get(id) ?? "someone" })) }, world);
     // An approval's count so far and who may give it, for its card (AFK-1041).
     if (address.kind === "group" && item.question) gated.push({ item, key: `card:${item.question.id}`, group: address.group, scope: address.scope });
     if (address.kind === "group" && item.amendment) gated.push({ item, key: `amendment:${item.amendment.id}`, group: address.group, scope: address.scope });

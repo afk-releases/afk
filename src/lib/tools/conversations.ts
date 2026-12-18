@@ -7,6 +7,8 @@ import { RECORD_LIMITS, recordConversationFor } from "../requests/conversation-r
 import { tidyRequestsFor } from "../requests/tidy";
 import { TIDY_LIMITS } from "../requests/tidy-plan";
 import { readTeamRequestsFor } from "../requests/tidy-read";
+import { REQUEST_KINDS } from "../domain/requests";
+import { fileForAsk } from "../person-state/file-for-ask";
 
 /**
  * A filed conversation's reader's two tools (AFK-14297, part D of
@@ -113,6 +115,33 @@ export function tidyingTools(sessionId: string): HarnessTool[] {
         order: z.array(z.string().min(1).max(40)).max(TIDY_LIMITS.requests).optional().describe("Every request left open after the merges and closes, by ref, first first"),
       },
       async (gave) => await tidyRequestsFor(sessionId, gave),
+    ),
+  ];
+}
+
+/**
+ * The same job's one tool in its filing mode (AFK-14300, part G of
+ * AFK-14150's plan): `file_request`, held to the team and the Ask afk's
+ * server started this session for, so it takes neither.
+ */
+export function filingTools(sessionId: string): HarnessTool[] {
+  return [
+    defTool(
+      "file_request",
+      "File the one request you write from the person's words, to the team and for the Ask you were started on, which afk fills. afk's judge reads it first and refuses one that asks for the means rather than the need, that a document or the code already answers, that another team gives, or that is a form their process requires. Where it hands back the team's open requests, join the one that asks the same, or call again with `checked_open: true`.",
+      {
+        kind: z.enum(REQUEST_KINDS).describe("know: an answer in words. The other: something the team does, which closes once they say it is done"),
+        title: z.string().min(1).max(REQUEST_LIMITS.title).describe("The request as a headline someone on that team reads cold, a question or the thing to have done"),
+        need: z.string().min(1).max(REQUEST_LIMITS.need).describe("What the work needs from the team, as the outcome, never how they should do it"),
+        why: z.string().min(1).max(REQUEST_LIMITS.why).describe("Why the work needs it, and what it can't do until it knows"),
+        known: z
+          .array(z.object({ line: z.string().min(1).max(REQUEST_LIMITS.knownLine), source: z.string().min(1).max(REQUEST_LIMITS.source).describe("Where it comes from: a document, an earlier answer") }))
+          .max(REQUEST_LIMITS.known)
+          .describe("What we already know about it, each line with its source"),
+        join: z.string().min(1).optional().describe("The ref of one of the team's open requests that already asks the same: the Ask waits on it, and nothing new is filed or judged"),
+        checked_open: z.boolean().optional().describe("true once you have read the team's open requests and none asks the same"),
+      },
+      async (a) => await fileForAsk(sessionId, { kind: a.kind, title: a.title, need: a.need, why: a.why, known: a.known, join: a.join, checkedOpen: a.checked_open }),
     ),
   ];
 }

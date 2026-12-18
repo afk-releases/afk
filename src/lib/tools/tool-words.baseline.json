@@ -3231,6 +3231,43 @@
           "true once you have read the team's open requests and none asks the same"
         ]
       }
+    },
+    {
+      "on": [
+        "filing"
+      ],
+      "words": {
+        "": [
+          "File the one request you write from the person's words, to the team and for the Ask you were started on, which afk fills. ",
+          "afk's judge reads it first and refuses one that asks for the means rather than the need, that a document or the code already answers, that another team gives, or that is a form their process requires. ",
+          "Where it hands back the team's open requests, join the one that asks the same, or call again with `checked_open: true`."
+        ],
+        "$.kind": [
+          "know: an answer in words. ",
+          "The other: something the team does, which closes once they say it is done"
+        ],
+        "$.title": [
+          "The request as a headline someone on that team reads cold, a question or the thing to have done"
+        ],
+        "$.need": [
+          "What the work needs from the team, as the outcome, never how they should do it"
+        ],
+        "$.why": [
+          "Why the work needs it, and what it can't do until it knows"
+        ],
+        "$.known": [
+          "What we already know about it, each line with its source"
+        ],
+        "$.known[].source": [
+          "Where it comes from: a document, an earlier answer"
+        ],
+        "$.join": [
+          "The ref of one of the team's open requests that already asks the same: the Ask waits on it, and nothing new is filed or judged"
+        ],
+        "$.checked_open": [
+          "true once you have read the team's open requests and none asks the same"
+        ]
+      }
     }
   ],
   "file_trust": [

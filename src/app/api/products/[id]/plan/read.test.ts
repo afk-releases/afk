@@ -7,7 +7,7 @@ import { addTodoNeed } from "@/lib/store/bound/needs";
 import { createProduct, getProduct, markReadinessChecked, setTodoReading, setTodoIced, setProductRole, setTodoOnActivity, setTodoRest, setTodoWait, markWaitMet, setTodoSurfacesOn, getTodo, setTodoAcceptance, setTodoIncident, stampIncidentWait } from "@/lib/store/bound/products";
 import { listPlacements, setPace, placeRow, setMilestone } from "@/lib/store/bound/roadmap";
 import { createSession } from "@/lib/store/bound/sessions";
-import { createTeam } from "@/lib/store/bound/teams";
+import { changePersonState, createTeam } from "@/lib/store/bound/teams";
 import { createTodo, fileHold, setTodoState, updateTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { epicKey } from "@/lib/order";
@@ -593,6 +593,23 @@ describe("/api/products/[id]/plan: its rows and moves", () => {
       listLive.mockRestore();
       withLive.mockRestore();
     }
+  });
+
+  /* AFK-14300: work waiting on an Ask says where its person stands on it, once one is set, and nothing for Not started. */
+  it("says where the person on an Ask its work waits on stands, on the row's lead and its todo", async () => {
+    const { p, c, epic } = await board();
+    const working = { wall: "not_invited" as const, platform: "the portal", why: "no API", tried: "https://example.com/api" };
+    const ask = (await fileHold({ productId: p.id, hold: "ask", title: "Submit the form", body: "", action: null, steps: [{ text: "Submit it" }], check: null, working, filedBy: { creator: "agent", sessionId: null }, forTodos: [c.ref] })).hold;
+    await move(p.id, { place: epicKey(epic.id) });
+    await freshenPlan(p.id);
+    const rowOf = async () => (await readPlan(p.id, Date.now()))!.rows.find((r) => r.key === epicKey(epic.id))!;
+    expect((await rowOf()).todos.find((t) => t.ref === c.ref)!.state.kind).not.toBe("team");
+    await changePersonState(ask.id, () => ({ state: "on_it", at: new Date().toISOString(), by: { id: "jo", name: "Jo Bell" }, block: null, told: null, writing: null }));
+    await freshenPlan(p.id);
+    const row = await rowOf();
+    const words = "waits on Jo Bell · on it since today";
+    expect(row.lead).toEqual({ kind: "needs", ref: ask.ref, more: 0, team: { words, stalled: false } });
+    expect(row.todos.find((t) => t.ref === c.ref)!.state).toEqual({ kind: "team", words, stalled: false, more: 0 });
   });
 
   /* AFK-8579: a milestone placed below the epic holding its needs waits on them, its own todo a proof. */

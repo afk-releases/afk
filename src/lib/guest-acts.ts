@@ -8,8 +8,8 @@ import { actorFrom } from "./actor";
  * item (AFK-14304, the Security standard's *Routes*), which the route's
  * handler holds them to, since the gate reads only the path: on a team's
  * item the holder's presses, and for its people answers typed in afk
- * alone; on an Ask assigned to them its Done alone, beside Can't do this…,
- * which has a route of its own. Anyone with a role there is held as before.
+ * alone; on an Ask assigned to them its Done and On it alone (AFK-14300),
+ * beside Can't do this…, which has a route of its own. Anyone with a role there is held as before.
  */
 
 /** Who presses, and whether they reach this scope only as a Guest, read afresh: null for anyone who isn't a person. */
@@ -27,11 +27,15 @@ export async function pressesAsGuest(req: Request, scope: RoleScope): Promise<bo
   return (await guestOnly(req, scope))?.only === true;
 }
 
+/** Where a Guest may say they stand on an Ask assigned to them (AFK-14300). */
+const GUEST_STATES = new Set<unknown>(["not_started", "on_it"]);
+
 /** The keys a Guest's Done on an Ask may carry: closing it done, with the answers their pane holds, or anyway. */
 const DONE_KEYS = new Set(["state", "outcome", "answers", "anyway"]);
 
 /**
- * A Guest's change to an Ask, refused unless it is Done (AFK-14304): Won't
+ * A Guest's change to an Ask, refused unless it is Done (AFK-14304), or
+ * where they stand on it, Not started or On it (AFK-14300): Won't
  * do…, Send as work… and every other edit of the todo stay with those who
  * steer at its product. Null where it may go on.
  */
@@ -39,7 +43,9 @@ export async function guestTodoPress(req: Request, productId: string, body: Reco
   const who = await guestOnly(req, { kind: "product", id: productId });
   if (!who?.only) return { asGuest: false };
   const done = body.state === "closed" && body.outcome === "done" && Object.keys(body).every((k) => DONE_KEYS.has(k));
-  return done ? { asGuest: true } : { refused: refused("As a Guest you press Done on an Ask assigned to you, or Can't do this…: its Admins do the rest.") };
+  // Where they stand on it (AFK-14300): Not started or On it, which `pressState` holds them to again.
+  const stands = Object.keys(body).length === 1 && GUEST_STATES.has((body.person as { set?: unknown } | null)?.set);
+  return done || stands ? { asGuest: true } : { refused: refused("As a Guest you press Done on an Ask assigned to you, set it On it, or press Can't do this…: its Admins do the rest.") };
 }
 
 /**

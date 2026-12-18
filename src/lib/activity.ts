@@ -17,6 +17,7 @@ import { isConnectionTool, TOOLS } from "./connections/types";
 import { isLiveStatus, type HarnessSession, type SessionStatus, type StoredTodoMode } from "./domain/sessions";
 import { type ActivityCardState, type Todo, type ListedTodo, type TodoHold, type TodoWait } from "./domain/todos";
 import { requestSignalsFor } from "./requests/signal-read";
+import { personStates } from "./store/bound/teams";
 
 /**
  * Activity's policy: what is on the board, and nothing that runs.
@@ -208,14 +209,34 @@ export async function waitChainsFor(todos: ListedTodo[], held: ReadonlySet<strin
  * every other reader of `waitChainsFor` read nothing of it.
  */
 export async function withRequests(chains: Map<string, WaitChain>): Promise<Map<string, WaitChain>> {
+  await Promise.all([withAskStates(chains), withRequestSignals(chains)]);
+  return chains;
+}
+
+/** Each chain that ends at a request, with its signal, in one read where any does: never a chain that ends at an Ask, which `withAskStates` sets beside it. */
+async function withRequestSignals(chains: Map<string, WaitChain>): Promise<void> {
   const ends = [...chains].filter(([, c]) => c.behind?.requestId);
-  if (ends.length === 0) return chains;
+  if (ends.length === 0) return;
   const signals = await requestSignalsFor(ends.map(([, c]) => c.behind!.requestId!));
   for (const [cardId, chain] of ends) {
     const request = signals.get(chain.behind!.requestId!);
     if (request) chains.set(cardId, { ...chain, behind: { ...chain.behind!, request } });
   }
-  return chains;
+}
+
+/**
+ * Each chain that ends at an Ask, with where its person stands on it
+ * (AFK-14300): the card's line says it. One read for every Ask the chains
+ * end at, and none where they end at none.
+ */
+async function withAskStates(chains: Map<string, WaitChain>): Promise<void> {
+  const ends = [...chains].filter(([, c]) => c.behind?.act === "ask" && c.behind.askId);
+  if (ends.length === 0) return;
+  const states = await personStates(ends.map(([, c]) => c.behind!.askId!));
+  for (const [cardId, chain] of ends) {
+    const person = states.get(chain.behind!.askId!);
+    if (person) chains.set(cardId, { ...chain, behind: { ...chain.behind!, person } });
+  }
 }
 
 /** A linked todo a chain ends at, as its line names it: its ref, its issue's key, and the tool of the product that keeps it (AFK-2656). */
@@ -264,6 +285,7 @@ function endOf(
 function behindAt(act: NonNullable<WaitChain["behind"]>["act"], todo: ListedTodo, direct: boolean): NonNullable<WaitChain["behind"]> {
   const behind = { act, ref: todo.ref, productId: todo.productId, direct };
   if (act === "request") return { ...behind, requestId: todo.id };
+  if (act === "ask") return { ...behind, askId: todo.id };
   return act === "card" || act === "sitting" ? { ...behind, whom: todo.owner } : behind;
 }
 

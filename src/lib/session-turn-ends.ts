@@ -1135,6 +1135,9 @@ export class SessionTurnEnds {
       ["other", async () => {
         if (!readsConversation(await this.session.identity())) return;
         await this.session.record("session_ended", { by: "finished", read: true, ...(limited ? { limited: true } : {}) });
+        // In its filing mode (AFK-14300), a turn that filed nothing and was refused nothing leaves its Ask saying afk couldn't write it.
+        const { filingSessionEnded } = await import("./person-state/filing");
+        await filingSessionEnded(this.session.id);
         this.session.endAfterTurn();
       }],
       ["other", async () => limited && (await this.session.restOnUsageWindow(limited)) && (turn.restUntil = true)],

@@ -263,6 +263,36 @@ export const TIDYING_SCRIPTS: Record<string, unknown[]> = {
 };
 
 /**
+ * A filing session's scripts on a fixture board (AFK-14300): keyed by the
+ * person's words its first message quotes (`filingFirstMessage`), one files
+ * a request from them, and one whose words ask the team for an email files
+ * one the scripted request judge refuses. Words neither key matches run no
+ * script, so the session ends having filed nothing.
+ */
+const fileRequestStep = (request: { kind: string; title: string; need: string; why: string }) => ({ tool: "file_request", input: { ...request, known: [], checked_open: true } });
+
+export const FILING_SCRIPTS: Record<string, unknown[]> = {
+  "contains:<<<\nWho on their side countersigns the change form": [
+    fileRequestStep({
+      kind: "know",
+      title: "Who countersigns the refund webhook's change form, and can it be this week?",
+      need: "Which of the team's approvers countersigns the provider's change form for the refund webhook, and whether they can do it this week.",
+      why: "The provider takes the change form only once one of the team's approvers has countersigned it, and the refund webhook waits on the form.",
+    }),
+    { rest: { state: "finished", line: "Scripted filing filed the request" } },
+  ],
+  "contains:<<<\nAsk them to send an email to our architect": [
+    fileRequestStep({
+      kind: "have_done",
+      title: "Send an email to our architect about the change form",
+      need: "Send an email to our architect about the refund webhook's change form.",
+      why: "The architect wants to hear from them before the form goes in.",
+    }),
+    { rest: { state: "finished", line: "Scripted filing was refused" } },
+  ],
+};
+
+/**
  * A shell step's command writing a one-board design folder under a fresh
  * temporary directory, its path on stdout, for a scripted session to
  * publish_design: a role's first write is no Write step, and a shell needs no hook.
@@ -779,7 +809,7 @@ const PRODUCT = "Journeys";
  * it is (Verification standard 2.42).
  */
 function writeScripts(scriptsPath: string): void {
-  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...TIDYING_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
+  const text = JSON.stringify({ [exploreAndFile.prompt]: exploreAndFile.script, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...CONVERSATION_SCRIPTS, ...TIDYING_SCRIPTS, ...FILING_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...ONE_TURN_SCRIPTS, ...SCRIPTED_ONE_TURN }, null, 2);
   if (existsSync(scriptsPath) && readFileSync(scriptsPath, "utf8") === text) return;
   mkdirSync(path.dirname(scriptsPath), { recursive: true });
   const next = `${scriptsPath}.${process.pid}.next`;

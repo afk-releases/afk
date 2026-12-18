@@ -1,6 +1,7 @@
 import { verifyWaitWords } from "./domain/chrome-status";
 import { ROLE_LABEL, type ReviewerRole } from "./domain/jobs";
 import { type WaitChain } from "./domain/route-contracts";
+import { waitOnAskWords } from "./domain/person-state";
 import { landedOutcome, type ActivityColumn, type LandingWaitOutcome, type Todo, type TodoAwait, type TodoHold, type TodoWait, type VerificationOutcome } from "./domain/todos";
 import { CONDITIONS, deliveryWaitWords, occurrenceLead, occurrenceWaitPhrase, sayAwait, type ConditionKind } from "./awaits";
 
@@ -540,7 +541,14 @@ export function waitLine(
     const named = fixes.slice(0, FIXES_NAMED).map((f) => f.ref).join(", ");
     line = `${label} · held by the fixes ${named}${fixes.length > FIXES_NAMED ? ` +${fixes.length - FIXES_NAMED}` : ""}`;
   }
+  line = withStands(line, behind);
   return wait.kind === "needs" ? `${line} · Start resumes it` : line;
+}
+
+/** A wait's line with where the person on the Ask its chain ends at stands (AFK-14300): "… · Jo Bell · on it since Mon"; as it was at any other end, or a hidden one. */
+function withStands(line: string, behind: WaitChain["behind"]): string {
+  const stands = behind?.hidden ? null : waitOnAskWords(behind?.person);
+  return stands ? `${line} · ${stands}` : line;
 }
 
 /**

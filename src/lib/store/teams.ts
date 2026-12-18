@@ -7,6 +7,7 @@ import { makeRequests, makeTidies } from "./requests";
 import { makeTeamItem } from "./team-item";
 import { makeAskTeams } from "./ask-teams";
 import { lockTeamIn } from "./team-lock";
+import { makePersonStates } from "./person-states";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -455,6 +456,8 @@ export function makeTeams(db: PgDb) {
     ...makeTeamItem(db),
     // The Asks that name a team, and how a superseded Ask reads (AFK-14303).
     ...askTeams,
+    // Where a person stands on an Ask or a request (AFK-14300).
+    ...makePersonStates(db),
   };
 }
 

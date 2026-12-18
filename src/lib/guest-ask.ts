@@ -1,4 +1,5 @@
 import type { Todo } from "./domain/todos";
+import { ownStatePart, type PersonState } from "./domain/person-state";
 
 /**
  * An Ask as a Guest it is assigned to reads it (AFK-14304, the Security
@@ -15,6 +16,8 @@ export interface GuestAsk {
   unblocks: { title: string; product: string }[];
   /** Where the client keeps its products apart, the waiting work counted, not named. */
   hidden: number;
+  /** Where they said they stand on it, On it, where it is their own word (AFK-14300); absent otherwise, since any other names someone. */
+  person?: PersonState;
 }
 
 /** The todo with only what a Guest reads of their own Ask kept; every other field empty. */
@@ -92,7 +95,7 @@ export function guestTodo(t: Todo): Todo {
 }
 
 /** A Guest's own Ask, read for its pane: null where it isn't there. The gate has already decided it is theirs (`guestOwns`). */
-export async function guestAsk(id: string): Promise<GuestAsk | null> {
+export async function guestAsk(id: string, readerId: string | null = null): Promise<GuestAsk | null> {
   const [{ getTodo, listProductNames }, { needsForTodos }, { listClients }] = await Promise.all([
     import("./store/bound/products"),
     import("./store/bound/needs"),
@@ -112,5 +115,12 @@ export async function guestAsk(id: string): Promise<GuestAsk | null> {
     if (!apart && p && p.clientId === own?.clientId) unblocks.push({ title: w.title, product: p.name });
     else hidden++;
   }
-  return { todo: guestTodo(todo), product: own?.name ?? "", unblocks, hidden };
+  return { todo: guestTodo(todo), product: own?.name ?? "", unblocks, hidden, ...(await ownState(todo.id, readerId)) };
+}
+
+/** Where the Guest said they stand on their Ask (AFK-14300): On it, their own word alone, with nothing of a block, a telling or afk's writing. */
+async function ownState(todoId: string, readerId: string | null): Promise<Pick<GuestAsk, "person">> {
+  if (!readerId) return {};
+  const { personStates } = await import("./store/bound/teams");
+  return ownStatePart((await personStates([todoId])).get(todoId), readerId);
 }

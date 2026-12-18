@@ -129,14 +129,22 @@ export function AskOutcomes({
   busy,
   onDone,
   guest = false,
+  sendBackAt = 0,
 }: {
   todo: Todo;
   busy: boolean;
   onDone: () => void;
   /** A Guest it is assigned to (AFK-14304): Done and Can't do this… alone, since declining it or sending it as work stays with its Admins. */
   guest?: boolean;
+  /** When the state control's Blocked on afk was last picked (AFK-14300): it opens Can't do this… here, the one form for it. */
+  sendBackAt?: number;
 }) {
   const [open, setOpen] = useState<AskReasonKind | null>(null);
+  useEffect(() => {
+    if (sendBackAt > 0 && !isSentBack(todo)) setOpen("sendback");
+    // Each pick opens it once; the ask's own changes leave it as it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendBackAt]);
   const all: AskReasonKind[] = isSentBack(todo) ? ["handback", "decline"] : ["sendback", "handback", "decline"];
   const kinds = guest ? all.filter((k) => k === "sendback") : all;
   return (
@@ -277,10 +285,19 @@ export function AskSteps({
   outputs = [],
   finding = null,
   answerable = false,
+  state,
+  readOnly = false,
 }: {
   todo: Todo;
   /** A Guest it is assigned to (AFK-14304): fields take answers, which Done sends, though no step is ticked. */
   answerable?: boolean;
+  /**
+   * Where its person stands (AFK-14300): the control, at the right of the
+   * steps' head, and the box under the head while it is blocked.
+   */
+  state?: { control: ReactNode; box?: ReactNode };
+  /** The steps read only, ticks as marks and fields disabled: the person the Ask is blocked on reads them so (AFK-14300). */
+  readOnly?: boolean;
   onFinding: (finding: AskFinding | null) => void;
   /** What the pane's last Done found: an answer it refused at a step is said under that field too (AFK-11610). */
   finding?: AskFinding | null;
@@ -315,7 +332,7 @@ export function AskSteps({
   const byStep = new Map(ticks.map((t) => [t.step, t]));
   const open = todo.state === "open" && todo.hold === "ask";
   const { on, sentAt } = stepMarks(todo, shown, plain);
-  const mayTick = !plain && open && !isSentBack(todo) ? tick : null;
+  const mayTick = ticksTaken(todo, plain || readOnly) ? tick : null;
   const [unfolded, setUnfolded] = useState<ReadonlySet<number>>(new Set());
   const onStep = useRef<HTMLLIElement>(null);
   const anyTicked = ticks.length > 0;
@@ -392,15 +409,8 @@ export function AskSteps({
 
   return (
     <div className="mt-2 border-t border-border pt-3">
-      {!plain && open && shown.askTicksRewrite && (
-        <p role="status" className="mb-3 flex items-start gap-2 rounded-md bg-info-soft px-3 py-2.5 text-sm leading-normal text-info">
-          <RotateCcw aria-hidden className="mt-[3px] size-3.5 shrink-0" />
-          <span>{rewriteWords(shown, you)}</span>
-        </p>
-      )}
-      <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-        Steps · {anyTicked ? `${ticks.length} of ${steps.length} done` : steps.length}
-      </p>
+      {!plain && open && shown.askTicksRewrite && <RewriteBanner todo={shown} you={you} />}
+      <StepsHead count={anyTicked ? `${ticks.length} of ${steps.length} done` : String(steps.length)} state={state} />
       <ol className="mt-2 flex flex-col gap-3 text-sm leading-relaxed">
         {steps.map((step, i) => {
           const n = i + 1;
@@ -497,20 +507,56 @@ export function AskSteps({
         })}
       </ol>
       {refused && !refused.field && <p role="alert" className="mt-2 text-xs text-destructive">{refused.message}</p>}
-      <p className="mt-3 flex items-start gap-2 text-xs leading-normal text-muted-foreground">
-        <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        <span>
-          <span className="text-foreground">Done when</span> {doneWhen(todo)}
-          {todo.askDue && (
-            <>
-              {" "}
-              <span className="text-foreground">Due {formatDay(todo.askDue.slice(0, 10))}</span> · {untilDay(todo.askDue.slice(0, 10))}.
-            </>
-          )}
-        </span>
-      </p>
+      <DoneWhenLine todo={todo} />
     </div>
   );
+}
+
+/** An ask's rewritten steps say so above them, naming who ticked what before (AFK-10866). */
+function RewriteBanner({ todo, you }: { todo: Todo; you: You | null }) {
+  return (
+    <p role="status" className="mb-3 flex items-start gap-2 rounded-md bg-info-soft px-3 py-2.5 text-sm leading-normal text-info">
+      <RotateCcw aria-hidden className="mt-[3px] size-3.5 shrink-0" />
+      <span>{rewriteWords(todo, you)}</span>
+    </p>
+  );
+}
+
+/** The steps' head: their count, and at its right where the person stands (AFK-14300), with the box under it while it is blocked. */
+function StepsHead({ count, state }: { count: string; state?: { control: ReactNode; box?: ReactNode } }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-2xs uppercase tracking-wide text-muted-foreground">Steps · {count}</p>
+        {state?.control}
+      </div>
+      {state?.box}
+    </>
+  );
+}
+
+/** *Done when* under the steps: what closes the ask and how afk knows, and when it is due where the ops manager knows. */
+function DoneWhenLine({ todo }: { todo: Todo }) {
+  return (
+    <p className="mt-3 flex items-start gap-2 text-xs leading-normal text-muted-foreground">
+      <KeyRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span>
+        <span className="text-foreground">Done when</span> {doneWhen(todo)}
+        {todo.askDue && (
+          <>
+            {" "}
+            <span className="text-foreground">Due {formatDay(todo.askDue.slice(0, 10))}</span> · {untilDay(todo.askDue.slice(0, 10))}.
+          </>
+        )}
+      </span>
+    </p>
+  );
+}
+
+/** Whether an ask's steps take ticks here: open and not sent back, and drawn neither plain nor read only. */
+function ticksTaken(todo: Todo, readsOnly: boolean): boolean {
+  if (readsOnly || isSentBack(todo)) return false;
+  return todo.state === "open" && todo.hold === "ask";
 }
 
 /** Done's refusal of an answer (AFK-11610), said under the field it names until the next press on the steps. */

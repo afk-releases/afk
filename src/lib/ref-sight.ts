@@ -1,6 +1,7 @@
 import type { InboxItemBase, TodoReadingRow, TodoReading } from "./domain/activity";
 import type { SpendItemRow, SpendScreen } from "./domain/chrome-status";
 import type { RoleScope } from "./domain/jobs";
+import type { PersonState } from "./domain/person-state";
 import type { RefKind } from "./domain/journeys";
 import type { TodoReferences } from "./domain/references";
 import type { ExplorationDetails, ProductTodoMaps, TodoPane, NeedLeaf, WaitChain } from "./domain/route-contracts";
@@ -65,19 +66,21 @@ export function refKindsFor(refs: Record<string, RefKind>, sight: Sight): Record
 /** A need as the reader may see it: whole, or blank but for whether it's met. */
 export function needFor<N extends TodoNeed>(need: N, sight: Sight): N {
   if (need.hidden) return need;
-  if (seesProduct(sight, need.productId)) {
-    // A request's issue is on its linked todo's product, read under that product's cut (AFK-14299).
-    if (!need.issueProductId || seesProduct(sight, need.issueProductId)) return need;
-    const { issue: _issue, issueProductId: _on, issueProductName: _name, ...seen } = need;
-    return seen as N;
-  }
-  // A linked todo's issue names the other product's tracker, key and replies, so it goes too (AFK-2656), and a request's team and position with it (AFK-14299).
-  const { issue: _issue, issueProductId: _on, issueProductName: _name, request: _request, ...rest } = need;
+  if (seesProduct(sight, need.productId)) return withPersonFor(seenNeed(need, sight), sight);
+  // A linked todo's issue names the other product's tracker, key and replies, so it goes too (AFK-2656), a request's team and position with it (AFK-14299), and an Ask's person's word (AFK-14300).
+  const { issue: _issue, issueProductId: _on, issueProductName: _name, request: _request, person: _person, ...rest } = need;
   return { ...rest, ref: "", id: hiddenKey(need.id), title: "", productId: "", productName: "", hidden: true } as N;
 }
 
+/** A need on a product the reader sees: a request's issue is on its linked todo's product, read under that product's cut (AFK-14299). */
+function seenNeed<N extends TodoNeed>(need: N, sight: Sight): N {
+  if (!need.issueProductId || seesProduct(sight, need.issueProductId)) return need;
+  const { issue: _issue, issueProductId: _on, issueProductName: _name, ...seen } = need;
+  return seen as N;
+}
+
 export function needList<N extends TodoNeed>(needs: N[], sight: Sight): N[] {
-  return needs.some((n) => !n.hidden && (!seesProduct(sight, n.productId) || (n.issueProductId && !seesProduct(sight, n.issueProductId)))) ? needs.map((n) => needFor(n, sight)) : needs;
+  return needs.some((n) => !n.hidden && (!seesProduct(sight, n.productId) || (n.issueProductId && !seesProduct(sight, n.issueProductId)) || n.person)) ? needs.map((n) => needFor(n, sight)) : needs;
 }
 
 export function needsFor(needs: TodoNeeds, sight: Sight): TodoNeeds {
@@ -151,9 +154,41 @@ export function readingFor<R extends TodoReading>(reading: R, sight: Sight): R {
     epic: epicGone ? null : reading.epic,
     ...(epicGone ? { epicHidden: true as const } : {}),
   };
-  // A row that carries its todo beside the reading (a pane, a card) loses the ids the reading cut (AFK-3785).
-  const row = cut as R & { todo?: RowIds };
+  // A row that carries its todo beside the reading (a pane, a card) loses the ids the reading cut (AFK-3785), and an Ask's person's word names no request the reader can't see (AFK-14300).
+  const row = withPersonFor(cut, sight) as R & { todo?: RowIds };
   return row.todo ? { ...row, todo: idsFor(row.todo, epicGone, !filedBy || filedBy.hidden === true) } : cut;
+}
+
+/** A row with where an Ask's person stands, as the reader may see it (`personFor`); any other as it is. */
+function withPersonFor<R extends object>(row: R, sight: Sight): R {
+  const was = (row as { person?: PersonState }).person;
+  const person = was && personFor(was, sight);
+  return person === was ? row : { ...row, person };
+}
+
+/**
+ * Where a person stands on an Ask as a reader may see it (AFK-14300): the
+ * request a block on a team waits on, and the one whose answer put it back
+ * to On it, go unnamed for a reader who can't see the request's product, as
+ * `needFor` cuts the same request among the Ask's needs. The block still
+ * reads, so its box says it waits on a request to the team.
+ */
+export function personFor(state: PersonState, sight: Sight): PersonState {
+  if (seesAll(sight)) return state;
+  const block = blockFor(state.block, sight);
+  const told = toldFor(state.told, sight);
+  return block === state.block && told === state.told ? state : { ...state, block, told };
+}
+
+function blockFor(block: PersonState["block"], sight: Sight): PersonState["block"] {
+  const team = block?.on === "team" ? block : null;
+  if (!team?.request || seesProduct(sight, team.request.productId)) return block;
+  return { ...team, request: { id: hiddenKey(team.request.id), ref: "", productId: "" } };
+}
+
+function toldFor(told: PersonState["told"], sight: Sight): PersonState["told"] {
+  if (told?.why.by !== "answer" || seesProduct(sight, told.why.productId)) return told;
+  return { ...told, why: { ...told.why, request: "", productId: "" } };
 }
 
 /** The ids a todo's row names its epic and its filer by. */
@@ -368,14 +403,16 @@ function wakeFor(wake: ExplorationWake | null, sight: Sight): ExplorationWake | 
  * carries no ask's row: its pane reads it from `GET /api/todos/[id]`, which
  * `paneFor` cuts.
  */
-export async function inboxItemsFor<T extends InboxItemBase & { ask?: TodoReadingRow | { raisedAt: string | null; clickOp?: true } }>(items: T[], sight: Sight): Promise<T[]> {
+export async function inboxItemsFor<T extends InboxItemBase & { ask?: TodoReadingRow | { raisedAt: string | null; clickOp?: true; person?: PersonState } }>(items: T[], sight: Sight): Promise<T[]> {
   if (seesAll(sight)) return items;
   const rowOf = (i: T) => (i.ask && "todo" in i.ask ? i.ask : null);
   const asks = items.flatMap((i) => rowOf(i) ?? []);
   const cut = new Map((await todoRowsFor(asks, sight, readingFor)).map((row, n) => [asks[n], row]));
   return items.map((item) => {
     const row = rowOf(item);
-    return { ...item, unblocks: needList(item.unblocks, sight), ...(row ? { ask: cut.get(row)! } : {}) };
+    // A lean item's ask carries its person's word beside its time, cut as a row's is (AFK-14300).
+    const ask = row ? cut.get(row)! : item.ask && withPersonFor(item.ask, sight);
+    return { ...item, unblocks: needList(item.unblocks, sight), ...(ask ? { ask } : {}) };
   });
 }
 
@@ -558,8 +595,9 @@ export async function todoRowsFor<R extends { todo: Pick<ListedTodo, "waitOn" | 
 export function chainFor(chain: WaitChain | null, sight: Sight): WaitChain | null {
   if (!chain || seesAll(sight)) return chain;
   const hidden = chain.behind && !seesProduct(sight, chain.behind.productId);
+  const person = chain.behind?.person;
   return {
-    behind: hidden ? { act: chain.behind!.act, ref: "", productId: "", direct: false, hidden: true } : chain.behind,
+    behind: hidden ? { act: chain.behind!.act, ref: "", productId: "", direct: false, hidden: true } : person ? { ...chain.behind!, person: personFor(person, sight) } : chain.behind,
     fixes: chain.fixes.filter((f) => seesProduct(sight, f.productId)),
     ...(chain.upstream && seesProduct(sight, chain.upstream.productId) ? { upstream: chain.upstream } : {}),
   };

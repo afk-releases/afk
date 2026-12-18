@@ -526,6 +526,28 @@ export class SessionStarts {
   }
 
   /**
+   * Start afk's writing of a team request from a person's words (AFK-14300):
+   * a client session of job `conversation` in its filing mode, titled as its
+   * wake is, owned by nobody since it asks nobody anything. `claim` names it
+   * the Ask's writer before its spec is built; a start whose claim no longer
+   * holds, since the Ask closed meanwhile, ends at once. Returns the
+   * session's id, or null where the claim didn't hold.
+   */
+  async startRequestFiler(f: { askId: string; team: { id: string; name: string }; clientId: string; person: string; words: string }, claim: (sessionId: string) => Promise<boolean>): Promise<string | null> {
+    assertSessionsWired("Starting a session");
+    await refuseOnKillSwitch("Starting a session");
+    const { filingFirstMessage, filingTitle } = await import("./conversation-words");
+    const ask = await getTodo(f.askId);
+    const record = await createSession("client", f.clientId, filingTitle(f.team.name), "conversation", null);
+    if (!ask || !(await claim(record.id))) {
+      await recordSessionStatus(record.id, "ended");
+      return null;
+    }
+    const session = await this.launch(record, () => specFor(record), { text: filingFirstMessage({ team: f.team.name, ask: ask.ref, person: f.person, words: f.words }), attachments: [], wake: {} }, { job: "conversation" });
+    return session.id;
+  }
+
+  /**
    * Whether the newest Do on this todo is a fresh start that never came up
    * and nothing else will bring back (AFK-4262): it has no resume handle,
    * nothing is live, starting or awaiting adoption on the todo, and no person

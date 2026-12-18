@@ -365,13 +365,29 @@ export function placeOf(item: InboxItemBase, personId: string, seen = false): Pl
   if (!to) return { place: "yours", tab: "you", why: "" };
   const addressee = to.people.includes(personId);
   if (!addressee && !seen) return null;
-  const assigned = assignedPlace(item, personId);
+  const assigned = ownPlace(item, personId);
   if (assigned) return addressee ? assigned : { ...assigned, onlyReads: true };
   if (!addressee) return { place: "others", tab: "groups", why: othersWhy(item, personId), onlyReads: true };
   // A team's own people who hold Guest read its item in Yours (AFK-14304, Laurence's answer 3); its holder stays who it waits on.
   if (to.members?.includes(personId)) return { place: "yours", tab: "you", why: `One of ${item.title}'s people · it waits on ${holderName(to)}` };
-  const sole = to.people.filter((id) => !to.members?.includes(id));
+  const sole = to.people.filter((id) => !besideIt(to, id));
   return sole.length === 1 ? { place: "yours", tab: "you", why: yoursWhy(item) } : { place: "unclaimed", tab: "groups", why: waitingOn(item, personId) };
+}
+
+/** A place an item has for one reader whoever else it reaches: blocked on them (AFK-14300), else assigned to someone (AFK-13841). */
+function ownPlace(item: InboxItemBase, personId: string): Placed | null {
+  return blockedPlace(item, personId) ?? assignedPlace(item, personId);
+}
+
+/** The person an Ask is blocked on reads it in Yours, as blocked on them (AFK-14300), whoever it is assigned to; null for anyone else. */
+function blockedPlace(item: InboxItemBase, personId: string): Placed | null {
+  const blocked = item.to?.blockedOn;
+  return blocked?.id === personId ? { place: "yours", tab: "you", why: `Blocked on you · ${blocked.by}'s Ask` } : null;
+}
+
+/** Whether someone an item reaches reads it beside whom it waits on: one of a team's people (AFK-14304), or the person an Ask is blocked on (AFK-14300). */
+function besideIt(to: InboxTo, personId: string): boolean {
+  return to.members?.includes(personId) === true || to.blockedOn?.id === personId;
 }
 
 /** An assigned item's place (AFK-13841): the assignee's own, and Others' to everyone else who reads it; null where it is unassigned. */

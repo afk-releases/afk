@@ -940,3 +940,37 @@ describe("a sight, recorded as sight alone (AFK-2806)", () => {
     expect(pushedTo(notify, item.key)).toEqual([]);
   });
 });
+
+// AFK-14300: an Ask afk put back to On it, telling whoever set its state, is a new appearance of it, read from its row.
+describe("an Ask afk put back to On it", () => {
+  const ask = (told?: string): InboxItem => {
+    const person = { state: "on_it" as const, at: told ?? "2026-10-10T08:00:00.000Z", by: { id: "jo", name: "Jo Bell" }, block: null, told: told ? { at: told, why: { by: "part" as const, person: { id: "ana", name: "Ana Ruiz" } } } : null, writing: null };
+    return question({ key: "ask:a-14300", kind: "ask", question: undefined, at: told ?? "2026-10-10T08:00:00.000Z", ask: { todo: { askRaisedAt: null }, person } as never });
+  };
+
+  it("arrives anew at the time afk told them, and the same telling never again", async () => {
+    const { state, w } = world([ask()]);
+    await inboxPushTick(w, at(0));
+    expect((await getInboxPush("ask:a-14300"))?.appearance).toBeNull();
+    const told = at(2 * WINDOW_MS).toISOString();
+    state.items = [ask(told)];
+    await inboxPushTick(w, at(2 * WINDOW_MS));
+    await inboxPushTick(w, at(3 * WINDOW_MS));
+    expect([(await getInboxPush("ask:a-14300"))?.appearance, itemPush(ask(told)).body]).toEqual([told, "Vault subscription: On it · Ana Ruiz did their part"]);
+  });
+
+  it("names the answered request only to an addressee who sees its product", async () => {
+    const told = at(WINDOW_MS).toISOString();
+    const person = { state: "on_it" as const, at: told, by: { id: "jo", name: "Jo Bell" }, block: null, told: { at: told, why: { by: "answer" as const, team: "Payments platform", request: "B-12", productId: "p-ledger" } }, writing: null };
+    const to = { kind: "steer" as const, owner: null, group: null, scope: "afk", unowned: true, people: ["jo", "sam"] };
+    const item = question({ key: "ask:a-14300-answered", kind: "ask", question: undefined, at: told, to, ask: { todo: { askRaisedAt: null }, person } as never });
+    const { state, w } = world([item]);
+    // Each push as it went, by whom it went to.
+    const sent = new Map<string, string>();
+    w.notify = async (push, people) => (people?.forEach((p) => sent.set(p, push.body)), 1);
+    state.sights.set("jo", { all: null, clients: {}, products: { p1: "member" } });
+    await inboxPushTick(w, at(0));
+    await inboxPushTick(w, at(WINDOW_MS * 3));
+    expect(Object.fromEntries(sent)).toEqual({ jo: "Vault subscription: On it · Payments platform answered a request", sam: "Vault subscription: On it · Payments platform answered B-12" });
+  });
+});

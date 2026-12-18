@@ -61,7 +61,7 @@ async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sigh
   const placed = inboxFor({ items: items.map((i) => withSeenBy(i, reads.get(i.key))) }, me, mine, (i) => !itemReaches(reachFactsOf(i), me, sight));
   // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131); a question a Guest reads is its words alone (AFK-14304).
   const rules = rulesNow();
-  const cut = (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)).map((i) => (reachesAsGuest(i, me) ? guestCut(i, rules) : i));
+  const cut = (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)).map((i) => (reachesAsGuest(i, me) ? guestCut(i, rules, me) : i));
   return { ...inbox, items: cut, ...(notices ? { notices } : {}) };
 }
 

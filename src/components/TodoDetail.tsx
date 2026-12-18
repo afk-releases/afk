@@ -19,7 +19,7 @@ import { amendedDocumentName, askChip, holdLine } from "@/lib/holds";
 import { heldBy, sayNeeds } from "@/lib/needs";
 import { REVIVE_LABEL, REVIVING, START_FRESH_TITLE, reviveTitle, unresumedLine } from "@/lib/revive-words";
 import type { StartOptions, TodoActions } from "./useTodoActions";
-import { AskFindingBanner, AskOutcomes, AskSentBackLine, AskSteps, pressDone, type AskDrafts, type AskFinding } from "./AskPane";
+import { AskSentBackLine, pressDone, type AskDrafts, type AskFinding } from "./AskPane";
 import ClickOpPane from "./ClickOpPane";
 import { isClickOp } from "@/lib/click-op";
 import { itemKeyOfTodo, type ItemSpot } from "@/lib/order";
@@ -60,7 +60,8 @@ import { useTodoPane, withWords } from "@/lib/todo-pane-client";
 import { isIced } from "@/lib/icebox";
 import { formatDay, isScheduled, untilDay } from "@/lib/scheduled";
 import TodoMenu from "./TodoMenu";
-import { RequestBody, RequestByline, RequestDetails, RequestHistory, RequestNeededBy, RequestPills } from "./RequestParts";
+import { RequestBody, RequestByline, RequestDetails, RequestHistory, RequestNeededBy, RequestPills, RequestState } from "./RequestParts";
+import { AskStepsPane } from "./AskStepsPane";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { momentWords } from "@/lib/moment-words";
@@ -171,7 +172,7 @@ function TodoDetailRead(props: TodoDetailProps) {
  */
 function TodoDetailLoaded({
   todo,
-  reading: { classifying, session, attachments, filedBy, epic, epicHidden, needs, placing, verify, amends, agreement, outputs, sentBackOutput, revive, request },
+  reading: { classifying, session, attachments, filedBy, epic, epicHidden, needs, placing, verify, amends, agreement, outputs, sentBackOutput, revive, request, person: readPerson },
   actions,
   places = false,
   onOpenEpic,
@@ -187,7 +188,7 @@ function TodoDetailLoaded({
 }: {
   todo: Todo;
   /** What is true of it beside its own row (AFK-1098): its session, files, filer, epic, needs, placing, and an ask's outputs where its pane's read carries them (AFK-10868). */
-  reading: TodoReading & Pick<TodoPane, "outputs" | "sentBackOutput" | "request">;
+  reading: TodoReading & Pick<TodoPane, "outputs" | "sentBackOutput" | "request" | "person">;
   /**
    * Every act on it, as `useTodoActions` makes them — one object, so a new
    * act is one edit here rather than one per surface (AFK-1098). A surface
@@ -568,38 +569,9 @@ function TodoDetailLoaded({
   );
   const lines = (
     <>
-      {todo.incident && (
-        /* The filer's line on what is live and broken (AFK-1181), in the
-           scheduled line's place and the destructive colour. A closed todo
-           keeps it as the record of what it was. */
-        <p
-          className={`mt-0.5 flex min-w-0 items-start gap-1.5 text-xs font-medium ${closed ? "text-muted-foreground" : "text-destructive"}`}
-          title={
-            closed
-              ? `Marked an incident ${momentWords(todo.incidentAt!)}`
-              : `Marked an incident ${momentWords(todo.incidentAt!)} — it starts ahead of everything placed`
-          }
-        >
-          <Siren aria-hidden className="mt-px size-3.5 shrink-0" />
-          <span className="min-w-0">
-            {closed ? "Was an incident" : "Incident"} · {todo.incident}
-            <span className="font-normal text-muted-foreground"> · marked {relativeTime(todo.incidentAt!)}</span>
-          </span>
-        </p>
-      )}
+      <IncidentLine todo={todo} closed={closed} />
       {todo.milestoneAt !== null && !closed && <MilestoneStanding productId={todo.productId} todoRef={todo.ref} part={page ? "line" : "all"} />}
-      {scheduled && (
-        /* A line of its own, in the info colour (AFK-215): a scheduled todo
-           is not work until its day, which deserves more than a byline
-           segment. */
-        <p
-          className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-info"
-          title="It comes back to Open on this day, in its filing place, and afk sends a push"
-        >
-          <Calendar aria-hidden className="size-3.5 shrink-0" />
-          Surfaces {formatDay(todo.surfacesOn!)} · {untilDay(todo.surfacesOn!)}
-        </p>
-      )}
+      {scheduled && <ScheduledLine day={todo.surfacesOn!} />}
       <WaitLine todo={todo} />
       {unresumed && session && (
         /* A pressed Revive found its Do couldn't be resumed, so the Do now on it is a fresh one (AFK-11146). */
@@ -634,15 +606,16 @@ function TodoDetailLoaded({
       />
     </>
   ) : (
-    <>
-      {asking && !page && <AskSentBackLine todo={todo} output={sentBackOutput} />}
-      {asking && <AskSteps todo={todo} onFinding={setFinding} drafts={drafts} saveOutputs={saveOutputs} outputs={outputs} finding={finding} />}
-      {/* What Done found, just above the row it was pressed in (AFK-864). */}
-      {asking && finding && (
-        <AskFindingBanner finding={finding} closing={checking === "anyway"} onCloseAnyway={() => void done(true)} />
-      )}
-      {asking && steers && <AskOutcomes todo={todo} busy={checking !== null} onDone={() => void done()} />}
-    </>
+    asking && (
+      <AskStepsPane
+        todo={todo}
+        page={Boolean(page)}
+        steers={steers}
+        sentBackOutput={sentBackOutput}
+        person={readPerson ?? null}
+        ask={{ drafts, saveOutputs, outputs, finding, setFinding, checking, done }}
+      />
+    )
   );
   const body = todo.body ? (
     <Markdown>{todo.body}</Markdown>
@@ -824,7 +797,7 @@ function TodoDetailLoaded({
             <dl className="mt-1.5 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
               {/* A request names its holder and team in place of a Do's owner, runner and tools (AFK-14295). */}
               {request ? (
-                <RequestDetails view={request} />
+                <RequestDetails view={request} state={<RequestState todo={todo} view={request} read={readPerson ?? null} />} />
               ) : (
                 <>
                   <dt className="text-muted-foreground">Owner</dt>
@@ -1397,3 +1370,42 @@ function AttachmentsRow({ todo, attachments }: { todo: Todo; attachments: number
     />
   );
 }
+
+/**
+ * The filer's line on what is live and broken (AFK-1181), in the scheduled
+ * line's place and the destructive colour. A closed todo keeps it as the
+ * record of what it was. Nothing where it was never an incident.
+ */
+function IncidentLine({ todo, closed }: { todo: Todo; closed: boolean }) {
+  if (!todo.incident) return null;
+  return (
+    <p
+      className={`mt-0.5 flex min-w-0 items-start gap-1.5 text-xs font-medium ${closed ? "text-muted-foreground" : "text-destructive"}`}
+      title={
+        closed
+          ? `Marked an incident ${momentWords(todo.incidentAt!)}`
+          : `Marked an incident ${momentWords(todo.incidentAt!)} — it starts ahead of everything placed`
+      }
+    >
+      <Siren aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0">
+        {closed ? "Was an incident" : "Incident"} · {todo.incident}
+        <span className="font-normal text-muted-foreground"> · marked {relativeTime(todo.incidentAt!)}</span>
+      </span>
+    </p>
+  );
+}
+
+/**
+ * A scheduled todo's line of its own, in the info colour (AFK-215): it is
+ * not work until its day, which deserves more than a byline segment.
+ */
+function ScheduledLine({ day }: { day: string }) {
+  return (
+    <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-info" title="It comes back to Open on this day, in its filing place, and afk sends a push">
+      <Calendar aria-hidden className="size-3.5 shrink-0" />
+      Surfaces {formatDay(day)} · {untilDay(day)}
+    </p>
+  );
+}
+

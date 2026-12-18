@@ -72,6 +72,7 @@ import { Unblocks } from "./Unblocks";
 import SessionPanel from "./SessionPanel";
 import ApprovalLines from "./ApprovalLines";
 import TodoDetail from "./TodoDetail";
+import AskRowWhy from "./AskRowWhy";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1338,10 +1339,14 @@ function SessionItemPane({
   );
 }
 
-/** A row's last line as the reader reads it, "you" naming them (AFK-13843). */
+/** A row's last line as the reader reads it, "you" naming them (AFK-13843), an Ask's saying where its person stands (AFK-14300). */
 function RowWhy({ item, className }: { item: LeanInboxItem; className: string }) {
-  const you = useYou();
-  return <span className={className}>{rowWhy(item, you?.id ?? null)}</span>;
+  const youId = useYou()?.id ?? null;
+  return (
+    <span className={className}>
+      <AskRowWhy item={item} youId={youId} line={rowWhy(item, youId)} />
+    </span>
+  );
 }
 
 /**

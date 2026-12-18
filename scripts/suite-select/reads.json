@@ -298,6 +298,10 @@
   "src/components/ArchitectureViews.test.tsx",
   "src/components/AskPane.test.tsx",
   "src/components/AskReasonForm.test.tsx",
+  "src/components/AskRowWhy.test.tsx",
+  "src/components/AskState.test.tsx",
+  "src/components/AskStateBox.test.tsx",
+  "src/components/AskStateDialogs.test.tsx",
   "src/components/AssetReference.test.tsx",
   "src/components/AttachedDocs.test.tsx",
   "src/components/AuditView.test.tsx",
@@ -979,6 +983,7 @@
   "src/lib/domain.test.ts",
   "src/lib/domain/check-selection.test.ts",
   "src/lib/domain/criteria-journey.test.ts",
+  "src/lib/domain/person-state.test.ts",
   "src/lib/door-idle.test.ts",
   "src/lib/door-log.test.ts",
   "src/lib/drafts.test.ts",
@@ -1045,6 +1050,7 @@
   "src/lib/explorations-waiting.test.ts",
   "src/lib/explorations.test.ts",
   "src/lib/filing-floor.test.ts",
+  "src/lib/filing-spec.test.ts",
   "src/lib/finding-words.test.ts",
   "src/lib/findings.test.ts",
   "src/lib/first-draft-classify.test.ts",
@@ -1107,6 +1113,7 @@
   "src/lib/guardrails/research-check.test.ts",
   "src/lib/guardrails/research-fetch.test.ts",
   "src/lib/guardrails/standard-amendments.test.ts",
+  "src/lib/guest-inbox-state.test.ts",
   "src/lib/guests.test.ts",
   "src/lib/hand-back.test.ts",
   "src/lib/hand-on-sweep.test.ts",
@@ -1381,6 +1388,7 @@
   "src/lib/peers-messaged.test.ts",
   "src/lib/people-known.test.ts",
   "src/lib/people.test.ts",
+  "src/lib/person-state/person-state.test.ts",
   "src/lib/phantom-cancel.test.ts",
   "src/lib/pick-replay/replay.test.ts",
   "src/lib/place-carries.test.ts",
@@ -2364,6 +2372,7 @@
   "src/app/api/settings/models/route.test.ts",
   "src/app/api/slides/[id]/clip/route.test.ts",
   "src/app/api/status/route.test.ts",
+  "src/app/api/teams/[id]/conversations/route.test.ts",
   "src/app/api/teams/[id]/guests/route.test.ts",
   "src/app/api/terminal/route.no-image.test.ts",
   "src/app/api/terminal/route.test.ts",
@@ -2414,6 +2423,10 @@
   "src/components/ArchitectureViews.test.tsx",
   "src/components/AskPane.test.tsx",
   "src/components/AskReasonForm.test.tsx",
+  "src/components/AskRowWhy.test.tsx",
+  "src/components/AskState.test.tsx",
+  "src/components/AskStateBox.test.tsx",
+  "src/components/AskStateDialogs.test.tsx",
   "src/components/AssetReference.test.tsx",
   "src/components/AttachedDocs.test.tsx",
   "src/components/AuditView.test.tsx",
@@ -3169,6 +3182,7 @@
   "src/lib/domain/check-selection.test.ts",
   "src/lib/domain/criteria-journey.test.ts",
   "src/lib/domain/installation-role-doc.test.ts",
+  "src/lib/domain/person-state.test.ts",
   "src/lib/door-idle.test.ts",
   "src/lib/door-log.test.ts",
   "src/lib/drafts.test.ts",
@@ -3252,6 +3266,7 @@
   "src/lib/explorations.test.ts",
   "src/lib/failing-files.test.ts",
   "src/lib/filing-floor.test.ts",
+  "src/lib/filing-spec.test.ts",
   "src/lib/finding-words.test.ts",
   "src/lib/findings.test.ts",
   "src/lib/first-draft-classify.test.ts",
@@ -3323,6 +3338,7 @@
   "src/lib/guardrails/research-fetch.test.ts",
   "src/lib/guardrails/standard-amendments.test.ts",
   "src/lib/guardrails/verify-check.test.ts",
+  "src/lib/guest-inbox-state.test.ts",
   "src/lib/guests.test.ts",
   "src/lib/hand-back.test.ts",
   "src/lib/hand-on-sweep.test.ts",
@@ -3627,6 +3643,7 @@
   "src/lib/peers-messaged.test.ts",
   "src/lib/people-known.test.ts",
   "src/lib/people.test.ts",
+  "src/lib/person-state/person-state.test.ts",
   "src/lib/phantom-cancel.test.ts",
   "src/lib/pick-replay/replay.test.ts",
   "src/lib/pipefail-readers.test.ts",
@@ -4346,6 +4363,7 @@
    "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/do-disallowed-tools.test.ts",
+   "src/lib/filing-spec.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
    "src/lib/mcp-mend.test.ts",
    "src/lib/one-turn-claude.test.ts",
@@ -10505,6 +10523,18 @@
   "src/components/__snapshots__/AskReasonForm.test.tsx.snap": [
    "src/components/AskReasonForm.test.tsx"
   ],
+  "src/components/__snapshots__/AskRowWhy.test.tsx.snap": [
+   "src/components/AskRowWhy.test.tsx"
+  ],
+  "src/components/__snapshots__/AskState.test.tsx.snap": [
+   "src/components/AskState.test.tsx"
+  ],
+  "src/components/__snapshots__/AskStateBox.test.tsx.snap": [
+   "src/components/AskStateBox.test.tsx"
+  ],
+  "src/components/__snapshots__/AskStateDialogs.test.tsx.snap": [
+   "src/components/AskStateDialogs.test.tsx"
+  ],
   "src/components/__snapshots__/AssetReference.test.tsx.snap": [
    "src/components/AssetReference.test.tsx"
   ],
@@ -11943,6 +11973,9 @@
   "src/lib/__snapshots__/filing-floor.test.ts.snap": [
    "src/lib/filing-floor.test.ts"
   ],
+  "src/lib/__snapshots__/filing-spec.test.ts.snap": [
+   "src/lib/filing-spec.test.ts"
+  ],
   "src/lib/__snapshots__/finding-words.test.ts.snap": [
    "src/lib/finding-words.test.ts"
   ],
@@ -12011,6 +12044,9 @@
   ],
   "src/lib/__snapshots__/grill.test.ts.snap": [
    "src/lib/grill.test.ts"
+  ],
+  "src/lib/__snapshots__/guest-inbox-state.test.ts.snap": [
+   "src/lib/guest-inbox-state.test.ts"
   ],
   "src/lib/__snapshots__/guests.test.ts.snap": [
    "src/lib/guests.test.ts"
@@ -14996,6 +15032,9 @@
   "src/lib/domain/__snapshots__/criteria-journey.test.ts.snap": [
    "src/lib/domain/criteria-journey.test.ts"
   ],
+  "src/lib/domain/__snapshots__/person-state.test.ts.snap": [
+   "src/lib/domain/person-state.test.ts"
+  ],
   "src/lib/domain/*": [
    "scripts/check-reach.test.ts"
   ],
@@ -15485,6 +15524,12 @@
    "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts"
+  ],
+  "src/lib/person-state/__snapshots__/person-state.test.ts.snap": [
+   "src/lib/person-state/person-state.test.ts"
+  ],
+  "src/lib/person-state/*": [
+   "scripts/check-reach.test.ts"
   ],
   "src/lib/pick-replay/__snapshots__/replay.test.ts.snap": [
    "src/lib/pick-replay/replay.test.ts"
@@ -16373,6 +16418,7 @@
    "src/lib/explorations-waiting.test.ts",
    "src/lib/explorations.test.ts",
    "src/lib/filing-floor.test.ts",
+   "src/lib/filing-spec.test.ts",
    "src/lib/findings.test.ts",
    "src/lib/first-draft-classify.test.ts",
    "src/lib/first-turn.test.ts",
@@ -16565,6 +16611,7 @@
    "src/lib/peer-messages-saved.test.ts",
    "src/lib/peers-messaged.test.ts",
    "src/lib/people.test.ts",
+   "src/lib/person-state/person-state.test.ts",
    "src/lib/place-item.test.ts",
    "src/lib/place-next.test.ts",
    "src/lib/place.test.ts",

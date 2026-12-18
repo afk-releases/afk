@@ -1,4 +1,4 @@
-import { conversationTools, tidyingTools } from "./conversations";
+import { conversationTools, filingTools, tidyingTools } from "./conversations";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { putConnection, putUse } from "@/lib/store/bound/connections";
@@ -125,6 +125,8 @@ export async function everySurface(): Promise<{ surface: string; tool: HarnessTo
     ["conversation", conversationTools("probe-conversation")],
     // The same job in its tidying mode (AFK-14298): its two tools; its document reads are the client's own.
     ["tidying", tidyingTools("probe-tidying")],
+    // And in its filing mode (AFK-14300): its own held file_request; its document reads are the client's own.
+    ["filing", filingTools("probe-filing")],
     ...(await Promise.all(
       PROBES.map(async (probe): Promise<[string, HarnessTool[]]> => [
         probe.surface,

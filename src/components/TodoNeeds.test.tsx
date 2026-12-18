@@ -165,3 +165,21 @@ describe("a request under Needs", () => {
     expect(container.textContent).toMatch(/Answered \d{1,2} [A-Z][a-z]{2}/);
   });
 });
+
+// AFK-14300: an Ask under Needs says where its person stands on it, once one is set.
+describe("an Ask under Needs", () => {
+  it("puts whose word it is and the state on its row, and nothing for Not started", () => {
+    const at = new Date().toISOString();
+    const by = { id: "jo", name: "Jo Bell" };
+    const needs: TodoNeeds = {
+      needs: [
+        { ...need("ACME-150", "Submit the change form"), person: { state: "blocked", at, by, block: { on: "person", person: { id: "ana", name: "Ana Ruiz" }, why: "x" }, told: null, writing: null } },
+        need("ACME-151", "Sign the order form"),
+      ],
+      neededBy: [],
+    };
+    render(<TodoNeedsSections todo={fix} needs={needs} />);
+    expect(screen.getByRole("link", { name: /ACME-150/ }).textContent).toContain("Jo Bell · blocked on Ana Ruiz since today");
+    expect(screen.getByRole("link", { name: /ACME-151/ }).textContent).not.toContain("since");
+  });
+});

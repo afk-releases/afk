@@ -8,6 +8,7 @@ import type { ApproverGroup, GateState, InboxGuardrail, InboxHeld, InboxKind } f
 import type { DemoCue, SlideJourney } from "./demo-deck";
 import type { DocMeta } from "./documents";
 import type { Actor, ReviewerRole, RoleScope, SessionJob } from "./jobs";
+import type { PersonState } from "./person-state";
 import type { Exploration, ExplorationPlace, ExplorationWake, JourneyVerifyRound, LaneReading, PairReading, PartReading, RestState, SessionAltitude, SessionRest, SessionStatus, SessionWake, StoredTodoMode, TodoSessionSummary } from "./sessions";
 import type { ConsultationAsk, Relationship, RelationshipWrite } from "./relationships";
 import type { ActivityCardState, ActivityColumn, ActivityWord, AskCheck, LandingWaitOutcome, ListedTodo, OpenActivityColumn, Todo, TodoAwait, TodoEpic, TodoFiledBySession, TodoHold, TodoNeed, TodoNeeds, TodoPlacing, VerificationOutcome, VerificationState } from "./todos";
@@ -479,7 +480,7 @@ export interface InboxItem {
    * (`LeanInboxItem`) carries only when it was raised, and its pane reads
    * the todo from `GET /api/todos/[id]` (AFK-2116).
    */
-  ask?: TodoReadingRow;
+  ask?: TodoReadingRow & { person?: PersonState };
   /**
    * A stored question (AFK-588): the asker's first open card, which the pane
    * answers, and who is waiting on it. Absent on a settled item.
@@ -824,6 +825,12 @@ export interface InboxTo {
   /** The client a Guest reaches it at (AFK-14304), where `guests` names anyone: their Inbox lists it there, since no product of it is theirs. */
   guestClient?: string;
   /**
+   * On an Ask blocked on one of our people (AFK-14300): that person, also in
+   * `people` though it doesn't wait on them, who reads it in Yours, and the
+   * name of whoever set the block.
+   */
+  blockedOn?: { id: string; by: string };
+  /**
    * Who of `who` has opened it since it arrived (AFK-13843), on a shared item
    * nobody is assigned: its row's "seen by". Set per reader's read; absent
    * where it waits on one person, or is assigned.
@@ -1019,10 +1026,11 @@ export interface LeanInboxItem extends InboxItemBase {
   /**
    * `clickOp` where the ask carries one (AFK-10219), so its row wears the
    * click op's glyph and word; `ticked` once a step of the open ask is
-   * ticked (AFK-10866), the row's *N of M done*. Both absent from a release
-   * before.
+   * ticked (AFK-10866), the row's *N of M done*; `person`, where its
+   * person stands on it once one is set (AFK-14300). Each absent from a
+   * release before.
    */
-  ask?: { raisedAt: string | null; clickOp?: true; ticked?: { done: number; of: number } };
+  ask?: { raisedAt: string | null; clickOp?: true; ticked?: { done: number; of: number }; person?: PersonState };
   amendment?: AmendmentHead;
 }
 
@@ -1058,7 +1066,7 @@ export function leanInboxItem<T extends Pick<InboxItem, "ask" | "amendment">>(it
   const { ask, amendment, ...rest } = item;
   return {
     ...rest,
-    ...(ask ? { ask: { raisedAt: ask.todo.askRaisedAt, ...(ask.todo.clickOp ? { clickOp: true as const } : {}), ...tickedOf(ask.todo) } } : {}),
+    ...(ask ? { ask: { raisedAt: ask.todo.askRaisedAt, ...(ask.todo.clickOp ? { clickOp: true as const } : {}), ...tickedOf(ask.todo), ...(ask.person ? { person: ask.person } : {}) } } : {}),
     ...(amendment ? { amendment: amendmentHead(amendment) } : {}),
   };
 }

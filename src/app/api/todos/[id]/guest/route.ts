@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { guestAsk } from "@/lib/guest-ask";
 import { pressesAsGuest } from "@/lib/guest-acts";
 import { getTodo } from "@/lib/store/bound/products";
+import { personFrom, personIdOf } from "@/lib/sign-in";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,6 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(req: Request, { params }: Params) {
   const { id } = await params;
   const todo = await getTodo(id);
-  const ask = todo && (await pressesAsGuest(req, { kind: "product", id: todo.productId })) ? await guestAsk(todo.id) : null;
+  const ask = todo && (await pressesAsGuest(req, { kind: "product", id: todo.productId })) ? await guestAsk(todo.id, personIdOf(personFrom(req))) : null;
   return ask ? NextResponse.json(ask) : NextResponse.json({ error: "not found" }, { status: 404 });
 }

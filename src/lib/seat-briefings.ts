@@ -7,7 +7,7 @@ import { teamsBriefing } from "@/lib/requests/teams-feed";
 import { type DocMeta } from "@/lib/domain/documents";
 import { ROLE_JOBS, type RoleJob } from "@/lib/domain/jobs";
 import { productSurface } from "@/lib/harness-mcp";
-import { CLIENT_JOB_PROFILE, JOB_PROFILE, PASS_NOUN, PLATFORM_SKILLS, servesWikiTools, TIDYING_SURFACE } from "@/lib/job-profiles";
+import { CLIENT_JOB_PROFILE, JOB_PROFILE, PASS_NOUN, PLATFORM_SKILLS, servesWikiTools, FILING_READS, TIDYING_SURFACE } from "@/lib/job-profiles";
 import { assembleProductContext } from "@/lib/context";
 import {
   architecturePreamble,
@@ -33,8 +33,8 @@ import { roleReference } from "@/lib/role-reference";
 import { productManagerExtra } from "@/lib/session-specs";
 import { PASS_PROBES, PROBES, ROLE_SURFACE } from "@/lib/tools/whole-catalogue";
 import { clientDocsTools, docsTools } from "@/lib/tools/surfaces";
-import { conversationTools, tidyingTools } from "@/lib/tools/conversations";
-import { conversationFirstMessage, conversationPreamble, tidyFirstMessage, tidyPreamble } from "@/lib/conversation-words";
+import { conversationTools, filingTools, tidyingTools } from "@/lib/tools/conversations";
+import { conversationFirstMessage, conversationPreamble, filingFirstMessage, filingPreamble, tidyFirstMessage, tidyPreamble } from "@/lib/conversation-words";
 import type { HarnessTool } from "@/lib/harness-tool";
 import { NO_CLICK_OPS, handRule } from "@/lib/walls";
 import { CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "@/lib/click-op-platforms";
@@ -190,6 +190,24 @@ function tidyingSeat(clientId: string): SeatBriefing {
   };
 }
 
+/**
+ * The same job in its filing mode (AFK-14300), a seat of its own since its
+ * spec serves it other tools: its briefing and first message, and its tools,
+ * its one write and the client's two document reads.
+ */
+function filingSeat(clientId: string): SeatBriefing {
+  const f = { client: "C", team: "Payments platform", person: "Jo", ask: { ref: "C-150", title: "Submit the provider's change form", steps: ["Open the change form", "Submit it"] }, words: "Who countersigns the change form?" };
+  return {
+    seat: "filing",
+    briefings: [
+      { name: "filing", text: filingPreamble(f) },
+      { name: "filing first message", text: filingFirstMessage({ team: f.team, ask: f.ask.ref, person: f.person, words: f.words }) },
+    ],
+    skills: CLIENT_JOB_PROFILE.conversation.skills,
+    tools: [...filingTools("seat-filing"), ...clientDocsTools(clientId, "seat-filing", { answerQuestions: noop, answerStale: noop }, undefined, noop).filter((t) => FILING_READS.has(t.name))],
+  };
+}
+
 /** Every seat's briefing, skills and tools, on a fixture product and client. */
 export async function seatBriefings(): Promise<SeatBriefing[]> {
   const client = await createClient(`Seat client ${Math.random().toString(36).slice(2)}`);
@@ -231,6 +249,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
     },
     conversationSeat(),
     tidyingSeat(client.id),
+    filingSeat(client.id),
     // An exploration on a product whose product manager is on, and one where it is off (AFK-10210): the first is
     // served neither place_item nor create_epic and hears that the product manager takes what it files; the second
     // places what it files and writes its criteria.

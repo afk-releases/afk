@@ -10,6 +10,9 @@ import { requestViewFor } from "./requests/view";
 import { needIssue } from "./need-issue";
 import { requestReadsFor } from "./requests/signal-read";
 import type { RequestSignal } from "./domain/requests";
+import type { PersonState } from "./domain/person-state";
+import { personStates } from "./store/bound/teams";
+import { paneState } from "./person-state/read";
 import { getSession, sessionsByIds } from "./store/bound/sessions";
 import { verifyRoundsOf } from "./store/bound/verifications";
 import { type EpicWithMembers } from "./store/epics";
@@ -150,11 +153,15 @@ export async function todoNeedsFor(todos: ListedTodo[], { requests: withSignals 
     named.then((asNeed) => fixHoldsFor(todos, asNeed)),
   ]);
   // Where each request needed stands, and the issue of each raised in a tracker, read only where a list needs one (AFK-14299).
-  const requests = await requestNeedsFor([...edges.values()].flatMap((e) => e.needs), withSignals);
+  // Where each Ask needed has its person's word (AFK-14300), read only where a pane draws the rows, beside the requests.
+  const [requests, states] = await Promise.all([
+    requestNeedsFor([...edges.values()].flatMap((e) => e.needs), withSignals),
+    askStatesFor([...edges.values()].flatMap((e) => e.needs), withSignals),
+  ]);
   // The replies on the issues linked todos stand for, read only where a list needs one (AFK-2656), a tracker request's among them.
   const linked = [...[...edges.values()].flatMap((e) => e.needs), ...requests.linked.values()].filter((t) => t.issue && !t.issue.restricted);
   const replies = linked.length ? await issueRepliesFor([...new Set(linked.map((t) => t.id))]) : undefined;
-  const need = (t: ListedTodo): TodoNeed => withReplies(withRequest(asNeed(t), requests, asNeed), replies);
+  const need = (t: ListedTodo): TodoNeed => withPerson(withReplies(withRequest(asNeed(t), requests, asNeed), replies), states);
   const out: Record<string, TodoNeeds> = {};
   for (const todo of todos) {
     const found = edges.get(todo.id);
@@ -191,6 +198,18 @@ function withRequest(need: TodoNeed, requests: { signals: Map<string, RequestSig
   if (!signal) return need;
   const linked = requests.linked.get(need.id);
   return { ...need, request: signal, ...(linked ? { issue: needIssue(linked), issueProductId: linked.productId, issueProductName: asNeed(linked).productName, issueOf: linked.id } : {}) };
+}
+
+/** Where the person on each Ask among a list's needs stands, by the Ask's id (AFK-14300): read only where a pane draws the rows, and never on a click op. */
+async function askStatesFor(all: ListedTodo[], read: boolean): Promise<Map<string, PersonState>> {
+  const asks = read ? all.filter((t) => t.hold === "ask" && !t.clickOp) : [];
+  return asks.length > 0 ? await personStates(asks.map((t) => t.id)) : new Map();
+}
+
+/** An Ask need with where its person stands on it, once one is set (AFK-14300): its row says it. */
+function withPerson(need: TodoNeed, states: Map<string, PersonState>): TodoNeed {
+  const person = need.state === "open" ? states.get(need.id) : undefined;
+  return person ? { ...need, person } : need;
 }
 
 /** A todo → the need it is, every product named from one read (AFK-721); a linked todo's with its issue, and the replies on it where they were read (AFK-2656). */
@@ -571,7 +590,14 @@ export async function productTodoMapsFor(todos: ListedTodo[]): Promise<ProductTo
  * loaded list holds opens with.
  */
 export async function todoPaneFor(todo: Todo): Promise<TodoPane> {
-  const [readings, holdInbox, outputs, sentBack, request] = await Promise.all([todoReadingsFor([todo], { requests: true }), holdInboxOf(todo), outputsOf(todo), sentBackOutputOf(todo), requestOf(todo)]);
+  const [readings, holdInbox, outputs, sentBack, request, person] = await Promise.all([
+    todoReadingsFor([todo], { requests: true }),
+    holdInboxOf(todo),
+    outputsOf(todo),
+    sentBackOutputOf(todo),
+    requestOf(todo),
+    paneState(todo),
+  ]);
   return {
     todo,
     ...readings[todo.ref],
@@ -580,6 +606,7 @@ export async function todoPaneFor(todo: Todo): Promise<TodoPane> {
     ...(outputs.length > 0 ? { outputs } : {}),
     ...(sentBack !== null ? { sentBackOutput: sentBack } : {}),
     ...(request ? { request } : {}),
+    ...(person ? { person } : {}),
   };
 }
 

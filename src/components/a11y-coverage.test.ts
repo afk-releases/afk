@@ -31,6 +31,10 @@ const DRAWN_BY: Record<string, string> = {
   AttachedDesigns: "DocsView",
   // Where a tidy found an answer (AFK-14298), drawn under Answered in the team's item.
   AnsweredWhere: "TeamPane",
+  // An Ask's row's line where its person said where they stand (AFK-14300), drawn on every Inbox row.
+  AskRowWhy: "InboxView",
+  // An open Ask's steps with where its person stands (AFK-14300), drawn by every Ask's pane and page.
+  AskStepsPane: "TodoDetail",
   Attachments: "SessionPanel",
   BackControl: "TodoBoard",
   // The hosts by kind (AFK-11817), drawn whole in every declared platform's row.

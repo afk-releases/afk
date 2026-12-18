@@ -68,12 +68,16 @@ export async function requestClosed(request: StoredRequest, closing: Closing, te
 
 /**
  * What a request's closing tells once it is written (AFK-14296): Audit's
- * row, and on a no the Do on each open work that needs it. A press that
+ * row, on a no the Do on each open work that needs it, and each Ask
+ * blocked on it (AFK-14300). A press that
  * writes the closing in its own transaction calls this after the commit.
  */
 export async function requestClosedTold(request: StoredRequest, closing: Closing, tell: RequestTellers = sessionTellers): Promise<void> {
   await recordRequest({ productId: request.productId, on: request.ref, by: closing.by, what: `Closed ${request.ref}: ${CLOSED_WORDS[closing.how]}${closing.reason ? ` (${closing.reason})` : ""}` });
   if (closing.how === "no") await tellNo(request, closing.reason, tell);
+  // An Ask blocked on it is back to On it once it is answered, or waits on the request a tidy kept (AFK-14300).
+  const { blocksOnClosedRequest } = await import("../person-state/filing");
+  await blocksOnClosedRequest(request, closing.how, closing.merged?.into ?? null);
 }
 
 /** The Do on each open work that needs the request hears the team's no. */

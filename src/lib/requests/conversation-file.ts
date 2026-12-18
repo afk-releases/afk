@@ -177,14 +177,20 @@ export async function fileConversationFrom(teamId: string, body: FilingBody, fil
   const teams = await teamsOf(from, body.teams, filer);
   const text = await textOf(body);
   const doc = await createDoc({ clientId: from.clientId }, transcriptTitle(at, how, teams, title), text, CONVERSATIONS_FOLDER, null, `What was said ${HOW_WORDS[how]} with ${teamsWords(teams.map((t) => t.name))}, filed by ${by?.name ?? "someone"}`);
-  let id: string;
+  let filed: Awaited<ReturnType<typeof fileConversation>>;
   try {
-    id = await fileConversation({ clientId: from.clientId, at, how, title, transcriptDocId: doc.id, teamIds: teams.map((t) => t.id), by });
+    filed = await fileConversation({ clientId: from.clientId, at, how, title, transcriptDocId: doc.id, teamIds: teams.map((t) => t.id), by });
   } catch (e) {
     await deleteDoc(doc.id);
     throw e;
   }
-  return { conversation: id, reading: (await readAgain(id, start)) !== null };
+  if ("gone" in filed) {
+    // A team removed since it was read: nothing filed, so the transcript goes too, and no reader starts (AFK-14467).
+    const { gone } = filed;
+    await deleteDoc(doc.id);
+    return refuse(`${teams.find((t) => t.id === gone)!.name} was removed while this conversation was being filed, so nothing was filed.`, 409);
+  }
+  return { conversation: filed.id, reading: (await readAgain(filed.id, start)) !== null };
 }
 
 /** Whether a conversation's reader is still live. */

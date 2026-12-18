@@ -14,11 +14,30 @@ vi.hoisted(() => {
   process.env.AFK_HOME = fs.mkdtempSync(p.join(require("node:os").tmpdir(), "afk-conversation-"));
 });
 
+/*
+ * A team removed between a filing's or a recording's read of it and its
+ * write (AFK-14467): `afterRead`, where set, runs once just after the next
+ * read of a team by `getTeam`, as an Admin's Remove landing in that window.
+ */
+const reads = vi.hoisted(() => ({ afterRead: null as null | (() => Promise<void>) }));
+vi.mock("../store/bound/teams", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../store/bound/teams")>();
+  const getTeam = async (id: string) => {
+    const read = await real.getTeam(id);
+    const after = reads.afterRead;
+    reads.afterRead = null;
+    if (after) await after();
+    return read;
+  };
+  return { ...real, getTeam };
+});
+
 const { createClient } = await import("../store/bound/clients");
 const { createProduct } = await import("../store/bound/products");
 const { createTodo, fileHold } = await import("../store/bound/todo-writes");
-const { createTeam, getConversation, getRequest, getTeam, setConversationReader, teamConversations, teamNotes, requestEvents } = await import("../store/bound/teams");
-const { getDoc } = await import("../store/bound/docs");
+const { createTeam, getConversation, getRequest, getTeam, removeTeam, setConversationReader, teamConversations, teamNotes, requestEvents } = await import("../store/bound/teams");
+const { connection } = await import("../store/bound/connection");
+const { getDoc, listDocsForClient } = await import("../store/bound/docs");
 const { listDecisions } = await import("../store/bound/audit");
 const { signInPerson } = await import("../store/bound/people");
 const { BY_HUMAN } = await import("../domain/todos");
@@ -146,6 +165,19 @@ describe("filing a conversation (AFK-14297)", () => {
     }
   });
 
+  it("files nothing, keeps no transcript and starts no reader, where a team there is removed between the filing's read and its write (AFK-14467)", async () => {
+    const b = await board();
+    const brand = await createTeam({ clientId: b.acme.id, name: "Brand and content", people: [], holderPersonId: b.jo.id, productIds: [], by: null });
+    reads.afterRead = async () => void expect(await removeTeam(brand.id)).toBe(true);
+    const { started, start } = starter();
+    const filing = fileConversationFrom(brand.id, { at: new Date().toISOString(), how: "call", text: "notes" }, { by: b.jo, sight: joSight(b) }, start);
+    await expect(filing).rejects.toThrow("Brand and content was removed while this conversation was being filed, so nothing was filed.");
+    expect(started).toEqual([]);
+    const linked = (await connection.db.prepare("SELECT count(*) AS n FROM conversation_teams WHERE team_id = ?").get(brand.id)) as { n: number | string };
+    expect(Number(linked.n)).toBe(0);
+    expect((await listDocsForClient(b.acme.id)).filter((d) => d.folder === CONVERSATIONS_FOLDER)).toEqual([]);
+  });
+
   it("reads an attached text file as the transcript", async () => {
     const b = await board();
     const { start } = starter();
@@ -261,6 +293,19 @@ describe("recording what a conversation gave (AFK-14297)", () => {
     expect(await refused({ answers: [{ request: b.split.ref, quote: "Yes", said_by: "Dev", fullness: "part" }], raises: [{ request: b.split.ref }] })).toContain(`${b.split.ref} is named twice`);
     expect(await refused({ answers: [{ request: b.version.ref, quote: "v2", said_by: "Dev", fullness: "full" }], notes: [{ team: "Identity", text: "x" }] })).toContain("Identity isn't a team at this conversation");
     expect((await getRequest(b.version.id))!.state).toBe("open");
+    expect((await getConversation(conversation))!.readAt).toBeNull();
+  });
+
+  it("refuses the whole recording, leaving no people or notes, where a team given them is removed between its read and the write (AFK-14467)", async () => {
+    const b = await board();
+    const brand = await createTeam({ clientId: b.acme.id, name: "Brand and content", people: [], holderPersonId: b.jo.id, productIds: [], by: null });
+    const { conversation } = await filed(b, [brand.id]);
+    // Whichever of the two teams' reads comes back first, Brand and content goes before the recording's write.
+    reads.afterRead = async () => void expect(await removeTeam(brand.id)).toBe(true);
+    const gave = { people: [{ team: "Brand and content", name: "Lucy Green", role: "Content lead" }], notes: [{ team: "Brand and content", text: "Lucy signs off copy." }] };
+    await expect(recordConversation(conversation, gave)).rejects.toThrow("Brand and content was removed since this conversation was read. Nothing was recorded.");
+    const left = async (table: string) => Number(((await connection.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE team_id = ?`).get(brand.id)) as { n: number | string }).n);
+    expect([await left("team_people"), await left("team_notes")]).toEqual([0, 0]);
     expect((await getConversation(conversation))!.readAt).toBeNull();
   });
 

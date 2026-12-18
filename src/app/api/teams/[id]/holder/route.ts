@@ -58,6 +58,8 @@ async function namePending(req: Request, teamId: string, clientId: string, who: 
   const refusal = pendingRefusal(await loadRoleWorld(), actor, clientId);
   if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
   const entry = await namePendingGuest({ clientId, teamId, asHolder: true, rowName: null, name: who.name, email: who.email, by: actor, expiresAt: pendingExpiry() });
+  // Null where the team was removed since it was read (AFK-14467): nothing named, so nothing for Audit.
+  if (!entry) return NOT_FOUND();
   await recordEntry(actor, entry, "named");
   const team = await getTeam(teamId);
   return team ? NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) }) : NOT_FOUND();

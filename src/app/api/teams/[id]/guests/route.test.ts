@@ -8,7 +8,7 @@ import { assignInboxItem } from "@/lib/store/bound/inbox-assignments";
 import { grantRole, listGuestLinks, listPendingGuests } from "@/lib/store/bound/roles";
 import { createSession } from "@/lib/store/bound/sessions";
 import { deleteSetting, setSetting } from "@/lib/store/bound/settings";
-import { createTeam, getTeam } from "@/lib/store/bound/teams";
+import { createTeam, getTeam, removeTeam } from "@/lib/store/bound/teams";
 import { createTodo, fileHold } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, type AskWorking } from "@/lib/domain/todos";
 import { PROVIDER_ONLY_KEY } from "@/lib/roles";
@@ -37,6 +37,23 @@ import { forgetReads } from "@/lib/read-memo";
  * alone, is held in route-manifest.test.ts; these hold what each handler
  * does once it has.
  */
+
+/*
+ * A team removed between a route's read of it and its write (AFK-14467):
+ * `afterRead`, where set, runs once just after the route's first read of a
+ * team, by `getTeam` or `teamAt`, as an Admin's Remove landing in that window.
+ */
+const reads = vi.hoisted(() => ({ afterRead: null as null | (() => Promise<void>) }));
+vi.mock("@/lib/store/bound/teams", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/store/bound/teams")>();
+  const then = async <T>(read: T): Promise<T> => {
+    const after = reads.afterRead;
+    reads.afterRead = null;
+    if (after) await after();
+    return read;
+  };
+  return { ...real, getTeam: async (id: string) => then(await real.getTeam(id)), teamAt: async (id: string) => then(await real.teamAt(id)) };
+});
 
 const g = globalThis as unknown as { __afkSignIns?: Map<string, unknown> };
 const WORKING: AskWorking = { wall: "named_person", platform: "Acme's intranet", why: "a named person's form", tried: "no route reaches the form" };
@@ -136,6 +153,24 @@ describe("naming a Guest before their first sign-in (AFK-14304)", () => {
     const entry = (await listPendingGuests()).find((e) => e.teamId === b.team.id)!;
     expect((await TAKE_BACK(send("DELETE", `/api/people/pending/${entry.id}`, { sight: b.sights.jo, person: b.jo.id }), ctx(entry.id))).status).toBe(403);
     expect((await TAKE_BACK(send("DELETE", `/api/people/pending/${entry.id}`, { sight: b.sights.sam, person: b.sam.id }), ctx(entry.id))).status).toBe(200);
+  });
+
+  it("names and seats nobody on a team an Admin removes between the route's read and its write (AFK-14467)", async () => {
+    const b = await board();
+    const asSam = { sight: b.sights.sam, person: b.sam.id };
+    const removedAfterRead = (id: string) => (reads.afterRead = async () => void expect(await removeTeam(id)).toBe(true));
+    removedAfterRead(b.team.id);
+    expect((await SEAT(send("POST", `/api/teams/${b.team.id}/guests`, asSam, { rowName: "Lucy Green", pending: { name: "Lucy G", email: "lucy@acme.example" } }), ctx(b.team.id))).status).toBe(404);
+    const again = await board();
+    const asAgain = { sight: again.sights.sam, person: again.sam.id };
+    removedAfterRead(again.team.id);
+    expect((await SEAT(send("POST", `/api/teams/${again.team.id}/guests`, asAgain, { rowName: "Lucy Green", personId: again.lucy.id }), ctx(again.team.id))).status).toBe(404);
+    const held = await board();
+    removedAfterRead(held.team.id);
+    const put = await HOLDER(send("PUT", `/api/teams/${held.team.id}/holder`, { sight: held.sights.sam, person: held.sam.id }, { pending: { name: "Maria Costa", email: "m@acme.example" } }), ctx(held.team.id));
+    expect(put.status).toBe(404);
+    const teams = [b.team.id, again.team.id, held.team.id];
+    expect([(await listPendingGuests()).filter((e) => teams.includes(e.teamId)), (await listGuestLinks()).filter((l) => teams.includes(l.teamId))]).toEqual([[], []]);
   });
 
   it("grants Guest at a client alone", async () => {

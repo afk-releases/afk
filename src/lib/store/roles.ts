@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { GuestLink, PendingGuest, PersonGroups, ProviderGroupMapping, RoleGrant, RoleOrGroup } from "../domain/delivery-chains";
 import type { Actor, RoleScope } from "../domain/jobs";
 import type { PgDb } from "./connection";
+import { lockTeamIn } from "./team-lock";
 
 export interface PersonGroupsRow {
   person_id: string;
@@ -260,7 +261,9 @@ export function makeRoles(db: PgDb) {
    * holder, it takes the place of the team's holder and of any holder named
    * before, in one transaction, so the team has no holder until they sign
    * in; as one of its people, it takes the place of one named for the same
-   * row. Grants nothing: only `bindPendingGuests` does.
+   * row. Grants nothing: only `bindPendingGuests` does. The team is locked
+   * first (`lockTeamIn`), and null, nothing written, where it has been
+   * removed (AFK-14467).
    */
   async function namePendingGuest(args: {
     clientId: string;
@@ -271,8 +274,9 @@ export function makeRoles(db: PgDb) {
     email: string;
     by: Actor | null;
     expiresAt: string;
-  }): Promise<PendingGuest> {
+  }): Promise<PendingGuest | null> {
     return db.transaction(async () => {
+      if (!(await lockTeamIn(db, args.teamId))) return null;
       if (args.asHolder) {
         await db.prepare("UPDATE teams SET holder_person_id = NULL WHERE id = ?").run(args.teamId);
         await db.prepare("DELETE FROM pending_guests WHERE team_id = ? AND as_holder").run(args.teamId);
@@ -359,14 +363,21 @@ export function makeRoles(db: PgDb) {
     return ((await linkRows.all()) as LinkRow[]).map(linkOf);
   }
 
-  /** Make a person one of a team's people as a Guest; where they already are, keeps the row it names. */
-  async function linkGuest(args: { teamId: string; personId: string; rowName: string | null; by: Actor | null }): Promise<void> {
-    await db
-      .prepare(
-        `INSERT INTO guest_team_links (team_id, person_id, row_name, linked_by_person_id, linked_by_name) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (team_id, person_id) DO UPDATE SET row_name = excluded.row_name`,
-      )
-      .run(args.teamId, args.personId, args.rowName, args.by?.id ?? null, args.by?.name ?? null);
+  /**
+   * Make a person one of a team's people as a Guest; where they already are, keeps the row it names.
+   * Behind the team's lock (`lockTeamIn`): false, nothing written, where the team has been removed (AFK-14467).
+   */
+  async function linkGuest(args: { teamId: string; personId: string; rowName: string | null; by: Actor | null }): Promise<boolean> {
+    return db.transaction(async () => {
+      if (!(await lockTeamIn(db, args.teamId))) return false;
+      await db
+        .prepare(
+          `INSERT INTO guest_team_links (team_id, person_id, row_name, linked_by_person_id, linked_by_name) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (team_id, person_id) DO UPDATE SET row_name = excluded.row_name`,
+        )
+        .run(args.teamId, args.personId, args.rowName, args.by?.id ?? null, args.by?.name ?? null);
+      return true;
+    })();
   }
 
   /** Take a Guest off a team's people; whether they were on it. */

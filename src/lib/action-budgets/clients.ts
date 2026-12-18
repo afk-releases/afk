@@ -305,8 +305,9 @@ const ACTIONS: Record<string, ActionBudget> = {
     arrange: async (b) => {
       const team = await budgetTeam(b);
       const doc = await createDoc({ clientId: b.kept.teams }, `Budget transcript ${b.step}`, "Hannah Webb: Not yet.", "conversations");
-      const conversation = await fileConversation({ clientId: b.kept.teams, at: new Date().toISOString(), how: "meeting", title: null, transcriptDocId: doc.id, teamIds: [team.id], by: null });
-      return { params: { id: team.id, conversation }, headers: you(b) };
+      const filed = await fileConversation({ clientId: b.kept.teams, at: new Date().toISOString(), how: "meeting", title: null, transcriptDocId: doc.id, teamIds: [team.id], by: null });
+      if (!("id" in filed)) throw new Error("The budget's team went before its conversation was filed.");
+      return { params: { id: team.id, conversation: filed.id }, headers: you(b) };
     },
   },
   // Guest (AFK-14304): a Guest seat on a team's person row for someone not in afk yet, taking one back there, and taking one back from People.
@@ -347,7 +348,9 @@ function budgetTeam(b: Board, withPeople = false) {
 /** One of a fresh team's people named before their first sign-in, as Give a Guest seat… names them (AFK-14304). */
 async function budgetPending(b: Board) {
   const team = await budgetTeam(b, true);
-  return await namePendingGuest({ clientId: b.kept.teams, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Lucy Green", email: `lucy.${b.step}@budget.example`, by: null, expiresAt: pendingExpiry() });
+  const entry = await namePendingGuest({ clientId: b.kept.teams, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Lucy Green", email: `lucy.${b.step}@budget.example`, by: null, expiresAt: pendingExpiry() });
+  if (!entry) throw new Error("The budget's team went before its Guest was named.");
+  return entry;
 }
 
 /** A deploy key's connection of the client's, on a host on this machine with no SSH server, written as the move writes one (AFK-9811). */

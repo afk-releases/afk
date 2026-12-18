@@ -1,8 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { openConnection, storeOver } from "../store";
-import { TeamRefused } from "./teams";
+import type { PgDb } from "./connection";
+import { makeTeams, TeamRefused } from "./teams";
 import { TEST_DB } from "./test-store";
 
 /**
@@ -116,6 +118,38 @@ describe("a client's teams (AFK-14294)", () => {
     expect(await store.removeTeam(was.id)).toBe(true);
     expect(await store.getTeam(was.id)).toBeNull();
     expect(await store.removeTeam(was.id)).toBe(false);
+  });
+
+  // A note's write and an Admin's Remove from two requests (AFK-14467): the store over `noting` runs the
+  // removal, outside any transaction of the note's, as soon as the note has read its team, and waits for it
+  // only as long as it doesn't queue behind the note's own transaction.
+  it("leaves no note behind a team an Admin removes while the note is being added", async () => {
+    const { conn, store, client } = await world();
+    const team = await store.createTeam({ clientId: client.id, name: "Payments platform", people: [], holderPersonId: null, productIds: [], by: null });
+    const outside = AsyncLocalStorage.snapshot();
+    let removal: Promise<boolean> | null = null;
+    const noting = new Proxy(conn.db, {
+      get(db, key) {
+        if (key !== "prepare") return Reflect.get(db, key);
+        return (source: string) => {
+          const statement = db.prepare(source);
+          if (!/FROM teams WHERE id = \?/.test(source)) return statement;
+          return {
+            ...statement,
+            get: async (...args: unknown[]) => {
+              const row = await statement.get(...args);
+              removal ??= outside(() => store.removeTeam(team.id));
+              await Promise.race([removal, new Promise((r) => setTimeout(r, 200))]);
+              return row;
+            },
+          };
+        };
+      },
+    }) as PgDb;
+    await makeTeams(noting).addTeamNote(team.id, "Prefers requests batched for the Thursday sync.", null);
+    expect(await removal).toBe(true);
+    const left = (await conn.db.prepare("SELECT count(*) AS n FROM team_notes WHERE team_id = ?").get(team.id)) as { n: number | string };
+    expect(Number(left.n)).toBe(0);
   });
 
   it("gives each unmanaged product the step found with no team one of its own name, and claims the client's Admins told once", async () => {

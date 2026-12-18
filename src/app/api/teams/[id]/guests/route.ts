@@ -40,25 +40,37 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const actor = await actorFrom(req);
   try {
     const body = await bodyOf(req);
-    const rowName = rowOf(body.rowName, team.people);
-    if (body.pending !== undefined) {
-      const refusal = pendingRefusal(await loadRoleWorld(), actor, team.clientId);
-      if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
-      const who = readPending(body.pending);
-      const entry = await namePendingGuest({ clientId: team.clientId, teamId: team.id, asHolder: false, rowName, name: who.name, email: who.email, by: actor, expiresAt: pendingExpiry() });
-      await recordEntry(actor, entry, "named");
-    } else {
-      const personId = typeof body.personId === "string" ? body.personId : "";
-      if (!(await guestCandidates(team.clientId, "")).some((g) => g.id === personId)) {
-        return NextResponse.json({ error: "Pick someone who holds Guest at the team's client: give them Guest on People first." }, { status: 400 });
-      }
-      await linkGuest({ teamId: team.id, personId, rowName, by: actor });
-    }
-    return NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) });
+    const seat = { team, rowName: rowOf(body.rowName, team.people), actor };
+    const unseated = body.pending !== undefined ? await seatPending(seat, body.pending) : await seatGuest(seat, body.personId);
+    return unseated ?? NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) });
   } catch (e) {
     if (e instanceof RowRefused) return NextResponse.json({ error: "Name one of the team's people, as their row reads." }, { status: 400 });
     return refusedAnswer(e);
   }
+}
+
+type Seat = { team: { id: string; clientId: string }; rowName: string; actor: Awaited<ReturnType<typeof actorFrom>> };
+
+/** Name someone not in afk yet for the row; the refusal, or null once named. */
+async function seatPending({ team, rowName, actor }: Seat, pending: unknown): Promise<Response | null> {
+  const refusal = pendingRefusal(await loadRoleWorld(), actor, team.clientId);
+  if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
+  const who = readPending(pending);
+  const entry = await namePendingGuest({ clientId: team.clientId, teamId: team.id, asHolder: false, rowName, name: who.name, email: who.email, by: actor, expiresAt: pendingExpiry() });
+  // Null where the team was removed since it was read (AFK-14467): nothing named, so nothing for Audit.
+  if (!entry) return NOT_FOUND();
+  await recordEntry(actor, entry, "named");
+  return null;
+}
+
+/** Link a Guest at the team's client to the row; the refusal, or null once linked. */
+async function seatGuest({ team, rowName, actor }: Seat, v: unknown): Promise<Response | null> {
+  const personId = typeof v === "string" ? v : "";
+  if (!(await guestCandidates(team.clientId, "")).some((g) => g.id === personId)) {
+    return NextResponse.json({ error: "Pick someone who holds Guest at the team's client: give them Guest on People first." }, { status: 400 });
+  }
+  // False where the team was removed since it was read (AFK-14467).
+  return (await linkGuest({ teamId: team.id, personId, rowName, by: actor })) ? null : NOT_FOUND();
 }
 
 /**

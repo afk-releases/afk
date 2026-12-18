@@ -130,11 +130,13 @@ describe("someone named before their first sign-in (AFK-14304)", () => {
     return { client, team };
   }
   const sam = { id: "sam-admin", name: "Sam Okafor" };
+  // Each team here stays, so every naming writes its entry.
+  const named = async (args: Parameters<typeof namePendingGuest>[0]) => (await namePendingGuest(args))!;
 
   it("binds a holder once, to the first sign-in whose verified email matches whole and without case, as a Guest at the client", async () => {
     const { client, team } = await acme();
     const email = `maria.${randomUUID()}@acme.example`;
-    const entry = await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Maria Costa", email, by: sam, expiresAt: pendingExpiry() });
+    const entry = await named({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Maria Costa", email, by: sam, expiresAt: pendingExpiry() });
     const iss = `https://idp-${randomUUID()}.example`;
     // Someone who shares only her name gets nothing, nor does a sign-in whose email isn't verified.
     const namesake = await signIn({ issuer: iss, subject: "other", name: "Maria Costa", email: `other@acme.example`, groups: [], verifiedEmail: "other@acme.example" });
@@ -153,9 +155,9 @@ describe("someone named before their first sign-in (AFK-14304)", () => {
   it("links one of a team's people as a Guest, and never takes a holder the team has since been given", async () => {
     const { client, team } = await acme();
     const email = `lucy.${randomUUID()}@acme.example`;
-    await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Lucy Green", email, by: sam, expiresAt: pendingExpiry() });
+    await named({ clientId: client.id, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Lucy Green", email, by: sam, expiresAt: pendingExpiry() });
     const held = `held.${randomUUID()}@acme.example`;
-    await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Held", email: held, by: sam, expiresAt: pendingExpiry() });
+    await named({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Held", email: held, by: sam, expiresAt: pendingExpiry() });
     await setTeamHolder(team.id, "someone-already");
     // People who have signed in, with no verified email, so their sign-in binds nothing by itself.
     const iss = `https://idp-${randomUUID()}.example`;
@@ -171,8 +173,8 @@ describe("someone named before their first sign-in (AFK-14304)", () => {
   it("takes the team's holder and any holder named before when it names a new one", async () => {
     const { client, team } = await acme();
     await setTeamHolder(team.id, "old-holder");
-    const first = await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "First", email: `first.${randomUUID()}@acme.example`, by: sam, expiresAt: pendingExpiry() });
-    const second = await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Second", email: `second.${randomUUID()}@acme.example`, by: sam, expiresAt: pendingExpiry() });
+    const first = await named({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "First", email: `first.${randomUUID()}@acme.example`, by: sam, expiresAt: pendingExpiry() });
+    const second = await named({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Second", email: `second.${randomUUID()}@acme.example`, by: sam, expiresAt: pendingExpiry() });
     expect((await getTeam(team.id))?.holder).toBeNull();
     expect([await getPendingGuest(first.id), (await getPendingGuest(second.id))?.name]).toEqual([null, "Second"]);
     expect((await removePendingHolder(team.id))?.id).toBe(second.id);
@@ -181,7 +183,7 @@ describe("someone named before their first sign-in (AFK-14304)", () => {
   it("binds nothing once lapsed, and the lapse sweep deletes it", async () => {
     const { client, team } = await acme();
     const email = `late.${randomUUID()}@acme.example`;
-    const entry = await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Late", email, by: sam, expiresAt: new Date(Date.now() - 60_000).toISOString() });
+    const entry = await named({ clientId: client.id, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Late", email, by: sam, expiresAt: new Date(Date.now() - 60_000).toISOString() });
     expect(await bindPendingGuests("nobody-signed-in", email)).toEqual([]);
     expect((await lapsePendingGuests()).map((e) => e.id)).toContain(entry.id);
     expect(await getPendingGuest(entry.id)).toBeNull();
@@ -190,7 +192,7 @@ describe("someone named before their first sign-in (AFK-14304)", () => {
   it("binds nothing at sign-in while Roles from ⟨provider⟩ only is on", async () => {
     const { client, team } = await acme();
     const email = `locked.${randomUUID()}@acme.example`;
-    const entry = await namePendingGuest({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Locked", email, by: sam, expiresAt: pendingExpiry() });
+    const entry = await named({ clientId: client.id, teamId: team.id, asHolder: true, rowName: null, name: "Locked", email, by: sam, expiresAt: pendingExpiry() });
     await setSetting(PROVIDER_ONLY_KEY, "on");
     await signIn({ issuer: `https://idp-${randomUUID()}.example`, subject: "locked", name: "Locked", email, groups: [], verifiedEmail: email });
     expect(await getPendingGuest(entry.id)).not.toBeNull();

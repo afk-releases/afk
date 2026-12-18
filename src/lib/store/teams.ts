@@ -6,6 +6,7 @@ import type { TeamNote, TeamPerson } from "../domain/teams";
 import { makeRequests, makeTidies } from "./requests";
 import { makeTeamItem } from "./team-item";
 import { makeAskTeams } from "./ask-teams";
+import { lockTeamIn } from "./team-lock";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -229,11 +230,11 @@ export function makeTeams(db: PgDb) {
 
   /**
    * Whether the team is still there, its row held FOR SHARE to the end of the
-   * caller's transaction, so `removeTeam`'s FOR UPDATE waits for it: a request
-   * filing's last check of its team, inside the insert's transaction (AFK-14415).
+   * caller's transaction (`lockTeamIn`): a request's or an Ask's filing's
+   * last check of its team, inside the insert's transaction (AFK-14415).
    */
   async function lockTeam(id: string): Promise<boolean> {
-    return !!(await db.prepare("SELECT id FROM teams WHERE id = ? FOR SHARE").get(id));
+    return lockTeamIn(db, id);
   }
 
   /** Add a team to a client. Refused where its name is taken or a product isn't the client's unmanaged one. */
@@ -298,12 +299,16 @@ export function makeTeams(db: PgDb) {
     return found ? getTeam(id) : null;
   }
 
+  /** Add a note to a team, behind `lockTeam` in one transaction, so a removal never leaves it behind (AFK-14467). Null where the team isn't there. */
   async function addTeamNote(id: string, text: string, by: Actor | null): Promise<StoredTeam | null> {
-    if (!(await teamAt(id))) return null;
-    await db
-      .prepare("INSERT INTO team_notes (id, team_id, text, by_person_id, by_person_name, at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(randomUUID(), id, text, by?.id ?? null, by?.name ?? null, new Date().toISOString());
-    return getTeam(id);
+    const found = await db.transaction(async () => {
+      if (!(await lockTeam(id))) return false;
+      await db
+        .prepare("INSERT INTO team_notes (id, team_id, text, by_person_id, by_person_name, at) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), id, text, by?.id ?? null, by?.name ?? null, new Date().toISOString());
+      return true;
+    })();
+    return found ? getTeam(id) : null;
   }
 
   /** Why a team can't be removed now: each product it runs, its open requests, and the open Asks naming it, each sentence led by the team. */
@@ -355,7 +360,11 @@ export function makeTeams(db: PgDb) {
    * names each. False where it wasn't there. The
    * team's row is held FOR UPDATE before the reads, so a request's or an
    * Ask's filing (`lockTeam`) either commits first and refuses this, or
-   * finds no team (AFK-14415).
+   * finds no team (AFK-14415). So does every other write naming the team
+   * (AFK-14467): a note, a conversation's filing and what its recording
+   * learns, and a Guest named or linked. Once one has committed first, this
+   * removes the people, notes, Guest links and pending Guests it wrote; a
+   * filed conversation stays, as any filed before a removal does.
    */
   async function removeTeam(id: string): Promise<boolean> {
     return db.transaction(async () => {

@@ -1,7 +1,7 @@
 import { conversationName, NO_CONVERSATION, teamsWords } from "../conversation-words";
 import { ANSWER_LIMITS, HOW_WORDS, RAISE_BATCH_MAX, type AnswerFullness, type ConversationHow } from "../domain/requests";
 import { TEAM_NOTE_MAX, TEAM_NOTES_SHOWN, TEAM_PEOPLE_MAX, TEAM_PERSON_MAX, type TeamPerson } from "../domain/teams";
-import { getTeam, getConversation, learnFromConversation, lockRequest, openRequestsOfTeam, recordConversationEvents } from "../store/bound/teams";
+import { getTeam, getConversation, learnFromConversation, lockRequest, lockTeam, openRequestsOfTeam, recordConversationEvents } from "../store/bound/teams";
 import type { StoredRequest } from "../store/requests";
 import type { FiledConversation, NewEvent } from "../store/team-item";
 import { requestClosedTold, type RequestTellers } from "./close";
@@ -135,7 +135,8 @@ export interface Recorded {
  * refused, nothing written, where any request named isn't an open request
  * of a team there, a team named wasn't there, a full answer or a no names a
  * request raised in a tracker, or the conversation was read already. In one
- * transaction: each request locked and checked, the answers and raises in
+ * transaction: each team given people or notes locked and checked
+ * (AFK-14467), each request locked and checked, the answers and raises in
  * the conversation, each request moved as the holder's press moves it, the
  * people and notes, and the conversation marked read. Audit, a closing's
  * tell to the waiting Dos and the stall lines follow the commit.
@@ -151,6 +152,7 @@ export async function recordConversation(id: string, gave: ConversationGave, tel
   const moved = new Map<string, Moved>();
   const byRef = new Map((await Promise.all(teams.map(async (t) => (await openRequestsOfTeam(t.id)).map((r) => [r.ref, r.id] as const)))).flat());
   const gate = async () => {
+    await lockTeamsLearnt(teams, read);
     for (const ref of [...read.answers.map((a) => a.ref), ...read.raises.map((r) => r.ref)]) {
       const requestId = byRef.get(ref) ?? refuse(`${ref} isn't an open request of ${teamsWords(teams.map((t) => t.name))}: name only those read_conversation lists. Nothing was recorded.`);
       const request = await lockRequest(requestId);
@@ -175,6 +177,14 @@ export async function recordConversation(id: string, gave: ConversationGave, tel
   ];
   await recordConversationEvents(c.id, events, c.by, { gate, then });
   return await told({ c, read, locked, moved, learnt }, tell);
+}
+
+/** Lock each team a recording gives people or notes, so a removal waits for it, refused where one went since it was read (AFK-14467). */
+async function lockTeamsLearnt(teams: Team[], read: ReturnType<typeof readGave>): Promise<void> {
+  const learns = (t: Team) => read.people.some((p) => p.team.id === t.id) || read.notes.some((n) => n.team.id === t.id);
+  for (const t of teams.filter(learns)) {
+    if (!(await lockTeam(t.id))) refuse(`${t.name} was removed since this conversation was read. Nothing was recorded.`, 409);
+  }
 }
 
 type Locked = { request: StoredRequest; team: Team };

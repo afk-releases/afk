@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
+import { lockTeamIn } from "./team-lock";
 import type { Actor } from "../domain/jobs";
 import type { AnswerFullness, AnswerHow, AnswerSource, ConversationHow, RequestAnswer, RequestEvents, RequestRaise } from "../domain/requests";
 import type { LinkedIssue } from "../domain/todos";
@@ -229,17 +230,20 @@ export function makeTeamItem(db: PgDb) {
   /**
    * File a conversation (AFK-14297): a row recorded `filed`, with its
    * transcript's document, and the teams there. Its reader is set once the
-   * session that reads it starts.
+   * session that reads it starts. Each team is locked first (`lockTeamIn`),
+   * and where one has been removed nothing is written and `gone` names it
+   * (AFK-14467).
    */
-  async function fileConversation(c: { clientId: string; at: string; how: ConversationHow; title: string | null; transcriptDocId: string; teamIds: readonly string[]; by: Actor | null }): Promise<string> {
+  async function fileConversation(c: { clientId: string; at: string; how: ConversationHow; title: string | null; transcriptDocId: string; teamIds: readonly string[]; by: Actor | null }): Promise<{ id: string } | { gone: string }> {
     const id = randomUUID();
-    await db.transaction(async () => {
+    return db.transaction(async () => {
+      for (const t of c.teamIds) if (!(await lockTeamIn(db, t))) return { gone: t };
       await db
         .prepare("INSERT INTO team_conversations (id, client_id, at, how, title, transcript_doc_id, recorded, by_person_id, by_person_name) VALUES (?, ?, ?, ?, ?, ?, 'filed', ?, ?)")
         .run(id, c.clientId, c.at, c.how, c.title, c.transcriptDocId, ...byColumns(c.by));
       for (const t of c.teamIds) await db.prepare("INSERT INTO conversation_teams (conversation_id, team_id, at) VALUES (?, ?, ?)").run(id, t, c.at);
+      return { id };
     })();
-    return id;
   }
 
   /** A conversation by id with the teams there, or null where there is none. */

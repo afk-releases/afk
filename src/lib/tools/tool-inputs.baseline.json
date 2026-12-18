@@ -4070,6 +4070,77 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "on": [
+        "filing"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "know",
+              "have_done"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "need": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "known": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "required": [
+                "line",
+                "source"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "join": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checked_open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "need",
+          "why",
+          "known"
+        ],
+        "additionalProperties": false
+      }
     }
   ],
   "file_trust": [

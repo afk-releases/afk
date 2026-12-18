@@ -67,6 +67,12 @@ export type PlanTodoState =
   | { kind: "until"; words: string; at: string | null }
   /** The first needs it names; `more` counts the rest, products you can't see among them. */
   | { kind: "needs"; refs: string[]; more: number }
+  /**
+   * Its wait ends at a request to another team (AFK-14299), on Activity or
+   * off it: `words` as Plan says it ("waits on Payments platform · raised 12
+   * days ago"), amber where `stalled`; `more` counts its other open needs.
+   */
+  | { kind: "team"; words: string; stalled: boolean; more: number }
   | { kind: "iced" }
   | { kind: "none" };
 
@@ -90,6 +96,7 @@ export const TODO_STATE_RANK: Record<PlanTodoState["kind"], number> = {
   checking: 4,
   until: 5,
   needs: 6,
+  team: 6,
   stopped: 7,
   iced: 8,
   none: 9,
@@ -172,11 +179,18 @@ export function todoStateWords(s: PlanTodoState, now: string): string {
       return `Waits ${s.words}`;
     case "needs":
       return "Needs";
+    case "team":
+      return teamStateWords(s);
     case "iced":
       return "Iced";
     case "none":
       return "";
   }
+}
+
+/** A todo waiting on another team (AFK-14299): "Waits on Payments platform · raised 12 days ago, and 1 more". */
+function teamStateWords(s: Extract<PlanTodoState, { kind: "team" }>): string {
+  return `${s.words.charAt(0).toUpperCase()}${s.words.slice(1)}${s.more > 0 ? `, and ${s.more} more` : ""}`;
 }
 
 /**
@@ -286,9 +300,11 @@ export interface PlanRow {
  * of its figures. `needs` where its open todos need open todos outside it:
  * the one the schedule starts soonest, by ref (null where the reader sees
  * none of them), and `more` for the rest. Else `state`: the todo of it that
- * would start first, whose state words an unfolded row shows.
+ * would start first, whose state words an unfolded row shows. A `needs`
+ * lead's `team` is where that request stands, where the need is one
+ * (AFK-14299), said in place of its ref.
  */
-export type PlanLead = { kind: "needs"; ref: string | null; more: number } | { kind: "state"; todo: PlanTodo };
+export type PlanLead = { kind: "needs"; ref: string | null; more: number; team?: { words: string; stalled: boolean } } | { kind: "state"; todo: PlanTodo };
 
 /** A row's bar, in hours from now. */
 export interface PlanBar {

@@ -29,6 +29,7 @@ import { placeOfClient } from "./environments/place";
 import { onHub } from "./hub";
 import { readsAheadOfHub } from "./doc-hub-ahead";
 import { CALLS_RISE } from "./test-shape-gate";
+import { teamsBriefing } from "./requests/teams-feed";
 import { appLandOf, installationsForBriefing, recordRoute, type RecordRoute } from "./git-of-record";
 import { readAppRoutes } from "./connections/app-routes";
 import { connectionWords, hostOf, landing, type HostRoute } from "./git-hosts";
@@ -230,6 +231,16 @@ export const EPIC_DELIVERED_DAYS = 14;
 /** The cutoff `EPIC_DELIVERED_DAYS` sets, as an ISO time. */
 export function epicsSince(now = new Date()): string {
   return new Date(now.getTime() - EPIC_DELIVERED_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+/**
+ * The Todos line, then the teams the product's work waits on, where each
+ * request stands (AFK-14299), so a report says what is true of them: a
+ * figure that moves as the board does, so said only beside the counts.
+ */
+async function todosLines(counted: string | null, scope: string, at: { productId: string; clientId: string }): Promise<string[]> {
+  if (counted === null) return [`Todos: \`list_todos\` lists them. ${scope}`];
+  return [counted, ...(await teamsBriefing(at))];
 }
 
 /**
@@ -464,7 +475,7 @@ export async function assembleProductContext(
     apart.length > 0
       ? `${open} open (${startableCount} startable, ${apart.join(", ")})`
       : `${open} open`;
-  lines.push(counts ? `Todos: ${openCount}, ${later}${closed} closed. ${scope}` : `Todos: \`list_todos\` lists them. ${scope}`);
+  lines.push(...(await todosLines(counts ? `Todos: ${openCount}, ${later}${closed} closed. ${scope}` : null, scope, { productId, clientId: product.clientId })));
   if (epics) lines.push(...epicsBlock(await reachableEpics(productId, epicsSince())));
   // The policies ahead of the tree, role-owned ones included (AFK-1742):
   // the tree leaves every role's documents out, and a change is judged

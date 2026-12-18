@@ -15,6 +15,7 @@ import { quietSince } from "./activity";
 import { standingOf } from "./standing";
 import { standingFactsFor } from "./standing-read";
 import { waitsOnWords } from "./wait-kinds";
+import { planTeams } from "./plan-teams";
 import { stoppedWords } from "./stop-words";
 import { epicHref } from "./session-where";
 import { liveTodoSessionsFor } from "./todo-maps";
@@ -120,6 +121,26 @@ function foldOf(t: PlanTodoRow): RowKey | null {
   return rowOf({ ...t, milestoneAt: null }, {});
 }
 
+/**
+ * The sessions on each parked Do, with nothing live on it, and when each last
+ * wrote an event: what an unfolded row reads to say when its Do went quiet,
+ * as Activity's card does (AFK-1509). Nothing is read where no Do is parked.
+ */
+async function parkedSessions(all: readonly ListedTodo[], live: Record<string, TodoSessionSummary>) {
+  const parked = all.filter((t) => t.onActivityAt !== null && !live[t.ref]);
+  const sessions = parked.length > 0 ? await listSessionsOnTodos(parked.map((t) => t.id)) : [];
+  const lastEventAt = sessions.length > 0 ? await lastEventAtBySession(sessions.map((s) => s.id)) : {};
+  return { lastEventAt, sessionsOf: (t: ListedTodo) => sessions.filter((s) => s.attachId === t.id) };
+}
+
+/** Whether a todo's Do is running now, rather than resting, by the live map. */
+function workingIn(live: Record<string, TodoSessionSummary>): (t: ListedTodo) => boolean {
+  return (t) => {
+    const s = live[t.ref];
+    return !!s && s.rest === null;
+  };
+}
+
 /** Upkeep's fold lists only the last week's (AFK-3592). */
 const UPKEEP_FOLD_MS = 7 * DAY;
 
@@ -207,12 +228,11 @@ export async function readPlan(
   // Where each todo stands (AFK-2011), from the facts Activity reads, so a row says what its card says.
   const facts = await standingFactsFor(all, { live, orders, now });
   const standing = (t: ListedTodo) => standingOf(t, facts.get(t.id)!);
-  const working = (t: ListedTodo) => {
-    const s = live[t.ref];
-    return !!s && s.rest === null;
-  };
+  const working = workingIn(live);
 
   const needsOf = (t: ListedTodo) => (orders.needs.get(t.id) ?? []).filter((n) => n.state === "open");
+  // Where work waiting on another team's request stands with the team (AFK-14299).
+  const teams = await planTeams(all, { needsOf, standing, facts, sight, now, live });
   // Work on a product the reader can't see is said, never named (AFK-1131).
   const seesNeed = (n: { productId: string }) => seesProduct(sight, n.productId);
   const needWords = (needs: { ref: string; productId: string }[]) => {
@@ -248,10 +268,7 @@ export async function readPlan(
   const barOf = new Map(projection.rows.map((r) => [r.key, r]));
 
   // When each parked Do went quiet, as Activity's card says it (AFK-1509): only for cards with nothing live.
-  const parked = all.filter((t) => t.onActivityAt !== null && !live[t.ref]);
-  const sessions = parked.length > 0 ? await listSessionsOnTodos(parked.map((t) => t.id)) : [];
-  const lastEventAt = sessions.length > 0 ? await lastEventAtBySession(sessions.map((s) => s.id)) : {};
-  const sessionsOf = (t: ListedTodo) => sessions.filter((s) => s.attachId === t.id);
+  const { sessionsOf, lastEventAt } = await parkedSessions(all, live);
 
   /**
    * Why an unfolded todo is where it is (AFK-1509), by `PlanTodoState`'s
@@ -333,8 +350,9 @@ export async function readPlan(
     ...(isMilestone(t) ? { milestone: true as const } : {}),
   });
   const todoOf = (t: ListedTodo, waits: ReadonlyMap<string, string | null> | null, charted: boolean): PlanTodo => {
-    const state = stateOf(t);
-    return { ref: t.ref, title: t.title, ...marksOf(t), state, bar: charted ? todoBar(t, state, waits) : null };
+    // Its words say where a request it waits on stands (AFK-14299); its bar keeps the mark its own state draws.
+    const own = stateOf(t);
+    return { ref: t.ref, title: t.title, ...marksOf(t), state: teams.state(t) ?? own, bar: charted ? todoBar(t, own, waits) : null };
   };
   // An epic's asks, shown in its row and never in the order (AFK-1446): yours, since they reached your Inbox.
   const asksOf = (epicId: string | null): PlanTodo[] =>
@@ -395,7 +413,7 @@ export async function readPlan(
   // Why the sweep passed each over (AFK-3995), read only while one waits off Activity.
   const stamps = await incidentWaitsOf(marked.filter((t) => t.onActivityAt === null).map((t) => t.id));
   const incidents: PlanIncident[] = marked.map((t) => {
-    const state = stateOf(t);
+    const state = teams.state(t) ?? stateOf(t);
     const stamp = stamps.get(t.id);
     // Off Activity, the stamp's words; its Do resting, or nothing stamped yet, the unfolded row's.
     const words = stamp && t.onActivityAt === null ? opening(stamp.line) : todoStateWords(state, nowIso);
@@ -490,7 +508,7 @@ export async function readPlan(
       movedBack: r.moved?.by === "product_manager" && r.moved.backWhy ? { why: r.moved.backWhy, at: r.moved.at } : null,
       status: r.counts,
       band: r.band,
-      lead: r.band === "waiting" ? leadOf(r.todos, todos) : null,
+      lead: r.band === "waiting" ? teams.lead(leadOf(r.todos, todos)) : null,
       bar: {
         segments: perDay > 0 ? (p?.segments ?? []) : [],
         beganBefore: p?.beganBefore ?? false,

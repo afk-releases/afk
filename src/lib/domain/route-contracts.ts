@@ -1,6 +1,6 @@
 /* ---------- route response contracts ---------- */
 
-import type { RequestView } from "./requests";
+import type { RequestSignal, RequestView } from "./requests";
 import type { EpicColour } from "../epic-colour";
 import type { TodoReading, TodoRevive, TodoVerify } from "./activity";
 import type { AmendedDocument } from "./amendments";
@@ -444,6 +444,14 @@ export interface WaitChain {
      * absent at any other end.
      */
     whom?: Actor | null;
+    /** The request it ends at, by its todo's id (AFK-14299): absent at any other end. */
+    requestId?: string;
+    /**
+     * Where that request stands (AFK-14299), where the surface reads it
+     * (`withRequests`): Activity's card says it. Absent at any other end,
+     * and where the request is on a product the reader can't see.
+     */
+    request?: RequestSignal;
   } | null;
   /** A delivery wait on a target a failed release Verify holds: that target's open fixes, in ref order. */
   fixes: { ref: string; productId: string }[];

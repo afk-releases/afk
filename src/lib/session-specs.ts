@@ -102,6 +102,7 @@ import { clientCodeReads } from "./gateway/read-token";
 import type { BriefedEpic } from "./store";
 import { clickOpsFacts } from "./click-ops-switch";
 import { opsHubParagraph } from "./ops-hub-briefing";
+import { teamsBriefing } from "./requests/teams-feed";
 
 export { drawnOrigin };
 
@@ -1070,6 +1071,7 @@ async function clientDocsSpec(clientId: string, sessionId: string): Promise<Sess
       self: await selfRefOf(sessionId, name),
       whosWho: await whosWhoFor({ kind: "client", id: clientId }, client.name, sessionId),
       epics: epicsBlock([...briefed.values()], "### The client's products' epics"),
+      teams: await teamsBriefing({ clientId }),
       // Its code through the gateway (AFK-9815), then its wikis through afk's tools (AFK-9816).
       sources: [...codeReadLines(client.name, await clientCodeReads(clientId, client)), wikiSourcesLine(client.name, await wikiSources(clientId))].filter(Boolean).join("\n") || null,
     }),

@@ -7,7 +7,8 @@ import { type Standing, type TodoReading } from "./domain/activity";
 import { verifySentBackWords, verifyWaitWords } from "./domain/chrome-status";
 import { needsYou, REST_WORD, type JourneyVerifyRound } from "./domain/sessions";
 import { type JourneyLanding, type JourneyThing, type TodoJourney } from "./domain/todo-journey";
-import { FILING_PART_LABEL, type Todo, type TodoWait } from "./domain/todos";
+import { FILING_PART_LABEL, type Todo, type TodoNeed, type TodoWait } from "./domain/todos";
+import { planWaitsWords, positionWords } from "./requests/signal";
 import { holdClosedWhen } from "./holds";
 import { isClickOp } from "./click-op";
 import { outstandingNeeds } from "./needs";
@@ -45,7 +46,8 @@ import type { Actor, Whom } from "./domain/jobs";
  * step says what closes it (AFK-1997).
  * ------------------------------------------------------------------------- */
 
-export type JourneyTone = "done" | "info" | "working" | "you" | "later";
+/** `late`: waiting on another team past a stall figure (AFK-14299), amber as a wait on you is, but nobody's here to act on. */
+export type JourneyTone = "done" | "info" | "working" | "you" | "later" | "late";
 
 export interface JourneyStep {
   key: "filed" | "waits" | "do" | "verify" | "landing" | "landed" | "proving" | "released" | "closed";
@@ -203,7 +205,7 @@ export function journeySteps(
         : { key: "waits", tone: "done", label: "Started", words: journeyWhen(dos.startedAt, now), title: momentWords(dos.startedAt), href: sessionHref(dos.firstId) },
     );
   } else if (!closed) {
-    steps.push(waitsNow(todo, reading, held ? heldJourney(todo, journey) : journey, now, room, roomUnread));
+    steps.push(waitsOrTeam([todo, reading, held ? heldJourney(todo, journey) : journey, now, room, roomUnread]));
   }
 
   // A Do asleep on its landing (AFK-2292): the Landing step says what it
@@ -388,6 +390,18 @@ function heldJourney(todo: Todo, journey: TodoJourney): TodoJourney & { updating
   return kept ? { ...journey, projectedStart: null, standing: kept } : { ...journey, projectedStart: null, standing: null, updating: true };
 }
 
+/**
+ * `waitsNow`, but where the todo waits on its needs, or its parked Do waits
+ * on a person, and an open request among them stands with another team,
+ * where that request stands (AFK-14299).
+ */
+function waitsOrTeam(args: Parameters<typeof waitsNow>): JourneyStep {
+  const [todo, reading, journey, now] = args;
+  const standing = journey?.updating ? null : (journey?.standing ?? null);
+  const onTeam = (standing?.kind === "waiting" && standing.on === "needs") || (standing?.kind === "activity" && standing.yours);
+  return (onTeam ? requestStep(todo, reading.needs.needs, now) : null) ?? waitsNow(...args);
+}
+
 /** What holds an open todo nobody has started: its standing (AFK-2011), in the journey's words. */
 function waitsNow(todo: Todo, { needs, placing, who = YOURS }: Reading, journey: (TodoJourney & { updating?: true }) | null, now: number, room: RoomRead, roomUnread: string): JourneyStep {
   const step = (tone: JourneyTone, label: string, words: string | null, href: string | null = null, title: string | null = null): JourneyStep => ({
@@ -497,6 +511,31 @@ function heldStep(todo: Todo, standing: Extract<Standing, { kind: "held" }>, now
   const act = HOLD_ACT[isClickOp(todo) ? "click_op" : standing.hold];
   // You where it is yours, otherwise them by name.
   return who.on === "you" ? waitsStep("you", "Waits on you", act.yours) : waitsStep("info", `Waits on ${who.on ?? "a person"}`, act.theirs);
+}
+
+/**
+ * Where the first open request among a todo's unmet needs stands, as Plan's
+ * row says it (AFK-14299): "Waits on Payments platform · raised 12 days
+ * ago", or "Waits on Jo Bell to raise it · 6 days", late past a stall
+ * figure and naming how many more needs it has. Null where it waits on no
+ * request the reader can see.
+ */
+function requestStep(todo: Todo, needs: TodoNeed[], now: number): JourneyStep | null {
+  const unmet = outstandingNeeds(todo, needs);
+  const first = unmet.find((n) => !n.hidden && n.request && n.state === "open");
+  const said = first?.request ? planWaitsWords(first.request, new Date(now)) : null;
+  if (!first || !said) return null;
+  const [on, since] = said.split(" · ");
+  const more = unmet.length - 1;
+  return {
+    key: "waits",
+    tone: first.request!.stalled ? "late" : "info",
+    label: on.charAt(0).toUpperCase() + on.slice(1),
+    words: `${since}${more > 0 ? `, and ${more} more` : ""}`,
+    title: `${first.ref} ${first.title}: ${positionWords(first.request!, new Date(now))}`,
+    href: todoHref(first.ref),
+    ref: first.ref,
+  };
 }
 
 /** What a hold's step says it waits on, to whom it is for and to anyone else (AFK-13961). */

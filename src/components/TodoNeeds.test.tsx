@@ -7,6 +7,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ListedTodo, TodoNeed, TodoNeeds } from "@/lib/domain/todos";
+import type { RequestSignal } from "@/lib/domain/requests";
 import TodoNeedsSections from "./TodoNeeds";
 import { expectAccessible } from "./test-a11y";
 
@@ -117,5 +118,50 @@ describe("a need on another team's issue (AFK-2656, board 5)", () => {
     render(<TodoNeedsSections todo={fix} needs={{ needs: [{ ...linked, issue: { ...linked.issue!, gone: "PAY-1482 was deleted", replies: [] } }], neededBy: [] }} />);
     expect(screen.getByText("afk can no longer follow it: PAY-1482 was deleted.")).toBeTruthy();
     expect(screen.queryByText("On PAY-1482")).toBeNull();
+  });
+});
+
+// AFK-14299: a request under Needs says where it stands with its team, and one raised in a team's tracker draws its issue's lines.
+describe("a request under Needs", () => {
+  const signal = (over: Partial<RequestSignal> = {}): RequestSignal => ({
+    id: "id-ACME-160",
+    ref: "ACME-160",
+    team: "Payments platform",
+    holder: { id: "jo", name: "Jo Bell" },
+    place: "raised",
+    filedAt: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+    firstRaisedAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+    latestRaisedAt: new Date(Date.now() - 12 * 86_400_000).toISOString(),
+    answeredAt: null,
+    closedAt: null,
+    stalled: true,
+    ...over,
+  });
+
+  it("puts its position on its row, and the tracker's lines and replies beneath", () => {
+    const tracked: TodoNeed = {
+      ...need("ACME-159", "Allow the staging callback URL"),
+      request: signal({ id: "id-ACME-159", ref: "ACME-159", firstRaisedAt: new Date(Date.now() - 6 * 86_400_000).toISOString() }),
+      issueProductName: "payments-api",
+      issue: { key: "PAY-1482", url: "https://tracker.example/PAY-1482", tool: "Jira", raw: "To Do", movedAt: null, restricted: false, gone: null, replies: [{ author: "hannah", body: "Looking at it.", at: new Date().toISOString(), byAfk: false, forRef: null }] },
+    };
+    const needs: TodoNeeds = { needs: [{ ...need("ACME-160", "Which refund API version stays?"), request: signal() }, tracked], neededBy: [] };
+    const { container } = render(<TodoNeedsSections todo={fix} needs={needs} />);
+    expect(container.textContent).toContain("Raised 12 days ago, no answer");
+    // Its position runs long, so its row keeps two lines at every width, the title under it, never squeezed beside it.
+    const row = screen.getByRole("link", { name: /ACME-160/ });
+    expect(row.querySelector("span.mt-0\\.5")?.textContent).toBe("Which refund API version stays?");
+    expect(row.querySelector("span.mt-0\\.5")?.className).not.toContain("lg:hidden");
+    expect(container.textContent).toContain("Raised 6 days ago, no answer");
+    // Its issue says it is in the tracker of the product the team runs, not the waiting work's.
+    expect(container.textContent).toContain("PAY-1482 in payments-api's Jira");
+    expect(container.textContent).toContain("Looking at it.");
+  });
+
+  it("says an answered one's day in place of the struck closed word", () => {
+    const answered = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const needs: TodoNeeds = { needs: [{ ...need("ACME-158", "Confirm the retry window"), state: "closed", outcome: "done", request: signal({ place: "answered", answeredAt: answered, closedAt: answered, stalled: false }) }], neededBy: [] };
+    const { container } = render(<TodoNeedsSections todo={fix} needs={needs} />);
+    expect(container.textContent).toMatch(/Answered \d{1,2} [A-Z][a-z]{2}/);
   });
 });

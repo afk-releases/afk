@@ -18,6 +18,7 @@ import IncidentBadge from "./IncidentBadge";
 import { inboxHref, inboxItemFor, useInbox } from "./InboxProvider";
 import { useYou } from "./you-context";
 import { waitingOnWords, waitsOn, waitWhom, waitWhose, whoseOf } from "@/lib/waiting-on";
+import { waitingWords } from "@/lib/requests/signal";
 import { outstandingNeeds } from "@/lib/needs";
 import { restAtLabel } from "@/lib/rest";
 import { cardNextTry } from "@/lib/start-failure";
@@ -120,7 +121,7 @@ function ActivityCard({
   // Who it waits on (AFK-1040): the column is everyone's, so a card that
   // isn't in the reader's own Inbox says whose it is, once the Inbox has
   // answered: until then it names nobody (AFK-4708).
-  const { waits, whose } = whoseWords(card, item, inbox, you);
+  const { waits, waitsTone, whose } = whoseWords(card, item, inbox, you);
 
   return (
     <div
@@ -202,7 +203,7 @@ function ActivityCard({
         </div>
         <Line3 card={card} whose={whose} />
         {item && <InboxLink item={item} />}
-        {waits && waits !== "Needs you" && <p className="mt-1 text-2xs text-muted-foreground">{waits}</p>}
+        {waits && waits !== "Needs you" && <p className={`mt-1 text-2xs ${waitsTone}`}>{waits}</p>}
       </div>
     </div>
   );
@@ -382,18 +383,34 @@ function whoseWords(
   item: ReturnType<typeof inboxItemFor>,
   inbox: ReturnType<typeof useInbox>["inbox"],
   you: ReturnType<typeof useYou>,
-): { waits: string | null; whose: { own?: string; behind?: string } } {
+): { waits: string | null; waitsTone: string; whose: { own?: string; behind?: string } } {
   const whom = waitsOn({ askee: card.askee, owner: card.todo.owner });
   const shown = card.column === "needs_you" && Boolean(inbox);
   const behind = card.chain?.behind;
   return {
-    waits: shown && !item ? waitingOnWords(whom, you) : null,
+    waits: shown && !item ? waitsWords(card, whom, you) : null,
+    waitsTone: waitsToneOf(card),
     // Whose act its own wait and the end of its chain are (AFK-13961).
     whose: {
       own: waitWhose(waitWhom(card.todo.waitOn, { askee: card.askee, owner: card.todo.owner }), you, Boolean(ownItemOf(card, item, inbox))),
       behind: behind && behind.whom !== undefined ? whoseOf(behind.whom, you) : undefined,
     },
   };
+}
+
+/**
+ * Whom a Needs-you card waits on, in words: where its chain ends at a
+ * request, where that request stands with its team (AFK-14299), "Waiting on
+ * Payments platform · raised 12 days ago, no answer"; else its person.
+ */
+function waitsWords(card: Card, whom: ReturnType<typeof waitsOn>, you: ReturnType<typeof useYou>): string {
+  const request = card.chain?.behind?.request;
+  return (request ? waitingWords(request, new Date(), you?.id ?? null) : null) ?? waitingOnWords(whom, you);
+}
+
+/** The colour of that line: amber where the request it ends at is past a stall figure (AFK-14299). */
+function waitsToneOf(card: Card): string {
+  return card.chain?.behind?.request?.stalled ? "text-warning" : "text-muted-foreground";
 }
 
 /** The reader's own Inbox item its own wait is on: a Security standard amendment's, by its ref, or its Needs-you item (AFK-13961). */

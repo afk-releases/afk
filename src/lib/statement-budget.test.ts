@@ -141,8 +141,10 @@ const PATHS: Path[] = [
      contexts and one in the surface's wiki grant, whose client the seat carries.
      AFK-10228 added one: the Click ops switch, which the sourcing order reads at spawn.
      AFK-14265 added three: the product's reach (`reachInputs`: its client, its siblings
-     and its grants), which `editsAcross` reads for the peers paragraph. */
-  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 42 },
+     and its grants), which `editsAcross` reads for the peers paragraph.
+     AFK-14299 added two: the client's open requests and the work that needs them,
+     which the teams line reads, set-based, so the count stays flat as they grow. */
+  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 44 },
 ];
 
 /**

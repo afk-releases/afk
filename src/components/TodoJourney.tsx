@@ -319,6 +319,7 @@ const TONE: Record<JourneyTone, string> = {
   working: "bg-primary-soft text-primary",
   you: "bg-warning-soft text-warning",
   later: "text-muted-foreground",
+  late: "bg-warning-soft text-warning",
 };
 
 /**
@@ -331,6 +332,7 @@ export const STEP_STATE_WORDS: Record<JourneyTone, string> = {
   working: "under way",
   you: "waits on you",
   later: "not yet",
+  late: "stalled",
 };
 
 /**
@@ -354,6 +356,8 @@ export function stepState(step: Pick<JourneyStep, "tone" | "label" | "words" | "
       return null;
     case "later":
       return step.rounds || step.words === "Loading…" || step.words === "couldn't be read" ? null : STEP_STATE_WORDS.later;
+    case "late":
+      return STEP_STATE_WORDS.late;
   }
 }
 

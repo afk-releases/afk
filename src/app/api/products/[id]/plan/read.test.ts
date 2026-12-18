@@ -7,6 +7,7 @@ import { addTodoNeed } from "@/lib/store/bound/needs";
 import { createProduct, getProduct, markReadinessChecked, setTodoReading, setTodoIced, setProductRole, setTodoOnActivity, setTodoRest, setTodoWait, markWaitMet, setTodoSurfacesOn, getTodo, setTodoAcceptance, setTodoIncident, stampIncidentWait } from "@/lib/store/bound/products";
 import { listPlacements, setPace, placeRow, setMilestone } from "@/lib/store/bound/roadmap";
 import { createSession } from "@/lib/store/bound/sessions";
+import { createTeam } from "@/lib/store/bound/teams";
 import { createTodo, fileHold, setTodoState, updateTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { epicKey } from "@/lib/order";
@@ -535,6 +536,63 @@ describe("/api/products/[id]/plan: its rows and moves", () => {
 
     // A row that can start leads with nothing.
     expect((await read(p.id)).rows.find((r) => r.key === epicKey(other.id))!.lead).toBeNull();
+  });
+
+  /* AFK-14299: work waiting on a request to another team says where it stands with the team, folded and unfolded, and a Do parked on it too. */
+  it("says where a request its work waits on stands with the team, on the row's lead and its todo, and on a Do parked on it", async () => {
+    const { p, c, epic } = await board();
+    const team = await createTeam({ clientId: (await getProduct(p.id))!.clientId, name: "Payments platform", people: [], holderPersonId: null, productIds: [], by: null });
+    const request = { teamId: team.id, kind: "know" as const, need: "Which version stays?", why: "The work needs it.", known: [], neededBy: null, about: null, linkedTodoId: null, closed: null };
+    const filed = (await fileHold({ productId: p.id, hold: "request", title: "Which version stays?", body: "", action: null, check: null, request, filedBy: { creator: "agent", sessionId: null }, forTodos: [c.ref] })).hold;
+    await move(p.id, { place: epicKey(epic.id) });
+    await freshenPlan(p.id);
+    const rowOf = async (sight?: Sight) => (await readPlan(p.id, Date.now(), undefined, sight))!.rows.find((r) => r.key === epicKey(epic.id))!;
+    const row = await rowOf();
+    const words = "waits on an Admin to raise it · today";
+    expect(row.lead).toEqual({ kind: "needs", ref: filed.ref, more: 0, team: { words, stalled: false } });
+    expect(row.todos.find((t) => t.ref === c.ref)!.state).toEqual({ kind: "team", words, stalled: false, more: 0 });
+    expect(todoStateWords(row.todos.find((t) => t.ref === c.ref)!.state, (await read(p.id)).now)).toBe("Waits on an Admin to raise it · today");
+    // A Do parked on the request says the same, from its chain.
+    await setTodoOnActivity(BY_PLATFORM, c.id, true);
+    await setTodoWait(BY_PLATFORM, c.id, { on: { kind: "todo", todoId: filed.id, ref: filed.ref }, why: "parked on the request" });
+    await freshenPlan(p.id);
+    expect((await rowOf()).todos.find((t) => t.ref === c.ref)!.state).toEqual({ kind: "team", words, stalled: false, more: 0 });
+    // A reader who can't see the product sees no plan of it at all; one who can reads the team's words.
+    const member: Sight = { all: null, clients: {}, products: { [p.id]: "member" } };
+    expect((await rowOf(member)).todos.find((t) => t.ref === c.ref)!.state).toMatchObject({ kind: "team" });
+    // An upkeep todo that needs it says the same, and its bar keeps the wait mark a need draws.
+    const loose = await createTodo(p.id, "upkeep work", BY_HUMAN);
+    await addTodoNeed(BY_PLATFORM, loose.id, filed.id);
+    await freshenPlan(p.id);
+    const inUpkeep = (await readPlan(p.id, Date.now()))!.upkeep.todos.find((t) => t.ref === loose.ref)!;
+    expect([inUpkeep.state, inUpkeep.bar?.wait]).toEqual([{ kind: "team", words, stalled: false, more: 0 }, { until: null }]);
+    // A Do parked on work of another product that needs the request: its chain ends there, though nothing of this product needs it on the way.
+    const sibling = await createProduct(`Sibling ${Math.random().toString(36).slice(2)}`, { clientId: (await getProduct(p.id))!.clientId });
+    const between = await createTodo(sibling.id, "between on a sibling", BY_HUMAN);
+    await fileHold({ productId: sibling.id, hold: "request", title: "Which region?", body: "", action: null, check: null, request: { ...request, need: "Which region" }, filedBy: { creator: "agent", sessionId: null }, forTodos: [between.ref] });
+    const far = await createTodo(p.id, "far in the epic", BY_HUMAN);
+    await setTodoEpic(BY_PLATFORM, far.id, epic.id);
+    await setTodoOnActivity(BY_PLATFORM, far.id, true);
+    await setTodoWait(BY_PLATFORM, far.id, { on: { kind: "todo", todoId: between.id, ref: between.ref }, why: "parked on other work" });
+    await freshenPlan(p.id);
+    expect((await rowOf()).todos.find((t) => t.ref === far.ref)!.state).toEqual({ kind: "team", words: "waits on an Admin to raise it · today", stalled: false, more: 0 });
+    // A todo iced while it needs the request reads Iced, a person's "not now" first.
+    const iced = await createTodo(p.id, "iced in the epic", BY_HUMAN);
+    await setTodoEpic(BY_PLATFORM, iced.id, epic.id);
+    await addTodoNeed(BY_PLATFORM, iced.id, filed.id);
+    await setTodoIced(BY_PLATFORM, iced.id, true);
+    await freshenPlan(p.id);
+    expect((await rowOf()).todos.find((t) => t.ref === iced.ref)!.state).toEqual({ kind: "iced" });
+    // A Do with a session live on it reads as that session does, whatever its chain.
+    const live = await createSession("todo", c.id, "Do", "do");
+    const listLive = vi.spyOn(liveSessions, "listLive").mockReturnValue([{ id: live.id }] as never);
+    const withLive = vi.spyOn(liveStatus, "withLiveStatus").mockImplementation(async (sessions) => sessions.map((x) => ({ ...x, status: "running", rest: null, asks: 0 })) as never);
+    try {
+      expect((await rowOf()).todos.find((t) => t.ref === c.ref)!.state).toEqual({ kind: "working" });
+    } finally {
+      listLive.mockRestore();
+      withLive.mockRestore();
+    }
   });
 
   /* AFK-8579: a milestone placed below the epic holding its needs waits on them, its own todo a proof. */

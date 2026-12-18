@@ -367,6 +367,8 @@ export const RESPONDERS: Record<string, Responder> = {
   comment_on_issue: { body: j({ error: "{{input.todo}} is not a linked todo: afk comments only on the issues it filed, each a linked todo on its unmanaged product" }) },
   /* The world's client keeps no teams, so a request names a team it lacks, refused as file_request refuses one (AFK-14295). */
   file_request: { body: j({ error: "{{input.team}} is not a team of this client, and afk files a request only to a team it knows. It has no teams yet. Ask a person to add the team (ask_questions), never add it yourself." }) },
+  /* The world's client keeps no teams, so none waits on a request, and a team by name is one it lacks (AFK-14299). */
+  read_teams: { body: j({ teams: [] }) },
   list_products: { derived: true },
   list_todos: { derived: true },
   /* Per-todo, so a case's own todo reads back as itself. The fixture files

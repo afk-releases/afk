@@ -64,14 +64,20 @@ export function refKindsFor(refs: Record<string, RefKind>, sight: Sight): Record
 
 /** A need as the reader may see it: whole, or blank but for whether it's met. */
 export function needFor<N extends TodoNeed>(need: N, sight: Sight): N {
-  if (need.hidden || seesProduct(sight, need.productId)) return need;
-  // A linked todo's issue names the other product's tracker, key and replies, so it goes too (AFK-2656).
-  const { issue: _issue, ...rest } = need;
+  if (need.hidden) return need;
+  if (seesProduct(sight, need.productId)) {
+    // A request's issue is on its linked todo's product, read under that product's cut (AFK-14299).
+    if (!need.issueProductId || seesProduct(sight, need.issueProductId)) return need;
+    const { issue: _issue, issueProductId: _on, issueProductName: _name, ...seen } = need;
+    return seen as N;
+  }
+  // A linked todo's issue names the other product's tracker, key and replies, so it goes too (AFK-2656), and a request's team and position with it (AFK-14299).
+  const { issue: _issue, issueProductId: _on, issueProductName: _name, request: _request, ...rest } = need;
   return { ...rest, ref: "", id: hiddenKey(need.id), title: "", productId: "", productName: "", hidden: true } as N;
 }
 
 export function needList<N extends TodoNeed>(needs: N[], sight: Sight): N[] {
-  return needs.some((n) => !n.hidden && !seesProduct(sight, n.productId)) ? needs.map((n) => needFor(n, sight)) : needs;
+  return needs.some((n) => !n.hidden && (!seesProduct(sight, n.productId) || (n.issueProductId && !seesProduct(sight, n.issueProductId)))) ? needs.map((n) => needFor(n, sight)) : needs;
 }
 
 export function needsFor(needs: TodoNeeds, sight: Sight): TodoNeeds {

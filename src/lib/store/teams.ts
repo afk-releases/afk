@@ -205,6 +205,13 @@ export function makeTeams(db: PgDb) {
     return whole((await db.prepare(`SELECT ${TEAM} WHERE t.id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY lower(t.name)`).all(JSON.stringify(ids))) as TeamRow[]);
   }
 
+  /** Teams by id, each by its name and holder alone, in one statement whatever their number (AFK-14299): what a wait on a request names. */
+  async function teamHeadsByIds(ids: readonly string[]): Promise<{ id: string; name: string; holder: { id: string; name: string } | null }[]> {
+    if (ids.length === 0) return [];
+    const rows = (await db.prepare(`SELECT ${TEAM} WHERE t.id IN (SELECT value FROM json_array_elements_text(?::json) AS value)`).all(JSON.stringify(ids))) as TeamRow[];
+    return rows.map((r) => ({ id: r.id, name: r.name, holder: r.holder_person_id && r.holder_name !== null ? { id: r.holder_person_id, name: r.holder_name } : null }));
+  }
+
   async function getTeam(id: string): Promise<StoredTeam | null> {
     const row = (await db.prepare(`SELECT ${TEAM} WHERE t.id = ?`).get(id)) as TeamRow | undefined;
     return row ? (await whole([row]))[0] : null;
@@ -405,6 +412,7 @@ export function makeTeams(db: PgDb) {
     teamOfProduct,
     getTeam,
     teamsByIds,
+    teamHeadsByIds,
     teamAt,
     lockTeam,
     createTeam,

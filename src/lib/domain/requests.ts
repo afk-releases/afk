@@ -154,3 +154,5 @@ export const ANSWER_LIMITS = { words: 2000, saidBy: 160 } as const;
  * holding every request a team has open at once, which runs to a dozen or so.
  */
 export const RAISE_BATCH_MAX = 50;
+
+export type { RequestPlace, RequestSignal } from "./request-signal";

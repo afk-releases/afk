@@ -15,7 +15,7 @@ import Loading from "./Loading";
 import ReadingWords, { useReadAgainAt } from "./ReadingWords";
 import { refHref } from "@/lib/refs";
 import { aheadWords } from "@/lib/moment-words";
-import { isPlanWaiting, PLAN_SAYS_READING, roomQueuedWords, todoStateWords, type FoldedPlanPayload, type PlanLead, type PlanRow, type PlanTodo, type PlanWaiting, type RoomRead } from "@/lib/plan-rows";
+import { isPlanWaiting, PLAN_SAYS_READING, roomQueuedWords, todoStateWords, type FoldedPlanPayload, type PlanLead, type PlanRow, type PlanTodo, type PlanTodoState, type PlanWaiting, type RoomRead } from "@/lib/plan-rows";
 import { hiddenLine } from "@/lib/hidden-line";
 import { useDetail } from "@/lib/client-data";
 import type { RowCounts } from "@/lib/order";
@@ -53,14 +53,7 @@ export function TodoState({ todo, now, size = true, wrap = false }: {
   size?: boolean;
 }) {
   const s = todo.state;
-  const tone =
-    s.kind === "working"
-      ? "text-primary"
-      : s.kind === "you"
-        ? "text-warning"
-        : s.kind === "activity"
-          ? ACTIVITY_WORD[s.word].className
-          : "text-muted-foreground";
+  const tone = stateTone(s);
   // A room-held start's words run long with a cell's name, so its whole words go on hover too (AFK-6585).
   const room = useContext(PlanRoom);
   const line = "line" in s ? (s.line ?? undefined) : s.kind === "queued" && room ? (roomQueuedWords(todo.ref, room) ?? undefined) : undefined;
@@ -170,6 +163,7 @@ function StateWords({ todo, now }: { todo: PlanTodo; now: string }) {
  */
 export function RowLead({ lead, now }: { lead: PlanLead; now: string }) {
   if (lead.kind === "state") return <span data-lead="state"><StateWords todo={lead.todo} now={now} /></span>;
+  if (lead.team) return <TeamLead lead={lead} />;
   return (
     <span data-lead="needs">
       Needs
@@ -182,6 +176,34 @@ export function RowLead({ lead, now }: { lead: PlanLead; now: string }) {
       {lead.more > 0 && ` ${lead.ref ? "+" : ""}${lead.ref ? lead.more : hiddenLine(lead.more)}`}
     </span>
   );
+}
+
+/**
+ * A Waiting row's lead where its soonest need is a request (AFK-14299):
+ * "Waits on Payments platform · raised 12 days ago", amber past a stall
+ * figure, and how many more it needs, on the desk and on a phone alike.
+ */
+export function TeamLead({ lead }: { lead: Extract<PlanLead, { kind: "needs" }> }) {
+  const { words, stalled } = lead.team!;
+  return (
+    <span data-lead="team" className={stalled ? "text-warning" : ""}>
+      {words.charAt(0).toUpperCase()}
+      {words.slice(1)}
+      {lead.more > 0 && ` +${lead.more}`}
+    </span>
+  );
+}
+
+/**
+ * An unfolded todo's state's colour: a Do working in the brand's, one
+ * waiting on you, or on another team past a stall figure (AFK-14299), in
+ * amber, a Do's word in its own, anything else muted.
+ */
+function stateTone(s: PlanTodoState): string {
+  if (s.kind === "working") return "text-primary";
+  if (s.kind === "you") return "text-warning";
+  if (s.kind === "team" && s.stalled) return "text-warning";
+  return s.kind === "activity" ? ACTIVITY_WORD[s.word].className : "text-muted-foreground";
 }
 
 /**

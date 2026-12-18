@@ -4,6 +4,7 @@ import type { ReferenceRow } from "@/lib/domain/references";
 import type { ListedTodo, TargetHold, TodoNeed, TodoNeeds } from "@/lib/domain/todos";
 import { isAbandoned, isMet, needState } from "@/lib/needs";
 import { hiddenRow } from "@/lib/hidden-line";
+import { positionWords } from "@/lib/requests/signal";
 import { Section, type RowAction } from "./ReferenceRow";
 import IssueThread from "./IssueThread";
 import Loading from "./Loading";
@@ -141,7 +142,8 @@ function holdRows(hold: TargetHold, from: ListedTodo): ReferenceRow[] {
  */
 function rowFor(need: TodoNeed, from: ListedTodo): ReferenceRow {
   const foreign = need.productId !== from.productId;
-  const meta = [foreign ? need.productName : "", need.state === "closed" ? needState(need) : ""]
+  // A request says where it stands with its team, open or closed (AFK-14299).
+  const meta = [foreign ? need.productName : "", need.request ? positionWords(need.request, new Date()) : need.state === "closed" ? needState(need) : ""]
     .filter(Boolean)
     .join(" · ");
   return {
@@ -155,5 +157,6 @@ function rowFor(need: TodoNeed, from: ListedTodo): ReferenceRow {
     at: null,
     closed: isMet(need),
     abandoned: isAbandoned(need),
+    ...(need.request ? { stacked: true as const } : {}),
   };
 }

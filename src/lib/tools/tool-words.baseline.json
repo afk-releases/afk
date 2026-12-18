@@ -6771,6 +6771,35 @@
       }
     }
   ],
+  "read_teams": [
+    {
+      "on": [
+        "docs",
+        "client",
+        "explore",
+        "do",
+        "pm",
+        "ux",
+        "tech",
+        "ops",
+        "security",
+        "delivery",
+        "architect",
+        "do (afk)"
+      ],
+      "words": {
+        "": [
+          "The teams outside afk that your client's work waits on: for each team with an open request, who holds its relationship, when it was last heard from and its next conversation, then each request, open or closed in the last two weeks, with where it stands (not raised, raised and when, answered and when, or the team's no), its raises and answers with their dates and how they came, and the open work waiting on it; and the team's recent conversations, with what each gave. ",
+          "With `team` it reads that team alone, whether or not a request is open. ",
+          "Work and requests on a product your reach doesn't cover are counted, never named. ",
+          "It writes nothing."
+        ],
+        "$.team": [
+          "A team's name, as the client's Teams page names it, to read that team alone"
+        ]
+      }
+    }
+  ],
   "read_todo": [
     {
       "on": [

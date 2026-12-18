@@ -1883,6 +1883,15 @@ describe("the todo altitude", () => {
 });
 
 describe("the client altitude", () => {
+  /* AFK-14299: every team of the client with an open request, as the feed words it, where there is one. */
+  it("names the client's teams with an open request where there are any, and nothing where there are none", () => {
+    const base = { client: { name: "Acme" }, products: [], docs: [], totalDocs: 0 };
+    const lines = ["Teams of this client with an open request, one line each:", "- Payments platform, 2 open requests (2 not raised, oldest 4 days), never heard from.", "- Identity, 1 open request (1 raised, oldest 9 days with no answer), last heard from 2 Dec."];
+    expect(paragraphs(clientDocsPreamble({ ...base, teams: lines }))).toEqual(expect.arrayContaining(lines));
+    expect(clientDocsPreamble(base)).not.toContain("Teams of this client");
+    expect(clientDocsPreamble({ ...base, teams: [] })).toBe(clientDocsPreamble(base));
+  });
+
   /* It carries no assembled context block: the snapshots below are the
      session's context, so a preamble that dropped them would leave the agent
      blind to what it is looking at. Bounded, since TODO-120 — a portfolio's

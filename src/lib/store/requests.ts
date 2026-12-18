@@ -68,6 +68,19 @@ export function makeRequests(db: PgDb) {
     `SELECT ${COLUMNS} FROM todos t WHERE t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'request' AND t.request IS NOT NULL ORDER BY t.created_at, t.ref`,
   );
 
+  // Every open request on the products of one client (AFK-14299): what a briefing's teams line reads.
+  const openOfClient = db.prepare(
+    `SELECT ${COLUMNS} FROM todos t
+      WHERE t.product_id IN (SELECT p.id FROM products p WHERE p.client_id = ?)
+        AND t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'request' AND t.request IS NOT NULL
+      ORDER BY t.created_at, t.ref`,
+  );
+
+  /** Every open request on the products of a client, oldest first. */
+  async function openRequestsOfClient(clientId: string): Promise<StoredRequest[]> {
+    return ((await openOfClient.all(clientId)) as Row[]).map(toRequest);
+  }
+
   /** Every open request on the board, oldest first. */
   async function openRequests(): Promise<StoredRequest[]> {
     return ((await allOpen.all()) as Row[]).map(toRequest);
@@ -113,6 +126,15 @@ export function makeRequests(db: PgDb) {
     return ((await raisedBy.all(linked.productId, linked.id)) as Row[]).map(toRequest);
   }
 
+  /** Requests by their todos' ids, open or closed, in one statement whatever their number (AFK-14299); an id that is no request is left out. */
+  async function requestsByIds(ids: readonly string[]): Promise<StoredRequest[]> {
+    if (ids.length === 0) return [];
+    const rows = await db
+      .prepare(`SELECT ${COLUMNS} FROM todos t WHERE t.id IN (SELECT value FROM json_array_elements_text(?::json) AS value) AND t.hold = 'request' AND t.request IS NOT NULL ORDER BY t.created_at, t.ref`)
+      .all(JSON.stringify(ids));
+    return (rows as Row[]).map(toRequest);
+  }
+
   /** Every open request that no open work needs any more, for the sweep that closes them. */
   async function unneededRequests(): Promise<StoredRequest[]> {
     return ((await unneeded.all()) as Row[]).map(toRequest);
@@ -132,5 +154,5 @@ export function makeRequests(db: PgDb) {
     await db.prepare("UPDATE todos SET request = jsonb_set(request, '{closed}', ?::jsonb) WHERE id = ? AND hold = 'request'").run(JSON.stringify(closed), todoId);
   }
 
-  return { getRequest, lockRequest, openRequests, openRequestsOfTeam, closedRequestsOfTeamSince, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed };
+  return { getRequest, lockRequest, requestsByIds, openRequests, openRequestsOfClient, openRequestsOfTeam, closedRequestsOfTeamSince, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed };
 }

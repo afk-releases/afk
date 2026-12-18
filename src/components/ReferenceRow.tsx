@@ -249,6 +249,17 @@ const STACKED = "block rounded-md px-1.5 py-1 min-h-11";
 const HOVER = "hover:bg-primary-soft";
 
 /**
+ * Whether a row keeps two lines at every width: a landing's, as a costed
+ * session's does, as the todo page's board draws it, and a request's, whose
+ * position with its team runs too long to share a line with its title
+ * (AFK-14299).
+ */
+function stacks(row: ReferenceRow): boolean {
+  if (row.spendUsd !== undefined || row.kind === "landing") return true;
+  return row.stacked === true;
+}
+
+/**
  * One row: `[icon] [token] [title] [meta]`, the whole of it the link.
  *
  * One line at `lg` and up. Below it, two — icon, token, arrow and meta on the
@@ -290,8 +301,7 @@ function Row({
   const title =
     row.kind === "landing" && row.at ? `${row.title} · ${row.momentWord ? `${row.momentWord} ` : ""}${journeyWhen(row.at)}` : row.title;
 
-  // A landing's row keeps two lines as a costed session's does, as the todo page's board draws it.
-  const stacked = row.spendUsd !== undefined || row.kind === "landing";
+  const stacked = stacks(row);
   const shape = stacked ? STACKED : SHAPE;
   const inner = (
     <>

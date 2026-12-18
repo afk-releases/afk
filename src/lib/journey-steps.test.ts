@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TodoReading } from "./domain/activity";
 import type { JourneyThing, TodoJourney } from "./domain/todo-journey";
 import type { Todo } from "./domain/todos";
+import type { RequestSignal } from "./domain/requests";
 import { changesCode, inPaneSession, journeySpan, journeySteps, journeyWhen, journeyWho, verifyRoundWords, verifyStep, type JourneyWho } from "./journey-steps";
 import { NO_FACTS, standingOf } from "./standing";
 import { NO_NEEDS, NO_PLACING } from "./todo-reading";
@@ -209,6 +210,26 @@ describe("journeySteps", () => {
     );
     expect(said(steps)).toEqual(["done:Filed Mon 14:36", "info:Waits for AFK-1384 to close", "later:Do", "later:Closed changes no code"]);
     expect(steps[1].href).toBe("/todos/AFK-1384");
+  });
+
+  /* AFK-14299: waiting on a request, the step says where it stands with the team, late past a stall figure. */
+  it("says where a request it waits on stands with the team, off Activity and parked on it", () => {
+    const days = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
+    const request: RequestSignal = { id: "n1", ref: "ACME-160", team: "Payments platform", holder: { id: "jo", name: "Jo Bell" }, place: "raised", filedAt: days(20), firstRaisedAt: days(12), latestRaisedAt: days(12), answeredAt: null, closedAt: null, stalled: true };
+    const needs = { needs: [{ ref: "ACME-160", id: "n1", title: "Which version stays?", state: "open" as const, outcome: null, productId: "p1", productName: "afk", request }, { ref: "AFK-1384", id: "n2", title: "Prove it", state: "open" as const, outcome: null, productId: "p1", productName: "afk" }], neededBy: [] };
+    const steps = journeySteps(todo({ landsCode: false, createdAt: at(19, 14, 36) }), reading({ needs }), journey({ standing: { kind: "waiting", on: "needs" } }), null, NOW);
+    expect(said(steps)[1]).toBe("late:Waits on Payments platform raised 12 days ago, and 1 more");
+    expect([steps[1].href, steps[1].ref, steps[1].title]).toEqual(["/todos/ACME-160", "ACME-160", "ACME-160 Which version stays?: Raised 12 days ago, no answer"]);
+    // A Do parked on one not yet raised says whose it is to raise, not late before 3 days.
+    const fresh = { ...request, place: "not_raised" as const, filedAt: days(1), firstRaisedAt: null, latestRaisedAt: null, stalled: false };
+    const parked = journeySteps(
+      todo({ landsCode: false, createdAt: at(19, 14, 36), onActivityAt: at(19, 15) }),
+      reading({ needs: { needs: [{ ...needs.needs[0], request: fresh }], neededBy: [] } }),
+      journey({ standing: { kind: "activity", column: "needs_you", card: "parked", resumes: false, yours: true } }),
+      null,
+      NOW,
+    );
+    expect(said(parked)[1]).toBe("info:Waits on Jo Bell to raise it 1 day");
   });
 
   it("draws no Do on a hold, and says what closes it (AFK-1997)", () => {

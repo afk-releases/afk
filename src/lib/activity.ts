@@ -16,6 +16,7 @@ import { type WaitChain } from "./domain/route-contracts";
 import { isConnectionTool, TOOLS } from "./connections/types";
 import { isLiveStatus, type HarnessSession, type SessionStatus, type StoredTodoMode } from "./domain/sessions";
 import { type ActivityCardState, type Todo, type ListedTodo, type TodoHold, type TodoWait } from "./domain/todos";
+import { requestSignalsFor } from "./requests/signal-read";
 
 /**
  * Activity's policy: what is on the board, and nothing that runs.
@@ -199,6 +200,24 @@ export async function waitChainsFor(todos: ListedTodo[], held: ReadonlySet<strin
   return out;
 }
 
+/**
+ * Each chain that ends at a request, with where that request stands
+ * (AFK-14299): the card's Waiting on people line says it. One read for
+ * every request the chains end at, and none where they end at none, so a
+ * surface that words the end reads it once, and the walks it shares with
+ * every other reader of `waitChainsFor` read nothing of it.
+ */
+export async function withRequests(chains: Map<string, WaitChain>): Promise<Map<string, WaitChain>> {
+  const ends = [...chains].filter(([, c]) => c.behind?.requestId);
+  if (ends.length === 0) return chains;
+  const signals = await requestSignalsFor(ends.map(([, c]) => c.behind!.requestId!));
+  for (const [cardId, chain] of ends) {
+    const request = signals.get(chain.behind!.requestId!);
+    if (request) chains.set(cardId, { ...chain, behind: { ...chain.behind!, request } });
+  }
+  return chains;
+}
+
 /** A linked todo a chain ends at, as its line names it: its ref, its issue's key, and the tool of the product that keeps it (AFK-2656). */
 async function upstreamOf(todo: ListedTodo, names: Map<string, string>): Promise<NonNullable<WaitChain["upstream"]>> {
   if (!names.has(todo.productId)) names.set(todo.productId, (await getProduct(todo.productId))?.name ?? "");
@@ -244,6 +263,7 @@ function endOf(
 /** A chain's end at a person's act: a stored question or a sitting with whom it waits on, its owner until Activity's route reads its question (AFK-13961). */
 function behindAt(act: NonNullable<WaitChain["behind"]>["act"], todo: ListedTodo, direct: boolean): NonNullable<WaitChain["behind"]> {
   const behind = { act, ref: todo.ref, productId: todo.productId, direct };
+  if (act === "request") return { ...behind, requestId: todo.id };
   return act === "card" || act === "sitting" ? { ...behind, whom: todo.owner } : behind;
 }
 

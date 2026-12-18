@@ -3187,6 +3187,8 @@ export function clientDocsPreamble(facts: {
   epics?: string[];
   /** The sources line for the wikis the client's sessions read (AFK-9816), where they read any. */
   sources?: string | null;
+  /** The teams of the client with an open request, where each stands (AFK-14299), as `teamsLines` words them. */
+  teams?: string[];
 }): string {
   const { client } = facts;
   const more =
@@ -3216,6 +3218,7 @@ export function clientDocsPreamble(facts: {
     `The client's products: ${JSON.stringify(facts.products)}`,
     `The client's current documents: ${JSON.stringify(facts.docs)}${more}`,
     ...(facts.sources ? [facts.sources] : []),
+    ...(facts.teams ?? []),
     ...(facts.epics ?? []),
   ].join("\n");
 }

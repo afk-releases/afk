@@ -16,6 +16,7 @@ import {
   runningCount,
   unpushedByTodo,
   waitChainsFor,
+  withRequests,
   type UnpushedWork,
 } from "@/lib/activity";
 import { todoReadingsFor } from "@/lib/todo-maps";
@@ -304,7 +305,8 @@ async function todoCardsFor(
     staysOn(onBoard, productOf, prefixes, now),
     listSessionsOnTodos(onBoard.map((t) => t.id)),
     todoReadingsFor(onBoard),
-    heldNow.then((held) => waitChainsFor(onBoard, new Set(held.keys()))),
+    // Where each chain ending at a request stands, read once for the cards (AFK-14299).
+    heldNow.then((held) => waitChainsFor(onBoard, new Set(held.keys()))).then(withRequests),
     owesAnswersFor(onBoard),
     // And a Do asleep on its own landing or Verify, whose card leads with them (AFK-5119).
     untoldDoMessageSenders(onBoard.filter((t) => t.waitMetAt || waitsOnItsOwnEnd(t)).map((t) => t.id)),

@@ -3,6 +3,7 @@
 import type { AskWall } from "../walls";
 import type { EpicColour } from "../epic-colour";
 import type { AmendedDocument } from "./amendments";
+import type { RequestSignal } from "./request-signal";
 import type { ClickOp } from "./click-ops";
 import type { AskKeyPaste, CredentialScope } from "./credentials";
 import type { Actor, ReviewerRole, RoleJob, RoleScope } from "./jobs";
@@ -1214,8 +1215,17 @@ export interface TodoNeed {
   outcome: TodoOutcome | null;
   productId: string;
   productName: string;
-  /** A linked todo's issue, as the todo pane's *Needs* draws it (AFK-2656); absent on every other need. */
+  /**
+   * A linked todo's issue, as the todo pane's *Needs* draws it (AFK-2656),
+   * and a request's raised in a team's tracker, its linked todo's (AFK-14299);
+   * absent on every other need.
+   */
   issue?: NeedIssue;
+  /** On a request's issue, the product its linked todo is on, whose reader alone sees the issue, and its name, which the issue's lines say it is in (AFK-14299). */
+  issueProductId?: string;
+  issueProductName?: string;
+  /** Where a request stands with its team (AFK-14299): its row says it. Absent on every other need. */
+  request?: RequestSignal;
   /**
    * On a product the reader holds no role on (AFK-1131): the ref, title and
    * product are blank and `id` is an opaque key, stable within a server's

@@ -8187,6 +8187,34 @@
       }
     }
   ],
+  "read_teams": [
+    {
+      "on": [
+        "docs",
+        "client",
+        "explore",
+        "do",
+        "pm",
+        "ux",
+        "tech",
+        "ops",
+        "security",
+        "delivery",
+        "architect"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
   "read_todo": [
     {
       "on": [

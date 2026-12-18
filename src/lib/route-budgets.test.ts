@@ -2099,6 +2099,21 @@ function teamItemName(pattern: string, at: string, body: string): boolean {
   return m !== null && (JSON.parse(body) as { items: { kind: string }[] }).items[Number(m[1])]?.kind === "team";
 }
 
+/**
+ * Where a request a wait ends at stands names its team (AFK-14299), which
+ * anyone with a role under its client reads by *Scopes*, as its record and
+ * its item do: a Plan todo's state of kind `team`, a row's lead's `team`,
+ * and a request's signal's `team` wherever a need or a chain carries one.
+ */
+function teamWaitName(at: string, body: string): boolean {
+  if (/\.request\.team$/.test(at) || /\.lead\.team\.words$/.test(at)) return true;
+  if (!/\.state\.words$/.test(at)) return false;
+  const steps = at.slice(2, -".words".length).split(/\.|\[(\d+)\]/).filter(Boolean);
+  let node: unknown = JSON.parse(body);
+  for (const step of steps) node = (node as Record<string, unknown>)?.[step];
+  return (node as { kind?: string } | undefined)?.kind === "team";
+}
+
 async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[]; unwalked: string[]; called: number }> {
   const lookups = { scopeOf: scopeOfThing, home: homeOf, clientOf: clientOfProduct };
   const ownClient = (await clientOfProduct(b.products[0].id))!;
@@ -2126,7 +2141,7 @@ async function walkForLeaks(b: Board): Promise<{ leaks: string[]; blind: string[
       const hits = hitsIn(text, markers);
       // A route marked `{ leaks }` names its todo's fields, which are that todo's until it lands; the rest of its answer is walked.
       const marked = typeof rule.rows === "object" ? rule.rows.at : [];
-      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)) && !TEAM_RECORD[pattern]?.test(h.path) && !teamItemName(pattern, h.path, text));
+      const leaked = hits.filter((h) => !marked.some((field) => h.path === `$.${field}` || h.path.startsWith(`$.${field}.`) || h.path.startsWith(`$.${field}[`)) && !TEAM_RECORD[pattern]?.test(h.path) && !teamItemName(pattern, h.path, text) && !teamWaitName(h.path, text));
       if (leaked.length > 0) {
         leaks.push(`${key} as ${reader.name}: ${leaked.map((h) => `${h.path} names ${h.marker.what} (${h.marker.value})`).join("; ")}`);
       }

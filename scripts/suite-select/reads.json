@@ -1528,6 +1528,7 @@
   "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
+  "src/lib/requests/signal-store.test.ts",
   "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
   "src/lib/research/research.test.ts",
@@ -3779,6 +3780,7 @@
   "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
+  "src/lib/requests/signal-store.test.ts",
   "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
   "src/lib/research/research.test.ts",
@@ -15514,6 +15516,9 @@
   "src/lib/requests/__snapshots__/requests.test.ts.snap": [
    "src/lib/requests/requests.test.ts"
   ],
+  "src/lib/requests/__snapshots__/signal-store.test.ts.snap": [
+   "src/lib/requests/signal-store.test.ts"
+  ],
   "src/lib/requests/__snapshots__/team-issues.test.ts.snap": [
    "src/lib/requests/team-issues.test.ts"
   ],
@@ -16616,6 +16621,7 @@
    "src/lib/request-split.test.ts",
    "src/lib/requests/conversation-record.test.ts",
    "src/lib/requests/requests.test.ts",
+   "src/lib/requests/signal-store.test.ts",
    "src/lib/requests/team-issues.test.ts",
    "src/lib/requests/team-item.test.ts",
    "src/lib/research/research.test.ts",
@@ -18456,6 +18462,7 @@
   "src/lib/repo-relocation.test.ts": [],
   "src/lib/requests/conversation-record.test.ts": [],
   "src/lib/requests/requests.test.ts": [],
+  "src/lib/requests/signal-store.test.ts": [],
   "src/lib/requests/team-issues.test.ts": [],
   "src/lib/requests/team-item.test.ts": [],
   "src/lib/research/research.test.ts": [],

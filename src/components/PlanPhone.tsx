@@ -14,7 +14,7 @@ import { type PlanMove as Move } from "@/lib/plan-move";
 import { ROLE_LABEL } from "@/lib/domain/jobs";
 import { doneByWords, todoStateWords, type PlanLead, type FoldedPlanPayload, type FoldedRow } from "@/lib/plan-rows";
 import { KindMark } from "./KindGlyph";
-import { ItemMarker, NeedsWords, StatusLine, TodoState, TodosBar, todoHref, useRowTodos } from "./PlanParts";
+import { ItemMarker, NeedsWords, StatusLine, TeamLead, TodoState, TodosBar, todoHref, useRowTodos } from "./PlanParts";
 import { hiddenLine } from "@/lib/hidden-line";
 import { EndDrop, FoldHead, HeldDrop, PhoneText, PlanReading, SectionHead, hasStatus, rowHref, underPointer, useRowDrop } from "./PlanPieces";
 import { RowMenu, RowMenuItems } from "./PlanRowMenu";
@@ -256,11 +256,16 @@ function PhoneLine({ row, now, stale }: { row: FoldedRow; now: string; stale: bo
       )}
       {row.lead && (
         <span data-wait className="wrap-anywhere">
-          <PhoneLead lead={row.lead} now={now} />
+          <PhoneLeadOf lead={row.lead} now={now} />
         </span>
       )}
     </span>
   );
+}
+
+/** A Waiting row's lead on a phone, its team's words where its soonest need is a request (AFK-14299), as the desk's. */
+function PhoneLeadOf({ lead, now }: { lead: PlanLead; now: string }) {
+  return lead.kind === "needs" && lead.team ? <TeamLead lead={lead} /> : <PhoneLead lead={lead} now={now} />;
 }
 
 /** A Waiting row's lead on a phone (AFK-4029): as the desk's, its refs text inside the row's link. */

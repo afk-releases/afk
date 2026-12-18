@@ -74,6 +74,7 @@ import { readAskOutputs } from "../ask-answers";
 import type { ApproveUpstreamCard } from "../upstream/card";
 import { closeUpstream, commentUpstream, fileUpstream } from "../upstream/file";
 import { fileRequestTool } from "./requests";
+import { readTeamsTool } from "./teams-read";
 import { requestBeforeClose, requestsAfterClose } from "../requests/close";
 import { sessionName } from "../requests/record";
 import { TOOLS, type ConnectionTool } from "../connections/types";
@@ -2203,6 +2204,7 @@ export function sideDoorTools(
     addTodoTool(ownProductId, sessionId, rollUpSince, approveUpstream),
     commentOnIssueTool(sessionId, ownProductId),
     fileRequestTool(sessionId, ownProductId),
+    readTeamsTool(sessionId, ownProductId),
     listProductsTool(sessionId, ownProductId),
     ...todoReadTools(ownProductId, inFlight, sessionId),
     ...todoWriteTools(ownProductId, onClosed, inFlight, ownTodoId, onReopened, sessionId, onParked),

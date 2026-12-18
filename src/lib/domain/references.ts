@@ -56,6 +56,8 @@ export interface ReferenceRow {
    * only, and never `closed` with it — an abandoned need is not spent.
    */
   abandoned?: boolean;
+  /** Two lines at every width, its title under its token and meta: a request's, whose meta is its position with its team (AFK-14299). */
+  stacked?: true;
   /** A session this instance can still stream: the pulsing dot. Session rows only. */
   live?: boolean;
   /** What the session's own turns cost (AFK-318); absent with nothing recorded. Session rows only. */

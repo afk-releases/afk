@@ -4,6 +4,11 @@ import { ArrowUpRight, Bot } from "lucide-react";
 import type { TodoNeed } from "@/lib/domain/todos";
 import { relativeTime } from "./relative-time";
 
+/** Whose tracker the issue is in: a request's linked todo's product, not the request's own (AFK-14299), else the need's. */
+function trackerOf(need: TodoNeed): string {
+  return need.issueProductName ?? need.productName;
+}
+
 /**
  * A need on a linked todo, beyond its row (AFK-2656, board 5 of AFK-2418's
  * design): where its issue is, its state there and when it last moved, with
@@ -16,7 +21,7 @@ import { relativeTime } from "./relative-time";
 export default function IssueThread({ need }: { need: TodoNeed }) {
   const issue = need.issue;
   if (!issue) return null;
-  const where = `${need.productName}'s ${issue.tool}`;
+  const where = `${trackerOf(need)}'s ${issue.tool}`;
   const line = [
     `${issue.key} in ${where}`,
     issue.raw ? stateWord(issue.raw) : "",

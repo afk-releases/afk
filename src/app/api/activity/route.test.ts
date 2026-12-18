@@ -6,7 +6,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProduct, listTodosOnActivity, setTodoOnActivity, setTodoWait } from "@/lib/store/bound/products";
-import { createTodo, updateTodo } from "@/lib/store/bound/todo-writes";
+import { createTodo, fileHold, updateTodo } from "@/lib/store/bound/todo-writes";
+import { createTeam } from "@/lib/store/bound/teams";
 import { signInPerson } from "@/lib/store/bound/people";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, activityUrl, UNSENT_ON_ACTIVITY, type ActivityBoard, type ActivityBoardOnWire } from "@/lib/domain/route-contracts";
@@ -410,5 +411,22 @@ describe("Activity's card whose chain ends behind a question naming someone", ()
     const session = await createSession("todo", behind.id, "Do", "do");
     await deferQuestion({ productId: p.id, todoId: behind.id, sessionId: session.id, question: "Round the tip?", options: [{ label: "Yes" }, { label: "No" }], toPerson: { id: bo.id, name: bo.name } });
     expect((await chainOf())?.whom).toEqual({ id: bo.id, name: "Bo Lind" });
+  });
+});
+
+// AFK-14299: a chain ending at a request carries where that request stands, read once for the cards.
+describe("Activity's card whose chain ends at a request", () => {
+  beforeEach(() => vi.stubEnv("AFK_HUB", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("carries the request's team and place on its end", async () => {
+    const { p, t: front } = await onBoard();
+    const team = await createTeam({ clientId: p.clientId, name: "Payments platform", people: [], holderPersonId: null, productIds: [], by: null });
+    const request = { teamId: team.id, kind: "know" as const, need: "Whether a refund splits", why: "The work needs it.", known: [], neededBy: null, about: null, linkedTodoId: null, closed: null };
+    const filed = (await fileHold({ productId: p.id, hold: "request", title: "Can a refund split?", body: "", action: null, check: null, request, filedBy: { creator: "agent", sessionId: null }, forTodos: [front.ref] })).hold;
+    await setTodoWait(BY_PLATFORM, front.id, { on: { kind: "todo", todoId: filed.id, ref: filed.ref }, why: "its request" });
+    const { adminAtAll } = await people(p.id);
+    const behind = (await look(adminAtAll, activityUrl({ products: [p.id], limits: {}, todo: front.ref }))).board.cards.map(cardFromWire).find((c) => c.todo.id === front.id)!.chain?.behind;
+    expect(behind).toMatchObject({ act: "request", ref: filed.ref, requestId: filed.id, request: { team: "Payments platform", place: "not_raised", holder: null } });
   });
 });

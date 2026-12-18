@@ -654,10 +654,14 @@ describe("PlanView at the desk (AFK-3147)", () => {
         row("todo:a", "Alpha", "placed"),
         waiting("epic:k", "Sessions placed by Kubernetes", { kind: "needs", ref: "FIX-62", more: 3 }),
         waiting("todo:d", "Blockers", { kind: "state", todo: later }),
+        waiting("epic:t", "Refunds", { kind: "needs", ref: "FIX-90", more: 1, team: { words: "waits on Payments platform · raised 12 days ago", stalled: true } }),
       ]),
     );
     render(<PlanView productId="p" />);
     const li = (key: string) => document.querySelector(`li[data-row="${key}"]`) as HTMLElement;
+    // Its soonest need a request: where that stands with the team, amber past a stall figure, in place of its ref (AFK-14299).
+    const team = li("epic:t").querySelector("[data-lead]")!;
+    expect([team.textContent, team.getAttribute("data-lead"), team.className]).toEqual(["Waits on Payments platform · raised 12 days ago +1", "team", "text-warning"]);
     const lead = li("epic:k").querySelector("[data-lead]")!;
     expect(lead.textContent).toBe("Needs FIX-62 +3");
     expect(within(lead as HTMLElement).getByRole("link").getAttribute("href")).toBe("/todos/FIX-62");

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActivityTodoCard } from "@/lib/domain/route-contracts";
 import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { Todo, TodoEpic, TodoFiledBySession } from "@/lib/domain/todos";
+import type { RequestSignal } from "@/lib/domain/requests";
 import ActivityCard, { cardWord } from "./ActivityCard";
 import { expectAccessible } from "./test-a11y";
 
@@ -746,5 +747,37 @@ describe("a Needs-you card and the reader's Inbox tabs", () => {
     inbox = { items: [{ kind: "amendment", ref: "AFK-8", place: "others", unblocks: [], settled: null } as unknown as LeanInboxItem] };
     const view = render(<ActivityCard card={amendment} selected={false} onSelect={() => {}} />);
     expect(view.container.querySelector("p.line-clamp-2")!.textContent).toBe("waiting on the Policy approvers' answer to the Security standard amendment AFK-8: Let a fixture in");
+  });
+});
+
+// AFK-14299: a card whose chain ends at a request says where it stands with the team, amber past a stall figure.
+describe("a card whose chain ends at a request", () => {
+  const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+  const onRequest = (request: Partial<RequestSignal>) =>
+    card({
+      todo: { ...todo(), owner: { id: "u2", name: "Jo" }, waitOn: { kind: "todo", todoId: "r1", ref: "ACME-160" } },
+      chain: {
+        behind: { act: "request", ref: "ACME-160", productId: "p1", direct: true, request: { id: "r1", ref: "ACME-160", team: "Payments platform", holder: { id: "u3", name: "Jo Bell" }, place: "raised", filedAt: days(20), firstRaisedAt: days(12), latestRaisedAt: days(12), answeredAt: null, closedAt: null, stalled: true, ...request } },
+        fixes: [],
+      },
+    });
+
+  it("reads Waiting on the team once raised, in amber past the figure, and on the holder before", () => {
+    inbox = { items: [] };
+    you = { id: "u1", name: "Laurence", signOut: "/sign-out" };
+    const raised = render(<ActivityCard card={onRequest({})} selected={false} onSelect={() => {}} />);
+    const line = screen.getByText("Waiting on Payments platform · raised 12 days ago, no answer");
+    expect(line.className).toContain("text-warning");
+    raised.unmount();
+    render(<ActivityCard card={onRequest({ place: "not_raised", filedAt: days(2), firstRaisedAt: null, latestRaisedAt: null, stalled: false })} selected={false} onSelect={() => {}} />);
+    const before = screen.getByText("Waiting on Jo Bell to raise it with Payments platform · 2 days");
+    expect(before.className).toContain("text-muted-foreground");
+  });
+
+  it("tells the team's holder it is theirs to raise", () => {
+    inbox = { items: [] };
+    you = { id: "u3", name: "Jo Bell", signOut: "/sign-out" };
+    render(<ActivityCard card={onRequest({ place: "not_raised", filedAt: days(6), firstRaisedAt: null, latestRaisedAt: null })} selected={false} onSelect={() => {}} />);
+    expect(screen.getByText("Waiting on you to raise it with Payments platform · 6 days")).toBeTruthy();
   });
 });

@@ -8,6 +8,8 @@ import { issueRepliesFor } from "./store/bound/upstream";
 import type { RequestView } from "./domain/requests";
 import { requestViewFor } from "./requests/view";
 import { needIssue } from "./need-issue";
+import { requestReadsFor } from "./requests/signal-read";
+import type { RequestSignal } from "./domain/requests";
 import { getSession, sessionsByIds } from "./store/bound/sessions";
 import { verifyRoundsOf } from "./store/bound/verifications";
 import { type EpicWithMembers } from "./store/epics";
@@ -139,7 +141,7 @@ export async function todoDocsFor(todos: ListedTodo[]): Promise<Record<string, D
  * todo is at, and each product named once however many ends sit on it: an
  * edge may cross products, and a chip for another product's todo says whose.
  */
-export async function todoNeedsFor(todos: ListedTodo[]): Promise<Record<string, TodoNeeds>> {
+export async function todoNeedsFor(todos: ListedTodo[], { requests: withSignals = false }: { requests?: boolean } = {}): Promise<Record<string, TodoNeeds>> {
   const named = needNamer();
   const [edges, asNeed, holds] = await Promise.all([
     needsForTodos(todos.map((t) => t.id), todos),
@@ -147,18 +149,48 @@ export async function todoNeedsFor(todos: ListedTodo[]): Promise<Record<string, 
     // A failed release Verify's open fix holds its target, and what waits on it (AFK-2246).
     named.then((asNeed) => fixHoldsFor(todos, asNeed)),
   ]);
-  // The replies on the issues linked todos stand for, read only where a list needs one (AFK-2656).
-  const linked = [...edges.values()].flatMap((e) => e.needs).filter((t) => t.issue && !t.issue.restricted);
+  // Where each request needed stands, and the issue of each raised in a tracker, read only where a list needs one (AFK-14299).
+  const requests = await requestNeedsFor([...edges.values()].flatMap((e) => e.needs), withSignals);
+  // The replies on the issues linked todos stand for, read only where a list needs one (AFK-2656), a tracker request's among them.
+  const linked = [...[...edges.values()].flatMap((e) => e.needs), ...requests.linked.values()].filter((t) => t.issue && !t.issue.restricted);
   const replies = linked.length ? await issueRepliesFor([...new Set(linked.map((t) => t.id))]) : undefined;
+  const need = (t: ListedTodo): TodoNeed => withReplies(withRequest(asNeed(t), requests, asNeed), replies);
   const out: Record<string, TodoNeeds> = {};
   for (const todo of todos) {
     const found = edges.get(todo.id);
     const held = holds.get(todo.id);
     if (found || held) {
-      out[todo.ref] = { needs: found?.needs.map((t) => withReplies(asNeed(t), replies)) ?? [], neededBy: found?.neededBy.map(asNeed) ?? [], ...(held ? { holds: held } : {}) };
+      out[todo.ref] = { needs: found?.needs.map(need) ?? [], neededBy: found?.neededBy.map(asNeed) ?? [], ...(held ? { holds: held } : {}) };
     }
   }
   return out;
+}
+
+/** The requests among a list's needs: where each stands, and the linked todo of each raised in a team's tracker, by the request's id (AFK-14299). */
+async function requestNeedsFor(all: ListedTodo[], read: boolean): Promise<{ signals: Map<string, RequestSignal>; linked: Map<string, Todo> }> {
+  // Only a pane, which draws each need's row, reads them: a list's needs mark no position (AFK-14299).
+  const needs = read ? all.filter((t) => t.hold === "request") : [];
+  if (needs.length === 0) return { signals: new Map(), linked: new Map() };
+  const { signals, linked } = await requestReadsFor(needs.map((t) => t.id));
+  const todos = linked.size > 0 ? await todosByIds([...new Set(linked.values())]) : new Map<string, Todo>();
+  const out = new Map<string, Todo>();
+  for (const [requestId, linkedId] of linked) {
+    const todo = todos.get(linkedId);
+    if (todo?.issue) out.set(requestId, todo);
+  }
+  return { signals, linked: out };
+}
+
+/**
+ * A request need with where it stands, and, where it was raised in a team's
+ * tracker, its linked todo's issue, the replies on it read under the linked
+ * todo's id, and that todo's product, whose cut the issue takes (AFK-14299).
+ */
+function withRequest(need: TodoNeed, requests: { signals: Map<string, RequestSignal>; linked: Map<string, Todo> }, asNeed: (t: ListedTodo) => TodoNeed): TodoNeed & { issueOf?: string } {
+  const signal = requests.signals.get(need.id);
+  if (!signal) return need;
+  const linked = requests.linked.get(need.id);
+  return { ...need, request: signal, ...(linked ? { issue: needIssue(linked), issueProductId: linked.productId, issueProductName: asNeed(linked).productName, issueOf: linked.id } : {}) };
 }
 
 /** A todo → the need it is, every product named from one read (AFK-721); a linked todo's with its issue, and the replies on it where they were read (AFK-2656). */
@@ -179,9 +211,12 @@ export async function needNamer(): Promise<(t: ListedTodo) => TodoNeed> {
 }
 
 /** A need with the replies on its issue, where they were read. A restricted issue's stay where only those it names see them. */
-function withReplies(need: TodoNeed, replies: Map<string, IssueReply[]> | undefined): TodoNeed {
-  if (!need.issue || need.issue.restricted || !replies?.has(need.id)) return need;
-  return { ...need, issue: { ...need.issue, replies: replies.get(need.id)! } };
+function withReplies(need: TodoNeed & { issueOf?: string }, replies: Map<string, IssueReply[]> | undefined): TodoNeed {
+  // A tracker request's replies are its linked todo's (AFK-14299); the id that read them leaves with the need.
+  const { issueOf, ...bare } = need;
+  const id = issueOf ?? need.id;
+  if (!bare.issue || bare.issue.restricted || !replies?.has(id)) return bare;
+  return { ...bare, issue: { ...bare.issue, replies: replies.get(id)! } };
 }
 
 
@@ -257,7 +292,7 @@ export async function placingOfTodo(todo: ListedTodo, read?: Orders): Promise<To
 
 /** One todo's edges, both ways — what the needs route answers with. */
 export async function needsOfTodo(todo: ListedTodo): Promise<TodoNeeds> {
-  return (await todoNeedsFor([todo]))[todo.ref] ?? NO_NEEDS;
+  return (await todoNeedsFor([todo], { requests: true }))[todo.ref] ?? NO_NEEDS;
 }
 
 /**
@@ -474,6 +509,8 @@ export interface ReadingOptions {
   orders?: Orders;
   /** Each session's stored cards, where the caller has them (the Inbox). */
   asks?: Map<string, number>;
+  /** Where each need that is a request stands, and a tracker request's issue (AFK-14299): a pane's, which draws the rows. */
+  requests?: boolean;
 }
 
 /**
@@ -482,13 +519,13 @@ export interface ReadingOptions {
  * so a field added to `TodoReading` is added once. `todoReadingsFor` zips them
  * per todo, and the Todos tab sends them as they are (AFK-724).
  */
-async function readingMaps(todos: ListedTodo[], { orders, asks }: ReadingOptions = {}): Promise<ReadingMaps> {
+async function readingMaps(todos: ListedTodo[], { orders, asks, requests }: ReadingOptions = {}): Promise<ReadingMaps> {
   const classifying = todosBeingClassified();
   // What each Start would revive (AFK-11146) reads which todos have nothing live, so it follows the live sessions.
   const [[todoSessions, todoRevive], todoDocs, todoNeeds, todoPlacing, todoFiledBy, todoEpic, todoVerify, todoAmends] = await Promise.all([
     liveTodoSessionsFor(todos, asks).then(async (live) => [live, await todoRevivesFor(todos, live)] as const),
     todoDocsFor(todos),
-    todoNeedsFor(todos),
+    todoNeedsFor(todos, { requests }),
     todoPlacingFor(todos, undefined, orders),
     todoFiledByFor(todos),
     todoEpicFor(todos),
@@ -534,7 +571,7 @@ export async function productTodoMapsFor(todos: ListedTodo[]): Promise<ProductTo
  * loaded list holds opens with.
  */
 export async function todoPaneFor(todo: Todo): Promise<TodoPane> {
-  const [readings, holdInbox, outputs, sentBack, request] = await Promise.all([todoReadingsFor([todo]), holdInboxOf(todo), outputsOf(todo), sentBackOutputOf(todo), requestOf(todo)]);
+  const [readings, holdInbox, outputs, sentBack, request] = await Promise.all([todoReadingsFor([todo], { requests: true }), holdInboxOf(todo), outputsOf(todo), sentBackOutputOf(todo), requestOf(todo)]);
   return {
     todo,
     ...readings[todo.ref],

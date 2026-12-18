@@ -1,5 +1,9 @@
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
+import { createTeam } from "@/lib/store/bound/teams";
+import { createTodo, fileHold } from "@/lib/store/bound/todo-writes";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import { teamsBriefing } from "@/lib/requests/teams-feed";
 import { type DocMeta } from "@/lib/domain/documents";
 import { ROLE_JOBS, type RoleJob } from "@/lib/domain/jobs";
 import { productSurface } from "@/lib/harness-mcp";
@@ -151,10 +155,29 @@ function conversationSeat(): SeatBriefing {
   };
 }
 
+/** A team of the client with one open request, not yet raised, that a todo of the product needs (AFK-14299). */
+async function teamWaitedOn(clientId: string, productId: string): Promise<void> {
+  const team = await createTeam({ clientId, name: "Payments platform", people: [], holderPersonId: null, productIds: [], by: null });
+  const work = await createTodo(productId, "Take refunds as store credit", BY_HUMAN, "");
+  await fileHold({
+    productId,
+    hold: "request",
+    title: "Can one refund be split across two cards?",
+    body: "",
+    action: null,
+    check: null,
+    request: { teamId: team.id, kind: "know", need: "Whether one refund can be split across two cards", why: "The work needs it.", known: [], neededBy: null, about: null, linkedTodoId: null, closed: null },
+    filedBy: { creator: "agent", sessionId: null },
+    forTodos: [work.ref],
+  });
+}
+
 /** Every seat's briefing, skills and tools, on a fixture product and client. */
 export async function seatBriefings(): Promise<SeatBriefing[]> {
   const client = await createClient(`Seat client ${Math.random().toString(36).slice(2)}`);
   const product = await createProduct(`Seat product ${Math.random().toString(36).slice(2)}`);
+  // A team the product's work waits on, so each seat hears the teams line as it reads with a request open (AFK-14299).
+  await teamWaitedOn(product.clientId, product.id);
   const surface = async (probe: (typeof PROBES)[number]) =>
     await productSurface({ productId: product.id, ...probe.seat }, probe.channels);
   const probeOf = (name: string) => [...PROBES, ...PASS_PROBES].find((p) => p.surface === name)!;
@@ -181,6 +204,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
             totalDocs: 0,
             self: self("C-1", "explore"),
             whosWho: WHOS_WHO,
+            teams: await teamsBriefing({ clientId: product.clientId }),
           }),
         },
       ],

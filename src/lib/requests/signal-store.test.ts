@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
  * `read_teams`.
  */
 const { createClient, updateClient } = await import("../store/bound/clients");
-const { createProduct, getTodo, setTodoOnActivity, setTodoWait } = await import("../store/bound/products");
+const { createProduct, getTodo, patchTodoIssue, setTodoOnActivity, setTodoWait } = await import("../store/bound/products");
 const { createTodo, fileHold } = await import("../store/bound/todo-writes");
-const { createTeam, setRequestLinked } = await import("../store/bound/teams");
+const { createTeam, setRequestLinked, teamOfProduct } = await import("../store/bound/teams");
 const { addIssueReplies } = await import("../store/bound/upstream");
 const { signInPerson } = await import("../store/bound/people");
 const { createSession } = await import("../store/bound/sessions");
@@ -160,6 +160,57 @@ describe("the teams the briefing names (AFK-14299)", () => {
       "- Identity, 1 open request (1 not raised, oldest today), never heard from.",
       "- Payments platform, 2 open requests (1 not raised, oldest today; 1 raised, oldest 12 days with no answer), never heard from.",
     ]);
+  });
+
+  it("counts a team's open linked issues beside its requests, and gives a team with only an issue a line (AFK-14442)", async () => {
+    const b = await board();
+    // Billing runs billing-api, an unmanaged product; afk filed BIL-7 in its tracker for the shop's refunds work, and BIL-8 for nothing of the site's.
+    const billingApi = await createProduct(`billing-api ${tag()}`, { clientId: b.acme.id, managed: false });
+    const billing = (await teamOfProduct(billingApi.id))!;
+    const issue = (key: string) => ({ key, url: `https://tracker.example/browse/${key}`, connectionId: "conn-1", tool: "jira", place: "tracker.example/BIL", restricted: false, forRef: null });
+    const linked = async (title: string, key: string, forTodos: string[]) => (await fileHold({ productId: billingApi.id, hold: "issue", title, body: "", action: null, check: null, issue: issue(key), filedBy: BY_HUMAN, forTodos })).hold;
+    const bil7 = await linked("Allow a refund past 30 days", "BIL-7", [b.refunds.ref]);
+    // BIL-8 went by the tracker's confidential route, so its url is never sent.
+    const bil8 = (await fileHold({ productId: billingApi.id, hold: "issue", title: "Rename the invoice field", body: "", action: null, check: null, issue: { ...issue("BIL-8"), restricted: true }, filedBy: BY_HUMAN, forTodos: [] })).hold;
+    await patchTodoIssue(bil7.id, { raw: "In Progress", movedAt: ago(1) });
+    // A request filed in payments-api's tracker shows once, as that request, never as its team's issue too.
+    const paymentsApi = await createProduct(`payments-api ${tag()}`, { clientId: b.acme.id, managed: false });
+    const raisedThere = (await fileHold({ productId: paymentsApi.id, hold: "issue", title: "Which group signs in?", body: "", action: null, check: null, issue: issue("PAY-3"), filedBy: BY_HUMAN, forTodos: [b.refunds.ref] })).hold;
+    await setRequestLinked(b.split.id, raisedThere.id);
+    // Another client's team with an open issue is never this client's.
+    const globex = await createClient(`Globex ${tag()}`);
+    const theirs = await createProduct(`ledger ${tag()}`, { clientId: globex.id, managed: false });
+    await fileHold({ productId: theirs.id, hold: "issue", title: "Not Acme's", body: "", action: null, check: null, issue: issue("LED-1"), filedBy: BY_HUMAN, forTodos: [] });
+    // The site's work waits on no issue, so its line still names Payments platform alone.
+    expect(await teamsBriefing({ productId: b.site.id, clientId: b.acme.id })).toEqual([
+      "Teams this product's work waits on: Payments platform, 1 open request (1 not raised, oldest today), never heard from.",
+    ]);
+    const shop = await teamsBriefing({ productId: b.shop.id, clientId: b.acme.id });
+    expect(shop.slice(1)).toEqual([
+      `- ${billing.name}, 1 open request (1 issue in their tracker, oldest today), never heard from.`,
+      "- Identity, 1 open request (1 not raised, oldest today), never heard from.",
+      "- Payments platform, 1 open request (1 raised, oldest today with no answer), never heard from.",
+    ]);
+    const client = await teamsBriefing({ clientId: b.acme.id });
+    expect(client.slice(1)).toContain(`- ${billing.name}, 2 open requests (2 issues in their tracker, oldest today), never heard from.`);
+    const paymentsApiTeam = (await teamOfProduct(paymentsApi.id))!.name;
+    expect(client.some((l) => l.includes(paymentsApiTeam))).toBe(false);
+    const globexTeam = (await teamOfProduct(theirs.id))!.name;
+    expect(client.some((l) => l.includes(globexTeam))).toBe(false);
+    // read_teams gives each issue with its key, tracker, state and when it moved, and the work waiting on it.
+    const session = await createSession("todo", b.refunds.id, "Do", "do");
+    const read = JSON.parse((await readTeamsTool(session.id, b.shop.id).run({} as never)) as string);
+    const issues = read.teams.find((t: { team: string }) => t.team === billing.name).issues;
+    expect(issues).toEqual([
+      expect.objectContaining({ ref: bil7.ref, key: "BIL-7", tracker: "Jira", url: "https://tracker.example/browse/BIL-7", state: "In Progress", movedAt: expect.any(String), filedAt: expect.any(String), waiting: [{ ref: b.refunds.ref, title: b.refunds.title, product: b.shop.name }] }),
+      expect.objectContaining({ ref: bil8.ref, key: "BIL-8", restricted: true, waiting: [] }),
+    ]);
+    expect([issues[1].url, issues[1].state, issues[1].movedAt]).toEqual([undefined, undefined, undefined]);
+    // A session that can't read billing-api counts its issues, never naming them.
+    await updateClient(b.acme.id, { productsApart: true });
+    const apart = JSON.parse((await readTeamsTool(session.id, b.shop.id).run({} as never)) as string).teams.find((t: { team: string }) => t.team === billing.name);
+    expect([apart.issues, apart.issuesElsewhere]).toEqual([[], 2]);
+    expect(JSON.stringify(apart)).not.toContain("BIL-7");
   });
 
   it("names none where nothing is open", async () => {

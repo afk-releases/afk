@@ -143,8 +143,10 @@ const PATHS: Path[] = [
      AFK-14265 added three: the product's reach (`reachInputs`: its client, its siblings
      and its grants), which `editsAcross` reads for the peers paragraph.
      AFK-14299 added two: the client's open requests and the work that needs them,
-     which the teams line reads, set-based, so the count stays flat as they grow. */
-  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 44 },
+     which the teams line reads, set-based, so the count stays flat as they grow.
+     AFK-14442 added two: the client's teams' open linked issues, read beside its
+     open requests on each of the briefing's two reads of the teams line. */
+  { name: "the Do briefing", call: ([p]) => briefing(p), growth: 0, count: 46 },
 ];
 
 /**

@@ -84,23 +84,33 @@ describe("the briefing's teams line (AFK-14299)", () => {
   const later = signalOf(request({ id: "r3", createdAt: at(10) }), events([raise(10)]), team, NOW);
 
   it("counts a team's open requests by side, each side's oldest, and when it was last heard from", () => {
-    expect(teamClause({ name: "Payments platform", requests: [notRaised, raised, later], lastHeardAt: at(11) }, NOW)).toBe(
+    expect(teamClause({ name: "Payments platform", open: 3, requests: [notRaised, raised, later], issuesFiledAt: [], lastHeardAt: at(11) }, NOW)).toBe(
       "Payments platform, 3 open requests (1 not raised, oldest 6 days; 2 raised, oldest 12 days with no answer), last heard from 11 Dec",
     );
-    expect(teamClause({ name: "Identity", requests: [later], lastHeardAt: null }, NOW)).toBe("Identity, 1 open request (1 raised, oldest 5 days with no answer), never heard from");
+    expect(teamClause({ name: "Identity", open: 1, requests: [later], issuesFiledAt: [], lastHeardAt: null }, NOW)).toBe("Identity, 1 open request (1 raised, oldest 5 days with no answer), never heard from");
+  });
+
+  it("counts a team's open linked issues beside its requests, in the total its figures give (AFK-14442)", () => {
+    expect(teamClause({ name: "Payments platform", open: 5, requests: [notRaised, raised, later], issuesFiledAt: [at(13), at(15)], lastHeardAt: at(11) }, NOW)).toBe(
+      "Payments platform, 5 open requests (1 not raised, oldest 6 days; 2 raised, oldest 12 days with no answer; 2 issues in their tracker, oldest 2 days), last heard from 11 Dec",
+    );
+    // A team with only a linked issue open gets a line.
+    expect(teamsLines("product", [{ name: "Billing", open: 1, requests: [], issuesFiledAt: [at(12)], lastHeardAt: null }], NOW)).toEqual([
+      "Teams this product's work waits on: Billing, 1 open request (1 issue in their tracker, oldest 3 days), never heard from.",
+    ]);
   });
 
   it("reads one team as one line, several each on a line of its own, and none where nothing is open", () => {
-    const pay = { name: "Payments platform", requests: [notRaised, raised, later], lastHeardAt: at(11) };
+    const pay = { name: "Payments platform", open: 3, requests: [notRaised, raised, later], issuesFiledAt: [], lastHeardAt: at(11) };
     expect(teamsLines("product", [pay], NOW)).toEqual([
       "Teams this product's work waits on: Payments platform, 3 open requests (1 not raised, oldest 6 days; 2 raised, oldest 12 days with no answer), last heard from 11 Dec.",
     ]);
-    expect(teamsLines("client", [pay, { name: "Identity", requests: [later], lastHeardAt: null }], NOW)).toEqual([
+    expect(teamsLines("client", [pay, { name: "Identity", open: 1, requests: [later], issuesFiledAt: [], lastHeardAt: null }], NOW)).toEqual([
       "Teams of this client with an open request, one line each:",
       "- Payments platform, 3 open requests (1 not raised, oldest 6 days; 2 raised, oldest 12 days with no answer), last heard from 11 Dec.",
       "- Identity, 1 open request (1 raised, oldest 5 days with no answer), never heard from.",
     ]);
     const closed = signalOf(request({ state: "closed", request: { closed: { how: "answered", reason: null, at: at(12) }, linkedTodoId: null } }), events(), team, NOW);
-    expect(teamsLines("product", [{ name: "Payments platform", requests: [closed], lastHeardAt: null }], NOW)).toEqual([]);
+    expect(teamsLines("product", [{ name: "Payments platform", open: 0, requests: [closed], issuesFiledAt: [], lastHeardAt: null }], NOW)).toEqual([]);
   });
 });

@@ -112,10 +112,11 @@ export function makeTeamItem(db: PgDb) {
   );
   const stallsOf = db.prepare(`SELECT team_id, key, since FROM team_stalls WHERE team_id IN ${IDS} ORDER BY team_id, since, key`);
   // Each team's products, or every team's with null: live unmanaged products a team runs.
-  const RUN = `p.managed = false AND p.status <> 'archived' AND p.team_id IS NOT NULL AND (?::json IS NULL OR p.team_id IN ${IDS})`;
+  const LIVE = `p.managed = false AND p.status <> 'archived' AND p.team_id IS NOT NULL`;
+  const RUN = `${LIVE} AND (?::json IS NULL OR p.team_id IN ${IDS})`;
   // Open linked issues on them, but those an open request raised, which are that request's (AFK-14305): both
   // sides read through the partial index on open holds, the requests' once for every issue.
-  const issuesOf = db.prepare(
+  const openIssues = (run: string) =>
     `WITH raised AS (
        SELECT q.request->>'linkedTodoId' AS id FROM todos q
         WHERE q.hold IS NOT NULL AND q.state = 'open' AND q.hold = 'request' AND q.request->>'linkedTodoId' IS NOT NULL
@@ -123,10 +124,12 @@ export function makeTeamItem(db: PgDb) {
      SELECT t.id, t.ref, t.title, t.product_id, p.name AS product_name, p.team_id, t.created_at, t.issue::text AS issue,
             (SELECT max(r.at) FROM issue_replies r WHERE r.todo_id = t.id AND NOT r.by_afk) AS last_reply
        FROM todos t JOIN products p ON p.id = t.product_id
-      WHERE ${RUN} AND t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'issue' AND t.issue IS NOT NULL
+      WHERE ${run} AND t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'issue' AND t.issue IS NOT NULL
         AND t.id NOT IN (SELECT id FROM raised)
-      ORDER BY t.created_at, t.ref`,
-  );
+      ORDER BY t.created_at, t.ref`;
+  const issuesOf = db.prepare(openIssues(RUN));
+  // A client's teams' alone, for its briefing's teams line and `read_teams` (AFK-14442).
+  const issuesOfClient = db.prepare(openIssues(`${LIVE} AND p.client_id = ?`));
   const pausesOf = db.prepare(`SELECT p.team_id, p.id, p.name, p.agreement_paused_at FROM products p WHERE ${RUN} AND p.agreement_paused_at IS NOT NULL ORDER BY lower(p.name)`);
 
   /** Each request's raises and answers, oldest first, in one read whatever their number. */
@@ -339,12 +342,14 @@ export function makeTeamItem(db: PgDb) {
    * with null, oldest first, in one read whatever their number (AFK-14305):
    * requests raised through each team's tracker, beside its requests. One an
    * open request raised is left out, since it shows once, as that request.
+   * With `{ clientId }`, the teams of that client alone (AFK-14442).
    */
-  async function teamIssues(teamIds: readonly string[] | null): Promise<StoredTeamIssue[]> {
-    if (teamIds?.length === 0) return [];
-    const ids = teamIds ? JSON.stringify(teamIds) : null;
+  async function teamIssues(teamIds: readonly string[] | null | { clientId: string }): Promise<StoredTeamIssue[]> {
+    if (Array.isArray(teamIds) && teamIds.length === 0) return [];
     type Row = { id: string; ref: string; title: string; product_id: string; product_name: string; team_id: string; created_at: string | Date; issue: string; last_reply: string | Date | null };
-    return ((await issuesOf.all(ids, ids)) as Row[]).map((r) => ({
+    const ids = Array.isArray(teamIds) ? JSON.stringify(teamIds) : null;
+    const rows = teamIds && "clientId" in teamIds ? await issuesOfClient.all(teamIds.clientId) : await issuesOf.all(ids, ids);
+    return (rows as Row[]).map((r) => ({
       id: r.id,
       ref: r.ref,
       title: r.title,

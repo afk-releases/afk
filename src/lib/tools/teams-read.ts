@@ -7,6 +7,7 @@ import { closedRequestsOfTeamSince, lastConversations, listTeams, requestEvents,
 import type { StoredRequest } from "../store/requests";
 import { teamsWaitedOn, type TeamWait } from "../requests/teams-feed";
 import { positionWords, signalOf, type RequestSignal } from "../requests/signal";
+import { toolName } from "../requests/team-figures";
 import { callerFor, readableProducts } from "../reach";
 import { defTool, type HarnessTool } from "../harness-tool";
 
@@ -28,14 +29,15 @@ interface Reader {
  * `read_teams` (AFK-14299, part F of AFK-14150's plan): the teams of the
  * session's client that work waits on, each request with where it stands
  * and its dates, the team's conversations and the waiting work, for a
- * report's detail beside the briefing's teams line. Waiting work and
- * requests on a product the session doesn't read are counted, never named;
+ * report's detail beside the briefing's teams line, with each open linked
+ * issue in the team's tracker (AFK-14442). Waiting work, requests and
+ * linked issues on a product the session doesn't read are counted, never named;
  * a conversation's notes, which can hold a transcript, are left out.
  */
 export function readTeamsTool(sessionId?: string | null, ownProductId?: string): HarnessTool {
   return defTool(
     "read_teams",
-    "The teams outside afk that your client's work waits on: for each team with an open request, who holds its relationship, when it was last heard from and its next conversation, then each request, open or closed in the last two weeks, with where it stands (not raised, raised and when, answered and when, or the team's no), its raises and answers with their dates and how they came, and the open work waiting on it; and the team's recent conversations, with what each gave. With `team` it reads that team alone, whether or not a request is open. Work and requests on a product your reach doesn't cover are counted, never named. It writes nothing.",
+    "The teams outside afk that your client's work waits on: for each team with an open request, who holds its relationship, when it was last heard from and its next conversation, then each request, open or closed in the last two weeks, with where it stands (not raised, raised and when, answered and when, or the team's no), its raises and answers with their dates and how they came, and the open work waiting on it; then each open linked issue afk filed in the team's tracker, a request raised there, with its key, the tracker, its state there and when it last moved where afk has read them, when it was filed and last replied to, and the open work waiting on it; and the team's recent conversations, with what each gave. With `team` it reads that team alone, whether or not a request is open. Work, requests and issues on a product your reach doesn't cover are counted, never named. It writes nothing.",
     { team: z.string().min(1).max(200).optional().describe("A team's name, as the client's Teams page names it, to read that team alone") },
     async ({ team }) => {
       if (!sessionId) throw new Error(ONLY_A_SESSION);
@@ -59,7 +61,7 @@ async function namedTeam(clientId: string, name: string, now: Date): Promise<Tea
   // No open request: the team alone, with what closed lately and its conversations below.
   const last = (await lastConversations([found.id])).get(found.id);
   const holder = found.holder ? { id: found.holder.id, name: found.holder.name } : null;
-  return [{ id: found.id, name: found.name, holder, requests: [], lastHeard: last ? { at: last.at, how: last.how, title: last.title } : null, nextConversationAt: found.nextConversationAt }];
+  return [{ id: found.id, name: found.name, holder, requests: [], issues: [], lastHeard: last ? { at: last.at, how: last.how, title: last.title } : null, nextConversationAt: found.nextConversationAt }];
 }
 
 /** A team as the answer gives it: its holder, when it was last heard from, its requests open and lately closed, and its conversations. */
@@ -70,6 +72,7 @@ async function teamAnswer(t: TeamWait, reader: Reader) {
   const open = t.requests.filter((r) => reader.reads(r.stored.productId));
   const shut = closed.filter((r) => reader.reads(r.productId));
   const elsewhere = t.requests.length + closed.length - open.length - shut.length;
+  const issues = t.issues.filter((i) => reader.reads(i.stored.productId));
   return {
     team: t.name,
     holder: t.holder?.name ?? null,
@@ -83,6 +86,8 @@ async function teamAnswer(t: TeamWait, reader: Reader) {
       }),
     ],
     ...(elsewhere > 0 ? { requestsElsewhere: elsewhere } : {}),
+    issues: issues.map((i) => issueAnswer(i, reader)),
+    ...(issues.length < t.issues.length ? { issuesElsewhere: t.issues.length - issues.length } : {}),
     conversations: conversations.map((c) => ({
       at: c.at,
       how: HOW_WORDS[c.how],
@@ -117,6 +122,26 @@ function requestAnswer({ stored: r, signal, events }: { stored: StoredRequest; s
     ...eventsOf(events),
     ...(waiting ? { waiting: seen.map((w) => ({ ref: w.ref, title: w.title, product: reader.productName(w.productId) })) } : {}),
     ...(waiting && seen.length < waiting.length ? { waitingElsewhere: waiting.length - seen.length } : {}),
+  };
+}
+
+/** A linked issue as the answer gives it: its key and tracker, a restricted one's url never sent, its state there and when it moved where the issue sweep has read them, and the open work waiting on it. */
+function issueAnswer({ stored: i, waiting }: TeamWait["issues"][number], reader: Reader) {
+  const seen = waiting.filter((w) => reader.reads(w.productId));
+  return {
+    ref: i.ref,
+    title: i.title,
+    product: i.productName,
+    key: i.issue.key,
+    tracker: toolName(i.issue.tool),
+    ...(i.issue.restricted ? { restricted: true } : { url: i.issue.url }),
+    ...(i.issue.raw ? { state: i.issue.raw } : {}),
+    ...(i.issue.movedAt ? { movedAt: i.issue.movedAt } : {}),
+    ...(i.issue.gone ? { gone: i.issue.gone.why } : {}),
+    filedAt: i.createdAt,
+    ...(i.lastTeamReplyAt ? { lastReplyAt: i.lastTeamReplyAt } : {}),
+    waiting: seen.map((w) => ({ ref: w.ref, title: w.title, product: reader.productName(w.productId) })),
+    ...(seen.length < waiting.length ? { waitingElsewhere: waiting.length - seen.length } : {}),
   };
 }
 

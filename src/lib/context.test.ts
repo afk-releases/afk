@@ -8,7 +8,7 @@ import { createEpic, epicsForBriefing, setTodoEpic } from "./store/bound/epics";
 import { addTodoNeed } from "./store/bound/needs";
 import { createProduct, createProductRepo, getProduct, recordUxPass, setProductRepoArchived, setTodoIced, updateProductRepo } from "./store/bound/products";
 import { createTodo, fileHold, setTodoState } from "./store/bound/todo-writes";
-import { createTeam } from "./store/bound/teams";
+import { createTeam, teamOfProduct } from "./store/bound/teams";
 import { putDeliveryTarget } from "./store/bound/deliveries";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
 
@@ -685,5 +685,16 @@ describe("the briefing's teams line (AFK-14299)", () => {
     await fileHold({ productId: product.id, hold: "request", title: "Can one refund be split?", body: "", action: null, check: null, request, filedBy: { creator: "agent", sessionId: null }, forTodos: [work.ref] });
     expect(await assembleProductContext(product.id)).toContain("\nTeams this product's work waits on: Payments platform, 1 open request (1 not raised, oldest today), never heard from.\n");
     expect(await assembleProductContext(product.id, { counts: false })).not.toContain("Teams this product's work waits on");
+  });
+
+  it("gives a team whose only open work for the product is a linked issue a line (AFK-14442)", async () => {
+    const client = await createClient(`Issues ${Math.round(performance.now() * 1000)}`);
+    const product = await createProduct(`Shop${Math.round(performance.now() * 1000)}`, { clientId: client.id });
+    const theirs = await createProduct(`billing-api${Math.round(performance.now() * 1000)}`, { clientId: client.id, managed: false });
+    const team = (await teamOfProduct(theirs.id))!;
+    const work = await createTodo(product.id, "Take refunds as store credit", BY_HUMAN);
+    const issue = { key: "BIL-7", url: "https://tracker.example/browse/BIL-7", connectionId: "conn-1", tool: "jira", place: "tracker.example/BIL", restricted: false, forRef: null };
+    await fileHold({ productId: theirs.id, hold: "issue", title: "Allow a refund past 30 days", body: "", action: null, check: null, issue, filedBy: BY_HUMAN, forTodos: [work.ref] });
+    expect(await assembleProductContext(product.id)).toContain(`\nTeams this product's work waits on: ${team.name}, 1 open request (1 issue in their tracker, oldest today), never heard from.\n`);
   });
 });

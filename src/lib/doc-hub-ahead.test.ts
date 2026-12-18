@@ -5,7 +5,7 @@ import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import CASES from "./doc-hub-ahead.cases.json";
-import { ADDED_CAP, CHANGE_CAP, addedLines, docHubAheadPrompt, passagesAdded, docHubAheadRefusal, readAhead, sentencesAhead, type AddedLines } from "./doc-hub-ahead";
+import { ADDED_CAP, CHANGE_CAP, DOC_HUB_AHEAD_RUBRIC, addedLines, docHubAheadPrompt, passagesAdded, docHubAheadRefusal, readAhead, sentencesAhead, type AddedLines } from "./doc-hub-ahead";
 
 /**
  * Document lines that run ahead of the hub (AFK-10308): which lines a todo's
@@ -120,6 +120,13 @@ describe("the lines a todo's sessions added", () => {
     expect(passagesAdded([2], (v) => (v === 1 ? into.replace("- An item.\n", "") : into), into)).toEqual([{ text: "- An item.", context: "A part of x.\n\nFrom the `hub` delivery that carries AFK-1's change, it does:" }]);
     const late = "A part of x.\n\n## Part\n\nFrom the `hub` delivery that carries AFK-1's change, it tells.\n\n- An item.\n";
     expect(passagesAdded([1], (v) => (v === 1 ? late : ""), late)[3].context).toBe("A part of x.\n\n## Part\n\nFrom the `hub` delivery that carries AFK-1's change, it tells.");
+  });
+
+  it("shows a `###` title's tied opening to each bold-lead paragraph under it, once, after the title (AFK-14444)", () => {
+    // AFK-14295's shape: a new document titled at `###`, its tied opening, then a bold-lead paragraph for each part of what it opened.
+    const opening = "From the `hub` delivery that carries AFK-1's change, a todo whose `hold` is `request` is a **request**.";
+    const doc = `### Holds: a request\n\n${opening}\n\n**Filing** is \`file_request\`.\n\n**Closing** records how.\n`;
+    expect(passagesAdded([1], (v) => (v === 1 ? doc : ""), doc).map((p) => p.context)).toEqual(["", "### Holds: a request", `### Holds: a request\n\n${opening}`, `### Holds: a request\n\n${opening}`]);
   });
 
   it("shows a nested item's parent item lead to a passage that starts at the nested item, once (AFK-14186)", () => {
@@ -310,6 +317,12 @@ describe("reading the lines", () => {
   it("makes no call, and says nothing, with no account to run on, and asks nothing where nothing was added", async () => {
     expect(await sentencesAhead({ messages: [], paths: [] }, DOCS, { account: null })).toBeNull();
     expect(await sentencesAhead({ messages: [], paths: [] }, [], { account: null })).toEqual([]);
+  });
+
+  it("tells the reading that a tied opening in the context ties the bold-lead paragraphs under it (AFK-14444)", () => {
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("The paragraph that opens a document or a section, shown in the context under its title or heading, opens what the passages under it describe: a clause on it ties every passage under that title or heading that describes a part of what it opened, a paragraph whose bold lead names that part");
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("Such a passage needs no clause of its own unless it turns to something the opening did not open.");
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("A document whose first line is its title, at any heading level, opens with the paragraph under that title: shown in the context under the title, it is the document's opening and the section's at once.");
   });
 
   it("names each document and sentence in its refusal, and how to reword it", () => {

@@ -84,6 +84,7 @@ beforeAll(async () => {
   // The cell's forwards take their turns from FAKE_CELL_FORWARDS, one a forward (AFK-9976): kubectl's line
   // where the API server can't reach the node (eof), where Zot's pod is restarting (notrunning) or where the
   // forward is refused (forbidden), a forward that answers once and then refuses (once), and past the list, ok.
+  // An eoflate turn is an eof that ends 2 s late, as a forward can on a loaded host (AFK-14500).
   writeFileSync(path.join(dir, "forward.mjs"), FORWARD);
   stand(
     "kubectl",
@@ -101,7 +102,7 @@ case "$*" in
       n=$(( $(cat "$FAKE_CELL_COUNT") + 1 )); echo "$n" > "$FAKE_CELL_COUNT"
       IFS=, read -ra turns <<< "$FAKE_CELL_FORWARDS"
       case "\${turns[$((n - 1))]:-ok}" in
-        eof) echo "error: error upgrading connection: error dialing backend: EOF" >&2; exit 1 ;;
+        eof|eoflate) [ "\${turns[$((n - 1))]}" = eoflate ] && sleep 2; echo "error: error upgrading connection: error dialing backend: EOF" >&2; exit 1 ;;
         notrunning) echo "error: unable to forward port because pod is not running. Current status=Pending" >&2; exit 1 ;;
         forbidden) echo 'Error from server (Forbidden): services "zot" is forbidden: User "fixture" cannot get resource "services" in the namespace "afk-cell-fixture"' >&2; exit 1 ;;
         once) once=once ;;
@@ -168,7 +169,7 @@ async function lingers(pid: number) {
   return true;
 }
 /** A fence delivery at a commit whose hub/release.json names runner `tag` signed by `key` (or unsigned), against a live hub naming `live`. */
-async function deliver({ cellForwards: turns = [], ...o }: { tag: string; key?: string; live: string; mode?: "apply" | "diff"; forwardDown?: boolean; cellForwardDown?: boolean; cellForwards?: string[]; forwardLate?: number; agentImage?: string }) {
+async function deliver({ cellForwards: turns = [], ...o }: { tag: string; key?: string; live: string; mode?: "apply" | "diff"; forwardDown?: boolean; cellForwardDown?: boolean; cellForwards?: string[]; forwardLate?: number; bound?: number; agentImage?: string }) {
   const n = ++runs;
   const log = path.join(dir, `calls-${n}`);
   writeFileSync(log, "");
@@ -194,13 +195,14 @@ async function deliver({ cellForwards: turns = [], ...o }: { tag: string; key?: 
       FAKE_CELL_FORWARDS: turns.join(","),
       FAKE_CELL_COUNT: cellCount,
       // The cell's Zot read's schedule in seconds, 15, 60 and 900 when unset, cut to the test's (AFK-11633):
-      // a bound of 2 s holds more than two forwards on a loaded host, and a forward's 30 looks at 0.25 s
-      // give its node 7.5 s to listen (Verification standard 5.9). At 0.1 s, 3 s was too few on the suite's
-      // check pod, run at 6.5 times its CPUs, where a forward that started late failed the read again past
-      // the bound and the run installed nothing (AFK-13673).
+      // a forward's 30 looks at 0.25 s give its node 7.5 s to listen (Verification standard 5.9). At 0.1 s,
+      // 3 s was too few on the suite's check pod, run at 6.5 times its CPUs, where a forward that started
+      // late failed the read again past the bound and the run installed nothing (AFK-13673). The bound is
+      // wall-clock from the first failed read, so a case that reads again until a forward answers takes 30 s,
+      // past any loaded host's forwards, and only a case whose forwards keep failing takes 2 s (AFK-14500).
       AFK_CELL_ZOT_WAIT: "0.1",
       AFK_CELL_ZOT_WAIT_CAP: "0.2",
-      AFK_CELL_ZOT_BOUND: "2",
+      AFK_CELL_ZOT_BOUND: String(o.bound ?? 30),
       AFK_CELL_FORWARD_POLL: "0.25",
       AFK_DELIVERY_MODE: o.mode ?? "apply",
       AFK_DELIVERY_ID: "fixture-cell-fence@test",
@@ -296,7 +298,7 @@ describe.skipIf(!openssl)("a fence's release key where the live hub names anothe
   }, 30_000);
 
   it("names a lost port-forward to the cell's Zot rather than an image to copy by hand, and installs nothing", async () => {
-    const r = await deliver({ tag: "new", key: KEY, live: "new", cellForwardDown: true, agentImage: `afk/agent:1@sha256:${"a".repeat(64)}` });
+    const r = await deliver({ tag: "new", key: KEY, live: "new", cellForwardDown: true, bound: 2, agentImage: `afk/agent:1@sha256:${"a".repeat(64)}` });
     expect(r.status, r.said).toBe(2);
     expect(r.said).toContain("no port-forward to the cell's Zot on fixture-cell: kubectl port-forward exited before it answered");
     expect(r.said).not.toContain("Copy it into the cell's Zot by hand");
@@ -321,15 +323,16 @@ describe.skipIf(!openssl)("a fence delivery's read of the cell's Zot for the age
   const BY_HAND = "Copy it into the cell's Zot by hand";
 
   it("starts a fresh forward after each one kubectl ends with EOF, printing kubectl's line, and installs once one answers", async () => {
-    const r = await deliver({ tag: "new", live: "new", agentImage, cellForwards: ["eof", "eof"] });
-    // Three forwards before the install, and one after the rollout.
+    const r = await deliver({ tag: "new", live: "new", agentImage, cellForwards: ["eof", "eoflate"] });
+    // Three forwards before the install, and one after the rollout. The second eof ends 2 s late, as on a
+    // loaded host, past a bound of 2 s from the first (AFK-14500).
     expect({ status: r.status, upgrades: r.upgrades.length, cellForwards: r.cellForwards }, r.said).toEqual({ status: 0, upgrades: 2, cellForwards: 4 });
     expect(r.said.split(EOF_LINE)).toHaveLength(3);
     expect(amiss(r.said, [`${EOF_LINE}: reading again on a fresh port-forward in 0.1 s`, `${EOF_LINE}: reading again on a fresh port-forward in 0.2 s`, `the cell's Zot holds ${agentImage}`])).toEqual([]);
   }, 60_000);
 
   it("gives up once the bound has passed, saying the cell's Zot couldn't be reached, and installs nothing", async () => {
-    const r = await deliver({ tag: "new", live: "new", agentImage, cellForwards: Array(40).fill("eof") });
+    const r = await deliver({ tag: "new", live: "new", agentImage, cellForwards: Array(40).fill("eof"), bound: 2 });
     expect({ status: r.status, upgrades: r.upgrades.length }, r.said).toEqual({ status: 2, upgrades: 0 });
     expect(r.cellForwards).toBeGreaterThan(2);
     expect(amiss(r.said, ["the cell's Zot on fixture-cell couldn't be reached: it may be restarting, as after an apply that rolls it, or the API server may not reach its node", EOF_LINE], [BY_HAND, NO_EPISODE])).toEqual([]);

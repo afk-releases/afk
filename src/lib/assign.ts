@@ -1,7 +1,7 @@
 import { ROLE_OR_GROUP_LABEL } from "./domain/delivery-chains";
 import type { Actor, OwnerIf, RoleScope } from "./domain/jobs";
 import { assignRefusal, ownerFromBody, whoCanActOn, type ActOn } from "./owners";
-import { groupsAt, keptRoleWorld, roleAt, type RoleWorld } from "./roles";
+import { groupsAt, guestOnlyAt, heldBy, keptRoleWorld, roleAt, type HeldRole, type RoleWorld } from "./roles";
 import { scopeNames } from "./people-view";
 
 /**
@@ -64,7 +64,7 @@ export async function assignMenu(
   for (const id of whoCanActOn(w, on)) {
     const person = named.get(id);
     if (!person) continue;
-    const held = on.kind === "group" ? groupsAt(w, id, on.scope).find((g) => g.role === on.group) : roleAt(w, id, on.scope);
+    const held = on.kind === "group" ? groupsAt(w, id, on.scope).find((g) => g.role === on.group) : (roleAt(w, id, on.scope) ?? guestHeld(w, id, on));
     if (!held) continue;
     const role = `${ROLE_OR_GROUP_LABEL[held.role]} at ${label(held.scope)}`;
     const hold = holds ? await holds({ id, name: person.name }) : null;
@@ -72,6 +72,12 @@ export async function assignMenu(
   }
   people.sort((a, b) => a.name.localeCompare(b.name));
   return { current, heading: HEADING[on.kind], people };
+}
+
+/** Guest at the client of an Ask's scope, where Assign… may name a Guest (AFK-14304): held there, as the menu names it. */
+function guestHeld(w: RoleWorld, personId: string, on: ActOn): HeldRole | null {
+  if (on.kind !== "admins" || !on.guests || !guestOnlyAt(w, personId, on.scope)) return null;
+  return heldBy(w, personId).find((h) => h.role === "guest" && h.scope.kind === "client") ?? null;
 }
 
 /** Why the route refuses this person, in afk's words, or null where they can act on it. */

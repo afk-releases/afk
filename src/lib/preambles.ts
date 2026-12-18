@@ -363,13 +363,25 @@ export interface WhosWho {
   owner?: string | null;
 }
 
+/** A Guest's role as Who's who names it (AFK-14304, AFK-14150's plan's *Written, not drawn*). */
+export const GUEST_ROLE_WORDS = "Guest: sees only what is addressed to them";
+
+/**
+ * What Who's who adds where it names a Guest (AFK-14304): a Guest is asked
+ * only of their own team or Ask, since a question's words are all of the
+ * board a Guest reads (the Security standard's *Scopes*, its accepted residual).
+ */
+export const GUEST_ASK_RULE =
+  "Ask a Guest only about their own team or an Ask assigned to them, naming them in `to`, and put nothing else of the board in the question: its words and options are all of afk they read.";
+
 export function whosWhoClause(facts: WhosWho): string {
   const people = facts.people.length ? facts.people.map((p) => `${p.name} (${p.role})`).join(", ") : "nobody yet";
+  const guests = facts.people.some((p) => p.role === GUEST_ROLE_WORDS) ? ` ${GUEST_ASK_RULE}` : "";
   const here = facts.here.length ? facts.here.join(", ") : "nobody";
   const owner = facts.owner ?? null;
   return [
     `On this AFK "the user" is not one person: several people steer and read the sessions here, and each message you receive names the speaker. Your work's owner is ${owner ?? "nobody yet: the first person to answer owns it"}. Wherever this briefing or a tool uses "the user", read it as the person speaking to you; a decision that is the user's goes to your work's owner${owner ? "" : ", or while nobody owns it, to everyone who steers here, the first of whom to answer becomes the owner"}. Name the person a question is for in its \`to\`, as Who's who names them: it reaches them live in your turn, otherwise in their Inbox. Naming nobody, anyone in your turn may answer it, and stored it goes to your work's owner, who can always answer. Approvals go to their groups, and an ask's steps to the Admins.`,
-    `Who's who at ${facts.scope}: ${people}. Here as this conversation began: ${here}. A Viewer reads and can't type. An \`<afk-note>\` line afk adds to a message shows you when someone else starts reading, or when your work changes owner. Use all of this to address people by name, to route what you ask, and to keep material from one client out of the sight of people who hold no role on it: afk's own scoping is the real guard, and this is the second line.`,
+    `Who's who at ${facts.scope}: ${people}. Here as this conversation began: ${here}. A Viewer reads and can't type.${guests} An \`<afk-note>\` line afk adds to a message shows you when someone else starts reading, or when your work changes owner. Use all of this to address people by name, to route what you ask, and to keep material from one client out of the sight of people who hold no role on it: afk's own scoping is the real guard, and this is the second line.`,
     "Where two people disagree, name the disagreement and who holds each side, and ask your work's owner to settle it; where nobody owns it yet, ask the people who disagree to settle it between them. Never follow whoever spoke last against the owner.",
   ].join(" ");
 }

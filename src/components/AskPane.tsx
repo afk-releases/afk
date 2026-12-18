@@ -128,13 +128,17 @@ export function AskOutcomes({
   todo,
   busy,
   onDone,
+  guest = false,
 }: {
   todo: Todo;
   busy: boolean;
   onDone: () => void;
+  /** A Guest it is assigned to (AFK-14304): Done and Can't do this… alone, since declining it or sending it as work stays with its Admins. */
+  guest?: boolean;
 }) {
   const [open, setOpen] = useState<AskReasonKind | null>(null);
-  const kinds: AskReasonKind[] = isSentBack(todo) ? ["handback", "decline"] : ["sendback", "handback", "decline"];
+  const all: AskReasonKind[] = isSentBack(todo) ? ["handback", "decline"] : ["sendback", "handback", "decline"];
+  const kinds = guest ? all.filter((k) => k === "sendback") : all;
   return (
     <div className="mt-3">
       <div role="group" aria-label="What you can do with this ask" className="flex flex-wrap items-center gap-1.5">
@@ -272,8 +276,11 @@ export function AskSteps({
   saveOutputs,
   outputs = [],
   finding = null,
+  answerable = false,
 }: {
   todo: Todo;
+  /** A Guest it is assigned to (AFK-14304): fields take answers, which Done sends, though no step is ticked. */
+  answerable?: boolean;
   onFinding: (finding: AskFinding | null) => void;
   /** What the pane's last Done found: an answer it refused at a step is said under that field too (AFK-11610). */
   finding?: AskFinding | null;
@@ -466,7 +473,7 @@ export function AskSteps({
                       value={shownValue(n, field, !!done)}
                       saved={field.kind === "output" && !!done}
                       // A ticked step's answers are saved: untick it to change them. A Viewer, a sent-back ask and a closed one read them.
-                      disabled={!mayTick || !!done}
+                      disabled={!(mayTick || (answerable && open)) || !!done}
                       refused={refusedUnder(n, field.name)}
                       onChange={(v) => pick(n, field, v)}
                       words={wordsOf(n, field)}

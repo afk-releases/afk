@@ -364,6 +364,9 @@ export function makeTeams(db: PgDb) {
       if (why.length > 0) throw new TeamRefused(why.join(" "));
       await db.prepare("DELETE FROM team_people WHERE team_id = ?").run(id);
       await db.prepare("DELETE FROM team_notes WHERE team_id = ?").run(id);
+      // A Guest's link to it, and anyone named for it before their first sign-in, go with it (AFK-14304): a Guest seat stays.
+      await db.prepare("DELETE FROM guest_team_links WHERE team_id = ?").run(id);
+      await db.prepare("DELETE FROM pending_guests WHERE team_id = ?").run(id);
       return (await db.prepare("DELETE FROM teams WHERE id = ?").run(id)).changes > 0;
     })();
   }

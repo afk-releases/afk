@@ -238,6 +238,7 @@
   "src/lib/store/bound/guardrail-holds.ts": "the guardrail holds rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/health-counts.ts": "the health counts rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/history.ts": "the history rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
+  "src/lib/store/bound/inbox-assignments.ts": "whom an Ask is assigned to, read by its Inbox key, through one store area's binding (AFK-5228); scope-of.ts decides from it whether the Ask is a Guest's own (AFK-14304)",
   "src/lib/store/bound/journey-answers.ts": "the journey answers rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/journey-recordings.ts": "the journey recordings rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/journey-replays.ts": "the journey replays rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",

@@ -58,12 +58,15 @@ async function store() {
   return { ...(await import("./store/bound/people")), ...(await import("./store/bound/roles")), ...(await import("./store/bound/siem")) };
 }
 
+/** What else a sign-in's refresh does once it knows the person, handed in by the gate's lookups: a Guest seat named for its verified email (AFK-14304). */
+export type AfterSignIn = (person: Actor, signedIn: SignedIn) => Promise<unknown>;
+
 /**
  * The person a hub's verified sign-in is, made at their first sign-in, with
  * their name and email refreshed from the token. Held a minute per identity,
  * so a page's requests don't each write.
  */
-export async function signInOnHub(signedIn: SignedIn, linkCode?: string | null): Promise<Actor> {
+export async function signInOnHub(signedIn: SignedIn, linkCode?: string | null, after?: AfterSignIn): Promise<Actor> {
   const key = `${signedIn.issuer} ${signedIn.subject}`;
   const map = (g.__afkSignIns ??= new Map());
   const held = map.get(key);
@@ -78,8 +81,8 @@ export async function signInOnHub(signedIn: SignedIn, linkCode?: string | null):
     if (!(isChartAdmin(signedIn) && (linkCode || (await keptUntilWritten("link code waiting", () => db.linkCodeWaiting()))))) return held.person;
   }
   // A link code's sign-in is its own: it decides who the identity is.
-  if (linkCode) return refreshOnHub(db, signedIn, key, linkCode);
-  return sharedFlight(`hub ${key} ${groups} ${signedIn.name} ${signedIn.email ?? ""}`, () => refreshOnHub(db, signedIn, key, null));
+  if (linkCode) return refreshOnHub(db, signedIn, key, linkCode, after);
+  return sharedFlight(`hub ${key} ${groups} ${signedIn.name} ${signedIn.email ?? ""}`, () => refreshOnHub(db, signedIn, key, null, after));
 }
 
 /** A hub sign-in's refresh, once its hold has lapsed or no longer matches. */
@@ -88,6 +91,7 @@ async function refreshOnHub(
   signedIn: SignedIn,
   key: string,
   linkCode: string | null,
+  after?: AfterSignIn,
 ): Promise<Actor> {
   const map = (g.__afkSignIns ??= new Map());
   if (linkCode) await linkAtFirstSignIn(db, signedIn, linkCode);
@@ -98,6 +102,8 @@ async function refreshOnHub(
     name: signedIn.name,
     email: signedIn.email,
   });
+  // A Guest seat an Admin named for this verified email before their first sign-in (AFK-14304), used once.
+  if (after) await after({ id: person.id, name: person.name }, signedIn);
   // Their groups, as this sign-in read them (AFK-1037): what their roles
   // from the provider are worked out from, until they next sign in.
   // A token older than the one stored is another of their sign-ins, still

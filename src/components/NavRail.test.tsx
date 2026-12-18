@@ -181,6 +181,22 @@ describe("NavRail", () => {
     expect(screen.queryByRole("link", { name: "Teams" })).toBeNull();
   });
 
+  // AFK-14304: a Guest and nothing more holds the Inbox alone, wherever the switcher stands.
+  it("shows a Guest the Inbox alone, and no managers, Settings or terminal", () => {
+    scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };
+    render(
+      <YouProvider you={{ id: "p-2", name: "Maria Costa", signIn: "maria@acme.example", signOut: "/logout" }}>
+        <SightProvider sight={{ all: null, clients: {}, products: {}, guest: ["c1"] }}>
+          <SidebarProvider defaultOpen>
+            <NavRail />
+          </SidebarProvider>
+        </SightProvider>
+      </YouProvider>,
+    );
+    expect(screen.getAllByRole("link").map((a) => [a.getAttribute("title"), a.getAttribute("href")])).toEqual([["Inbox", "/c/personal/inbox"]]);
+    expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
+  });
+
   // Journeys belong to a product (AFK-1856): hidden at a client and at All, as Todos are.
   it("shows Journeys at a product only, between Explorations and Docs", () => {
     scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };

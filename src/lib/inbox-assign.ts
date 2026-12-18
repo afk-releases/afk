@@ -62,7 +62,7 @@ const READERS: Record<string, (key: string, id: string) => Promise<Assignable | 
     const [{ addressOf }, { keptRoleWorld }] = await Promise.all([import("./inbox-address"), import("./roles")]);
     const address = addressOf({ kind: "ask", key, product: { id: todo.productId, name: "" }, client: null } as InboxItem, { owner: todo.owner, world: await keptRoleWorld() });
     if (address.kind !== "admins") return null;
-    return { key, itemKey: key, scope, on: { kind: "admins", scope }, title: todo.title };
+    return { key, itemKey: key, scope, on: { kind: "admins", scope, guests: true }, title: todo.title };
   },
   amendment: async (key, id) => {
     const { getAmendment } = await import("./store/bound/amendments");

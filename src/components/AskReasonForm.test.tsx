@@ -10,7 +10,7 @@ import type { ListedTodo } from "@/lib/domain/todos";
 
 // Every write is refused as unreached: a send says why under its field (AFK-11246).
 const sent = vi.fn(async () => ({ ok: false, status: 0, data: {}, line: "afk couldn't be reached." }));
-vi.mock("./useWrite", () => ({ useWriter: () => () => sent }));
+vi.mock("./useWrite", () => ({ useWriter: () => () => sent, useOwnWriter: () => () => sent }));
 import { AskReasonForm, sendBackTooLarge, startingStep } from "./AskReasonForm";
 import { expectAccessible } from "./test-a11y";
 

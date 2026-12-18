@@ -11,7 +11,8 @@ import { createDoc } from "../store/bound/docs";
 import { createTodo, fileHold } from "../store/bound/todo-writes";
 import { BY_HUMAN } from "../domain/todos";
 import { giveGrant } from "../store/bound/reach";
-import { grantRole } from "../store/bound/roles";
+import { grantRole, namePendingGuest } from "../store/bound/roles";
+import { pendingExpiry } from "../guests";
 import { addCredential } from "../credential-files";
 import { movedId, UNCLAIMED } from "../connections/host-move";
 import { writeConnectionCredential } from "../connections/credential";
@@ -85,7 +86,16 @@ async function credential(b: Board) {
 const reachBody = (b: Board) => ({ readerProductId: b.grown[0].id, width: "product" as const, documentId: "", productId: b.products[0].id, route: "", edit: false });
 
 /** The actions a hub's pages alone send. */
-const HUB = new Set(["POST /api/people/grants", "POST /api/people/grants#change", "DELETE /api/people/grants/[id]", "POST /api/sign-in-lock"]);
+const HUB = new Set([
+  "POST /api/people/grants",
+  "POST /api/people/grants#change",
+  "DELETE /api/people/grants/[id]",
+  "POST /api/sign-in-lock",
+  // Naming a Guest before their first sign-in is a hub's alone (AFK-14304).
+  "POST /api/teams/[id]/guests",
+  "DELETE /api/teams/[id]/guests",
+  "DELETE /api/people/pending/[id]",
+]);
 
 const ACTIONS: Record<string, ActionBudget> = {
   // New client, with no prefix of its own.
@@ -299,6 +309,17 @@ const ACTIONS: Record<string, ActionBudget> = {
       return { params: { id: team.id, conversation }, headers: you(b) };
     },
   },
+  // Guest (AFK-14304): a Guest seat on a team's person row for someone not in afk yet, taking one back there, and taking one back from People.
+  "POST /api/teams/[id]/guests": {
+    arrange: async (b) => ({ params: { id: (await budgetTeam(b, true)).id }, body: { rowName: "Lucy Green", pending: { name: "Lucy Green", email: `lucy.${b.step}@budget.example` } }, headers: you(b) }),
+  },
+  "DELETE /api/teams/[id]/guests": {
+    arrange: async (b) => {
+      const entry = await budgetPending(b);
+      return { params: { id: entry.teamId }, body: { pendingId: entry.id }, headers: you(b) };
+    },
+  },
+  "DELETE /api/people/pending/[id]": { arrange: async (b) => ({ params: { id: (await budgetPending(b)).id }, headers: you(b) }) },
   // Give to a client… (AFK-9811): a connection Another host's move found no client for, its key moved to the client's path.
   "POST /api/connections/[connectionId]/give": {
     arrange: async (b) => ({ params: { connectionId: await unclaimedConnection(b.step) }, body: { clientId: b.kept.client }, headers: you(b) }),
@@ -318,9 +339,15 @@ async function budgetRequests(b: Board, n: number) {
   return { team, requests };
 }
 
-/** A team of the kept client's, made afresh for one call (AFK-14294). */
-function budgetTeam(b: Board) {
-  return createTeam({ clientId: b.kept.teams, name: `Budget team ${b.step}-${Math.random().toString(36).slice(2, 8)}`, people: [], holderPersonId: null, productIds: [], by: null });
+/** A team of the kept client's, made afresh for one call (AFK-14294), with Lucy Green among its people where asked. */
+function budgetTeam(b: Board, withPeople = false) {
+  return createTeam({ clientId: b.kept.teams, name: `Budget team ${b.step}-${Math.random().toString(36).slice(2, 8)}`, people: withPeople ? [{ name: "Lucy Green", role: "Content lead" }] : [], holderPersonId: null, productIds: [], by: null });
+}
+
+/** One of a fresh team's people named before their first sign-in, as Give a Guest seat… names them (AFK-14304). */
+async function budgetPending(b: Board) {
+  const team = await budgetTeam(b, true);
+  return await namePendingGuest({ clientId: b.kept.teams, teamId: team.id, asHolder: false, rowName: "Lucy Green", name: "Lucy Green", email: `lucy.${b.step}@budget.example`, by: null, expiresAt: pendingExpiry() });
 }
 
 /** A deploy key's connection of the client's, on a host on this machine with no SSH server, written as the move writes one (AFK-9811). */

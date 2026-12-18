@@ -4,6 +4,8 @@ import { inboxItemAt } from "./scope";
 import { seesOwner, type Sight } from "./sight";
 import { settleNoticeRows } from "./notices";
 import { itemReaches } from "./inbox-address";
+import { guestCut } from "./guest-inbox";
+import { rulesNow } from "./redaction-rules";
 
 /**
  * The Inbox's *History* (AFK-790, Decided 22): every stay an item made in
@@ -37,8 +39,8 @@ export async function readHistory(
     const page = stays.slice(0, limit);
     for (const stay of page) {
       const item = historyItem(stay);
-      if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client, stay.row?.places) || !seenBy(stay, reader)) continue;
-      items.push(item);
+      if (!item || !listedAt(stay, item, products, client, reader) || !seenBy(stay, reader)) continue;
+      items.push(asReaderReads(stay, item, reader));
       if (items.length === limit) {
         const more = stay !== page.at(-1) || stays.length > limit;
         await settleNoticeRows(items);
@@ -63,10 +65,26 @@ export async function readHistory(
 export async function readHistoryStay(id: string, products: Set<string> | null = null, reader: HistoryReader | null = null, client: string | null = null): Promise<InboxItem | null> {
   const stay = await getInboxStay(id);
   const item = stay ? historyItem(stay) : null;
-  if (!item || !inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client, stay!.row?.places) || !seenBy(stay!, reader)) return null;
+  if (!item || !listedAt(stay!, item, products, client, reader) || !seenBy(stay!, reader)) return null;
   // A notice's row reads as it stands now (AFK-7227): Written · Undo available, Written, or Undone.
   await settleNoticeRows([item]);
-  return item;
+  return asReaderReads(stay!, item, reader);
+}
+
+/** A stay as its reader reads it: cut as the live Inbox cut it for a Guest it reached (AFK-14304), as it is for anyone else. */
+function asReaderReads(stay: InboxStay, item: InboxItem, reader: HistoryReader | null): InboxItem {
+  return reader?.personId && stay.row?.guests?.includes(reader.personId) ? guestCut(item, rulesNow()) : item;
+}
+
+/**
+ * Whether a stay lists at the scope: where `inboxItemAt` places it, or, for
+ * the Guest it reached, at the client they reached it at (AFK-14304), since
+ * no product of it is theirs.
+ */
+function listedAt(stay: InboxStay, item: InboxItem, products: Set<string> | null, client: string | null, reader: HistoryReader | null): boolean {
+  const row = stay.row;
+  if (reader?.personId && row?.guests?.includes(reader.personId) && row.guestClient) return products === null || row.guestClient === client;
+  return inboxItemAt(item.product?.id ?? null, item.client?.id ?? null, products, client, row?.places);
 }
 
 /** Who reads History on a hub (AFK-2032): their sight, and their person id where they have one. */
@@ -88,7 +106,11 @@ function seenBy(stay: InboxStay, reader: HistoryReader | null): boolean {
   if (!reader) return true;
   const row = stay.row;
   if (!row) return seesOwner(reader.sight, null);
-  return itemReaches({ kind: row.kind, owner: ownerScopeOf(row), people: row.kind === "held" ? (row.toPeople ?? null) : null, ...(row.under ? { under: row.under } : {}) }, reader.personId, reader.sight);
+  return itemReaches(
+    { kind: row.kind, owner: ownerScopeOf(row), people: row.kind === "held" ? (row.toPeople ?? null) : null, ...(row.under ? { under: row.under } : {}), ...(row.guests ? { guests: row.guests } : {}) },
+    reader.personId,
+    reader.sight,
+  );
 }
 
 function parseCursor(cursor: string | null): { goneAt: string; id: string } | null {
@@ -105,7 +127,7 @@ function parseCursor(cursor: string | null): { goneAt: string; id: string } | nu
 export function historyItem(stay: InboxStay): InboxItem | null {
   if (!stay.row || !stay.goneAt) return null;
   // Its addressees are for the cut alone (AFK-2032).
-  const { toPeople: _toPeople, places: _places, under: _under, ...row } = stay.row;
+  const { toPeople: _toPeople, places: _places, under: _under, guests: _guests, guestClient: _guestClient, ...row } = stay.row;
   return {
     ...row,
     client: row.client ?? null,

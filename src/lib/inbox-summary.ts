@@ -68,6 +68,8 @@ export interface InboxSummary {
   under: string[][];
   /** Whom each is assigned to, by id, or null (AFK-13843): an item assigned to someone else counts for nobody else. */
   assigned: (string | null)[];
+  /** Who each reaches as a Guest at its client (AFK-14304), whom no role there lets read it. */
+  guests?: string[][];
   stuck: string[];
   /** The todos with a question card or a stuck row: what the cells' schedule reads of the Inbox (AFK-1814). */
   todos: string[];
@@ -114,11 +116,13 @@ export function summaryOf(inbox: InboxPayload): InboxSummary {
   return {
     keys: open.map((i) => i.key),
     products: open.map((i) => i.product?.id ?? null),
-    clients: open.map((i) => (i.product ? null : (i.client?.id ?? null))),
+    // An item that reaches a Guest counts at the client they reach it at (AFK-14304), whose products none of theirs are.
+    clients: open.map((i) => (i.product ? (i.to?.guestClient ?? null) : (i.client?.id ?? null))),
     people: open.map((i) => i.to?.people ?? []),
     places: open.map((i) => i.team?.places ?? []),
     under: open.map((i) => i.team?.under ?? []),
     assigned: open.map((i) => i.to?.assigned?.person.id ?? null),
+    guests: open.map((i) => i.to?.guests ?? []),
     stuck: inbox.items.flatMap((i) => (i.stuck?.sessionId ? [i.stuck.sessionId] : [])),
     todos: [
       ...new Set(

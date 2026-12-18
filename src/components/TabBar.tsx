@@ -41,7 +41,8 @@ import { roleScopeOf, useSight } from "./SightProvider";
 import { useNavPlace } from "./useNavPlace";
 import { meets, roleIn } from "@/lib/sight";
 import { SheetGrip } from "./SheetGrip";
-import { YouRow, YouSheet } from "./UserMenu";
+import { SignOut, YouRow, YouSheet } from "./UserMenu";
+import { useYou } from "./you-context";
 // Installed with the first client chunk every page loads, so each history
 // entry carries its id from the first commit on (AFK-984).
 import "@/lib/back";
@@ -112,8 +113,9 @@ export default function TabBar() {
   }, []);
   // A product another team runs has no Plan or Activity (AFK-2647); until the status says which kind it is, only the tabs every product has (AFK-8508).
   // At a client reached only through its products, Inbox and Plan, and More holding Teams (AFK-14294, UX manager AFK-14301).
-  const { managed, onlyAtProducts } = useNavPlace();
-  const tabs = TABS.filter((t) => pageOnProduct(t.page, managed) && (!onlyAtProducts || UNDER_CLIENT_TABS.includes(t.page)));
+  // A Guest and nothing more, Inbox alone, and More holding them and Sign out (AFK-14304).
+  const { managed, onlyAtProducts, onlyGuest } = useNavPlace();
+  const tabs = TABS.filter((t) => (onlyGuest ? t.page === "inbox" : pageOnProduct(t.page, managed) && (!onlyAtProducts || UNDER_CLIENT_TABS.includes(t.page))));
   // More is lit over any page it holds, and while it is open.
   const inMore = here !== null && !tabs.some((t) => t.page === here);
 
@@ -211,7 +213,8 @@ function MoreSheet({
   bottom: number;
   onGo: () => void;
 }) {
-  const { scope, statusFailure, kindKnown, managed, rolesOn, shows } = useNavPlace();
+  const { scope, statusFailure, kindKnown, managed, rolesOn, shows, onlyGuest } = useNavPlace();
+  const you = useYou();
   // A Viewer's More holds the work pages alone (AFK-1039), as the sidebar does.
   const steers = meets(roleIn(useSight(), roleScopeOf(scope)), "steer");
   const [yours, setYours] = useState(false);
@@ -301,7 +304,16 @@ function MoreSheet({
       ) : (
         <>
           <YouRow onOpen={() => setYours(true)} />
-          {pages}
+          {onlyGuest ? (
+            // A Guest's More holds them and Sign out, a level up from their own sheet since no page sits beside it (AFK-14304).
+            you?.signOut && (
+              <div className="mt-1 flex shrink-0 flex-col border-t border-border pt-2">
+                <SignOut href={you.signOut} personId={you.id} className="flex min-h-11 items-center gap-3 rounded-lg px-2.5 text-sm hover:bg-muted" />
+              </div>
+            )
+          ) : (
+            pages
+          )}
         </>
       )}
     </SheetContent>

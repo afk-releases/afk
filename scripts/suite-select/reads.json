@@ -250,6 +250,7 @@
   "src/app/api/sessions/room-waits/route.test.ts",
   "src/app/api/slides/[id]/clip/route.test.ts",
   "src/app/api/status/route.test.ts",
+  "src/app/api/teams/[id]/guests/route.test.ts",
   "src/app/api/terminal/route.no-image.test.ts",
   "src/app/api/terminal/route.test.ts",
   "src/app/api/terminal/ticket/route.test.ts",
@@ -363,6 +364,7 @@
   "src/components/GitHubApps.reader.test.tsx",
   "src/components/GitHubApps.row.test.tsx",
   "src/components/GuardrailCard.test.tsx",
+  "src/components/GuestPanes.test.tsx",
   "src/components/ImageViewer.test.tsx",
   "src/components/InboxAssign.test.tsx",
   "src/components/InboxProvider.test.ts",
@@ -1105,6 +1107,7 @@
   "src/lib/guardrails/research-check.test.ts",
   "src/lib/guardrails/research-fetch.test.ts",
   "src/lib/guardrails/standard-amendments.test.ts",
+  "src/lib/guests.test.ts",
   "src/lib/hand-back.test.ts",
   "src/lib/hand-on-sweep.test.ts",
   "src/lib/handed-back-reads.test.ts",
@@ -1155,6 +1158,7 @@
   "src/lib/inbox-address.test.ts",
   "src/lib/inbox-client-reach.test.ts",
   "src/lib/inbox-format.test.ts",
+  "src/lib/inbox-guests.test.ts",
   "src/lib/inbox-history.test.ts",
   "src/lib/inbox-label-copy.test.ts",
   "src/lib/inbox-push.test.ts",
@@ -2360,6 +2364,7 @@
   "src/app/api/settings/models/route.test.ts",
   "src/app/api/slides/[id]/clip/route.test.ts",
   "src/app/api/status/route.test.ts",
+  "src/app/api/teams/[id]/guests/route.test.ts",
   "src/app/api/terminal/route.no-image.test.ts",
   "src/app/api/terminal/route.test.ts",
   "src/app/api/terminal/ticket/route.test.ts",
@@ -2477,6 +2482,7 @@
   "src/components/GitHubApps.reader.test.tsx",
   "src/components/GitHubApps.row.test.tsx",
   "src/components/GuardrailCard.test.tsx",
+  "src/components/GuestPanes.test.tsx",
   "src/components/ImageViewer.test.tsx",
   "src/components/InboxAssign.test.tsx",
   "src/components/InboxProvider.test.ts",
@@ -3317,6 +3323,7 @@
   "src/lib/guardrails/research-fetch.test.ts",
   "src/lib/guardrails/standard-amendments.test.ts",
   "src/lib/guardrails/verify-check.test.ts",
+  "src/lib/guests.test.ts",
   "src/lib/hand-back.test.ts",
   "src/lib/hand-on-sweep.test.ts",
   "src/lib/handed-back-reads.test.ts",
@@ -3378,6 +3385,7 @@
   "src/lib/inbox-assign-marked.test.ts",
   "src/lib/inbox-client-reach.test.ts",
   "src/lib/inbox-format.test.ts",
+  "src/lib/inbox-guests.test.ts",
   "src/lib/inbox-history.test.ts",
   "src/lib/inbox-label-copy.test.ts",
   "src/lib/inbox-push.test.ts",
@@ -10340,6 +10348,9 @@
   "src/app/api/status/__snapshots__/route.test.ts.snap": [
    "src/app/api/status/route.test.ts"
   ],
+  "src/app/api/teams/[id]/guests/__snapshots__/route.test.ts.snap": [
+   "src/app/api/teams/[id]/guests/route.test.ts"
+  ],
   "src/app/api/terminal/__snapshots__/route.no-image.test.ts.snap": [
    "src/app/api/terminal/route.no-image.test.ts"
   ],
@@ -10691,6 +10702,9 @@
   ],
   "src/components/__snapshots__/GuardrailCard.test.tsx.snap": [
    "src/components/GuardrailCard.test.tsx"
+  ],
+  "src/components/__snapshots__/GuestPanes.test.tsx.snap": [
+   "src/components/GuestPanes.test.tsx"
   ],
   "src/components/__snapshots__/hash-landing.test.tsx.snap": [
    "src/components/hash-landing.test.tsx"
@@ -11998,6 +12012,9 @@
   "src/lib/__snapshots__/grill.test.ts.snap": [
    "src/lib/grill.test.ts"
   ],
+  "src/lib/__snapshots__/guests.test.ts.snap": [
+   "src/lib/guests.test.ts"
+  ],
   "src/lib/__snapshots__/hand-back.test.ts.snap": [
    "src/lib/hand-back.test.ts"
   ],
@@ -12126,6 +12143,9 @@
   ],
   "src/lib/__snapshots__/inbox-format.test.ts.snap": [
    "src/lib/inbox-format.test.ts"
+  ],
+  "src/lib/__snapshots__/inbox-guests.test.ts.snap": [
+   "src/lib/inbox-guests.test.ts"
   ],
   "src/lib/__snapshots__/inbox-history.test.ts.snap": [
    "src/lib/inbox-history.test.ts"
@@ -16035,6 +16055,7 @@
    "src/app/api/sessions/[id]/stream/route.test.ts",
    "src/app/api/sessions/room-waits/route.test.ts",
    "src/app/api/status/route.test.ts",
+   "src/app/api/teams/[id]/guests/route.test.ts",
    "src/app/api/terminal/route.no-image.test.ts",
    "src/app/api/terminal/route.test.ts",
    "src/app/api/terminal/ticket/route.test.ts",
@@ -16384,6 +16405,7 @@
    "src/lib/guardrails/deny-list.test.ts",
    "src/lib/guardrails/hold.test.ts",
    "src/lib/guardrails/standard-amendments.test.ts",
+   "src/lib/guests.test.ts",
    "src/lib/hand-on-sweep.test.ts",
    "src/lib/harness-mcp.test.ts",
    "src/lib/health-metrics-clock.test.ts",
@@ -16412,6 +16434,7 @@
    "src/lib/hub-sign-in.test.ts",
    "src/lib/inbox-address.test.ts",
    "src/lib/inbox-client-reach.test.ts",
+   "src/lib/inbox-guests.test.ts",
    "src/lib/inbox-history.test.ts",
    "src/lib/inbox-label-copy.test.ts",
    "src/lib/inbox-push.test.ts",
@@ -17767,6 +17790,7 @@
   "src/app/api/runner/[id]/hello/route-seams.test.ts": [],
   "src/app/api/status/route.test.ts": [],
   "src/app/api/todos/[id]/journey/route.test.ts": [],
+  "src/app/api/todos/[id]/route.test.ts": [],
   "src/app/api/todos/[id]/sessions/route-seams.test.ts": [],
   "src/app/api/todos/[id]/sessions/route.test.ts": [],
   "src/app/git/[...path]/route.mirror.test.ts": [],
@@ -18327,6 +18351,7 @@
   "src/lib/git-remote.global.test.ts": [],
   "src/lib/git-remote.test.ts": [],
   "src/lib/guardrails/hold.test.ts": [],
+  "src/lib/guests.test.ts": [],
   "src/lib/harness-mcp.test.ts": [],
   "src/lib/health-metrics.test.ts": [],
   "src/lib/held-answered-live.test.ts": [],

@@ -7,16 +7,17 @@ import PageHeader from "./PageHeader";
 import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { PEOPLE_NOTE, RunsList, holderWords, nextWords } from "./TeamParts";
-import { TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
+import { GiveSeat, TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
 import { FileConversationDialog } from "./ConversationDialog";
 import { MessageSquare } from "lucide-react";
+import { GUEST_IN_AFK, NOT_SIGNED_IN } from "@/lib/guest-words";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useDetail, useReadOnce } from "@/lib/client-data";
 import type { RoleScope } from "@/lib/domain/jobs";
 import { HOW_LABEL, HOW_WORDS } from "@/lib/domain/requests";
 import { HOW_NOUN } from "@/lib/conversation-words";
-import type { Team, TeamConversation, TeamNote, TeamPayload, TeamRecordView } from "@/lib/domain/teams";
+import type { Team, TeamConversation, TeamNote, TeamPayload, TeamRecordView, TeamSeat } from "@/lib/domain/teams";
 import { useWrite } from "./useWrite";
 
 /* ---------------------------------------------------------------------------
@@ -66,6 +67,16 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
     setData((had) => withTeam(had, next));
     setOpen(null);
   };
+  // A Guest seat on a person row (AFK-14304): the row a dialog gives one for, and taking one back, an Admin's.
+  const [seatFor, setSeatFor] = useState<string | null>(null);
+  const untake = useWrite("DELETE", `/api/teams/${encodeURIComponent(team.id)}/guests`, at);
+  const { error: seatError, saving: untaking, save: unseat } = useTeamWrite(untake, (next) => setData((had) => withTeam(had, next)));
+  // The seat being taken back, whose press reads Taking back… until afk answers.
+  const [taking, setTaking] = useState<TeamSeat | null>(null);
+  const takeBack = (seat: TeamSeat) => {
+    setTaking(seat);
+    void unseat(seat.pendingId ? { pendingId: seat.pendingId } : { personId: seat.personId });
+  };
   const press = (what: TeamDialogKind, label: string) =>
     may[what] && (
       <Button variant="ghost" size="sm" className="text-primary" onClick={() => setOpen(what)}>
@@ -83,7 +94,8 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
               <p className="text-xs text-muted-foreground">Raises what we need with them, and records what comes back.</p>
             </Card>
             <Card head="Their people" action={press("people", "Edit…")}>
-              <PeopleList team={team} />
+              <PeopleList team={team} admin={data.admin} onSeat={setSeatFor} onTakeBack={takeBack} taking={untaking ? taking : null} />
+              <PressRefusal line={seatError} />
             </Card>
             <Notes team={team} at={at} holds={data.holds} onSaved={(next) => setData((had) => withTeam(had, next))} />
             <Card head="Runs" action={press("tie", "Tie a product…")}>
@@ -124,6 +136,18 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
           onDone={() => {
             setFiling(false);
             void refresh();
+          }}
+        />
+      )}
+      {seatFor !== null && (
+        <GiveSeat
+          row={seatFor}
+          data={data}
+          at={at}
+          onClose={() => setSeatFor(null)}
+          onSaved={(next) => {
+            setData((had) => withTeam(had, next));
+            setSeatFor(null);
           }}
         />
       )}
@@ -256,24 +280,63 @@ function ReadAgain({ c, data, at, onRead }: { c: TeamConversation; data: TeamPay
   );
 }
 
-/** A team's people, a name and a role to a row, and the words that say that is all afk keeps. */
-function PeopleList({ team }: { team: Team }) {
+/**
+ * A team's people, a name and a role to a row, and the words that say that
+ * is all afk keeps. A row a Guest stands for says so (AFK-14304), and an
+ * Admin of the client gives a row a Guest seat or takes one back.
+ */
+function PeopleList({ team, admin, onSeat, onTakeBack, taking }: { team: TeamRecordView; admin: boolean; onSeat: (row: string) => void; onTakeBack: (seat: TeamSeat) => void; taking: TeamSeat | null }) {
+  const seats = (team.seats ?? []).filter((s) => !s.asHolder);
+  const same = (a: string | null, b: string) => a?.trim().toLowerCase() === b.trim().toLowerCase();
+  const seatOf = (name: string) => seats.find((s) => same(s.rowName, name));
+  // A seat whose row has since been renamed or taken off still stands: listed after the rows, by the Guest's name.
+  const loose = seats.filter((s) => !team.people.some((p) => same(s.rowName, p.name)));
   return (
     <>
-      {team.people.length === 0 ? (
+      {team.people.length === 0 && loose.length === 0 ? (
         <p className="text-sm text-muted-foreground">None yet.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
-          {team.people.map((p, i) => (
-            <li key={i} className="flex flex-wrap gap-x-2 py-1.5 text-sm">
-              <span>{p.name}</span>
-              {p.role && <span className="text-muted-foreground">{p.role}</span>}
+          {team.people.map((p, i) => {
+            const seat = seatOf(p.name);
+            return (
+              <li key={i} className="flex min-h-9 flex-wrap items-center gap-x-2 py-1.5 text-sm">
+                <span>{p.name}</span>
+                {p.role && <span className="text-muted-foreground">{p.role}</span>}
+                {seat && <span className="text-xs text-muted-foreground">· {seatWords(seat)}</span>}
+                {admin && <SeatPress seat={seat} row={p.name} onSeat={onSeat} onTakeBack={onTakeBack} busy={!!seat && seat === taking} />}
+              </li>
+            );
+          })}
+          {loose.map((seat) => (
+            <li key={seat.personId ?? seat.pendingId} className="flex min-h-9 flex-wrap items-center gap-x-2 py-1.5 text-sm">
+              <span>{seat.name}</span>
+              <span className="text-xs text-muted-foreground">· {seatWords(seat)}</span>
+              {admin && <SeatPress seat={seat} row={seat.name} onSeat={onSeat} onTakeBack={onTakeBack} busy={seat === taking} />}
             </li>
           ))}
         </ul>
       )}
       <p className="text-xs text-muted-foreground">{PEOPLE_NOTE}</p>
     </>
+  );
+}
+
+/** "Guest in afk", or "Guest, hasn't signed in yet" while its entry waits. */
+function seatWords(seat: TeamSeat): string {
+  return seat.pendingId ? `Guest, ${NOT_SIGNED_IN}` : GUEST_IN_AFK;
+}
+
+/** An Admin's press on a person row: Give a Guest seat…, or Take the seat back where one stands. */
+function SeatPress({ seat, row, onSeat, onTakeBack, busy }: { seat: TeamSeat | undefined; row: string; onSeat: (row: string) => void; onTakeBack: (seat: TeamSeat) => void; busy: boolean }) {
+  return seat ? (
+    <Button variant="ghost" size="sm" className="ml-auto text-primary" onClick={() => onTakeBack(seat)} disabled={busy} focusableWhenDisabled>
+      {busy ? "Taking back…" : "Take the seat back"}
+    </Button>
+  ) : (
+    <Button variant="ghost" size="sm" className="ml-auto text-primary" onClick={() => onSeat(row)}>
+      Give a Guest seat…
+    </Button>
   );
 }
 

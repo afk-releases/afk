@@ -81,6 +81,16 @@ export function readHolder(v: unknown): string | null {
   return typeof v === "string" ? v : refuse("A holder is a person's id, or null for nobody.");
 }
 
+/** Someone not in afk yet, from a body (AFK-14304): their name and email address, both needed. */
+export function readPending(v: unknown): { name: string; email: string } {
+  if (!v || typeof v !== "object") refuse("Name them and give their email address.");
+  const o = v as Record<string, unknown>;
+  const name = text(o.name, "Their name", TEAM_PERSON_MAX, true);
+  const raw = text(o.email, "Their email address", 320, true);
+  if (!/^[^\s@]+@[^\s@]+$/.test(raw)) refuse("Their email address isn't one: it reads like name@example.com.");
+  return { name, email: raw };
+}
+
 /** What a change to a team's record says: its name, people and next conversation's date, each only where the body names it. */
 export function readTeamPatch(body: Record<string, unknown>): { name?: string; people?: TeamPerson[]; nextConversationAt?: string | null } {
   return {

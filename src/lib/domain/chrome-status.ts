@@ -108,6 +108,8 @@ export interface AppStatus {
     kinds?: InboxKind[];
     /** Whom each is assigned to, keyed as `keys` is (AFK-13843): read by the server's cut beside `people`, and never sent to a hub's person. */
     assigned?: (string | null)[];
+    /** Who each reaches as a Guest at its client, keyed as `keys` is (AFK-14304): read by the server's cut, and never sent to a hub's person. */
+    guests?: string[][];
     /**
      * The keys of what is addressed to a hub person but assigned to someone
      * else (AFK-13843), beside `keys`, which is their Yours and Unclaimed:

@@ -38,7 +38,7 @@ function provisional(ref: ScopeRef): Scope {
     : { kind: "product", id, slug, name, clientId: "", clientName: "" };
 }
 
-export function ScopeProvider({ children }: { children: ReactNode }) {
+export function ScopeProvider({ children, guest = null }: { children: ReactNode; guest?: string[] | null }) {
   const pathname = usePathname();
   const nav = useAppStatus()?.nav ?? EMPTY_NAV;
   const [held, setHeld] = useState<Scope>(ALL);
@@ -46,7 +46,7 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
   const fromPath = ref ? (resolveScope(ref, nav) ?? provisional(ref)) : null;
   // The path's scope is the one to keep for the pages that have none.
   if (fromPath && !sameScope(fromPath, held) && (fromPath.kind === "all" || fromPath.id)) setHeld(fromPath);
-  const scope = fromPath ?? held;
+  const scope = (guest && guestScope(guest, fromPath, nav)) || fromPath || held;
   const key = scope.kind === "all" ? "all" : `${scope.kind}:${scope.id}:${scope.name}`;
   const choose = useCallback((next: Scope) => setHeld(next), []);
   const value = useMemo(
@@ -56,6 +56,20 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     [key, nav, choose],
   );
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
+}
+
+/**
+ * A Guest and nothing more's scope (AFK-14304): always a client where they
+ * hold Guest, the one the path names or their first, since no other scope
+ * holds a page of theirs. A path naming anything else, such as a todo
+ * they followed a link to, keeps the switcher on their Guest client, and
+ * names nothing the address asked for. Null until the status lists it.
+ */
+function guestScope(guest: string[], fromPath: Scope | null, nav: NavTree): Scope | null {
+  const clients = nav.clients.filter((c) => guest.includes(c.id));
+  const here = fromPath?.kind === "client" ? clients.find((c) => c.id === fromPath.id) : undefined;
+  const c = here ?? clients[0];
+  return c ? { kind: "client", id: c.id, slug: c.slug, name: c.name } : null;
 }
 
 export function useScope(): ScopeValue {

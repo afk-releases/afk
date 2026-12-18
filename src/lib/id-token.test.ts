@@ -68,8 +68,18 @@ describe("verifyIdToken", () => {
         groups: ["afk.admin", "afk.prd-approver"],
         // When they signed in, from `iat` (AFK-1037): what their groups are as of.
         signedInAt: new Date((base.iat as number) * 1000).toISOString(),
+        // No `email_verified` claim, so no email a Guest's pending seat binds by (AFK-14304).
+        verifiedEmail: null,
       },
     });
+  });
+
+  it("reads the email as verified only where the issuer says email_verified is true (AFK-14304)", async () => {
+    const issuer = config({});
+    const verified = await verifyIdToken(token({ ...base, sub: "m-1", email: "maria.costa@acme.example", email_verified: true }), issuer, { fetchKeys, now: NOW });
+    expect(verified).toMatchObject({ ok: true, signedIn: { email: "maria.costa@acme.example", verifiedEmail: "maria.costa@acme.example" } });
+    const unverified = await verifyIdToken(token({ ...base, sub: "m-2", email: "maria.costa@acme.example", email_verified: false }), issuer, { fetchKeys, now: NOW });
+    expect(unverified).toMatchObject({ ok: true, signedIn: { email: "maria.costa@acme.example", verifiedEmail: null } });
   });
 
   it("reads Cognito's cognito:groups as an array, on an ES256 token", async () => {

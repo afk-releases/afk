@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownerScopeOf } from "./domain/activity";
-import { adminAll, EVERYTHING, may, onlyAtProducts, readsUnder, roleIn, productOwner, seesClient, seesOwner, seesProduct, type Sight } from "./sight";
+import { adminAll, EVERYTHING, guestAt, may, onlyAtProducts, onlyGuest, reachesAny, readsUnder, roleIn, productOwner, seesClient, seesOwner, seesProduct, type Sight } from "./sight";
+import { SIGHT_HEADER, sightFrom } from "./sight-header";
 
 /* A person's reach (AFK-1039): the highest role reaching a scope, and what each role may do. */
 
@@ -82,5 +83,22 @@ describe("a client reached only through its products (AFK-14294)", () => {
     expect(onlyAtProducts(viewerAtAll, "acme", ["globex"])).toBe(false);
     // A role at none of the client's products reads none of its teams.
     expect(readsUnder(viewerOnGlobex, "acme", ["till", "shop"])).toBe(false);
+  });
+});
+
+// AFK-14304: Guest reaches nothing, and rides the sight only for what is addressed to them and the chrome.
+describe("a Guest's sight (AFK-14304)", () => {
+  const maria: Sight = { all: null, clients: {}, products: {}, guest: ["acme"] };
+  it("reaches no scope, and names the clients where they are a Guest alone", () => {
+    expect([may(maria, "read", { kind: "client", id: "acme" }), seesClient(maria, "acme"), reachesAny(maria), onlyGuest(maria), guestAt(maria)]).toEqual([false, false, false, true, ["acme"]]);
+    const alsoViewer: Sight = { ...maria, products: { till: "viewer" } };
+    expect([reachesAny(alsoViewer), onlyGuest(alsoViewer), guestAt(alsoViewer)]).toEqual([true, false, ["acme"]]);
+    expect(guestAt(viewerOnGlobex)).toEqual([]);
+  });
+
+  it("crosses the proxy's header whole, and nothing a header adds beside ids", () => {
+    const h = new Headers({ [SIGHT_HEADER]: JSON.stringify({ ...maria, guest: ["acme", 7] }) });
+    expect(sightFrom(h)).toEqual(maria);
+    expect(sightFrom(new Headers({ [SIGHT_HEADER]: JSON.stringify(viewerOnGlobex) }))).toEqual(viewerOnGlobex);
   });
 });

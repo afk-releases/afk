@@ -25,6 +25,7 @@ import { whoYouAre } from "@/lib/you";
 import { YouProvider } from "@/components/you-context";
 import { SightProvider } from "@/components/SightProvider";
 import { sightFrom } from "@/lib/access";
+import { guestAt, onlyGuest } from "@/lib/sight";
 import { boardTimeZone } from "@/lib/board-calendar";
 import "./globals.css";
 
@@ -116,7 +117,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           <RefKindsProvider>
             {/* The switcher's scope, from the path (AFK-829): the sidebar,
                 the tab bar and the Inbox badge all read it. */}
-            <ScopeProvider>
+            <ScopeProvider guest={onlyGuest(sight) ? guestAt(sight) : null}>
             <YouProvider you={you}>
             <SightProvider sight={sight}>
             {/* `min-h-0` overrides the harness's `min-h-svh`: afk's shell is a

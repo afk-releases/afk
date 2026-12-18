@@ -1,4 +1,4 @@
-import type { ScopeRole } from "./domain/delivery-chains";
+import type { ReachRole } from "./domain/delivery-chains";
 import type { RoleScope } from "./domain/jobs";
 import { pageNeed } from "./route-manifest";
 import { MANAGER_PAGES, pageAtScope, pageOnProduct, scopeOfPath, UNDER_CLIENT_PAGES, type ManagerPage, type Scope, type SidebarPage } from "./scope";
@@ -77,19 +77,63 @@ export function refusedHeader(path: string): { title: string; page: SidebarPage 
   return page ? { title: sidebarLabel(page), page } : { title: "This page", page: null };
 }
 
+/**
+ * A Guest's refused page's title (AFK-14304), from the address alone: the
+ * ref it names where it names one, so `/p/acme-shop/todos/ACME-145` reads
+ * "ACME-145" whether or not ACME-145 exists, and otherwise the page's name.
+ */
+export function guestTitle(path: string): string {
+  const parts = path.split("/").filter(Boolean).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  const ref = [...parts].reverse().find((p) => /^[A-Z][A-Z0-9]*-\d+$/.test(p));
+  return ref ?? refusedHeader(path).title;
+}
+
+/** The Guest client a refused page names (AFK-14304): the one whose slug the address opens with, else their first by name. */
+export function guestClientOf<C extends { slug: string; name: string }>(path: string, mine: C[]): C | undefined {
+  const [head, key] = path.split("/").filter(Boolean).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  const sorted = [...mine].sort((a, b) => a.name.localeCompare(b.name));
+  return (head === "c" && sorted.find((c) => c.slug === key)) || sorted[0];
+}
+
+/**
+ * What a Guest's refused page says (AFK-14304, the Guest design's
+ * out-of-reach board, and the Security standard's *Who is let in*): the
+ * same words for any page past their seat, whether or not it exists, and
+ * no person's name, only "an Admin of ⟨client⟩".
+ */
+export function guestRefusal(title: string, client: string): { line: string; seat: string; more: string } {
+  return {
+    line: `${title} is outside what your Guest seat reaches.`,
+    seat: `At ${client} you see what is addressed to you: the teams you hold, the asks assigned to you and the questions that name you. Your Inbox holds them.`,
+    more: `To reach more of ${client}, ask an Admin of ${client}.`,
+  };
+}
+
 /** Whether a page is a manager's, which exists only at a product (`NotAtScope` says why elsewhere). */
 export function isManagerPage(page: SidebarPage | null): page is ManagerPage {
   return page !== null && (MANAGER_PAGES as readonly string[]).includes(page);
 }
 
-const A_ROLE: Record<ScopeRole, string> = { viewer: "a Viewer", member: "a Member", admin: "an Admin" };
+const A_ROLE: Record<ReachRole, string> = { viewer: "a Viewer", member: "a Member", admin: "an Admin" };
 
 /**
  * The line saying why: which role reaches the page at the scope its need
  * was checked at, and which the person holds there. With no role there, it
  * names neither the scope nor the page's need.
  */
-export function refusalLine(title: string, need: Need, at: RoleScope, scopeName: string | null, role: ScopeRole | null): string {
+export function refusalLine(title: string, need: Need, at: RoleScope, scopeName: string | null, role: ReachRole | null): string {
   if (!role) return "You hold no role where this page is.";
   const who = need === "steer" || need === "read" ? "a Member or an Admin" : "an Admin";
   const where = at.kind === "all" || need === "adminAll" ? "at All clients" : `of ${scopeName}`;
@@ -121,7 +165,7 @@ export function reachedLead(scope: Scope): string {
  * words, the refused page left out: each that exists there, on that kind of
  * product, and whose need their role meets.
  */
-export function reachedPages(scope: Scope, managed: boolean, role: ScopeRole | null, refused: SidebarPage | null): SidebarPage[] {
+export function reachedPages(scope: Scope, managed: boolean, role: ReachRole | null, refused: SidebarPage | null): SidebarPage[] {
   if (!role) return [];
   return SIDEBAR_ORDER.filter(
     (page) =>

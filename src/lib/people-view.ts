@@ -6,6 +6,7 @@ import {
   groupsAt,
   heldBy,
   isAdminAt,
+  isGuestAt,
   keptRoleWorld,
   loadRoleWorld,
   providerName,
@@ -45,6 +46,12 @@ export interface PersonRowView {
   pending: boolean;
   /** Proof session (AFK-9601): a fixture identity, which never signs in, whose reach afk sets and nobody changes. */
   fixture?: true;
+  /**
+   * Someone an Admin named before their first sign-in, to hold Guest here
+   * (AFK-14304): the entry, which an Admin may take back, and the team it
+   * names them for. The row's person is the name the Admin gave.
+   */
+  pendingGuest?: { id: string; team: string; asHolder: boolean; expiresAt: string };
 }
 
 export interface ApproverRowView {
@@ -80,7 +87,7 @@ export interface GroupsPayload {
   scopes: { key: string; label: string; kind: RoleScope["kind"] }[];
 }
 
-const RANK: Record<ScopeRole, number> = { admin: 3, member: 2, viewer: 1 };
+const RANK: Record<ScopeRole, number> = { admin: 3, member: 2, viewer: 1, guest: 0 };
 
 /** The scopes afk has, with their names: All clients, each client, each product. */
 export async function scopeNames(): Promise<{ label: (scope: RoleScope) => string; all: GroupsPayload["scopes"] }> {
@@ -130,7 +137,7 @@ export async function peopleAt(scope: RoleScope, readerId: string | null, world?
   const canEdit = w.hub && !!readerId && isAdminAt(w, readerId, scope);
   const people: PersonRowView[] = [];
   for (const p of everyone) {
-    const role = roleAt(w, p.id, scope);
+    const role = roleAt(w, p.id, scope) ?? guestHere(w, p.id, scope);
     if (scope.kind !== "all" && !role) continue;
     const grant = w.grants.find((g) => g.personId === p.id && sameScope(g.scope, scope));
     people.push({
@@ -156,6 +163,8 @@ export async function peopleAt(scope: RoleScope, readerId: string | null, world?
       });
     }
   }
+  // Those an Admin named before their first sign-in, at their client (AFK-14304), as Guests who haven't signed in yet.
+  if (w.hub && scope.kind === "client") people.push(...(await pendingRows(scope.id)));
   if (scope.kind !== "all") {
     people.sort((a, b) => RANK[b.role!.role] - RANK[a.role!.role] || a.person.name.localeCompare(b.person.name));
   }
@@ -178,6 +187,30 @@ export async function peopleAt(scope: RoleScope, readerId: string | null, world?
     candidates: canEdit ? everyone.filter((p) => p.id !== proof?.id).map((p) => ({ id: p.id, name: p.name, email: p.email })) : [],
     ...owned,
   };
+}
+
+/** Guest held at exactly this client, where no role reaches it (AFK-14304): what People lists them by there. */
+function guestHere(w: RoleWorld, personId: string, scope: RoleScope): (HeldRole & { role: ScopeRole }) | null {
+  if (scope.kind !== "client" || !isGuestAt(w, personId, scope.id)) return null;
+  const held = heldBy(w, personId).find((h) => h.role === "guest" && sameScope(h.scope, scope));
+  return held ? { ...held, role: "guest" } : null;
+}
+
+/** Each entry for a person not in afk yet, at a client, as a row: Guest, hasn't signed in yet (AFK-14304). */
+async function pendingRows(clientId: string): Promise<PersonRowView[]> {
+  const [{ listPendingGuests }, { teamsByIds }] = await Promise.all([import("./store/bound/roles"), import("./store/bound/teams")]);
+  const pending = (await listPendingGuests()).filter((e) => e.clientId === clientId);
+  if (pending.length === 0) return [];
+  const teams = new Map((await teamsByIds([...new Set(pending.map((e) => e.teamId))])).map((t) => [t.id, t.name]));
+  return pending.map((e) => ({
+    person: { id: `pending:${e.id}`, name: e.name, email: e.email, lastSeenAt: null },
+    role: { role: "guest" as const, from: { scope: "This client", source: { kind: "grant" as const, grantId: "", by: e.createdBy, at: e.createdAt } } },
+    holds: [],
+    grantHere: null,
+    chart: false,
+    pending: true,
+    pendingGuest: { id: e.id, team: teams.get(e.teamId) ?? "a team since removed", asHolder: e.asHolder, expiresAt: e.expiresAt },
+  }));
 }
 
 /** The *⟨Provider⟩ groups* card at All clients. */

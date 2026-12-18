@@ -5,7 +5,7 @@
 // item; a settled row never pushes.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { getInboxPush, inboxReadsOf, keepInboxSights, listInboxHistory, openInboxStayRow, recordInboxArrival } from "@/lib/store/bound/inbox-pushes";
+import { getInboxPush, inboxReadsOf, keepInboxSights, keepInboxStayRow, listInboxHistory, openInboxStayRow, recordInboxArrival } from "@/lib/store/bound/inbox-pushes";
 import { listPushLog } from "@/lib/store/bound/push-log";
 import { countStatements } from "@/lib/store/connection";
 import { INBOX_BOARD_READER, INBOX_STUCK_COOL_MS, type InboxItem, type InboxPayload } from "./domain/activity";
@@ -652,6 +652,18 @@ describe("History's stays (AFK-790)", () => {
     await inboxPushTick(w, at(0));
     const [stay] = await historyOf(key);
     expect(stay).toMatchObject({ arrivedAt: at(-60_000).toISOString(), row: { settled: { how: "Done by you" } } });
+  });
+
+  it("closes a Guest's item with the Guests its stored stay kept, though this server kept none (AFK-14304)", async () => {
+    const key = `ask:guest-${Math.random()}`;
+    // As a server before a restart left it: the stay's row kept her, and nothing in this one's memory.
+    await recordInboxArrival(key, null, at(-60_000).toISOString(), at(-60_000).toISOString());
+    await keepInboxStayRow(key, JSON.stringify({ ...question(), key, kind: "ask", guests: ["p-maria"], guestClient: "c-acme" }));
+    const { w } = world([]);
+    w.settle = async (gone) => gone.map((row) => ({ ...question(), key: row.key, kind: "ask" as const, settled: { how: "Done by Maria Costa", at: null, then: "" } }));
+    await inboxPushTick(w, at(0));
+    const [stay] = await historyOf(key);
+    expect(stay.row).toMatchObject({ guests: ["p-maria"], guestClient: "c-acme", settled: { how: "Done by Maria Costa" } });
   });
 
   it("keeps on a stuck item's stay what it last showed, a stay put back included, but not talking with you (AFK-861)", async () => {

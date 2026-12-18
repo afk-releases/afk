@@ -1282,6 +1282,8 @@ const BUDGETS: Record<string, Budget> = {
   "/api/terminal": { status: 409 },
   "/api/todos/[id]": { perUnit: { bytes: 150, of: "neededBy", each: 0.5 } },
   "/api/todos/[id]/account": {},
+  // An Ask as the Guest it is assigned to reads it (AFK-14304): 404 to anyone who reads it by a role, as every reader here does.
+  "/api/todos/[id]/guest": { params: (b) => ({ id: b.ask }), status: 404 },
   "/api/todos/[id]/tools": {},
   "/api/todos/[id]/journey": {},
   // An open ask's, as the Inbox's ask pane reads it (AFK-2203).

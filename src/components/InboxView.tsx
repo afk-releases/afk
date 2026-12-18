@@ -82,6 +82,8 @@ import { JourneyPane } from "./JourneyPane";
 import { StillPane } from "./StillPane";
 import { LetThroughPane } from "./LetThroughPane";
 import { PlaceNextPane } from "./PlaceNextPane";
+import { useOnlyGuest } from "./SightProvider";
+import { GuestAskPane, GuestQuestionPane } from "./GuestPanes";
 
 /* ---------------------------------------------------------------------------
  * The Inbox (AFK-685, part I3 of AFK-683's plan): one screen for everything
@@ -491,6 +493,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   const needs = open ? (left ? newestFirstItems([...open, left]) : open) : null;
   useLinkOpensItsTab(key, live, tab, setTab);
   const { tabCount, waiting } = tabCountsOf(counted);
+  const onlyGuest = useOnlyGuest();
   // Notices nobody has opened (AFK-7227), in the scope's products: History's "N new".
   const unreadNotices = inbox?.notices?.filter((n) => scope.productIds === null || scope.productIds.includes(n.productId)).length ?? 0;
   const historyLabel = (
@@ -505,6 +508,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
     </>
   );
 
+  const openTabs = openTabsFor(onlyGuest, tabCount);
   const list = tab === "history" ? history.items : (needs?.filter((i) => tabOf(i) === tab || i === left) ?? null);
   const named = useNamedStay(tab === "history" ? key : null, history.items, scope.productIds, clientAt(scope.scope));
   const selected =
@@ -516,7 +520,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   const meta =
     tab === "history"
       ? <span className="text-xs text-muted-foreground">newest first, by when it settled</span>
-      : <CountsLine counts={tabCount} />;
+      : <CountsLine counts={tabCount} shown={openTabs} />;
 
   // A row opened on a phone pushes, so Back (the control's or the browser's)
   // returns to the list; the control names it however the item was reached
@@ -558,19 +562,22 @@ export default function InboxView({ scope }: { scope: PageScope }) {
             {compact ? (
               // On a phone, Yours, Unclaimed and Others' split as a segmented
               // control, and History is a link beneath the list (AFK-13843).
+              // A Guest with Yours alone has no control (AFK-14304).
+              openTabs.length > 1 && (
               <Tabs value={tab} onValueChange={(v) => switchTab(v as InboxTab)} className="shrink-0 px-4 pt-2 pb-1">
                 <TabsList aria-label="Inbox" className="w-full">
-                  {OPEN_TABS.map((t) => (
+                  {openTabs.map((t) => (
                     <TabsTrigger key={t} value={t} className="min-h-11 flex-1 px-1 text-sm">
                       {tabText(t, tabCount)}
                     </TabsTrigger>
                   ))}
                 </TabsList>
               </Tabs>
+              )
             ) : (
               <Tabs value={tab} onValueChange={(v) => switchTab(v as InboxTab)} className="shrink-0 border-b border-border px-4 pt-1.5">
                 <TabsList variant="line" aria-label="Inbox" className={DESK_TABS}>
-                  {OPEN_TABS.map((t) => (
+                  {openTabs.map((t) => (
                     <TabsTrigger key={t} value={t} className={DESK_TAB}>
                       {tabText(t, tabCount)}
                     </TabsTrigger>
@@ -727,14 +734,17 @@ function tabText(t: OpenTab, counts: Record<OpenTab, number | null>): string {
   return counts[t] === null ? TAB_LABEL[t] : `${TAB_LABEL[t]} · ${counts[t]}`;
 }
 
-/** The header's counts (AFK-13843): "4 yours · 3 unclaimed · 5 on others", nothing until the Inbox is in. */
-function CountsLine({ counts }: { counts: Record<OpenTab, number | null> }) {
+/** The open tabs a reader has: all three, or for a Guest Yours, with Unclaimed only while something there waits on them among others (AFK-14304). */
+function openTabsFor(onlyGuest: boolean, counts: Record<OpenTab, number | null>): readonly OpenTab[] {
+  if (!onlyGuest) return OPEN_TABS;
+  return (counts.unclaimed ?? 0) > 0 ? ["yours", "unclaimed"] : ["yours"];
+}
+
+/** The header's counts (AFK-13843): "4 yours · 3 unclaimed · 5 on others", of the tabs shown, nothing until the Inbox is in. */
+function CountsLine({ counts, shown = OPEN_TABS }: { counts: Record<OpenTab, number | null>; shown?: readonly OpenTab[] }) {
   if (counts.yours === null) return null;
-  return (
-    <span className="text-xs text-muted-foreground">
-      {counts.yours} yours · {counts.unclaimed} unclaimed · {counts.others} on others
-    </span>
-  );
+  const words: Record<OpenTab, string> = { yours: "yours", unclaimed: "unclaimed", others: "on others" };
+  return <span className="text-xs text-muted-foreground">{shown.map((t) => `${counts[t]} ${words[t]}`).join(" · ")}</span>;
 }
 
 /**
@@ -1092,12 +1102,25 @@ function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; 
   const readOnly = item.onlyReads && !item.settled ? readOnlyLine(item.why) : null;
   return (
     <InboxReadOnly value={readOnly}>
-      <ItemPaneBody item={item} left={left} readOnly={readOnly !== null} onActed={onActed} back={back} />
+      <GuestOrItemPane item={item} left={left} readOnly={readOnly !== null} onActed={onActed} back={back} />
     </InboxReadOnly>
   );
 }
 
-function ItemPaneBody({ item, left, readOnly, onActed, back }: { item: LeanInboxItem; left: boolean; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
+/** What an item's pane is handed. */
+type PaneBodyProps = { item: LeanInboxItem; left: boolean; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode };
+
+/** An Ask or a question that reached the reader as a Guest opens in a Guest's pane, which names nothing past it (AFK-14304); any other item in ItemPaneBody. */
+function GuestOrItemPane(props: PaneBodyProps) {
+  const you = useYou();
+  const { item, left, onActed, back } = props;
+  const asGuest = !left && !!you?.id && !!item.to?.guests?.includes(you.id);
+  if (asGuest && item.kind === "ask") return <GuestAskPane item={item} onActed={onActed} back={back} />;
+  if (asGuest && item.kind === "question") return <GuestQuestionPane item={item} onActed={onActed} back={back} />;
+  return <ItemPaneBody {...props} />;
+}
+
+function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
   if (item.session && (item.kind === "question" || item.kind === "stuck")) {
     return <SessionItemPane item={item} session={item.session} left={left} readOnly={readOnly} onActed={onActed} back={back} />;
   }

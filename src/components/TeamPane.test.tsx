@@ -16,7 +16,9 @@ import { expectAccessible } from "./test-a11y";
 
 const page: { brief: TeamBrief | null } = { brief: null };
 const sent: { url: string; method?: string; body?: unknown }[] = [];
-vi.mock("@/lib/client-data", () => ({
+vi.mock("@/lib/client-data", async (actual) => ({
+  // The rest as it is, for the ref pills' previews (AFK-14304).
+  ...(await actual<typeof import("@/lib/client-data")>()),
   useDetail: () => ({ data: page.brief, failure: null, missing: false, refresh: async () => {} }),
   useReadOnce: () => ({ data: { candidates: [{ id: "sam", name: "Sam Okafor", role: "Admin at Acme Ltd" }] }, missing: false, failure: null }),
   mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
@@ -30,6 +32,7 @@ vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", 
 const { TeamPane } = await import("./TeamPane");
 const { SightProvider } = await import("./SightProvider");
 const { InboxReadOnly, readOnlyLine } = await import("./inbox-read-only");
+const { RefPrefixProvider } = await import("./RefPrefixProvider");
 
 afterEach(() => {
   cleanup();
@@ -197,6 +200,19 @@ describe("a team's Inbox item (AFK-14296)", () => {
     await expectAccessible(document.body, "TeamPane");
   });
 
+  // AFK-14304: a Guest reads this on a phone, so each ref a request unblocks is a 44pt target below lg that its line doesn't grow by.
+  it("gives each ref a request unblocks a phone's 44pt box, given back by its margins", () => {
+    page.brief = BRIEF;
+    render(
+      <RefPrefixProvider seed={["ACME"]}>
+        <Pane sight={JO} />
+      </RefPrefixProvider>,
+    );
+    const ref = screen.getAllByRole("link").find((a) => a.textContent === "ACME-131")!;
+    expect(ref.className.split(" ")).toEqual(expect.arrayContaining(["ref-pill", "ref-pill-alone", "ref-pill-reach"]));
+    expect(ref.closest("span")?.textContent).toMatch(/^Unblocks /);
+  });
+
   it("puts Record an answer… first once every request is raised, and folds Answered with Correct it…", () => {
     page.brief = { ...BRIEF, requests: [BRIEF.requests[0]] };
     render(<Pane sight={JO} />);
@@ -233,6 +249,31 @@ describe("a team's Inbox item (AFK-14296)", () => {
     fireEvent.click(screen.getByRole("button", { name: "File it" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/conversations", body: { how: "meeting", teams: ["t1"], text: "Dev Patel: v2 stays until 30 June." } });
+  });
+
+  // AFK-14304: one of the team's people who holds Guest records answers typed in afk, and presses nothing else.
+  it("gives one of its people who holds Guest Record an answer… alone, typed in afk", async () => {
+    page.brief = { ...BRIEF, presses: false, holds: false, steersUnder: false, answersTyped: true };
+    const lucy = { ...ITEM, why: "One of Payments platform's people · it waits on Jo Bell" } as LeanInboxItem;
+    render(<Pane sight={{ all: null, clients: {}, products: {}, guest: ["c1"] }} item={lucy} />);
+    expect(screen.queryByRole("button", { name: "Mark raised…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Record an answer…" }));
+    expect(screen.queryByRole("radio", { name: "Meeting" })).toBeNull();
+    expect(screen.getByText("Typed in afk")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Their answer, in their words"), { target: { value: "v2 stays until June." } });
+    fireEvent.change(screen.getByLabelText("Who said it"), { target: { value: "Hannah Webb" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { how: "typed", words: "v2 stays until June." } });
+  });
+
+  // AFK-14304: a Guest who holds the team raises and answers, and files no conversation.
+  it("draws a Guest holder no File a conversation…", () => {
+    page.brief = BRIEF;
+    render(<Pane sight={{ all: null, clients: {}, products: {}, guest: ["c1"] }} />);
+    expect(screen.getByRole("button", { name: "Mark raised…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "File a conversation…" })).toBeNull();
   });
 
   it("reads in Others' with no press and readOnlyLine's foot, and a Viewer's foot for a Viewer", () => {

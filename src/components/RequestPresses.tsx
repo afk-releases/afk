@@ -45,12 +45,18 @@ export interface PressTeam {
   people: TeamPerson[];
   at: RoleScope;
   holds: boolean;
+  /** One of the team's people who holds Guest (AFK-14304): their answer is typed in afk, and they press nothing else. */
+  typedOnly?: boolean;
 }
 
 /** The two presses' senders: null where the reader may not press. */
-export function useRequestPresses(team: Pick<PressTeam, "id" | "at" | "holds">) {
+export function useRequestPresses(team: Pick<PressTeam, "id" | "at" | "holds" | "typedOnly">) {
   const base = `/api/teams/${encodeURIComponent(team.id)}`;
-  return { raise: useWrite("POST", `${base}/raises`, team.at, { holds: team.holds }), answer: useWrite("POST", `${base}/answers`, team.at, { holds: team.holds }) };
+  return {
+    raise: useWrite("POST", `${base}/raises`, team.at, { holds: team.holds }),
+    // One of the team's people who holds Guest records answers on their own team's item (AFK-14304).
+    answer: useWrite("POST", `${base}/answers`, team.at, { holds: team.holds, own: team.typedOnly === true }),
+  };
 }
 
 /** The last two weeks, today first, as a When picker lists them: "Today, 16 Dec", "Yesterday, 15 Dec", "Mon 14 Dec". */
@@ -198,7 +204,7 @@ export function RecordAnswerDialog({ team, requests, picked, correcting, onClose
   const [words, setWords] = useState(start.words);
   const [saidBy, setSaidBy] = useState(start.saidBy);
   const [day, setDay] = useState(start.day);
-  const [how, setHow] = useState<ConversationHow>(start.how);
+  const [how, setHow] = useState<ConversationHow>(team.typedOnly ? "typed" : start.how);
   const tracker = trackerOf(requests, request);
   const [fullness, setFullness] = useState<AnswerFullness>(start.fullness);
   const { busy, error, go } = useSend(answer, onDone);
@@ -232,7 +238,12 @@ export function RecordAnswerDialog({ team, requests, picked, correcting, onClose
       </div>
       <div className="flex flex-col gap-1">
         <Label>Where it came from</Label>
-        <Segmented label="Where it came from" options={CONVERSATION_HOWS.map((h) => [h, HOW_LABEL[h]] as const)} value={how} onChange={setHow} />
+        {team.typedOnly ? (
+          // One of the team's own people types it in afk (AFK-14304, Laurence's answer 3).
+          <p className="text-sm">{HOW_LABEL.typed}</p>
+        ) : (
+          <Segmented label="Where it came from" options={CONVERSATION_HOWS.map((h) => [h, HOW_LABEL[h]] as const)} value={how} onChange={setHow} />
+        )}
       </div>
       <FullnessPicker tracker={tracker} value={fullness} onChange={setFullness} />
     </Frame>

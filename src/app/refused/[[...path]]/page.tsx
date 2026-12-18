@@ -1,15 +1,15 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import NotAtScope from "@/components/NotAtScope";
-import RefusedPage from "@/components/RefusedPage";
+import RefusedPage, { GuestRefusedPage } from "@/components/RefusedPage";
 import { sightFrom } from "@/lib/access";
 import type { RoleScope } from "@/lib/domain/jobs";
-import { refusedHeader, isManagerPage, reachedLead, reachedPages, refusalLine, sidebarLabel, underLine, underPages } from "@/lib/refused-page";
+import { guestClientOf, guestRefusal, guestTitle, refusedHeader, isManagerPage, reachedLead, reachedPages, refusalLine, sidebarLabel, underLine, underPages } from "@/lib/refused-page";
 import { decide } from "@/lib/route-manifest";
 import { ALL, pageHref, type Scope } from "@/lib/scope";
 import { clientOfProduct, homeOf, scopeOfThing } from "@/lib/scope-of";
-import { onlyAtProducts, roleIn, type Need, type Sight } from "@/lib/sight";
-import type { ScopeRole } from "@/lib/domain/delivery-chains";
+import { guestAt, onlyAtProducts, onlyGuest, roleIn, type Need, type Sight } from "@/lib/sight";
+import type { ReachRole } from "@/lib/domain/delivery-chains";
 import { listClients } from "@/lib/store/bound/clients";
 import { listProductNames } from "@/lib/store/bound/products";
 import { tabTitle } from "@/lib/tab-title";
@@ -35,6 +35,8 @@ export async function generateMetadata(props: PageProps<"/refused/[[...path]]">)
 export default async function Refused(props: PageProps<"/refused/[[...path]]">) {
   const path = askedFor((await props.params).path);
   const sight = sightFrom(await headers());
+  // A Guest and nothing more (AFK-14304): one page for anything past their seat, worded from the address alone, before anything is looked up.
+  if (onlyGuest(sight)) return <GuestRefused path={path} sight={sight} />;
   const decision = await decide("GET", new URL(path, "http://afk.invalid"), sight, {
     scopeOf: scopeOfThing,
     home: homeOf,
@@ -58,13 +60,27 @@ export default async function Refused(props: PageProps<"/refused/[[...path]]">) 
   return <RefusedPage title={header.title} parent={header.parent} {...((await underWords(refusal)) ?? roleWords(refusal))} />;
 }
 
+/**
+ * A Guest's refused page (AFK-14304): titled from the address alone, it
+ * reads the same whether or not what it names exists, names no person, and
+ * leads back to their Inbox at the Guest client the address names, or their
+ * first. Nothing past the address and their own seat is read.
+ */
+async function GuestRefused({ path, sight }: { path: string; sight: Sight }) {
+  const client = guestClientOf(path, (await listClients()).filter((c) => guestAt(sight).includes(c.id)));
+  const title = guestTitle(path);
+  const words = guestRefusal(title, client?.name ?? "this AFK");
+  const inbox = client ? pageHref("inbox", { kind: "client", id: client.id, slug: client.slug, name: client.name }) : "/";
+  return <GuestRefusedPage title={title} {...words} inbox={inbox} />;
+}
+
 /** What the refused page is worked out from: who asks, the page, what it needed and where, and the role they hold there with its scope named. */
 type Refusal = {
   sight: Sight;
   header: ReturnType<typeof refusedHeader>;
   need: Need;
   at: RoleScope | null;
-  role: ScopeRole | null;
+  role: ReachRole | null;
   scope: { scope: Scope; managed: boolean } | null;
 };
 

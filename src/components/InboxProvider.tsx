@@ -6,6 +6,7 @@ import { useDetail } from "@/lib/client-data";
 import { useAppStatus } from "./StatusProvider";
 import { clientAt, inboxCountAt, inboxItemAt, type PageScope } from "@/lib/scope";
 import { useScope } from "./ScopeProvider";
+import { useOnlyGuest } from "./SightProvider";
 
 /**
  * One read of `/api/inbox` for the page that mounts it (AFK-685): the Inbox
@@ -27,12 +28,15 @@ export function InboxProvider({ children, scope }: { children: ReactNode; scope?
   const productIds = scope?.productIds ?? null;
   const key = productIds?.join(",") ?? null;
   const at = scope ? clientAt(scope.scope) : null;
+  const onlyGuest = useOnlyGuest();
   // The same object until the Inbox or the scope changes (AFK-718).
   const value = useMemo(() => {
     const products = key === null ? null : new Set(key.split(",").filter(Boolean));
-    const inbox = data && products ? { ...data, items: data.items.filter((i) => inboxItemAt(i.product?.id ?? null, i.client?.id ?? null, products, at, i.team?.places)) } : data;
+    // A Guest's own items list at the client they reach each at (AFK-14304), since no product of it is theirs.
+    const listed = (i: LeanInboxItem) => (onlyGuest ? (i.to?.guestClient ?? i.client?.id) === at : inboxItemAt(i.product?.id ?? null, i.client?.id ?? null, products, at, i.team?.places));
+    const inbox = data && products ? { ...data, items: data.items.filter(listed) } : data;
     return { inbox, failure, refresh };
-  }, [data, failure, refresh, key, at]);
+  }, [data, failure, refresh, key, at, onlyGuest]);
   return <InboxContext.Provider value={value}>{children}</InboxContext.Provider>;
 }
 

@@ -69,6 +69,26 @@ export interface TeamRecordView extends Team {
   notesOlder: number;
   /** Its newest `TEAM_CONVERSATIONS_SHOWN` conversations, newest first (AFK-14296); the first is when it was last heard from. */
   conversations?: TeamConversation[];
+  /** Its Guest seats (AFK-14304): who holds or belongs to it as a Guest, and who an Admin named for it before their first sign-in. */
+  seats?: TeamSeat[];
+}
+
+/**
+ * A Guest seat on a team (AFK-14304): a person who holds Guest at the
+ * team's client as one of its people, or someone an Admin named for it
+ * before their first sign-in, as its holder or one of its people. By name
+ * alone: the address an Admin entered stays on People.
+ */
+export interface TeamSeat {
+  name: string;
+  /** The team's person row it stands for, where it was made from one. */
+  rowName: string | null;
+  /** The Guest's person, once they have signed in; null while pending. */
+  personId: string | null;
+  /** The entry, while they haven't signed in yet; null once they have. */
+  pendingId: string | null;
+  /** Named as the team's holder, before their first sign-in. */
+  asHolder: boolean;
 }
 
 /**
@@ -134,6 +154,10 @@ export interface TeamPayload extends Omit<TeamsPayload, "teams"> {
 export interface TeamChoices {
   candidates: HolderCandidate[];
   unmanaged?: UnmanagedChoice[];
+  /** To an Admin of the client (AFK-14304): who holds Guest there, whom an Admin alone names as a holder or links to a person row. */
+  guests?: HolderCandidate[];
+  /** Whether the reader may name someone not in afk yet: an Admin of the client while *Roles from ⟨provider⟩ only* is off. */
+  namesPending?: boolean;
 }
 
 /**
@@ -312,6 +336,8 @@ export interface TeamBrief {
   hiddenRequests: number;
   /** Whether the reader may press: the holder, or the client's Admins while nobody holds it (the routes admit Admins always). */
   presses: boolean;
+  /** Whether the reader is one of the team's people who holds Guest (AFK-14304): they record answers typed in afk, and press nothing else. */
+  answersTyped?: boolean;
   holds: boolean;
   /** Whether the reader is an Admin of the client: who names a new holder with Assign…, beside anyone who steers there. */
   admin: boolean;

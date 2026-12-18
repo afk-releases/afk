@@ -1,4 +1,4 @@
-import type { ScopeRole } from "./domain/delivery-chains";
+import type { ReachRole } from "./domain/delivery-chains";
 import type { RoleScope } from "./domain/jobs";
 
 /**
@@ -20,11 +20,18 @@ import type { RoleScope } from "./domain/jobs";
  */
 export interface Sight {
   /** The role at All clients, which reaches everything; null for none. */
-  all: ScopeRole | null;
+  all: ReachRole | null;
   /** The role reaching each client, by id, where one does. */
-  clients: Record<string, ScopeRole>;
+  clients: Record<string, ReachRole>;
   /** The role reaching each product, by id, where one does. */
-  products: Record<string, ScopeRole>;
+  products: Record<string, ReachRole>;
+  /**
+   * The clients where the person holds Guest and no role that reaches the
+   * client (AFK-14304), by id. It reaches nothing: no check above reads it,
+   * so a Guest reads as holding no role. Only what is addressed to them
+   * (the gate's `addressed`, the Inbox's cut) and the chrome read it.
+   */
+  guest?: string[];
 }
 
 /** What a route or a control needs of the person at its scope. */
@@ -33,23 +40,23 @@ export type Need = "read" | "steer" | "admin" | "adminAll";
 /** A Mac's one person, and anyone who isn't a person: everything (the Mac stays one person). */
 export const EVERYTHING: Sight = { all: "admin", clients: {}, products: {} };
 
-const RANK: Record<ScopeRole, number> = { admin: 3, member: 2, viewer: 1 };
+const RANK: Record<ReachRole, number> = { admin: 3, member: 2, viewer: 1 };
 
-function higher(a: ScopeRole | null | undefined, b: ScopeRole | null | undefined): ScopeRole | null {
+function higher(a: ReachRole | null | undefined, b: ReachRole | null | undefined): ReachRole | null {
   if (!a) return b ?? null;
   if (!b) return a;
   return RANK[a] >= RANK[b] ? a : b;
 }
 
 /** The role reaching a scope. A product's own entry already counts its client's and All's; All's is the floor. */
-export function roleIn(sight: Sight, scope: RoleScope): ScopeRole | null {
+export function roleIn(sight: Sight, scope: RoleScope): ReachRole | null {
   if (scope.kind === "all") return sight.all;
   if (scope.kind === "client") return higher(sight.clients[scope.id], sight.all);
   return higher(sight.products[scope.id], sight.all);
 }
 
 /** Whether a role meets a need. `adminAll` is met only at All clients. */
-export function meets(role: ScopeRole | null, need: Need): boolean {
+export function meets(role: ReachRole | null, need: Need): boolean {
   if (!role) return false;
   if (need === "read") return true;
   if (need === "steer") return role === "member" || role === "admin";
@@ -115,5 +122,24 @@ export function adminAll(sight: Sight): boolean {
   return sight.all === "admin";
 }
 
+/** Whether the person holds a role that reaches some scope: what a `cut` or `body` route needs (AFK-14304). */
+export function reachesAny(sight: Sight): boolean {
+  return sight.all !== null || Object.keys(sight.clients).length > 0 || Object.keys(sight.products).length > 0;
+}
+
+/** The clients where the person is a Guest and reaches nothing else there (AFK-14304); empty for anyone else. */
+export function guestAt(sight: Sight): string[] {
+  return sight.guest ?? [];
+}
+
+/**
+ * Whether the person is a Guest and nothing more anywhere (AFK-14304): no
+ * role that reaches any scope, and Guest at some client. Such a person's
+ * chrome holds their Inbox alone.
+ */
+export function onlyGuest(sight: Sight): boolean {
+  return guestAt(sight).length > 0 && !reachesAny(sight);
+}
+
 /** What a role is called on the Viewer's line and the read-only Settings line. */
-export const ROLE_NAME: Record<ScopeRole, string> = { admin: "Admin", member: "Member", viewer: "Viewer" };
+export const ROLE_NAME: Record<ReachRole, string> = { admin: "Admin", member: "Member", viewer: "Viewer" };

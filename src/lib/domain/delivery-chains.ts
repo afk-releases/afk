@@ -1175,19 +1175,29 @@ export interface HereView extends Actor {
  * Roles at a scope (AFK-1037).
  * ------------------------------------------------------------------------- */
 
-/** What a person may do at a scope. The highest held at a scope wins. */
-export type ScopeRole = "admin" | "member" | "viewer";
+/** A role that reaches a scope: what a person may do there. The highest held at a scope wins. */
+export type ReachRole = "admin" | "member" | "viewer";
+/**
+ * A role a person may hold at a scope: one that reaches it, or Guest
+ * (AFK-14304), held only at a client, which reaches nothing there and
+ * admits its holder only to what is addressed to them (the Security
+ * standard's *Who is let in*).
+ */
+export type ScopeRole = ReachRole | "guest";
 /** Who may approve a gate (P6 of the multi-user plan), held at a scope like a role. */
 export type ApproverGroup = "production" | "policy" | "guardrail";
 export type RoleOrGroup = ScopeRole | ApproverGroup;
 
-export const SCOPE_ROLES: readonly ScopeRole[] = ["admin", "member", "viewer"];
+export const SCOPE_ROLES: readonly ScopeRole[] = ["admin", "member", "viewer", "guest"];
+/** The roles that reach a scope, highest first: every role but Guest. */
+export const REACH_ROLES: readonly ReachRole[] = ["admin", "member", "viewer"];
 export const APPROVER_GROUPS: readonly ApproverGroup[] = ["production", "policy", "guardrail"];
 
 export const ROLE_OR_GROUP_LABEL: Record<RoleOrGroup, string> = {
   admin: "Admin",
   member: "Member",
   viewer: "Viewer",
+  guest: "Guest",
   production: "Production approver",
   policy: "Policy approver",
   guardrail: "Guardrail approver",
@@ -1203,6 +1213,35 @@ export interface RoleGrant {
   grantedBy: Actor | null;
   removedAt: string | null;
   removedBy: Actor | null;
+}
+
+/**
+ * A person an Admin named before their first sign-in, to hold Guest at a
+ * client as a team's holder or as one of its people (AFK-14304, the
+ * Security standard's *Who is let in*): bound to whoever first signs in
+ * with a verified email claim matching `email`, and lapsing at `expiresAt`.
+ */
+export interface PendingGuest {
+  id: string;
+  clientId: string;
+  teamId: string;
+  /** Named as the team's holder; otherwise as one of its people. */
+  asHolder: boolean;
+  /** The team's person row it was named from, for one of its people. */
+  rowName: string | null;
+  name: string;
+  email: string;
+  createdAt: string;
+  createdBy: Actor | null;
+  expiresAt: string;
+}
+
+/** A person who holds Guest at a team's client, as one of that team's people (AFK-14304, AFK-14317). */
+export interface GuestLink {
+  teamId: string;
+  personId: string;
+  /** The team's person row it was made from, where one was. */
+  rowName: string | null;
 }
 
 /** A provider's group or app-role value, giving whoever is in it a role at a scope (AFK-1037). */

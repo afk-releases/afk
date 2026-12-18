@@ -271,4 +271,23 @@ describe("TabBar", () => {
     expect(within(screen.getByRole("dialog")).getByRole("heading", { name: "Avery Quinn" })).toBeTruthy();
     await expectAccessible(document.body, "TabBar you open");
   });
+
+  // AFK-14304: a Guest and nothing more has Inbox and More, and More holds them and Sign out.
+  it("gives a Guest Inbox and More, and More them and Sign out alone", () => {
+    scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };
+    pathname = "/c/personal/inbox";
+    render(
+      <YouProvider you={{ id: "p-2", name: "Maria Costa", signIn: "maria@acme.example", signOut: "/logout" }}>
+        <SightProvider sight={{ all: null, clients: {}, products: {}, guest: ["c1"] }}>
+          <TabBar />
+        </SightProvider>
+      </YouProvider>,
+    );
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    expect(within(bar).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/c/personal/inbox"]);
+    const more = openMore();
+    expect(within(more).getByText("Maria Costa")).toBeTruthy();
+    expect(within(more).getByRole("link", { name: /Sign out/ }).getAttribute("href")).toBe("/logout");
+    expect(within(more).queryAllByRole("link").map((a) => a.textContent)).toEqual(["Sign out"]);
+  });
 });

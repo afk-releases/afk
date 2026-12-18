@@ -3,7 +3,7 @@ import { addGroupMapping } from "@/lib/store/bound/roles";
 import { noteSettingWrite } from "@/lib/people";
 import { actorFrom } from "@/lib/actor";
 import { adminOf, providerGroups } from "@/lib/people-view";
-import { isRoleOrGroup, parseScopeKey, providerName, roleLabel } from "@/lib/roles";
+import { isRoleOrGroup, parseScopeKey, roleScopeRefusal, providerName, roleLabel } from "@/lib/roles";
 import { recordDecision, scopeLabel } from "@/lib/approvals";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +28,8 @@ export async function POST(req: Request) {
   if (!scope || !value || !isRoleOrGroup(body.role)) {
     return NextResponse.json({ error: "name a group value, a role or approver group, and a scope" }, { status: 400 });
   }
+  const misplaced = roleScopeRefusal(body.role, scope);
+  if (misplaced) return NextResponse.json({ error: misplaced }, { status: 400 });
   const admin = await adminOf(req, ALL);
   if (!admin.ok) return NextResponse.json({ error: admin.error }, { status: admin.status });
   const mapping = await addGroupMapping({ value, scope, role: body.role, by: admin.actor });

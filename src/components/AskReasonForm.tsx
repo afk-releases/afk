@@ -8,7 +8,7 @@ import { ASK_TICK_BODY_MAX, foldedWords, lineCount, stepYoureOn } from "@/lib/do
 import type { ListedTodo } from "@/lib/domain/todos";
 import { askStepsOf } from "@/lib/holds";
 import { askReasonWords, SEND_BACK_LABELS, sendAskReason, type AskReason, type AskReasonKind } from "./ask-reasons";
-import { useWriter } from "./useWrite";
+import { useOwnWriter } from "./useWrite";
 
 /**
  * An ask's reason (AFK-864): the field, the line under it and the send,
@@ -75,7 +75,8 @@ type ReasonState = ReturnType<typeof useAskReason>;
  * run past the route's cap.
  */
 function useAskReason(kind: AskReasonKind, todo: ListedTodo, onSent: () => void, at?: SendBackAt) {
-  const writer = useWriter();
+  // A Guest's Can't do this… on an Ask assigned to them too (AFK-14304), which the route checks again.
+  const writer = useOwnWriter();
   const [reason, setReason] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const [sending, setSending] = useState(false);

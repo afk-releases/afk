@@ -13,7 +13,7 @@ import { remember } from "./read-memo";
 import { changeCount } from "./live";
 import { liveSessions } from "./live-sessions";
 import { livePresence } from "./live-presence";
-import { addressed, addressOf, assignOfAddressed, withAssignment } from "./inbox-address";
+import { addressed, addressOf, assignOfAddressed, withAssignment, withGuests } from "./inbox-address";
 import { listInboxAssignments } from "./store/bound/inbox-assignments";
 import { isUnread } from "./inbox-unread";
 import { gateStates } from "./approvals";
@@ -189,7 +189,8 @@ async function addressItems(items: InboxItem[]): Promise<void> {
     const sessionId = item.question?.sessionId ?? item.stuck?.sessionId ?? null;
     const owner = todoId ? (todos.get(todoId)?.owner ?? null) : sessionId ? (sessions.get(sessionId)?.owner ?? null) : null;
     const address = addressOf(item, { owner, world, to: item.question?.toPerson });
-    const to = addressed(item, address, world);
+    // And who it reaches as a Guest at its client (AFK-14304).
+    const to = withGuests(item, addressed(item, address, world), world);
     // Each by name, for the row's "Waiting on …" (AFK-13843).
     item.to = { ...to, who: to.people.map((id) => ({ id, name: names.get(id) ?? "someone" })) };
     // An approval's count so far and who may give it, for its card (AFK-1041).

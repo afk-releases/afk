@@ -3,6 +3,7 @@ import { notAPersonRefusal } from "@/lib/person-only";
 import { pressAnswer } from "@/lib/requests/team-routes";
 import { raiseRequests } from "@/lib/requests/team-press";
 import { bodyOf } from "@/lib/team-input";
+import { guestTeamRefusal } from "@/lib/guest-acts";
 
 export const dynamic = "force-dynamic";
 
@@ -17,5 +18,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (refused) return refused;
   const { id } = await params;
   const by = await actorFrom(req);
-  return pressAnswer(async () => raiseRequests(id, await bodyOf(req), by));
+  const body = await bodyOf(req);
+  // A Guest raises only on a team they hold (AFK-14304).
+  const guest = await guestTeamRefusal(req, id, "raise", body);
+  if (guest) return guest;
+  return pressAnswer(async () => raiseRequests(id, body, by));
 }

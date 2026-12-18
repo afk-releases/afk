@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { takeUnownedTodo } from "@/lib/owners";
+import { guestAnswer, pressesAsGuest } from "@/lib/guest-acts";
 import { actorFrom } from "@/lib/actor";
 import { getTodo } from "@/lib/store/bound/products";
 import { isSentBack } from "@/lib/holds";
@@ -35,7 +36,9 @@ export async function POST(req: Request, { params }: Params) {
   const person = await actorFrom(req);
   await takeUnownedTodo(todo.id, person);
   const { todo: now } = await sendBack(todo.id, sent.reason, { person, step: sent.step, output: sent.output });
-  return NextResponse.json({ todo: now });
+  const answer = NextResponse.json({ todo: now });
+  // A Guest it is assigned to is sent only what they read of it (AFK-14304).
+  return (await pressesAsGuest(req, { kind: "product", id: todo.productId })) ? guestAnswer(answer) : answer;
 }
 
 type SendBack = { reason: string; step: number | null; output: string | null };

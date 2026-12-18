@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import type { RoleScope } from "@/lib/domain/jobs";
-import { EVERYTHING, may, seesClient, type Need, type Sight } from "@/lib/sight";
+import { EVERYTHING, may, onlyGuest, seesClient, type Need, type Sight } from "@/lib/sight";
 import type { Scope } from "@/lib/scope";
 import { useScope } from "./ScopeProvider";
 
@@ -44,6 +44,15 @@ export function useOnlyAtProducts(): boolean {
   const sight = useSight();
   const { scope } = useScope();
   return scope.kind === "client" && !seesClient(sight, scope.id);
+}
+
+/**
+ * Whether you are a Guest and nothing more (AFK-14304): your sidebar holds
+ * the Inbox alone, More your row and Sign out, and the switcher only the
+ * clients where you are a Guest, as the Guest design draws them.
+ */
+export function useOnlyGuest(): boolean {
+  return onlyGuest(useSight());
 }
 
 /** Whether you may do what `need` names at a scope. */

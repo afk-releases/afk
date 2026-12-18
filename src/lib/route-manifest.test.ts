@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ScopeRole } from "./domain/delivery-chains";
+import type { ReachRole } from "./domain/delivery-chains";
 import type { RoleScope } from "./domain/jobs";
 import { API_ROUTES, decide, PAGES, PERSON_ONLY_ROUTES, ruleFor, type Lookups, type Rule, type Thing } from "./route-manifest";
 import type { Sight } from "./sight";
@@ -219,7 +219,7 @@ const GLOBEX_CLIENT = "c-globex";
 const OTHER = "p-till"; // Acme's, which none of them hold
 const OTHER_CLIENT = "c-acme";
 
-const sightOf = (role: ScopeRole | null, all: ScopeRole | null = null): Sight => ({
+const sightOf = (role: ReachRole | null, all: ReachRole | null = null): Sight => ({
   all,
   clients: {},
   products: role ? { [GLOBEX]: role } : {},
@@ -727,5 +727,117 @@ describe("a client's teams, its Inbox and the `addressed` need (AFK-14294)", () 
       expect(a.where).toBe("team");
       expect(PERSON_ONLY_ROUTES).toContain(a.at.split(" ")[1]);
     }
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * A Guest (AFK-14304, the Security standard's *Routes*): Maria holds Guest at
+ * Acme and nothing else. Every route and page refuses her, but an `anyone`
+ * route, the Inbox's page and reads at Acme, and a route marked `own` on a
+ * thing the store says is hers ("mine"; "out" is anyone else's).
+ * ------------------------------------------------------------------------- */
+
+describe("a Guest, below `read` on every route (AFK-14304)", () => {
+  const MARIA: Sight = { all: null, clients: {}, products: {}, guest: [OTHER_CLIENT] };
+  const guestLookups: Lookups = {
+    ...lookups,
+    scopeOf: async (kind, key) => (kind === "client" && (key === "acme" || key === OTHER_CLIENT) ? { kind: "client", id: OTHER_CLIENT } : kind === "team" ? { kind: "client", id: OTHER_CLIENT } : lookups.scopeOf(kind, key)),
+    guestOwns: async (_kind, key) => key === "mine",
+    async home(sight) {
+      return sight.guest?.includes(OTHER_CLIENT) ? "/c/acme" : null;
+    },
+  };
+  const as = (method: string, path: string, sight: Sight = MARIA) => decide(method, new URL(`http://afk.test${path}`), sight, guestLookups);
+  const routes = Object.entries(API_ROUTES).flatMap(([pattern, methods]) =>
+    Object.entries(methods).map(([method, rule]) => ({ pattern, method, rule: rule! })),
+  );
+
+  /** Whether the gate should let Maria through a rule, on her own item (`mine`) or another's. */
+  function guestExpected(rule: (typeof routes)[number]["rule"], key: string): boolean {
+    if (rule.where.at === "anyone") return true;
+    if (rule.guest === "inbox") return rule.where.at === "cut";
+    return rule.guest === "own" && key === "mine";
+  }
+
+  /** Every route and method the gate decides for Maria otherwise than `guestExpected`. */
+  async function guestWalk(): Promise<string[]> {
+    const wrong: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      for (const key of ["mine", "out"]) {
+        const path = fill(pattern, pattern.startsWith("/git/") ? `${key}/web.git` : key);
+        const ok = (await decide(method, withQuery(pattern, path, key), MARIA, guestLookups)).ok === true;
+        if (ok !== guestExpected(rule, key)) wrong.push(`${method} ${pattern} as ${key}: ${ok ? "let through" : "refused"}`);
+      }
+    }
+    return wrong;
+  }
+
+  it("walks every route and method: only `anyone`, her Inbox's reads and her own items let her through", async () => {
+    expect(await guestWalk()).toEqual([]);
+  });
+
+  it("walks every page: refused at every scope, but her Inbox at her Guest client, and an All page sends her there", async () => {
+    const reached: string[] = [];
+    for (const [pattern, rule] of Object.entries(PAGES)) {
+      // A page anyone signed in reaches (no-role, refused, link) admits her as one holding no role.
+      if (rule.where.at === "anyone") continue;
+      for (const key of ["mine", "out", "acme"]) {
+        const got = await as("GET", fill(pattern, key));
+        if (got.ok === true) reached.push(`${pattern} as ${key}`);
+      }
+    }
+    // The client's `[page]` filled with its key names no Inbox, so nothing here lets her through.
+    expect(reached).toEqual([]);
+    expect((await as("GET", "/c/acme/inbox")).ok).toBe(true);
+    for (const path of ["/c/acme", "/c/acme/teams", "/c/acme/teams/t-1", "/c/acme/activity", "/c/acme/docs", "/c/globex/inbox", "/p/out/inbox", "/p/out/todos/ACME-1", "/todos/ACME-1"]) {
+      expect([path, (await as("GET", path)).ok]).toEqual([path, false]);
+    }
+    expect(await as("GET", "/")).toEqual({ ok: "redirect", to: "/c/acme/inbox" });
+    expect(await as("GET", "/inbox")).toEqual({ ok: "redirect", to: "/c/acme/inbox" });
+  });
+
+  it("reads her Inbox's History at her Guest client alone", async () => {
+    expect((await as("GET", `/api/inbox/history?client=${OTHER_CLIENT}&product=`)).ok).toBe(true);
+    expect((await as("GET", `/api/inbox/history?client=${GLOBEX_CLIENT}&product=`)).ok).toBe(false);
+    expect((await as("GET", `/api/inbox/history?client=${OTHER_CLIENT}&product=${OTHER}`)).ok).toBe(false);
+    expect((await as("GET", "/api/inbox/history")).ok).toBe(false);
+  });
+
+  it("lets a role elsewhere decide where it reaches, and Guest add nothing past her own items", async () => {
+    // Maria also a Viewer of Globex's product: she reads it, and at Acme is still only a Guest.
+    const both: Sight = { ...MARIA, products: { [GLOBEX]: "viewer" } };
+    expect((await as("GET", "/p/in/todos", both)).ok).toBe(true);
+    expect((await as("PATCH", "/api/todos/out", both)).ok).toBe(false);
+    expect((await as("PATCH", "/api/todos/mine", both)).ok).toBe(true);
+  });
+
+  it("holds a team she holds to the Guest's presses: never its record's other routes", async () => {
+    const holding: Lookups = { ...guestLookups, holds: async () => true };
+    const ok = async (method: string, path: string) => (await decide(method, new URL(`http://afk.test${path}`), MARIA, holding)).ok === true;
+    // `addressed` admits a team's holder whatever their role, but a Guest only where the route is also hers (`own`).
+    expect(await ok("POST", "/api/teams/out/notes")).toBe(false);
+    expect(await ok("POST", "/api/teams/out/raises")).toBe(false);
+    expect(await ok("POST", "/api/teams/mine/raises")).toBe(true);
+    expect(await ok("PUT", "/api/teams/mine/holder")).toBe(false);
+    expect(await ok("POST", "/api/teams/mine/guests")).toBe(false);
+  });
+
+  it("marks `own` only on the presses and reads the Security standard lets a Guest make", () => {
+    const own = Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.guest === "own").map(([m]) => `${m} ${p}`));
+    expect(own.sort()).toEqual([
+      "GET /api/teams/[id]/brief",
+      "GET /api/todos/[id]/guest",
+      "PATCH /api/teams/[id]",
+      "PATCH /api/todos/[id]",
+      "POST /api/questions/[id]/answer",
+      "POST /api/teams/[id]/answers",
+      "POST /api/teams/[id]/raises",
+      "POST /api/todos/[id]/send-back",
+    ]);
+    const inbox = [
+      ...Object.entries(API_ROUTES).flatMap(([p, ms]) => Object.entries(ms as Record<string, Rule>).filter(([, r]) => r.guest === "inbox").map(([m]) => `${m} ${p}`)),
+      ...Object.entries(PAGES).filter(([, r]) => r.guest).map(([p]) => p),
+    ];
+    expect(inbox.sort()).toEqual(["GET /api/inbox", "GET /api/inbox/history", "GET /api/status"]);
   });
 });

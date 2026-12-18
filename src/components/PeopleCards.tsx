@@ -25,6 +25,7 @@ import { useWrite, type Sender } from "./useWrite";
 import { failureOf } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import { DefaultOwnerAt } from "./DefaultOwnerRow";
+import { NOT_SIGNED_IN } from "@/lib/guest-words";
 
 /**
  * Roles at a scope in Settings (AFK-1037), as *Settings at All clients* and
@@ -49,6 +50,14 @@ import { DefaultOwnerAt } from "./DefaultOwnerRow";
 const ROLE_ITEMS: Record<string, string> = Object.fromEntries(
   [...SCOPE_ROLES, ...APPROVER_GROUPS].map((r) => [r, ROLE_OR_GROUP_LABEL[r]]),
 );
+
+/** The roles a scope's picker offers: Guest only at a client, where alone it is held (AFK-14304). */
+export function roleItemsAt(scopeKey: string): Record<string, string> {
+  return scopeKey.startsWith("client:") ? ROLE_ITEMS : Object.fromEntries(Object.entries(ROLE_ITEMS).filter(([r]) => r !== "guest"));
+}
+
+/** Guest's line under the picker, as AFK-14150's plan words it (*Written, not drawn*). */
+export const GUEST_LINE = "Sees and acts on only what’s addressed to them: their teams, Asks assigned to them, and questions that name them.";
 
 /** A source, as a row's From names it. */
 function SourceText({ source, provider }: { source: RoleSource; provider: string | null }) {
@@ -111,6 +120,20 @@ export function PeopleCard({ scopeKey, name }: { scopeKey: string; name?: string
   const [removing, setRemoving] = useState<string | null>(null);
   // The last Remove's failure, by the person it named: it reads on their row (AFK-11246).
   const [failed, setFailed] = useState<Record<string, string | null>>({});
+  // Taking back a Guest seat named before its first sign-in (AFK-14304), the entry's id given at the press.
+  const untake = useWrite("DELETE", "/api/people/pending/entry", roleScopeOfKey(scopeKey));
+  async function takeBack(row: PersonRowView) {
+    if (!row.pendingGuest || !untake) return;
+    setRemoving(row.person.id);
+    setFailed({});
+    try {
+      const res = await untake({ url: `/api/people/pending/${encodeURIComponent(row.pendingGuest.id)}` });
+      setFailed({ [row.person.id]: failureOf(`Could not take back ${row.person.name}’s Guest seat`, res) });
+      await refresh();
+    } finally {
+      setRemoving(null);
+    }
+  }
   async function remove(row: PersonRowView) {
     if (!row.grantHere || !ungrant) return;
     setRemoving(row.person.id);
@@ -167,29 +190,15 @@ export function PeopleCard({ scopeKey, name }: { scopeKey: string; name?: string
                       <span className="min-w-0 text-xs wrap-anywhere lg:contents">
                         <span className="lg:w-20 lg:shrink-0 lg:text-sm">{row.role ? ROLE_OR_GROUP_LABEL[row.role.role] : ""}</span>
                         {row.role && <span className="text-muted-foreground lg:hidden"> · </span>}
-                        <span className="lg:flex lg:min-w-0 lg:flex-1">{row.role && <From from={row.role.from} provider={data.provider} />}</span>
+                        <span className="lg:flex lg:min-w-0 lg:flex-1">
+                          {row.pendingGuest ? <PendingFrom pending={row.pendingGuest} /> : row.role && <From from={row.role.from} provider={data.provider} />}
+                        </span>
                       </span>
                     )}
                     <PressRefusal as="span" line={failed[row.person.id]} className="lg:max-w-48 lg:shrink-0" />
                   </span>
-                  {all && (
-                    <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">
-                      {row.fixture
-                        ? "Never signs in"
-                        : row.pending || !row.person.lastSeenAt
-                        ? "Hasn’t signed in"
-                        : `${formatDistanceToNowStrict(new Date(row.person.lastSeenAt))} ago`}
-                    </span>
-                  )}
-                  {removing === row.person.id ? (
-                    <span role="status" className="shrink-0 text-xs text-muted-foreground">
-                      Removing…
-                    </span>
-                  ) : edits && !row.pending && !row.fixture ? (
-                    <RowMenu row={row} onRole={() => setDialog({ row })} onRemove={() => remove(row)} />
-                  ) : (
-                    <span className="hidden w-6 shrink-0 lg:block" />
-                  )}
+                  {all && <LastSeen row={row} />}
+                  <RowEnd row={row} removing={removing === row.person.id} edits={edits} onTakeBack={() => takeBack(row)} onRole={() => setDialog({ row })} onRemove={() => remove(row)} />
                 </li>
               ))}
             </ul>
@@ -211,6 +220,64 @@ export function PeopleCard({ scopeKey, name }: { scopeKey: string; name?: string
         </>
       )}
     </Card>
+  );
+}
+
+/** When a person was last seen, at All clients: never for the fixture's people, and not yet for one named before their first sign-in. */
+function LastSeen({ row }: { row: PersonRowView }) {
+  const seen = row.fixture ? "Never signs in" : row.pending || !row.person.lastSeenAt ? "Hasn’t signed in" : `${formatDistanceToNowStrict(new Date(row.person.lastSeenAt))} ago`;
+  return <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">{seen}</span>;
+}
+
+/** A row's end: Removing… while it goes, a pending Guest's menu, a person's menu, or the column's room. */
+function RowEnd({ row, removing, edits, onTakeBack, onRole, onRemove }: { row: PersonRowView; removing: boolean; edits: boolean; onTakeBack: () => void; onRole: () => void; onRemove: () => void }) {
+  if (removing)
+    return (
+      <span role="status" className="shrink-0 text-xs text-muted-foreground">
+        Removing…
+      </span>
+    );
+  if (!edits) return <span className="hidden w-6 shrink-0 lg:block" />;
+  if (row.pendingGuest) return <PendingMenu row={row} onTakeBack={onTakeBack} />;
+  // Nobody named before sign-in or of the fixture's has a role here to change.
+  const fixed = row.pending || row.fixture;
+  return fixed ? <span className="hidden w-6 shrink-0 lg:block" /> : <RowMenu row={row} onRole={onRole} onRemove={onRemove} />;
+}
+
+/** A Guest named before their first sign-in: "hasn't signed in yet", and the team it names them for (AFK-14304). */
+function PendingFrom({ pending }: { pending: NonNullable<PersonRowView["pendingGuest"]> }) {
+  return (
+    <span className="min-w-0 max-w-full text-xs wrap-anywhere text-muted-foreground lg:truncate">
+      {NOT_SIGNED_IN} · {pending.asHolder ? "holder" : "one of the people"} of {pending.team}
+    </span>
+  );
+}
+
+/** Take back, on a Guest named before their first sign-in: the entry goes, and nobody who signs in with the address gets the seat. */
+function PendingMenu({ row, onTakeBack }: { row: PersonRowView; onTakeBack: () => void }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title={`More for ${row.person.name}`}
+            aria-label={`More for ${row.person.name}`}
+            data-usage="More for a person not in afk yet"
+            className="shrink-0 text-muted-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+          />
+        }
+      >
+        <Ellipsis />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={onTakeBack}>
+          <Trash2 />
+          Take back the Guest seat
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -279,6 +346,7 @@ function RoleDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const people = Object.fromEntries(payload.candidates.map((p) => [p.id, p.email ? `${p.name} · ${p.email}` : p.name]));
+  const items = roleItemsAt(scopeKey);
 
   async function save() {
     setBusy(true);
@@ -323,18 +391,19 @@ function RoleDialog({
         )}
         <div className="flex flex-col gap-1">
           <Label className="text-xs text-muted-foreground">Role</Label>
-          <Select items={ROLE_ITEMS} value={role} onValueChange={(v) => setRole(v as string)}>
+          <Select items={items} value={role} onValueChange={(v) => setRole(v as string)}>
             <SelectTrigger className="w-full" aria-label="Role">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {Object.entries(ROLE_ITEMS).map(([value, label]) => (
+              {Object.entries(items).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {role === "guest" && <p className="text-xs text-muted-foreground">{GUEST_LINE}</p>}
         </div>
         <PressRefusal line={error} />
         <DialogFooter>

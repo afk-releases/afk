@@ -1,5 +1,5 @@
 import { isLiveStatus } from "./domain/sessions";
-import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamConversation, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
+import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamConversation, type TeamSeat, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
 import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
 import type { ClockSpec } from "./clock";
 import type { StoredTeam } from "./store/teams";
@@ -75,8 +75,8 @@ export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
 /** A team's record as its answers carry it: the team, its products' Working agreements, and a page of its notes, the newest or those before the note `before`. */
 export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
   const { teamNotes, teamConversations } = await import("./store/bound/teams");
-  const [agreements, page, conversations] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN)]);
-  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations) };
+  const [agreements, page, conversations, seats] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN), teamSeats(team)]);
+  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations), seats };
 }
 
 /**
@@ -94,6 +94,23 @@ export async function readStates(conversations: (TeamConversation & { readerSess
     const reader = readerSessionId ? live.get(readerSessionId) : undefined;
     return { ...c, read: reader && isLiveStatus(reader.status) ? "reading" : "not_read" };
   });
+}
+
+/**
+ * A team's Guest seats (AFK-14304): each person who belongs to it as a
+ * Guest at its client, then each entry an Admin made for it before a first
+ * sign-in, by name alone.
+ */
+export async function teamSeats(team: Pick<StoredTeam, "id" | "clientId">): Promise<TeamSeat[]> {
+  const [{ loadRoleWorld, teamGuests }, { pendingGuestsOfTeams }, { listPeople }] = await Promise.all([import("./roles"), import("./store/bound/roles"), import("./store/bound/people")]);
+  const [world, pending, people] = await Promise.all([loadRoleWorld(), pendingGuestsOfTeams([team.id]), listPeople()]);
+  const names = new Map(people.map((p) => [p.id, p.name]));
+  const guests = new Set(teamGuests(world, team));
+  const linked = (world.guestLinks ?? []).filter((l) => l.teamId === team.id && guests.has(l.personId));
+  return [
+    ...linked.map((l) => ({ name: names.get(l.personId) ?? "Someone", rowName: l.rowName, personId: l.personId, pendingId: null, asHolder: false })),
+    ...pending.map((e) => ({ name: e.name, rowName: e.rowName, personId: null, pendingId: e.id, asHolder: e.asHolder })),
+  ];
 }
 
 /** A team's record's whole answer, remembered once for every reader and cut for each (`recordCut`). */
@@ -167,9 +184,23 @@ export async function holderCandidates(clientId: string, clientName: string): Pr
   return out;
 }
 
-/** Whether a person may hold a client's team: one of `holderCandidates`. */
-export async function mayHold(clientId: string, personId: string): Promise<boolean> {
-  return (await holderCandidates(clientId, "")).some((c) => c.id === personId);
+/** Whether a person may hold a client's team: one of `holderCandidates`, or, where an Admin names them, one of `guestCandidates` (AFK-14304). */
+export async function mayHold(clientId: string, personId: string, admin = false): Promise<boolean> {
+  if ((await holderCandidates(clientId, "")).some((c) => c.id === personId)) return true;
+  return admin && (await guestCandidates(clientId, "")).some((c) => c.id === personId);
+}
+
+/**
+ * Who holds Guest at a client and no role that reaches it (AFK-14304): those
+ * an Admin alone may name as a team's holder, or link to a team's person
+ * row, each as "Guest at ⟨client⟩".
+ */
+export async function guestCandidates(clientId: string, clientName: string): Promise<HolderCandidate[]> {
+  const [{ loadRoleWorld, isGuestAt, roleAt }, { listPeople }] = await Promise.all([import("./roles"), import("./store/bound/people")]);
+  const [world, people] = await Promise.all([loadRoleWorld(), listPeople()]);
+  return people
+    .filter((p) => isGuestAt(world, p.id, clientId) && !roleAt(world, p.id, { kind: "client", id: clientId }))
+    .map((p) => ({ id: p.id, name: p.name, role: `Guest at ${clientName}` }));
 }
 
 /** Telling a client's Admins of the teams afk made, an hour apart, its first a minute after boot: idempotent, so a tick after the first finds nothing. */
@@ -202,6 +233,8 @@ export async function tellTeamsMade(): Promise<number> {
 export async function teamChoices(clientId: string, clientName: string, admin: boolean): Promise<TeamChoices> {
   const candidates = await holderCandidates(clientId, clientName);
   if (!admin) return { candidates };
-  const { unmanagedOfClient } = await import("./store/bound/teams");
-  return { candidates, unmanaged: await unmanagedOfClient(clientId) };
+  const [{ unmanagedOfClient }, { loadRoleWorld }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
+  const [unmanaged, guests, world] = await Promise.all([unmanagedOfClient(clientId), guestCandidates(clientId, clientName), loadRoleWorld()]);
+  // A Guest seat for someone not in afk yet, an Admin's alone, and never under Roles from ⟨provider⟩ only (AFK-14304).
+  return { candidates, unmanaged, guests, namesPending: world.hub && !world.providerOnly };
 }

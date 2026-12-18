@@ -8,6 +8,7 @@ import { COOKIE_OPTIONS, expiresAt, ID_COOKIE, isSignInPath, ownSignIn, provider
 import { ENVIRONMENT_TOKEN_PREFIX } from "@/lib/gateway/environment-driver";
 import { gateLookups } from "@/lib/gate-lookups";
 import type { Sight } from "@/lib/sight";
+import type { Thing } from "@/lib/route-manifest";
 import { crossSiteRefusal, DOOR_HEADER, namesProofSession, NO_ROLE_HEADER, PERSON_HEADER, personOf, whoIs } from "@/lib/sign-in";
 import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 import { log } from "@/lib/log";
@@ -317,7 +318,7 @@ async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: s
   const path = req.nextUrl.pathname;
   if (path.startsWith("/_next/") || STATIC_FILE.test(path)) return null;
   const { decide } = await import("@/lib/route-manifest");
-  const { clientOfProduct, holdsTeam, homeOf, scopeOfThing } = await import("@/lib/scope-of");
+  const { clientOfProduct, guestOwns, holdsTeam, homeOf, scopeOfThing } = await import("@/lib/scope-of");
   const { keptUntilWritten } = await import("@/lib/gate-kept");
   // Each kept until a table it read is written (AFK-3913): a page's every request asks again.
   const decision = await decide(req.method, req.nextUrl, sight, {
@@ -325,6 +326,7 @@ async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: s
     home: (s) => keptUntilWritten(`home of ${JSON.stringify(s)}`, () => homeOf(s)),
     clientOf: (id) => keptUntilWritten(`client of ${id}`, () => clientOfProduct(id)),
     ...holdsFor(as.personId, holdsTeam),
+    ...guestOwnsFor(as.personId, guestOwns),
   }, as.fixture);
   if (decision.ok === "redirect") return NextResponse.redirect(new URL(`${decision.to}${req.nextUrl.search}`, req.url));
   if (!decision.ok) return refusedPage(req, headers, token) ?? refuse(req, decision.reason);
@@ -340,6 +342,15 @@ async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: s
  */
 function holdsFor(personId: string | undefined, holdsTeam: (teamId: string, personId: string) => Promise<boolean>): { holds?: (teamId: string) => Promise<boolean> } {
   return personId ? { holds: (teamId) => holdsTeam(teamId, personId) } : {};
+}
+
+/**
+ * Whether a thing is the person's own item as a Guest (AFK-14304), for the
+ * gate's lookups: only a person has one, read at each call, never kept, so
+ * an Ask reassigned or a team's holder changed stops admitting them at once.
+ */
+function guestOwnsFor(personId: string | undefined, guestOwns: (kind: Thing, key: string, personId: string) => Promise<boolean>): { guestOwns?: (kind: Thing, key: string) => Promise<boolean> } {
+  return personId ? { guestOwns: (kind, key) => guestOwns(kind, key, personId) } : {};
 }
 
 /**

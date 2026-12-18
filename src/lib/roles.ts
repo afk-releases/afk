@@ -1,4 +1,4 @@
-import { APPROVER_GROUPS, ROLE_OR_GROUP_LABEL, SCOPE_ROLES, type ApproverGroup, type PersonGroups, type ProviderGroupMapping, type RoleGrant, type RoleOrGroup, type ScopeRole } from "./domain/delivery-chains";
+import { APPROVER_GROUPS, ROLE_OR_GROUP_LABEL, SCOPE_ROLES, type ApproverGroup, type GuestLink, type PersonGroups, type ProviderGroupMapping, type ReachRole, type RoleGrant, type RoleOrGroup, type ScopeRole } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
 import { onHub } from "./hub";
 import type { Sight } from "./sight";
@@ -11,6 +11,8 @@ import { keptUntilWritten } from "./gate-kept";
  *
  * A person holds **Admin, Member or Viewer** at All clients, a client or a
  * product, and may be a **Production, Policy or Guardrail approver** at one.
+ * **Guest** (AFK-14304) is held only at a client and reaches nothing: every
+ * reach below reads it as no role, and `guestClients` names where it is held.
  * A role held at a scope reaches everything under it, and at any scope the
  * highest role reaching it wins. A role comes from one of four places:
  *
@@ -61,6 +63,8 @@ export interface RoleWorld {
   productClient: Map<string, string>;
   /** *Roles from ⟨provider⟩ only* (AFK-1041): role grants made in afk don't count while it's on. */
   providerOnly?: boolean;
+  /** Which teams each Guest belongs to as one of its people (AFK-14304), read with the rest; absent on a Mac. */
+  guestLinks?: GuestLink[];
   /**
    * Proof session on a fixture board (AFK-9601, `proof-session.ts`): its
    * person id and every client on the board, read afresh with the rest, so
@@ -69,11 +73,16 @@ export interface RoleWorld {
   fixture?: { personId: string; clientIds: string[] } | null;
 }
 
-const RANK: Record<ScopeRole, number> = { admin: 3, member: 2, viewer: 1 };
+const RANK: Record<ReachRole, number> = { admin: 3, member: 2, viewer: 1 };
 const SCOPE_DEPTH: Record<RoleScope["kind"], number> = { all: 0, client: 1, product: 2 };
 
 export function isScopeRole(r: string): r is ScopeRole {
   return (SCOPE_ROLES as readonly string[]).includes(r);
+}
+
+/** Whether a role reaches a scope: every scope role but Guest (AFK-14304). */
+export function isReachRole(r: string): r is ReachRole {
+  return isScopeRole(r) && r !== "guest";
 }
 
 export function isApproverGroup(r: string): r is ApproverGroup {
@@ -82,6 +91,11 @@ export function isApproverGroup(r: string): r is ApproverGroup {
 
 export function isRoleOrGroup(r: unknown): r is RoleOrGroup {
   return typeof r === "string" && (isScopeRole(r) || isApproverGroup(r));
+}
+
+/** Why a role can't be held at a scope, or null where it can: Guest only at a client (AFK-14304, the Security standard's *Who is let in*). */
+export function roleScopeRefusal(role: RoleOrGroup, scope: RoleScope): string | null {
+  return role === "guest" && scope.kind !== "client" ? "Guest is held only at a client, never at All clients or at a product" : null;
 }
 
 export function sameScope(a: RoleScope, b: RoleScope): boolean {
@@ -144,10 +158,10 @@ function nearer(a: HeldRole, b: HeldRole): number {
   return (a.source.kind === "grant" ? 0 : 1) - (b.source.kind === "grant" ? 0 : 1);
 }
 
-/** The role a person has at a scope: the highest reaching it, and where it came from; null for none. */
-export function roleAt(world: RoleWorld, personId: string, at: RoleScope): (HeldRole & { role: ScopeRole }) | null {
+/** The role a person has at a scope: the highest reaching it, and where it came from; null for none, a Guest's included (AFK-14304). */
+export function roleAt(world: RoleWorld, personId: string, at: RoleScope): (HeldRole & { role: ReachRole }) | null {
   const reaching = heldBy(world, personId).filter(
-    (h): h is HeldRole & { role: ScopeRole } => isScopeRole(h.role) && reaches(h.scope, at, world.productClient),
+    (h): h is HeldRole & { role: ReachRole } => isReachRole(h.role) && reaches(h.scope, at, world.productClient),
   );
   if (!reaching.length) return null;
   return reaching.sort((a, b) => RANK[b.role] - RANK[a.role] || nearer(a, b))[0];
@@ -174,10 +188,10 @@ export function groupsAt(world: RoleWorld, personId: string, at: RoleScope): (He
 /** A person's sight (AFK-1039): the role they have at All clients, and at each client and product where it's higher. */
 export function sightIn(world: RoleWorld, personId: string): Sight {
   const all = roleAt(world, personId, { kind: "all" })?.role ?? null;
-  const clients: Record<string, ScopeRole> = {};
-  const products: Record<string, ScopeRole> = {};
+  const clients: Record<string, ReachRole> = {};
+  const products: Record<string, ReachRole> = {};
   // Only what is higher than All's: All's is the floor every lookup takes.
-  const above = (role: ScopeRole | undefined) => role && (all === null || RANK[role] > RANK[all]);
+  const above = (role: ReachRole | undefined) => role && (all === null || RANK[role] > RANK[all]);
   // A client the person holds a role at counts with no product yet (AFK-3184).
   const held = heldBy(world, personId).flatMap((h) => (h.scope.kind === "client" ? [h.scope.id] : []));
   for (const clientId of new Set([...world.productClient.values(), ...held])) {
@@ -188,12 +202,59 @@ export function sightIn(world: RoleWorld, personId: string): Sight {
     const role = roleAt(world, personId, { kind: "product", id: productId })?.role;
     if (above(role)) products[productId] = role!;
   }
-  return { all, clients, products };
+  // Guest where no role reaches the client (AFK-14304): never a reach, only what the Inbox and the chrome cut to.
+  const guest = guestClients(world, personId).filter((id) => !roleAt(world, personId, { kind: "client", id }));
+  return { all, clients, products, ...(guest.length ? { guest } : {}) };
 }
 
-/** Whether a person holds Admin, Member or Viewer anywhere: what lets them past a hub's no-role page. */
+/**
+ * The clients where a person holds Guest (AFK-14304), from a grant or a
+ * provider group, each once. Guest is held only at a client, so one held
+ * anywhere else, which nothing in afk makes, counts nowhere.
+ */
+export function guestClients(world: RoleWorld, personId: string): string[] {
+  if (!world.hub || isFixtureIdentity(world, personId)) return [];
+  const ids = heldBy(world, personId).flatMap((h) => (h.role === "guest" && h.scope.kind === "client" ? [h.scope.id] : []));
+  return [...new Set(ids)];
+}
+
+/** Whether a person holds Guest at a client (AFK-14304), whatever else they hold. */
+export function isGuestAt(world: RoleWorld, personId: string, clientId: string): boolean {
+  return guestClients(world, personId).includes(clientId);
+}
+
+/**
+ * Whether a person reaches a scope only as a Guest (AFK-14304): Guest at
+ * the client it is under, and no role there. At a client that means none
+ * at the client or at any of its products, since a product role reads the
+ * client's teams; at a product, none at the product. There a Guest acts
+ * only on their own items, and only as the Security standard's *Routes*
+ * lets a Guest.
+ */
+export function guestOnlyAt(world: RoleWorld, personId: string, scope: RoleScope): boolean {
+  if (scope.kind === "all") return false;
+  const clientId = scope.kind === "client" ? scope.id : world.productClient.get(scope.id);
+  if (!clientId || !isGuestAt(world, personId, clientId)) return false;
+  if (scope.kind === "product") return !roleAt(world, personId, scope);
+  if (roleAt(world, personId, scope)) return false;
+  for (const [productId, client] of world.productClient) if (client === clientId && roleAt(world, personId, { kind: "product", id: productId })) return false;
+  return true;
+}
+
+/** Whether a person is one of a team's people as a Guest: linked to it, and Guest at its client (AFK-14304). */
+export function belongsAsGuest(world: RoleWorld, personId: string, team: { id: string; clientId: string }): boolean {
+  if (!isGuestAt(world, personId, team.clientId)) return false;
+  return (world.guestLinks ?? []).some((l) => l.teamId === team.id && l.personId === personId);
+}
+
+/** A team's people who hold Guest at its client (AFK-14304): those its item also reaches, who record answers typed in afk. */
+export function teamGuests(world: RoleWorld, team: { id: string; clientId: string }): string[] {
+  return (world.guestLinks ?? []).filter((l) => l.teamId === team.id && isGuestAt(world, l.personId, team.clientId)).map((l) => l.personId);
+}
+
+/** Whether a person holds Admin, Member, Viewer or Guest anywhere: what lets them past a hub's no-role page. A Guest gets past it to their Inbox alone (AFK-14304). */
 export function holdsAnyRole(world: RoleWorld, personId: string): boolean {
-  return heldBy(world, personId).some((h) => isScopeRole(h.role));
+  return heldBy(world, personId).some((h) => isReachRole(h.role)) || guestClients(world, personId).length > 0;
 }
 
 /** Whether a person is Admin at this scope (or above it). */
@@ -293,7 +354,7 @@ async function readRoleWorld(
   const admins = bootstrapAdmins(env);
   const chartAdminIds = new Set<string>();
   const chartPending: BootstrapAdmin[] = [];
-  const [people, productClient, grants, mappings, groups, lock, fixture] = await Promise.all([
+  const [people, productClient, grants, mappings, groups, lock, fixture, guestLinks] = await Promise.all([
     Promise.all(admins.map((a) => db.personByIdentity(a.issuer, a.subject))),
     productClients(),
     db.listRoleGrants(),
@@ -301,6 +362,7 @@ async function readRoleWorld(
     db.listPersonGroups(),
     db.getSetting(PROVIDER_ONLY_KEY),
     proofSessionReach(env),
+    db.listGuestLinks(),
   ]);
   admins.forEach((a, i) => {
     const person = people[i];
@@ -318,6 +380,7 @@ async function readRoleWorld(
     productClient,
     providerOnly: lock === "on",
     fixture,
+    guestLinks,
   };
 }
 
@@ -359,8 +422,8 @@ function productClientsKept(): Promise<Map<string, string>> {
  * deploy says the board is a copy (`driverIsCopyAdmin`).
  */
 export function copyDriverSight(world: RoleWorld, clientIds: Iterable<string>): Sight {
-  const clients: Record<string, ScopeRole> = {};
-  const products: Record<string, ScopeRole> = {};
+  const clients: Record<string, ReachRole> = {};
+  const products: Record<string, ReachRole> = {};
   for (const id of [...clientIds, ...world.productClient.values()]) clients[id] = "admin";
   for (const id of world.productClient.keys()) products[id] = "admin";
   return { all: "member", clients, products };

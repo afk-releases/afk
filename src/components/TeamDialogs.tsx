@@ -7,7 +7,7 @@ import { goingUp } from "@/lib/back";
 import { useReadOnce } from "@/lib/client-data";
 import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
-import { HolderPicker, NOBODY, PeopleRows } from "./TeamParts";
+import { HolderPicker, NOBODY, NOT_IN_AFK, NotInAfkFields, PeopleRows } from "./TeamParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -139,16 +139,82 @@ function ChangeHolder({ data, at, onClose, onSaved }: DialogProps) {
   const choices = read.data;
   const was = data.team.holder?.id ?? NOBODY;
   const [holder, setHolder] = useState(was);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const { saving, error, save } = useTeamWrite(send, onSaved);
+  // To an Admin, the client's Guests too, and someone not in afk yet (AFK-14304).
+  const candidates = choices ? [...choices.candidates, ...(choices.guests ?? [])] : [];
+  const naming = holder === NOT_IN_AFK;
+  const ready = naming ? !!name.trim() && !!email.trim() : holder !== was;
   return (
     <DialogFrame
       title="Who holds it"
-      description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.`}
+      description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.${choices?.guests ? " An Admin may also name a Guest, or someone not in afk yet." : ""}`}
       onClose={onClose}
       error={error}
-      press={<Press busy={saving} word="Saving…" label="Save" disabled={holder === was} onPress={() => save({ holderId: holder === NOBODY ? null : holder })} />}
+      press={<Press busy={saving} word="Saving…" label="Save" disabled={!ready} onPress={() => save(naming ? { pending: { name: name.trim(), email: email.trim() } } : { holderId: holder === NOBODY ? null : holder })} />}
     >
-      {choices ? <HolderPicker candidates={choices.candidates} value={holder} onChange={setHolder} /> : <Loading failure={read.failure} name="Who may hold it" />}
+      {choices ? (
+        <>
+          <HolderPicker candidates={candidates} value={holder} onChange={setHolder} pending={!!choices.namesPending} />
+          {naming && <NotInAfkFields name={name} email={email} onName={setName} onEmail={setEmail} />}
+        </>
+      ) : (
+        <Loading failure={read.failure} name="Who may hold it" />
+      )}
+    </DialogFrame>
+  );
+}
+
+/** A Guest seat on one of the team's person rows (AFK-14304), an Admin's: a Guest at the client, or someone not in afk yet. */
+export function GiveSeat({ data, at, row, onClose, onSaved }: DialogProps & { row: string }) {
+  const send = useWrite("POST", `/api/teams/${encodeURIComponent(data.team.id)}/guests`, at);
+  const read = useChoices(data.client.id);
+  const guests = read.data?.guests ?? [];
+  const [pick, setPick] = useState(NOT_IN_AFK);
+  const [name, setName] = useState(row);
+  const [email, setEmail] = useState("");
+  const { saving, error, save } = useTeamWrite(send, onSaved);
+  const items: Record<string, string> = Object.fromEntries(guests.map((g) => [g.id, `${g.name} · ${g.role}`]));
+  if (read.data?.namesPending) items[NOT_IN_AFK] = "Someone not in afk yet…";
+  const chosen = items[pick] ? pick : (Object.keys(items)[0] ?? "");
+  return (
+    <DialogFrame
+      title={`A Guest seat for ${row}`}
+      description={`They see ${data.team.name}'s Inbox item and record answers typed in afk, and nothing else.`}
+      onClose={onClose}
+      error={error}
+      press={
+        <Press
+          busy={saving}
+          word="Giving…"
+          label="Give the seat"
+          disabled={!chosen || (chosen === NOT_IN_AFK && (!name.trim() || !email.trim()))}
+          onPress={() => save(chosen === NOT_IN_AFK ? { rowName: row, pending: { name: name.trim(), email: email.trim() } } : { rowName: row, personId: chosen })}
+        />
+      }
+    >
+      {!read.data ? (
+        <Loading failure={read.failure} name="The client's Guests" />
+      ) : Object.keys(items).length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nobody holds Guest at {data.client.name}, and Roles from your sign-in provider only is on, so add them there.</p>
+      ) : (
+        <>
+          <Select items={items} value={chosen} onValueChange={(v) => setPick(v as string)}>
+            <SelectTrigger className="w-full" aria-label="Who">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(items).map(([id, label]) => (
+                <SelectItem key={id} value={id}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {chosen === NOT_IN_AFK && <NotInAfkFields name={name} email={email} onName={setName} onEmail={setEmail} />}
+        </>
+      )}
     </DialogFrame>
   );
 }

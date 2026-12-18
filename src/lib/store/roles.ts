@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PersonGroups, ProviderGroupMapping, RoleGrant, RoleOrGroup } from "../domain/delivery-chains";
+import type { GuestLink, PendingGuest, PersonGroups, ProviderGroupMapping, RoleGrant, RoleOrGroup } from "../domain/delivery-chains";
 import type { Actor, RoleScope } from "../domain/jobs";
 import type { PgDb } from "./connection";
 
@@ -81,6 +81,40 @@ export function mappingOf(r: MappingRow): ProviderGroupMapping {
     createdBy: actor(r.created_by_person_id, r.created_by_person_name),
   };
 }
+
+export interface PendingGuestRow {
+  id: string;
+  client_id: string;
+  team_id: string;
+  as_holder: boolean;
+  row_name: string | null;
+  name: string;
+  email: string;
+  created_at: string | Date;
+  created_by_person_id: string | null;
+  created_by_name: string | null;
+  expires_at: string | Date;
+}
+
+const isoOf = (v: string | Date): string => (v instanceof Date ? v : new Date(v)).toISOString();
+
+export function pendingGuestOf(r: PendingGuestRow): PendingGuest {
+  return {
+    id: r.id,
+    clientId: r.client_id,
+    teamId: r.team_id,
+    asHolder: r.as_holder,
+    rowName: r.row_name,
+    name: r.name,
+    email: r.email,
+    createdAt: isoOf(r.created_at),
+    createdBy: actor(r.created_by_person_id, r.created_by_name),
+    expiresAt: isoOf(r.expires_at),
+  };
+}
+
+type LinkRow = { team_id: string; person_id: string; row_name: string | null };
+const linkOf = (r: LinkRow): GuestLink => ({ teamId: r.team_id, personId: r.person_id, rowName: r.row_name });
 
 /**
  * Roles at a scope (AFK-1037): a person's groups as their last sign-in read
@@ -202,7 +236,156 @@ export function makeRoles(db: PgDb) {
     return mappingOf(r);
   }
 
+  const pendingRows = db.prepare("SELECT * FROM pending_guests ORDER BY created_at, id");
+  const pendingOfTeams = db.prepare("SELECT * FROM pending_guests WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY created_at, id");
+  const insertPending = db.prepare(
+    `INSERT INTO pending_guests (id, client_id, team_id, as_holder, row_name, name, email, created_by_person_id, created_by_name, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+  );
+  const linkRows = db.prepare("SELECT team_id, person_id, row_name FROM guest_team_links ORDER BY linked_at, team_id, person_id");
+
+  /** Everyone named before their first sign-in and not yet bound or lapsed (AFK-14304). */
+  async function listPendingGuests(): Promise<PendingGuest[]> {
+    return ((await pendingRows.all()) as PendingGuestRow[]).map(pendingGuestOf);
+  }
+
+  /** Those named for these teams, oldest first. */
+  async function pendingGuestsOfTeams(teamIds: string[]): Promise<PendingGuest[]> {
+    if (teamIds.length === 0) return [];
+    return ((await pendingOfTeams.all(JSON.stringify(teamIds))) as PendingGuestRow[]).map(pendingGuestOf);
+  }
+
+  /**
+   * Name someone before their first sign-in (AFK-14304). As a team's
+   * holder, it takes the place of the team's holder and of any holder named
+   * before, in one transaction, so the team has no holder until they sign
+   * in; as one of its people, it takes the place of one named for the same
+   * row. Grants nothing: only `bindPendingGuests` does.
+   */
+  async function namePendingGuest(args: {
+    clientId: string;
+    teamId: string;
+    asHolder: boolean;
+    rowName: string | null;
+    name: string;
+    email: string;
+    by: Actor | null;
+    expiresAt: string;
+  }): Promise<PendingGuest> {
+    return db.transaction(async () => {
+      if (args.asHolder) {
+        await db.prepare("UPDATE teams SET holder_person_id = NULL WHERE id = ?").run(args.teamId);
+        await db.prepare("DELETE FROM pending_guests WHERE team_id = ? AND as_holder").run(args.teamId);
+      } else {
+        await db.prepare("DELETE FROM pending_guests WHERE team_id = ? AND NOT as_holder AND (lower(row_name) = lower(?) OR lower(email) = lower(?))").run(args.teamId, args.rowName ?? "", args.email);
+      }
+      const row = (await insertPending.get(
+        randomUUID(),
+        args.clientId,
+        args.teamId,
+        args.asHolder,
+        args.rowName,
+        args.name,
+        args.email,
+        args.by?.id ?? null,
+        args.by?.name ?? null,
+        args.expiresAt,
+      )) as PendingGuestRow;
+      return pendingGuestOf(row);
+    })();
+  }
+
+  /** One named before sign-in, by its id; null where there is none. */
+  async function getPendingGuest(id: string): Promise<PendingGuest | null> {
+    const r = (await db.prepare("SELECT * FROM pending_guests WHERE id = ?").get(id)) as PendingGuestRow | undefined;
+    return r ? pendingGuestOf(r) : null;
+  }
+
+  /** Take back one named before sign-in, handing back what it was; null where there was none. */
+  async function removePendingGuest(id: string): Promise<PendingGuest | null> {
+    const r = (await db.prepare("DELETE FROM pending_guests WHERE id = ? RETURNING *").get(id)) as PendingGuestRow | undefined;
+    return r ? pendingGuestOf(r) : null;
+  }
+
+  /** Take back a team's holder named before sign-in, as naming another holder does; what it was, or null. */
+  async function removePendingHolder(teamId: string): Promise<PendingGuest | null> {
+    const r = (await db.prepare("DELETE FROM pending_guests WHERE team_id = ? AND as_holder RETURNING *").get(teamId)) as PendingGuestRow | undefined;
+    return r ? pendingGuestOf(r) : null;
+  }
+
+  /**
+   * Bind every live entry naming this email to the person signing in with
+   * it verified (AFK-14304): in one transaction, each grants Guest at its
+   * client (as the Admin who named them), makes them the team's holder
+   * where the team still has none, or one of its people, and is deleted, so
+   * it is used once. A lapsed entry binds nothing. The caller checks the
+   * claim is verified and from the installation's own issuer; this matches
+   * the address whole, without case.
+   */
+  async function bindPendingGuests(personId: string, email: string): Promise<PendingGuest[]> {
+    return db.transaction(async () => {
+      const rows = (await db
+        .prepare("SELECT * FROM pending_guests WHERE lower(email) = lower(?) AND expires_at > statement_timestamp() ORDER BY created_at, id FOR UPDATE")
+        .all(email)) as PendingGuestRow[];
+      const bound: PendingGuest[] = [];
+      for (const r of rows) {
+        const entry = pendingGuestOf(r);
+        const held = await sameGrant.get(personId, "client", entry.clientId, "guest");
+        if (!held) await insertGrant.run(randomUUID(), personId, "client", entry.clientId, "guest", r.created_by_person_id, r.created_by_name);
+        if (entry.asHolder) {
+          await db.prepare("UPDATE teams SET holder_person_id = ? WHERE id = ? AND holder_person_id IS NULL").run(personId, entry.teamId);
+        } else {
+          await db
+            .prepare(
+              `INSERT INTO guest_team_links (team_id, person_id, row_name, linked_by_person_id, linked_by_name) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (team_id, person_id) DO NOTHING`,
+            )
+            .run(entry.teamId, personId, entry.rowName, r.created_by_person_id, r.created_by_name);
+        }
+        await db.prepare("DELETE FROM pending_guests WHERE id = ?").run(entry.id);
+        bound.push(entry);
+      }
+      return bound;
+    })();
+  }
+
+  /** Delete every entry past its 14 days, handing back each, for Audit (AFK-14304). */
+  async function lapsePendingGuests(): Promise<PendingGuest[]> {
+    return ((await db.prepare("DELETE FROM pending_guests WHERE expires_at <= statement_timestamp() RETURNING *").all()) as PendingGuestRow[]).map(pendingGuestOf);
+  }
+
+  /** Every Guest's links to the teams they belong to (AFK-14304). */
+  async function listGuestLinks(): Promise<GuestLink[]> {
+    return ((await linkRows.all()) as LinkRow[]).map(linkOf);
+  }
+
+  /** Make a person one of a team's people as a Guest; where they already are, keeps the row it names. */
+  async function linkGuest(args: { teamId: string; personId: string; rowName: string | null; by: Actor | null }): Promise<void> {
+    await db
+      .prepare(
+        `INSERT INTO guest_team_links (team_id, person_id, row_name, linked_by_person_id, linked_by_name) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (team_id, person_id) DO UPDATE SET row_name = excluded.row_name`,
+      )
+      .run(args.teamId, args.personId, args.rowName, args.by?.id ?? null, args.by?.name ?? null);
+  }
+
+  /** Take a Guest off a team's people; whether they were on it. */
+  async function unlinkGuest(teamId: string, personId: string): Promise<boolean> {
+    return (await db.prepare("DELETE FROM guest_team_links WHERE team_id = ? AND person_id = ?").run(teamId, personId)).changes > 0;
+  }
+
   return {
+    listPendingGuests,
+    pendingGuestsOfTeams,
+    getPendingGuest,
+    namePendingGuest,
+    removePendingGuest,
+    removePendingHolder,
+    bindPendingGuests,
+    lapsePendingGuests,
+    listGuestLinks,
+    linkGuest,
+    unlinkGuest,
     setPersonGroups,
     personGroups,
     listPersonGroups,

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { guestAnswer, guestTodoPress } from "@/lib/guest-acts";
 import { getTodo, liftTodoStop, setTodoIced, setTodoIncident, setTodoAwait, setTodoSurfacesOn } from "@/lib/store/bound/products";
 import { setMilestone } from "@/lib/store/bound/roadmap";
 import { setTodoState } from "@/lib/store/bound/todo-writes";
@@ -44,9 +45,18 @@ function requestPane(pane: TodoPane, personId: string | null, sight: Parameters<
   return pane.request ? { ...pane, request: requestFor(pane.request, personId, sight) } : pane;
 }
 
-export async function PATCH(req: Request, { params }: Params) {
-  const { id } = await params;
+export async function PATCH(req: Request, ctx: Params) {
+  const { id } = await ctx.params;
   const body = await req.json();
+  // A Guest's change to an Ask assigned to them is its Done alone, and its answer only what they read of it (AFK-14304).
+  const target = await getTodo(id);
+  const guest = target ? await guestTodoPress(req, target.productId, body as Record<string, unknown>) : { asGuest: false };
+  if ("refused" in guest) return guest.refused;
+  const res = await patchTodo(req, id, body);
+  return guest.asGuest ? guestAnswer(res) : res;
+}
+
+async function patchTodo(req: Request, id: string, body: Awaited<ReturnType<Request["json"]>>): Promise<Response> {
   // Who is acting, recorded on whatever this changes (AFK-1036). Proof session
   // (AFK-9601) answers an ask's Done or Decline here alone: any other change
   // a proof's steps make here stays their machine act, recorded as nobody's.

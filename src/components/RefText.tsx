@@ -15,14 +15,18 @@ import { useRefPrefixes } from "./RefPrefixProvider";
  *
  * `linked={false}` is for a string inside a row whose whole job is to
  * navigate (AFK-80): the pill keeps its icon but is no link of its own, so
- * the row's click stays the row's.
+ * the row's click stays the row's. `reach` gives each linked ref a 44pt box
+ * below `lg` that the line doesn't grow by, for a line of small words a
+ * phone presses refs on (AFK-14304).
  */
 export default function RefText({
   text,
   linked = true,
+  reach = false,
 }: {
   text: string | null | undefined;
   linked?: boolean;
+  reach?: boolean;
 }) {
   const prefixes = useRefPrefixes();
   if (!text) return null;
@@ -33,7 +37,7 @@ export default function RefText({
   for (const { index, length, ref } of found) {
     if (index > last) parts.push(text.slice(last, index));
     parts.push(
-      <RefPill key={index} todoRef={ref} linked={linked}>
+      <RefPill key={index} todoRef={ref} linked={linked} reach={reach}>
         {text.slice(index, index + length)}
       </RefPill>,
     );
@@ -63,12 +67,15 @@ export function RefPill({
   todoRef,
   linked = true,
   alone = false,
+  reach = false,
   children,
 }: {
   todoRef: string;
   linked?: boolean;
   /** On a line holding no words of its own, so a control, 44pt below `lg` (AFK-2089). */
   alone?: boolean;
+  /** 44pt below `lg` as `alone` is, its margins giving the height back so its line doesn't grow (AFK-14304). */
+  reach?: boolean;
   children?: ReactNode;
 }) {
   const prefixes = useRefPrefixes();
@@ -77,7 +84,7 @@ export function RefPill({
   if (!target) return <span className="font-mono text-[0.9em]">{label}</span>;
   if (!linked) return <UnlinkedRefPill todoRef={todoRef}>{children}</UnlinkedRefPill>;
   return (
-    <RefPreview href={target} todoRef={todoRef} className={alone ? "ref-pill ref-pill-alone" : "ref-pill"}>
+    <RefPreview href={target} todoRef={todoRef} className={reach ? "ref-pill ref-pill-alone ref-pill-reach" : alone ? "ref-pill ref-pill-alone" : "ref-pill"}>
       <RefPillIcon todoRef={todoRef} />
       <span>{label}</span>
     </RefPreview>

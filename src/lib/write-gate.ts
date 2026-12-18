@@ -69,6 +69,16 @@ export function addressedWrite(method: string, url: string): boolean {
   return writeRule(method, url)?.addressed === true;
 }
 
+/**
+ * Whether a write's route admits a Guest on their own item (AFK-14304,
+ * `guest: "own"`): its control is drawn for a Guest the item reached, and
+ * the route asks the store again whether it is theirs.
+ */
+export function guestOwnWrite(method: string, url: string): boolean {
+  const path = new URL(url, "http://afk.invalid").pathname;
+  return ruleFor(method, path).rule?.guest === "own";
+}
+
 /** Whether two URLs are the same route, as the manifest names it: a sender's URL may vary only in its ids. */
 export function sameRoute(a: string, b: string): boolean {
   const path = (u: string) => new URL(u, "http://afk.invalid").pathname;

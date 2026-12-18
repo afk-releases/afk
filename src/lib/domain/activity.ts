@@ -814,6 +814,16 @@ export interface InboxTo {
   /** The people in `people` by name, in its order (AFK-13843): who each row says it waits on. Absent from a server on the release before. */
   who?: Actor[];
   /**
+   * Those of `people` it reaches as a Guest at its client (AFK-14304), whom
+   * no role there lets read it: the team's holder or one of its people, the
+   * Ask's assignee, the person a question names. Absent where none.
+   */
+  guests?: string[];
+  /** On a team's item, those of `guests` who are its people rather than its holder (AFK-14304): each reads it in Yours, as one of its people. */
+  members?: string[];
+  /** The client a Guest reaches it at (AFK-14304), where `guests` names anyone: their Inbox lists it there, since no product of it is theirs. */
+  guestClient?: string;
+  /**
    * Who of `who` has opened it since it arrived (AFK-13843), on a shared item
    * nobody is assigned: its row's "seen by". Set per reader's read; absent
    * where it waits on one person, or is assigned.
@@ -1297,6 +1307,9 @@ export type InboxStayRow = Pick<InboxItem, "kind" | "ref" | "title" | "product" 
   /** A team's item's places and its client's products (AFK-14296), which History lists and cuts its row by, as the live Inbox does. */
   places?: string[];
   under?: string[];
+  /** Who it reached as a Guest at its client (AFK-14304), and the client they reached it at, kept for History's cut alone, and never sent. */
+  guests?: string[];
+  guestClient?: string;
 };
 
 export interface InboxPush {

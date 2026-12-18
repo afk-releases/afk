@@ -118,6 +118,8 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "credential-changes-sweep", load: async () => (await import("./credential-changes-sweep")).credentialChangesClock },
   // After it for the same reason (AFK-12491).
   { from: "room-reading", load: async () => (await import("./room-reading")).roomClock },
+  // After it for the same reason (AFK-14304).
+  { from: "guests", load: async () => (await import("./guests")).pendingGuestsClock },
 ];
 
 /** Start every clock this kind of server runs; returns the names of any that should have started and didn't. */

@@ -1,8 +1,9 @@
+import { onHub } from "./hub";
 import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefAsk, type BriefIssue, type BriefRequest, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
 import { tickCount } from "./domain/ask-ticks";
 import type { RequestEvents } from "./domain/requests";
 import type { ListedTodo } from "./domain/todos";
-import { may, seesProduct, type Sight } from "./sight";
+import { guestAt, may, seesProduct, type Sight } from "./sight";
 import { teamFor, wholeTeam } from "./teams";
 import type { StoredRequest } from "./store/requests";
 import type { StoredTeam } from "./store/teams";
@@ -18,7 +19,8 @@ import { closedFor, eventsFor, mergedFor, tidyHolds } from "./requests/tidy-cut"
  * brief that is always current. Read whole once for every reader
  * (`briefPayload`) and cut for each (`briefCut`): what each request
  * unblocks shows by ref where the reader opens it, by title and product as
- * plain words to the team's holder within the Security lead's three bounds
+ * plain words to the team's holder, and to its people who hold Guest
+ * (AFK-14304), within the Security lead's three bounds
  * (AFK-14302), and as a count to everyone else; and where the client keeps
  * its products apart, requests on products the reader can't open are
  * counted, not drawn. Its open linked issues, requests raised through the
@@ -47,7 +49,7 @@ type WholeIssue = BriefIssue & { productId: string; waiting: WholeWork[] };
 type WholeAsk = BriefAsk & { productId: string; waiting: WholeWork[] };
 
 /** The brief before a reader's cut: as a reader of everything sees it, with what the cut reads beside it. */
-export type WholeBrief = Omit<TeamBrief, "requests" | "answered" | "issues" | "asks"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; issues: WholeIssue[]; asks: WholeAsk[]; under: string[] };
+export type WholeBrief = Omit<TeamBrief, "requests" | "answered" | "issues" | "asks"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; issues: WholeIssue[]; asks: WholeAsk[]; under: string[]; members: string[] };
 
 type ClientOf = { id: string; slug: string; name: string; productsApart: boolean };
 
@@ -69,12 +71,13 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
   const { needsForTodos } = await import("./store/bound/needs");
   const { listProductNames, listedTodosByIds } = await import("./store/bound/products");
   const askIds = naming.map((a) => a.id);
-  const [events, edges, names, trackers, asks] = await Promise.all([
+  const [events, edges, names, trackers, asks, members] = await Promise.all([
     requestEvents(all.map((r) => r.id)),
     needsForTodos([...all.map((r) => r.id), ...issues.map((i) => i.id), ...askIds]),
     listProductNames(),
     trackersOf(all),
     listedTodosByIds(askIds),
+    guestMembers(team),
   ]);
   const nameOf = new Map(names.map((p) => [p.id, p.name]));
   const lastMet = last.get(team.id) ?? null;
@@ -104,12 +107,22 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     answered: await Promise.all(closed.filter((r) => r.request.closed?.how === "answered" || r.request.closed?.how === "no").map((r) => whole(r, null))),
     hiddenRequests: 0,
     presses: true,
+    answersTyped: false,
     holds: false,
     admin: true,
     steers: true,
     steersUnder: true,
     under: names.filter((p) => p.clientId === client.id).map((p) => p.id),
+    members,
   };
+}
+
+/** The team's people who hold Guest at its client, but its holder (AFK-14304): they read its item and record answers typed in afk. */
+async function guestMembers(team: StoredTeam): Promise<string[]> {
+  // Guests are a hub's alone: a Mac's one person holds every role.
+  if (!onHub()) return [];
+  const { keptRoleWorld, teamGuests } = await import("./roles");
+  return teamGuests(await keptRoleWorld(), team).filter((id) => id !== team.holder?.id);
 }
 
 /** A request's stall line, where the daily check put one on it, in words. */
@@ -228,8 +241,13 @@ function soonestFirst(a: Pick<WholeRequest, "neededBy" | "ref">, b: Pick<WholeRe
 export function briefCut(body: WholeBrief, sight: Sight, personId: string | null): TeamBrief {
   const at = { kind: "client" as const, id: body.client.id };
   const holds = body.team.holder !== null && body.team.holder.id === personId;
+  // One of the team's people who holds Guest (AFK-14304): reads it as the holder does, and records answers typed in afk.
+  const member = !!personId && body.members.includes(personId);
   const admin = may(sight, "admin", at);
   const shown = (r: { productId: string }) => !body.apart || seesProduct(sight, r.productId);
+  // An Ask naming the team is no Guest's own item (AFK-14304, the Security standard's *Scopes*): one who reads here as a Guest has those they can't open counted.
+  const asGuest = guestAt(sight).includes(body.client.id);
+  const askShown = (a: { productId: string }) => shown(a) && (!asGuest || seesProduct(sight, a.productId));
   const cut = <R extends WholeRequest | WholeIssue | WholeAsk>(r: R): Omit<R, "productId" | "waiting"> => {
     const { productId, waiting, unblocks: _whole, hidden: _none, ...rest } = r;
     const unblocks: BriefWork[] = [];
@@ -237,26 +255,28 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
     for (const w of waiting) {
       if (seesProduct(sight, w.productId)) unblocks.push({ ref: w.ref, title: w.title, product: w.productName });
       // The holder reads its title and product as plain words, on the team's own client and never where it keeps its products apart (AFK-14302).
-      else if (holds && !body.apart) unblocks.push({ ref: null, title: w.title, product: w.productName });
+      else if ((holds || member) && !body.apart) unblocks.push({ ref: null, title: w.title, product: w.productName });
       else hidden++;
     }
     // `rest` lacks only what is set back here, which TypeScript can't follow through the spread.
     return { ...rest, opens: seesProduct(sight, productId), unblocks, hidden } as unknown as Omit<R, "productId" | "waiting">;
   };
   // What a tidy wrote on a request, cut as the waiting work is (AFK-14298).
-  const reader = { sight, holds, apart: body.apart };
+  // One of its people who holds Guest reads what a tidy wrote as its holder does, as the waiting work above (AFK-14304).
+  const reader = { sight, holds: holds || member, apart: body.apart };
   const tidyCut = (r: BriefRequest): BriefRequest => ({ ...r, closed: closedFor(r.closed), events: eventsFor(r.events, reader), ...(r.merged ? { merged: mergedFor(r.merged, reader) } : {}) });
-  const { apart, requests: _requests, answered: _answered, issues: _issues, asks: _asks, under, ...rest } = body;
+  const { apart, requests: _requests, answered: _answered, issues: _issues, asks: _asks, under, members: _members, ...rest } = body;
   return {
     ...rest,
     team: teamFor(body.team, sight, apart),
     requests: body.requests.filter(shown).map(cut).map(tidyCut),
     // A linked issue is its unmanaged product's, its key, state and replies with it: a reader who can't open that product has it counted (AFK-14305).
     issues: body.issues.filter((i) => seesProduct(sight, i.productId)).map(cut),
-    asks: body.asks.filter(shown).map(cut),
+    asks: body.asks.filter(askShown).map(cut),
     answered: body.answered.filter(shown).map(cut).map(tidyCut),
-    hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length + body.asks.filter((a) => !shown(a)).length,
+    hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length + body.asks.filter((a) => !askShown(a)).length,
     presses: holds || (body.team.holder === null && admin),
+    answersTyped: member && !holds,
     holds,
     admin,
     steers: may(sight, "steer", at),

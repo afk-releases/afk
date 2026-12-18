@@ -12,6 +12,8 @@ import {
   credentialsLine,
   SPEAKER_RULE,
   whosWhoClause,
+  GUEST_ASK_RULE,
+  GUEST_ROLE_WORDS,
   DO_ON_THE_BOARD_RULE,
   EXPLORATION_NAME_RULE,
   EPIC_OFFER_RULE,
@@ -2164,6 +2166,13 @@ describe("who's who on a hub (AFK-1038)", () => {
     expect(text).toContain("Name the person a question is for in its `to`, as Who's who names them: it reaches them live in your turn, otherwise in their Inbox.");
     expect(text).toContain("Naming nobody, anyone in your turn may answer it, and stored it goes to your work's owner, who can always answer.");
     expect(text).not.toContain("a question you ask, and a decision");
+  });
+
+  it("lists a Guest by what they see, and asks them only of their own team or Ask (AFK-14304)", () => {
+    const text = whosWhoClause({ scope: "acme-shop", people: [{ name: "Sam Okafor", role: "Admin" }, { name: "Maria Costa", role: GUEST_ROLE_WORDS }], here: [], owner: null });
+    expect(text).toContain("Who's who at acme-shop: Sam Okafor (Admin), Maria Costa (Guest: sees only what is addressed to them).");
+    expect(text).toContain(GUEST_ASK_RULE);
+    expect(whosWhoClause({ scope: "acme-shop", people: [{ name: "Sam Okafor", role: "Admin" }], here: [], owner: null })).not.toContain(GUEST_ASK_RULE);
   });
 
   it("says nobody owns unowned work yet, and that the first to answer will (AFK-1040)", () => {

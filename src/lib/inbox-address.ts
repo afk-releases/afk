@@ -3,7 +3,7 @@ import { assignKeyOf, ownerScopeOf, type InboxAssignment, type InboxItem, type I
 import { ROLE_OR_GROUP_LABEL, type ApproverGroup, type InboxKind } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
 import { addresseesOf, canActOn, type ActOn, type Address } from "./owners";
-import { isAdminAt, sightIn, type RoleWorld } from "./roles";
+import { guestOnlyAt, isAdminAt, sightIn, teamGuests, type RoleWorld } from "./roles";
 import { isUnread } from "./inbox-unread";
 import { seesAll, seesOwner, type Sight } from "./sight";
 
@@ -69,11 +69,19 @@ export interface ReachFacts {
   people?: readonly string[] | null;
   /** A team's item (AFK-14296): every product of its client, a role at any of which reads the team (Laurence's answer 6). */
   under?: readonly string[];
+  /** Those it reaches as a Guest at its client (AFK-14304), whom no role there lets read it. */
+  guests?: readonly string[];
 }
 
 /** What `itemReaches` reads of a live item. */
 export function reachFactsOf(item: Pick<InboxItemBase, "kind" | "product" | "client" | "to" | "team">): ReachFacts {
-  return { kind: item.kind, owner: ownerScopeOf(item), people: item.to?.people ?? null, ...(item.team ? { under: item.team.under } : {}) };
+  return {
+    kind: item.kind,
+    owner: ownerScopeOf(item),
+    people: item.to?.people ?? null,
+    ...(item.team ? { under: item.team.under } : {}),
+    ...(item.to?.guests ? { guests: item.to.guests } : {}),
+  };
 }
 
 /**
@@ -105,6 +113,8 @@ function readsScopeOf(item: ReachFacts, sight: Sight): boolean {
 export function itemReaches(item: ReachFacts, personId: string | null, sight: Sight): boolean {
   const addressee = !!personId && !!item.people?.includes(personId);
   if (item.kind === "held") return item.people ? addressee : seesAll(sight);
+  // A Guest's own item (AFK-14304): it reached them as a Guest at its client, which no role of theirs reads. A History stay keeps no addressees, only them.
+  if (personId && item.guests?.includes(personId) && (!item.people || addressee)) return true;
   if (item.people && !addressee) return false;
   return readsScopeOf(item, sight);
 }
@@ -221,7 +231,37 @@ export function addressed(item: InboxItem, asAddressed: Address, world: RoleWorl
  */
 function stillAsked(address: Address, world: RoleWorld): Address {
   if (address.kind !== "named" || canActOn(world, address.to.id, { kind: "steer", scope: address.scope })) return address;
+  // A Guest at the question's client may be asked too (AFK-14304), and answers it as theirs.
+  if (guestOnlyAt(world, address.to.id, address.scope)) return address;
   return address.owner ? { kind: "owner", owner: address.owner } : { kind: "steer", scope: address.scope };
+}
+
+/**
+ * An item's `to` with who it reaches as a Guest at its client (AFK-14304):
+ * a team's item also reaches its people who hold Guest there, each in
+ * Yours, and its holder where they hold Guest; a named question its person
+ * where they hold Guest. An Ask assigned to a Guest says so as it is
+ * assigned (`withAssignment`). Any other item as it is.
+ */
+export function withGuests(item: Pick<InboxItemBase, "kind" | "product" | "client" | "team">, to: InboxTo, world: RoleWorld): InboxTo {
+  if (item.kind === "team" && item.team && item.client) {
+    const scope: RoleScope = { kind: "client", id: item.client.id };
+    const members = teamGuests(world, { id: item.team.id, clientId: item.client.id }).filter((id) => !to.people.includes(id));
+    const people = [...to.people, ...members];
+    const guests = people.filter((id) => guestOnlyAt(world, id, scope));
+    return guests.length ? { ...to, people, guests, guestClient: item.client.id, ...(members.length ? { members } : {}) } : to;
+  }
+  const scope = ownerScopeOf(item) ?? { kind: "all" as const };
+  if (item.kind === "question" && to.kind === "named" && to.to && guestOnlyAt(world, to.to.id, scope)) {
+    return { ...to, guests: [to.to.id], ...guestClientOf(world, scope) };
+  }
+  return to;
+}
+
+/** The client a Guest reaches a product's or a client's item at (AFK-14304). */
+function guestClientOf(world: RoleWorld, scope: RoleScope): Pick<InboxTo, "guestClient"> {
+  const id = scope.kind === "client" ? scope.id : scope.kind === "product" ? world.productClient.get(scope.id) : undefined;
+  return id ? { guestClient: id } : {};
 }
 
 /** The owner an item's `to` names, and the person a named question is for (AFK-13842). */
@@ -265,6 +305,8 @@ export function assignOf(item: Pick<InboxItemBase, "kind" | "key" | "question" |
   if (!key) return null;
   // An ask addressed to its owner takes no key (AFK-13838): its Assign… changes the owner, as any todo's does.
   // An ask waits on the Admins; a kind only marked, on them or on anyone who steers (AFK-13843).
+  // An Ask may also go to a Guest at its client (AFK-14304).
+  if (address.kind === "admins" && item.kind === "ask") return { key, on: { kind: "admins", scope: address.scope, guests: true } };
   if (address.kind === "steer" || address.kind === "admins") return { key, on: { kind: address.kind, scope: address.scope } };
   if (address.kind !== "group") return null;
   return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
@@ -291,6 +333,11 @@ const GROUP_NEED: Partial<Record<InboxKind, "steer" | "admin">> = { amendment: "
  */
 export function withAssignment(to: InboxTo, assigned: InboxAssignment | undefined, on: ActOn, world: RoleWorld): InboxTo {
   if (!assigned) return to;
+  // An Ask assigned to a Guest at its client (AFK-14304): their own item, which reaches them beside its Admins.
+  if (on.kind === "admins" && on.guests && guestOnlyAt(world, assigned.person.id, on.scope)) {
+    const people = to.people.includes(assigned.person.id) ? to.people : [...to.people, assigned.person.id];
+    return { ...to, people, assigned: { person: assigned.person, by: assigned.by, at: assigned.at }, guests: [assigned.person.id], ...guestClientOf(world, on.scope) };
+  }
   if (!to.people.includes(assigned.person.id)) return to;
   if (!canActOn(world, assigned.person.id, on)) return to;
   return { ...to, assigned: { person: assigned.person, by: assigned.by, at: assigned.at } };
@@ -321,7 +368,10 @@ export function placeOf(item: InboxItemBase, personId: string, seen = false): Pl
   const assigned = assignedPlace(item, personId);
   if (assigned) return addressee ? assigned : { ...assigned, onlyReads: true };
   if (!addressee) return { place: "others", tab: "groups", why: othersWhy(item, personId), onlyReads: true };
-  return to.people.length === 1 ? { place: "yours", tab: "you", why: yoursWhy(item) } : { place: "unclaimed", tab: "groups", why: waitingOn(item, personId) };
+  // A team's own people who hold Guest read its item in Yours (AFK-14304, Laurence's answer 3); its holder stays who it waits on.
+  if (to.members?.includes(personId)) return { place: "yours", tab: "you", why: `One of ${item.title}'s people · it waits on ${holderName(to)}` };
+  const sole = to.people.filter((id) => !to.members?.includes(id));
+  return sole.length === 1 ? { place: "yours", tab: "you", why: yoursWhy(item) } : { place: "unclaimed", tab: "groups", why: waitingOn(item, personId) };
 }
 
 /** An assigned item's place (AFK-13841): the assignee's own, and Others' to everyone else who reads it; null where it is unassigned. */
@@ -332,6 +382,13 @@ function assignedPlace(item: InboxItemBase, personId: string): Placed | null {
   if (person.id === personId) return { place: "yours", tab: "you", why: by && by.id !== personId ? `Assigned to you by ${by.name}` : "Assigned to you" };
   const from = by ? ` by ${by.id === personId ? "you" : by.name}` : "";
   return { place: "others", tab: "groups", why: `Assigned to ${person.name}${from}` };
+}
+
+/** Who a team's item waits on, for one of its people (AFK-14304): its holder, or its client's Admins while it has none. */
+function holderName(to: InboxTo): string {
+  if (to.kind !== "holder") return `the Admins of ${to.scope}`;
+  const holder = to.who?.find((p) => !to.members?.includes(p.id));
+  return holder?.name ?? "its holder";
 }
 
 /** Why an item waiting on the reader alone is theirs: "Waiting on you · you own AFK-12". */

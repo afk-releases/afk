@@ -71,6 +71,7 @@ vi.mock("@/lib/scope-of", () => ({
         : { kind: "product", id: /globex/i.test(key) ? "p-globex" : "p-till" },
   homeOf: async () => "/p/globex-website",
   clientOfProduct: async (id: string) => (id === "p-globex" ? "c-globex" : "c-acme"),
+  guestOwns: async () => false,
   holdsTeam: async (teamId: string, personId: string | null) => teamId === "t-globex" && personId === "p-tom",
 }));
 

@@ -2,7 +2,7 @@ import { ROLE_OR_GROUP_LABEL, type ApproverGroup } from "./domain/delivery-chain
 import { type Actor, type OwnerIf, type RoleScope } from "./domain/jobs";
 import { type HarnessSession } from "./domain/sessions";
 import { byPersonIf } from "./domain/todos";
-import { groupsAt, isFixtureIdentity, roleAt, type RoleWorld } from "./roles";
+import { groupsAt, guestOnlyAt, isFixtureIdentity, roleAt, type RoleWorld } from "./roles";
 import { meets } from "./sight";
 import type { OwnerChange } from "./owners-types";
 import { noteOwner } from "./session-events";
@@ -170,13 +170,25 @@ export async function setOwnerOfTodo(
 export async function takeUnowned(sessionId: string, person: Actor | null): Promise<void> {
   // Proof session never owns work (AFK-9601, the plan's Decided 12): its answer leaves the work unowned.
   if (!person || (await isProofSessionPerson(person.id))) return;
+  // Nor does a Guest, whose answer never makes them the owner (AFK-14304).
+  const { scopeOfSession } = await import("./scope-of");
+  if (await actsAsGuest(person.id, await scopeOfSession(sessionId))) return;
   await setOwnerOfSession(sessionId, person, { how: "answered" }, true);
 }
 
-/** As `takeUnowned`, for a todo: the first Admin to act on an unowned ask owns it. */
+/** As `takeUnowned`, for a todo: the first Admin to act on an unowned ask owns it, and a Guest never does (AFK-14304). */
 export async function takeUnownedTodo(todoId: string, person: Actor | null): Promise<void> {
   if (!person || (await isProofSessionPerson(person.id))) return;
+  const todo = await (await db()).getTodo(todoId);
+  if (todo && (await actsAsGuest(person.id, { kind: "product", id: todo.productId }))) return;
   await setOwnerOfTodo(todoId, person, { how: "answered" }, true);
+}
+
+/** Whether a person acts at a scope only as a Guest (AFK-14304), read afresh. */
+async function actsAsGuest(personId: string, scope: RoleScope | null): Promise<boolean> {
+  if (!scope) return false;
+  const { loadRoleWorld, guestOnlyAt } = await import("./roles");
+  return guestOnlyAt(await loadRoleWorld(), personId, scope);
 }
 
 /**
@@ -304,7 +316,8 @@ export async function personNamed(name: string, scope: RoleScope): Promise<{ per
   const people = await (await db()).listPeople();
   const want = name.trim().toLowerCase();
   const matching = people.filter((p) => p.id === name.trim() || p.name.trim().toLowerCase() === want);
-  const steering = matching.filter((p) => canActOn(world, p.id, { kind: "steer", scope }));
+  // A Guest at the scope's client may be asked too (AFK-14304), about their own team or Ask, as Who's who tells a session.
+  const steering = matching.filter((p) => canActOn(world, p.id, { kind: "steer", scope }) || guestOnlyAt(world, p.id, scope));
   if (steering.length === 1) return { person: { id: steering[0].id, name: steering[0].name } };
   if (steering.length > 1) {
     return { error: `${steering.length} people who steer here are called ${name.trim()}, so \`to\` can't tell them apart: leave it out to ask your work's owner, and name the person you mean in the question.` };
@@ -327,7 +340,8 @@ export async function personNamed(name: string, scope: RoleScope): Promise<{ per
 export type ActOn =
   | { kind: "steer"; scope: RoleScope }
   | { kind: "group"; group: ApproverGroup; scope: RoleScope; asker?: string | null; need?: "steer" | "admin" }
-  | { kind: "admins"; scope: RoleScope };
+  /** `guests` on an Ask (AFK-14304): Assign… may also name a person who holds Guest at its client, which makes it their own item. */
+  | { kind: "admins"; scope: RoleScope; guests?: true };
 
 /**
  * Whether a person can act on what an assign is about, the one rule the
@@ -365,6 +379,8 @@ function groupRefusal(world: RoleWorld, person: Actor, on: Extract<ActOn, { kind
 function roleRefusal(world: RoleWorld, person: Actor, on: Exclude<ActOn, { kind: "group" }>, scope: string): string | null {
   const role = roleAt(world, person.id, on.scope)?.role ?? null;
   if (meets(role, on.kind === "admins" ? "admin" : "steer")) return null;
+  // An Ask may be assigned to a Guest at its client (AFK-14304, the Security standard's *Assigning work*).
+  if (on.kind === "admins" && on.guests && guestOnlyAt(world, person.id, on.scope)) return null;
   if (on.kind === "admins") return `${person.name} isn't an Admin of ${scope}`;
   return role ? `${person.name} can only read ${scope}` : `${person.name} holds no role at ${scope}`;
 }

@@ -8,6 +8,8 @@ import { inboxFor, itemReaches, itemShows, reachFactsOf } from "@/lib/inbox-addr
 import { isUnread } from "@/lib/inbox-unread";
 import { inboxReadsOfKeys } from "@/lib/store/bound/inbox-pushes";
 import { personFrom, personIdOf } from "@/lib/sign-in";
+import { guestCut, reachesAsGuest } from "@/lib/guest-inbox";
+import { rulesNow } from "@/lib/redaction-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -57,8 +59,10 @@ async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sigh
   const reads = await inboxReadsOfKeys(items.map((i) => i.key));
   const mine = new Map([...reads].flatMap(([key, by]) => (by.has(me) ? [[key, by.get(me)!] as const] : [])));
   const placed = inboxFor({ items: items.map((i) => withSeenBy(i, reads.get(i.key))) }, me, mine, (i) => !itemReaches(reachFactsOf(i), me, sight));
-  // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131).
-  return { ...inbox, items: (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)), ...(notices ? { notices } : {}) };
+  // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131); a question a Guest reads is its words alone (AFK-14304).
+  const rules = rulesNow();
+  const cut = (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)).map((i) => (reachesAsGuest(i, me) ? guestCut(i, rules) : i));
+  return { ...inbox, items: cut, ...(notices ? { notices } : {}) };
 }
 
 /**

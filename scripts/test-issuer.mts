@@ -9,8 +9,10 @@
  *   npx tsx scripts/test-issuer.mts serve <dir> <port>
  *     Serves the JWKS at http://127.0.0.1:<port>/jwks, and prints the
  *     AFK_OIDC_* a server needs to trust it.
- *   npx tsx scripts/test-issuer.mts mint <dir> <port> <subject> <name> [email] [groups-json]
- *     Prints an ID token for that person, an hour long.
+ *   npx tsx scripts/test-issuer.mts mint <dir> <port> <subject> <name> [email] [groups-json] [verified]
+ *     Prints an ID token for that person, an hour long. `verified` adds
+ *     `email_verified: true`, the claim that alone binds a Guest named
+ *     before their first sign-in (AFK-14304); without it the token has none.
  *
  * The issuer is `http://127.0.0.1:<port>`, the audience `afk-test`. Nothing
  * here is a secret of anyone's: the key is the test's own, and a server trusts
@@ -23,7 +25,7 @@ import path from "node:path";
 
 const [cmd, dir, port, ...rest] = process.argv.slice(2);
 if (!cmd || !dir || !port) {
-  console.error("usage: test-issuer.mts serve <dir> <port> | mint <dir> <port> <subject> <name> [email] [groups-json]");
+  console.error("usage: test-issuer.mts serve <dir> <port> | mint <dir> <port> <subject> <name> [email] [groups-json] [verified]");
   process.exit(2);
 }
 
@@ -56,7 +58,7 @@ if (cmd === "serve") {
     console.log(`AFK_OIDC_ISSUER=${issuer} AFK_OIDC_CLIENT_ID=${AUDIENCE} AFK_OIDC_JWKS_URI=${issuer}/jwks`);
   });
 } else if (cmd === "mint") {
-  const [subject, name, email, groups] = rest;
+  const [subject, name, email, groups, verified] = rest;
   if (!subject || !name) {
     console.error("mint needs a subject and a name");
     process.exit(2);
@@ -68,6 +70,7 @@ if (cmd === "serve") {
     sub: subject,
     name,
     ...(email ? { email } : {}),
+    ...(email && verified === "verified" ? { email_verified: true } : {}),
     ...(groups ? { groups: JSON.parse(groups) as unknown } : {}),
     iat: now,
     nbf: now - 5,

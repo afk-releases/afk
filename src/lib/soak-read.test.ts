@@ -100,8 +100,10 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null, setup: null });
   });
 
-  it("is gated as /api/status is, and a staging place's replay driver reaches it", () => {
-    expect(API_ROUTES["/api/status/soak"]).toEqual(API_ROUTES["/api/status"]);
+  it("is gated as /api/status is, bar a Guest's Inbox (AFK-14304), and a staging place's replay driver reaches it", () => {
+    const { guest, ...status } = API_ROUTES["/api/status"]!.GET!;
+    expect(guest).toBe("inbox");
+    expect(API_ROUTES["/api/status/soak"]).toEqual({ GET: status });
     expect(driverReaches("/api/status/soak", true, "GET")).toBe(true);
   });
 

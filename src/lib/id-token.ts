@@ -60,6 +60,14 @@ export interface SignedIn {
   groups: string[];
   /** When the person signed in, from the token's `iat`: what their groups are "as of" (AFK-1037). */
   signedInAt?: string | null;
+  /**
+   * The token's own `email` claim, only where its `email_verified` claim is
+   * exactly `true` (AFK-14304): what alone binds a Guest named before their
+   * first sign-in (the Security standard's *Who is let in*). Never the
+   * configured email claims, which may read a sign-in name; null where
+   * either claim is missing or not so.
+   */
+  verifiedEmail?: string | null;
 }
 
 export type TokenVerdict = { ok: true; signedIn: SignedIn } | { ok: false; reason: string };
@@ -137,7 +145,14 @@ export function signedInFrom(claims: Record<string, unknown>, config: IdTokenCon
     email,
     groups: config.groupsClaim ? groupsOf(claims[config.groupsClaim], config.groupsFormat, config.groupsDelimiter) : [],
     signedInAt: typeof claims.iat === "number" && Number.isFinite(claims.iat) ? new Date(claims.iat * 1000).toISOString() : null,
+    verifiedEmail: verifiedEmailOf(claims),
   };
+}
+
+/** The `email` claim where `email_verified` is exactly `true`, trimmed; null otherwise (AFK-14304). */
+export function verifiedEmailOf(claims: Record<string, unknown>): string | null {
+  if (claims.email_verified !== true || typeof claims.email !== "string") return null;
+  return claims.email.trim() || null;
 }
 
 /* ---------------------------------------------------------------------------

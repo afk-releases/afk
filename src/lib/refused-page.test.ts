@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reachedLead, reachedPages, refusalLine, refusedHeader, underLine, underPages } from "./refused-page";
+import { guestClientOf, guestRefusal, guestTitle, reachedLead, reachedPages, refusalLine, refusedHeader, underLine, underPages } from "./refused-page";
 import type { Scope } from "./scope";
 
 const fixture: Scope = { kind: "product", id: "p1", slug: "fixture", name: "Fixture", clientId: "c1", clientName: "Personal" };
@@ -64,5 +64,30 @@ describe("the refused page's words (AFK-5740)", () => {
     expect(underLine("Spend", "steer", "Acme Ltd")).toBe("Spend is for a Member or an Admin of Acme Ltd, and you hold a role only at its products.");
     expect(underPages("overview")).toEqual(["inbox", "teams"]);
     expect(underPages("inbox")).toEqual(["teams"]);
+  });
+});
+
+// AFK-14304: a Guest's refused page is worded from the address alone, names no person, and reads the same whether or not what it names exists.
+describe("a Guest's refused page (AFK-14304)", () => {
+  it("takes its title from the address: a ref where it names one, else the page", () => {
+    expect(guestTitle("/p/acme-shop/todos/ACME-145")).toBe("ACME-145");
+    expect(guestTitle("/todos/ACME-999")).toBe("ACME-999");
+    expect(guestTitle("/c/acme-ltd/teams")).toBe("Teams");
+    expect(guestTitle("/c/acme-ltd")).toBe("Overview");
+  });
+
+  it("names the client as an Admin's, never a person", () => {
+    expect(guestRefusal("ACME-145", "Acme Ltd")).toEqual({
+      line: "ACME-145 is outside what your Guest seat reaches.",
+      seat: "At Acme Ltd you see what is addressed to you: the teams you hold, the asks assigned to you and the questions that name you. Your Inbox holds them.",
+      more: "To reach more of Acme Ltd, ask an Admin of Acme Ltd.",
+    });
+  });
+
+  it("names the Guest client the address opens with, else their first by name", () => {
+    const mine = [{ slug: "globex", name: "Globex" }, { slug: "acme-ltd", name: "Acme Ltd" }];
+    expect(guestClientOf("/c/globex/teams", mine)?.name).toBe("Globex");
+    expect(guestClientOf("/p/acme-shop/todos/ACME-1", mine)?.name).toBe("Acme Ltd");
+    expect(guestClientOf("/c/initech", mine)?.name).toBe("Acme Ltd");
   });
 });

@@ -5,7 +5,8 @@ import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { HolderCandidate, Team, TeamPerson } from "@/lib/domain/teams";
+import type { HolderCandidate, Team, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
+import { NOT_SIGNED_IN } from "@/lib/guest-words";
 import { format } from "date-fns/format";
 import { aheadWords } from "@/lib/moment-words";
 
@@ -50,10 +51,14 @@ export function PeopleRows({ people, onChange }: { people: TeamPerson[]; onChang
 /** The value the holder's picker gives nobody. */
 export const NOBODY = "nobody";
 
-/** Who holds a team, picked from those who may: each with the role that lets them, or nobody yet. */
-export function HolderPicker({ candidates, value, onChange }: { candidates: HolderCandidate[]; value: string; onChange: (id: string) => void }) {
+/** The value the holder's picker gives someone not in afk yet (AFK-14304), whom an Admin names by name and email address. */
+export const NOT_IN_AFK = "not-in-afk";
+
+/** Who holds a team, picked from those who may: each with the role that lets them, or nobody yet, and, to an Admin, someone not in afk yet. */
+export function HolderPicker({ candidates, value, onChange, pending = false }: { candidates: HolderCandidate[]; value: string; onChange: (id: string) => void; pending?: boolean }) {
   const items: Record<string, string> = { [NOBODY]: "Nobody yet" };
   for (const c of candidates) items[c.id] = `${c.name} · ${c.role}`;
+  if (pending) items[NOT_IN_AFK] = "Someone not in afk yet…";
   return (
     <Select items={items} value={value} onValueChange={(v) => onChange(v as string)}>
       <SelectTrigger className="w-full" aria-label="Who holds it">
@@ -109,10 +114,24 @@ export function RunsList({ products, hidden = 0, withAgreement = false }: { prod
   );
 }
 
-/** A team's holder in words: their name, "(you)" beside it where the reader holds it, or that nobody holds it yet. */
-export function holderWords(team: Pick<Team, "holder">, holds = false): string {
-  if (!team.holder) return "Nobody yet";
+/** A team's holder in words: their name, "(you)" beside it where the reader holds it, one named before their first sign-in (AFK-14304), or that nobody holds it yet. */
+export function holderWords(team: Pick<TeamRecordView, "holder" | "seats">, holds = false): string {
+  const pending = team.seats?.find((s) => s.asHolder);
+  if (!team.holder) return pending ? `${pending.name} · Guest · ${NOT_SIGNED_IN}` : "Nobody yet";
   return holds ? `${team.holder.name} (you)` : team.holder.name;
+}
+
+/** Someone not in afk yet, as an Admin names them (AFK-14304): their name and email address, which binds them once at their first sign-in. */
+export function NotInAfkFields({ name, email, onName, onEmail }: { name: string; email: string; onName: (v: string) => void; onEmail: (v: string) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Input aria-label="Their name" placeholder="Name" value={name} onChange={(e) => onName(e.target.value)} />
+      <Input aria-label="Their email address" type="email" placeholder="name@example.com" value={email} onChange={(e) => onEmail(e.target.value)} />
+      <p className="text-xs text-muted-foreground">
+        They become a Guest at their first sign-in with this address, verified by your sign-in provider, and see only what is addressed to them. Unused, it lapses after 14 days.
+      </p>
+    </div>
+  );
 }
 
 /** A team's people in a line: "Dev Patel, tech lead · Hannah Webb, product owner". */

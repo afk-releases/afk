@@ -21,7 +21,9 @@ export function sightFrom(headers: HeaderLike | Request): Sight {
   if (!raw) return EVERYTHING;
   try {
     const parsed = JSON.parse(raw) as Sight;
-    return { all: parsed.all ?? null, clients: parsed.clients ?? {}, products: parsed.products ?? {} };
+    // The clients where they hold Guest (AFK-14304), which reach nothing and only cut what is addressed to them.
+    const guest = Array.isArray(parsed.guest) ? parsed.guest.filter((id): id is string => typeof id === "string") : [];
+    return { all: parsed.all ?? null, clients: parsed.clients ?? {}, products: parsed.products ?? {}, ...(guest.length ? { guest } : {}) };
   } catch {
     // The proxy wrote it, so this is never a person's own; read nothing rather than everything.
     return { all: null, clients: {}, products: {} };

@@ -87,6 +87,9 @@ export const ALL_SCOPE: PageScope = { scope: ALL, productIds: null };
  */
 export function scopeOfPath(pathname: string): { page: SidebarPage | null; scope: ScopeRef | null } {
   const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
+  // The refused page (AFK-5740) draws at `/refused/<path>` on the server and at `<path>` in the browser:
+  // both read the address asked for, so the chrome hydrates as it drew (React #418, AFK-14394).
+  if (parts[0] === "refused") parts.shift();
   const [head, key, sub] = parts;
   if (parts.length === 0) return { page: "overview", scope: { kind: "all" } };
   if ((head === "c" || head === "p") && key) {

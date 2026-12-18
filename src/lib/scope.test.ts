@@ -66,6 +66,13 @@ describe("scopeOfPath", () => {
   it("leaves the scope alone on a todo alone", () => {
     expect(scopeOfPath("/todos/AFK-1")).toEqual({ page: "todos", scope: null });
   });
+
+  // The refused page draws at `/refused/<path>` on the server and at `<path>` in the browser: the same scope both sides (AFK-14394).
+  it("reads a refused page's scope from the address asked for", () => {
+    for (const path of ["/p/afk/settings", "/c/acme-limited", "/todos/AFK-1", "/activity", "/"]) {
+      expect([path, scopeOfPath(`/refused${path === "/" ? "" : path}`)]).toEqual([path, scopeOfPath(path)]);
+    }
+  });
 });
 
 describe("Settings by scope (AFK-980)", () => {

@@ -1,6 +1,6 @@
 import type { RoleScope } from "./domain/jobs";
 import { routeTable } from "./route-match";
-import { may, seesAll, type Need, type Sight } from "./sight";
+import { guestAt, may, onlyGuest, reachesAny, seesAll, type Need, type Sight } from "./sight";
 
 /**
  * The app's route manifest (AFK-1039, P3 of the multi-user plan): every API
@@ -35,6 +35,12 @@ import { may, seesAll, type Need, type Sight } from "./sight";
  * - `machine`: a runner's, a Mac's or a cell's, which no person reaches.
  * - `anyone`: a person's own things (their pushes, their usage), anyone
  *   with a role may.
+ *
+ * A **Guest** (AFK-14304, the Security standard's *Routes*) sits below
+ * `read`: no route or page at a scope, `cut` or `all` admits one, but for
+ * a rule marked `guest`: `inbox`, the client's Inbox page and the reads it
+ * makes, which list a Guest their own items alone; `own`, an act on a
+ * thing the store says is theirs (`guestOwns` in `scope-of.ts`).
  *
  * A Mac stays one person, Admin at All clients, so none of this changes
  * anything there; machines are held by their own gate (`whoIs`, `reach.ts`).
@@ -106,6 +112,14 @@ export type Rule = {
    * whose scope is a team; every such route is in `PERSON_ONLY_ROUTES`.
    */
   addressed?: true;
+  /**
+   * Admits a Guest below every need (AFK-14304, the Security standard's
+   * *Routes*): `inbox` at a client where they hold Guest, for the Inbox's
+   * page and its reads, which list them their own items alone; `own`, on a
+   * thing the path names that the store says is their own item. Every other
+   * rule refuses a Guest.
+   */
+  guest?: "inbox" | "own";
 };
 
 /** A GET's rule: a machine's, or a person's read, which says what its rows are. */
@@ -131,6 +145,8 @@ const team = (param = "id"): Where => ({ at: "team", param });
 const under = <R extends Rule>(rule: R): R => ({ ...rule, under: true });
 /** A write that also admits the team's holder, whatever their role (`addressed`, AFK-14291). */
 const addressed = <R extends Rule>(rule: R): R => ({ ...rule, addressed: true });
+/** A rule that also admits a Guest (AFK-14304): to their Inbox's reads (`inbox`), or on their own item (`own`). */
+const guest = <R extends Rule>(admits: "inbox" | "own", rule: R): R => ({ ...rule, guest: admits });
 
 function r(need: Need, where: Where): Rule;
 function r(need: Need, where: Where, rows: Rows): Rule & { rows: Rows };
@@ -274,12 +290,13 @@ export const API_ROUTES: Record<string, Methods> = {
   // Vercel's callback once a team installs afk's integration: one fixed path naming no client, so the route checks the state is this person's own and that they still administer its client.
   "/api/vercel/callback": { GET: r("read", ANYONE, "scope") },
   "/api/in-flight": { GET: machine },
-  "/api/inbox": { GET: r("read", CUT, "cut") },
+  // A Guest's Inbox lists their own items alone (AFK-14304).
+  "/api/inbox": { GET: guest("inbox", r("read", CUT, "cut")) },
   // Assigning an approval or an ask (AFK-13841, the Security standard's *Routes*): anyone who steers at the item's scope, which the route holds the item to.
   "/api/inbox/assigned": { GET: r("steer", { at: "queryScope", query: "scope" }, "scope"), PATCH: r("steer", { at: "queryScope", query: "scope" }) },
   "/api/inbox/asker": { GET: r("read", { at: "byQuery", thing: "question", query: "question" }, "scope") },
   // A client's History also opens to a person whose roles are only at its products (AFK-14294), cut to what they read.
-  "/api/inbox/history": { GET: under(r("read", QUERY, "cut")) },
+  "/api/inbox/history": { GET: guest("inbox", under(r("read", QUERY, "cut"))) },
   "/api/inbox/opened": { POST: r("read", ANYONE) },
   "/api/inbox/seen": { POST: r("read", ANYONE) },
   "/api/kill-switch": { GET: r("read", ALL, "scope"), POST: r("adminAll", ALL) },
@@ -329,6 +346,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/pools": { GET: r("read", { at: "queryScope", query: "scope" }, "cut"), PUT: r("admin", { at: "queryScope", query: "scope" }) },
   "/api/people/grants": { POST: r("admin", BODY) },
   "/api/people/grants/[id]": { DELETE: r("admin", BODY) },
+  // Taking back a Guest seat named before its first sign-in (AFK-14304): the route checks its client's Admin itself.
+  "/api/people/pending/[id]": { DELETE: r("admin", BODY) },
   "/api/products": { GET: r("read", CUT, "cut"), POST: r("admin", BODY) },
   "/api/products/[id]": { GET: r("read", product(), "scope"), PATCH: r("admin", product()) },
   "/api/products/[id]/amendments/[amendmentId]": { GET: r("read", product(), "cut"), POST: r("admin", product()) },
@@ -415,7 +434,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // What a proof's steps pressed as Proof session (AFK-13874): no person's read, and the route answers Proof session alone, with the rows of the ref its steps carry.
   "/api/proof-session/records": { GET: { ...r("adminAll", ALL, "scope"), fixture: r("admin", BODY) } },
   "/api/push": { GET: r("read", ANYONE, "scope"), POST: r("read", ANYONE), DELETE: r("read", ANYONE) },
-  "/api/questions/[id]/answer": { POST: r("steer", { at: "question", param: "id" }) },
+  // A question that names a Guest is theirs to answer (AFK-14304).
+  "/api/questions/[id]/answer": { POST: guest("own", r("steer", { at: "question", param: "id" })) },
   "/api/questions/[id]/image": { GET: r("read", { at: "question", param: "id" }, "scope") },
   "/api/record-retention": { GET: r("read", ALL, "scope"), POST: r("adminAll", ALL) },
   "/api/refs": { GET: r("read", CUT, "cut") },
@@ -473,7 +493,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/click-ops/clients/[id]/platforms": { GET: r("read", client(), "scope") },
   "/api/spend": { GET: r("steer", QUERY, "cut") },
   "/api/spend/eval": { POST: machine },
-  "/api/status": { GET: r("read", CUT, "cut") },
+  // The chrome's read: a Guest's own items' counts and their Guest clients' names alone (AFK-14304).
+  "/api/status": { GET: guest("inbox", r("read", CUT, "cut")) },
   "/api/status/clocks": { GET: r("adminAll", ALL, "scope") },
   "/api/status/routes": { GET: r("adminAll", ALL, "scope") },
   // A soak's figures for the running version (AFK-5517): the install's, so gated as /api/status is.
@@ -484,7 +505,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // Any page's live channel takes a ticket; which channel it opens is the
   // websocket's own check (`pty-server.ts`): a shell is an Admin at All clients'.
   "/api/terminal/ticket": { POST: r("read", ANYONE) },
-  "/api/todos/[id]": { GET: r("read", todo(), "cut"), PATCH: r("steer", todo()) },
+  // An Ask assigned to a Guest takes their Done, and nothing else of theirs (AFK-14304).
+  "/api/todos/[id]": { GET: r("read", todo(), "cut"), PATCH: guest("own", r("steer", todo())) },
   "/api/todos/[id]/account": { GET: r("read", todo(), "cut"), PATCH: { ...r("adminAll", ALL), fixture: r("admin", todo()) } },
   "/api/todos/[id]/tools": { GET: r("read", todo(), "scope"), PATCH: { ...r("adminAll", ALL), fixture: r("admin", todo()) } },
   "/api/todos/[id]/activity": { DELETE: r("steer", todo()) },
@@ -503,7 +525,10 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/todos/[id]/preview": { GET: r("read", todo(), "cut") },
   "/api/todos/[id]/place": { POST: r("steer", todo()), DELETE: r("steer", todo()) },
   "/api/todos/[id]/references": { GET: r("read", todo(), "cut") },
-  "/api/todos/[id]/send-back": { POST: r("steer", todo()) },
+  // And their Can't do this… (AFK-14304).
+  // An Ask as the Guest it is assigned to reads it (AFK-14304): rows of its own scope alone.
+  "/api/todos/[id]/guest": { GET: guest("own", r("read", todo(), "scope")) },
+  "/api/todos/[id]/send-back": { POST: guest("own", r("steer", todo())) },
   // An ask's ticks (AFK-10866): a Viewer sees them, and only a role that may steer the todo makes them.
   "/api/todos/[id]/tick": { POST: r("steer", todo()) },
   "/api/todos/[id]/sessions": { GET: r("read", todo(), "scope"), POST: r("steer", todo()) },
@@ -514,16 +539,20 @@ export const API_ROUTES: Record<string, Methods> = {
   // A team's record (AFK-14294): read as its client's teams are; its name, people,
   // notes and next conversation by whoever steers at its client or holds it;
   // its holder at steer alone; the products it runs and removing it an Admin's.
-  "/api/teams/[id]": { GET: under(r("read", team(), "cut")), PATCH: addressed(r("steer", team())), DELETE: r("admin", team()) },
+  // A Guest holder sets the next conversation on their team's item, and nothing else of the record (AFK-14304).
+  "/api/teams/[id]": { GET: under(r("read", team(), "cut")), PATCH: guest("own", addressed(r("steer", team()))), DELETE: r("admin", team()) },
   "/api/teams/[id]/notes": { POST: addressed(r("steer", team())) },
   "/api/teams/[id]/holder": { PUT: r("steer", team()) },
   "/api/teams/[id]/products": { POST: r("admin", team()) },
+  // A Guest seat on a team's person row, given and taken back by an Admin of its client alone (AFK-14304).
+  "/api/teams/[id]/guests": { POST: r("admin", team()), DELETE: r("admin", team()) },
   // A team's Inbox item (AFK-14296): its brief read as the team is; marking
   // its requests raised and recording or correcting an answer by its holder,
   // whatever their role, or an Admin of its client (`addressed`, AFK-14291).
-  "/api/teams/[id]/brief": { GET: under(r("read", team(), "cut")) },
-  "/api/teams/[id]/raises": { POST: addressed(r("admin", team())) },
-  "/api/teams/[id]/answers": { POST: addressed(r("admin", team())) },
+  // A Guest who holds the team or is one of its people reads its item, and presses on it (AFK-14304).
+  "/api/teams/[id]/brief": { GET: guest("own", under(r("read", team(), "cut"))) },
+  "/api/teams/[id]/raises": { POST: guest("own", addressed(r("admin", team()))) },
+  "/api/teams/[id]/answers": { POST: guest("own", addressed(r("admin", team()))) },
   // Filing a conversation with a team and reading it again (AFK-14297): as
   // its notes are, by whoever steers at its client or holds it.
   "/api/teams/[id]/conversations": { POST: addressed(r("steer", team())) },
@@ -589,6 +618,7 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   "/api/teams/[id]/notes",
   "/api/teams/[id]/holder",
   "/api/teams/[id]/products",
+  "/api/teams/[id]/guests",
   // The holder's presses on a team's Inbox item (AFK-14296).
   "/api/teams/[id]/raises",
   "/api/teams/[id]/answers",
@@ -692,6 +722,8 @@ export type Decision =
 export interface Lookups {
   /** A thing's scope, by what its route names; null where it names nothing. */
   scopeOf(kind: Thing, key: string): Promise<RoleScope | null>;
+  /** Whether the thing is the person asking's own item as a Guest, read from the store (AFK-14304); absent for anyone who isn't a person. */
+  guestOwns?(kind: Thing, key: string): Promise<boolean>;
   /** Whether the person asking holds this team, read from the store (`addressed`, AFK-14291); absent for anyone who isn't a person. */
   holds?(teamId: string): Promise<boolean>;
   /** Where a person who holds no role at All clients lands instead of an All page: their first scope's path. */
@@ -749,9 +781,56 @@ type Gate = { sight: Sight; need: Need; rule: Rule; params: Record<string, strin
  */
 async function admitted(g: Gate, scope: RoleScope | null, thing?: Thing, key?: string): Promise<boolean> {
   if (may(g.sight, g.need, scope ?? { kind: "all" })) return true;
+  const guest = scope ? await guestDecides(g, scope, thing, key) : null;
+  if (guest !== null) return guest;
   if (scope?.kind !== "client") return false;
   if (admitsUnder(g.rule, g.params, g.need) && (await reachesUnder(g.sight, scope.id, g.lookups))) return true;
   return holdsTheTeam(g, thing, key);
+}
+
+/**
+ * Where being a Guest settles the request (AFK-14304): let through to their
+ * Inbox or on their own item, as `guestAdmitted` says; refused at a client
+ * where they hold Guest and no role under it, even on a team they hold, so
+ * `addressed` never admits them; null where the rest of the gate decides.
+ */
+async function guestDecides(g: Gate, scope: RoleScope, thing: Thing | undefined, key: string | undefined): Promise<boolean | null> {
+  if (await guestAdmitted(g, scope, thing, key)) return true;
+  if (scope.kind !== "client" || !guestAt(g.sight).includes(scope.id)) return null;
+  return (await reachesUnder(g.sight, scope.id, g.lookups)) ? null : false;
+}
+
+/** The `[page]`s at a client that open to a Guest there (AFK-14304): their Inbox alone. */
+const GUEST_PAGES = new Set(["inbox"]);
+
+/** Whether a rule admits a Guest to the Inbox's page or reads: its own `guest: "inbox"`, or a client's `[page]` among `GUEST_PAGES`. */
+function admitsGuestInbox(rule: Rule, params: Record<string, string | string[]>): boolean {
+  if (rule.guest === "inbox") return true;
+  return rule.need === "byPage" && GUEST_PAGES.has(one(params.page));
+}
+
+/**
+ * Whether a Guest is let through where every need refuses them (AFK-14304):
+ * to the Inbox's page and reads at a client where they hold Guest, or to an
+ * act a rule marks `own` on a thing the store says is their own item.
+ */
+async function guestAdmitted(g: Gate, scope: RoleScope, thing: Thing | undefined, key: string | undefined): Promise<boolean> {
+  const clients = guestAt(g.sight);
+  if (clients.length === 0) return false;
+  if (admitsGuestInbox(g.rule, g.params)) return scope.kind === "client" && clients.includes(scope.id);
+  if (g.rule.guest !== "own" || !thing || !key || !g.lookups.guestOwns) return false;
+  return g.lookups.guestOwns(thing, key);
+}
+
+/** Whether a `body` or `cut` route lets the person reach it: anyone with a role somewhere, or a Guest on the Inbox's reads, cut to their own items. */
+function bareAdmits(rule: Rule, params: Record<string, string | string[]>, sight: Sight): boolean {
+  return reachesAny(sight) || (admitsGuestInbox(rule, params) && guestAt(sight).length > 0);
+}
+
+/** Where under their own scope a page at All clients sends someone: the same page, or from `/` its overview, and for a Guest their Inbox. */
+function homeSegment(path: string, sight: Sight): string {
+  if (path !== "/") return path;
+  return onlyGuest(sight) ? "/inbox" : "";
 }
 
 /** Whether an `addressed` rule's team, the one the path names, is the asker's, read from the store by the lookup a person's request alone carries. */
@@ -819,16 +898,16 @@ export async function decide(
       return { ok: false, reason: "this is a machine's route, which no person reaches" };
     case "body":
     case "cut":
-      // The route checks the body, or cuts its rows, itself; it needs some role somewhere to be reached.
-      return { ok: true };
+      // The route checks the body, or cuts its rows, itself; it needs some role somewhere to be reached. A
+      // Guest holds none, and reaches only the Inbox's reads, cut to their own items (AFK-14304).
+      return bareAdmits(rule, params, sight) ? { ok: true } : refuse;
     case "all": {
       if (may(sight, need, { kind: "all" })) return { ok: true };
-      // A page at All clients for someone who holds no role there goes to their own scope's.
+      // A page at All clients for someone who holds no role there goes to their own scope's: for a Guest, its Inbox (AFK-14304).
       if (!api && need !== "adminAll" && !seesAll(sight)) {
         const home = await lookups.home(sight);
         if (home) {
-          const segment = path === "/" ? "" : path;
-          return { ok: "redirect", to: `${home}${segment}` };
+          return { ok: "redirect", to: `${home}${homeSegment(path, sight)}` };
         }
       }
       return refusedAt({ kind: "all" });

@@ -49,6 +49,7 @@ const people = (scope: string): PeoplePayload => ({
       chart: false,
       pending: false,
     },
+    ...extra,
   ],
   approvers: [
     { group: "production", members: [{ id: "person-1", name: "Example Admin", from: { scope: "All clients", source: { kind: "chart" } } }] },
@@ -78,6 +79,9 @@ const groups: GroupsPayload = {
   ],
 };
 
+/** Rows a test adds to the People read, such as a Guest not in afk yet (AFK-14304). */
+let extra: PeoplePayload["people"] = [];
+
 // Each read answers as useDetail does; a test sets a read held (null) or failed (a string).
 const reads: { groups: "held" | string | null; people: "held" | string | null; provider: string } = { groups: null, people: null, provider: "Entra" };
 const answer = <T,>(data: T, read: "held" | string | null) =>
@@ -106,7 +110,7 @@ const took = { ok: true, status: 200, data: {} };
 let sent: object = took;
 let reread: () => unknown = () => {};
 
-const { ApproversCard, PeopleCard, ProviderGroupsCard } = await import("./PeopleCards");
+const { ApproversCard, GUEST_LINE, PeopleCard, ProviderGroupsCard, roleItemsAt } = await import("./PeopleCards");
 
 afterEach(() => {
   cleanup();
@@ -116,6 +120,7 @@ afterEach(() => {
   held = null;
   sent = took;
   reread = () => {};
+  extra = [];
   vi.restoreAllMocks();
 });
 
@@ -346,5 +351,36 @@ describe("a press that fails, and the read a press starts (AFK-11246)", () => {
     expect(screen.getByRole("button", { name: "Mapping…" })).toBeTruthy();
     await act(async () => read.resolve());
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+// AFK-14304: Guest, held only at a client, and those named before their first sign-in.
+describe("Guest on People (AFK-14304)", () => {
+  it("offers Guest at a client alone, with its line", () => {
+    expect(Object.values(roleItemsAt("client:client-1"))).toEqual(["Admin", "Member", "Viewer", "Guest", "Production approver", "Policy approver", "Guardrail approver"]);
+    expect(Object.values(roleItemsAt("product:product-1"))).not.toContain("Guest");
+    expect(Object.values(roleItemsAt("all"))).not.toContain("Guest");
+    expect(GUEST_LINE).toBe("Sees and acts on only what’s addressed to them: their teams, Asks assigned to them, and questions that name them.");
+  });
+
+  it("lists someone named before their first sign-in as a Guest who hasn't signed in yet, whom an Admin takes back", async () => {
+    extra = [
+      {
+        person: { id: "pending:e1", name: "Maria Costa", email: "maria.costa@acme.example", lastSeenAt: null },
+        role: { role: "guest", from: { scope: "This client", source: { kind: "grant", grantId: "", by: { id: "person-1", name: "Example Admin" }, at } } },
+        holds: [],
+        grantHere: null,
+        chart: false,
+        pending: true,
+        pendingGuest: { id: "e1", team: "Brand and content", asHolder: true, expiresAt: at },
+      },
+    ];
+    render(<PeopleCard scopeKey="client:client-1" name="Fixture client" />);
+    const row = screen.getByText("Maria Costa").closest("li")!;
+    expect(row.textContent).toContain("Guest");
+    expect(row.textContent).toContain("hasn't signed in yet · holder of Brand and content");
+    fireEvent.click(screen.getByRole("button", { name: "More for Maria Costa" }));
+    expect(await screen.findByRole("menuitem", { name: /Take back the Guest seat/ })).toBeTruthy();
+    await expectAccessible(document.body, "PeopleCards");
   });
 });

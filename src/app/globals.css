@@ -556,6 +556,12 @@ a.ref-pill[data-popup-open] {
   a.ref-pill-alone[data-popup-open]::before {
     background: var(--border);
   }
+  /* One in a line of words that must keep its height, such as what a team's
+     request unblocks (AFK-14304): the same 44pt box, its margins giving the
+     height back, so the line stays as tall as its words. */
+  .ref-pill-reach {
+    margin-block: calc((1.5em - 44px) / 2);
+  }
 }
 /* A ref's icon in the text's flow (AFK-2534), its centre on the middle of
    the ref's capitals, Geist's and Geist Mono's both 0.71em tall. Its box is

@@ -1,4 +1,5 @@
-import type { TokenVerdict } from "./id-token";
+import type { SignedIn, TokenVerdict } from "./id-token";
+import type { Actor } from "./domain/jobs";
 import { configuredUser, type Lookups } from "./sign-in";
 import { driverOf, isStagingHub, takesDriver } from "./gateway/environment-driver";
 
@@ -18,7 +19,8 @@ export function gateLookups(hub: boolean, request: { method: string; path: strin
     // a hub's verified ID token names.
     macPerson: hub ? undefined : async () => await (await import("./people")).macPerson(),
     idToken: hub ? idTokenCheck : undefined,
-    signIn: hub ? async (signedIn, linkCode) => await (await import("./hub-sign-in")).signInOnHub(signedIn, linkCode) : undefined,
+    // Each refresh binds a Guest seat named for the sign-in's verified email (AFK-14304).
+    signIn: hub ? async (signedIn, linkCode) => await (await import("./hub-sign-in")).signInOnHub(signedIn, linkCode, bindGuestSeats) : undefined,
     // Only an off-Mac request with a bearer gets this far, so the store is
     // loaded only then.
     runner: async (hash) => await (await import("./store/bound/sessions")).sessionWithRunnerToken(hash),
@@ -46,4 +48,9 @@ async function idTokenCheck(token: string): Promise<TokenVerdict> {
   const config = idTokenConfig();
   if (!config) return { ok: false, reason: "this hub names no identity provider" };
   return verifyIdToken(token, config);
+}
+
+/** A Guest seat an Admin named for a sign-in's verified email before their first sign-in (AFK-14304), handed to the sign-in's refresh. */
+async function bindGuestSeats(person: Actor, signedIn: SignedIn): Promise<unknown> {
+  return (await import("./guests")).bindAtSignIn(person, signedIn.verifiedEmail);
 }

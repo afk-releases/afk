@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { guestTeamPress } from "@/lib/guest-acts";
 import type { TeamPayload } from "@/lib/domain/teams";
 import { notAPersonRefusal } from "@/lib/person-only";
 import { readRoute } from "@/lib/read-memo";
@@ -45,11 +46,16 @@ export async function PATCH(req: Request, { params }: Params) {
   if (refused) return refused;
   const { id } = await params;
   try {
-    const patch = readTeamPatch(await bodyOf(req));
+    const body = await bodyOf(req);
+    // A Guest who holds it sets the next conversation, and nothing else of the record, which its answer carries none of (AFK-14304).
+    const guest = await guestTeamPress(req, id, "record", body);
+    if ("refused" in guest) return guest.refused;
+    const patch = readTeamPatch(body);
     const team = await updateTeam(id, patch);
+    if (!team) return NOT_FOUND();
     // A date within a day is tidied for now, not at the clock's next quarter hour (AFK-14298).
-    if (team && patch.nextConversationAt) nudgeClock(TIDY_CLOCK);
-    return team ? NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) }) : NOT_FOUND();
+    if (patch.nextConversationAt) nudgeClock(TIDY_CLOCK);
+    return NextResponse.json(guest.asGuest ? { nextConversationAt: team.nextConversationAt } : { team: await writtenRecord(team, sightFrom(req)) });
   } catch (e) {
     return refusedAnswer(e);
   }

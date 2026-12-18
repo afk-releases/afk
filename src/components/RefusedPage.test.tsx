@@ -15,7 +15,7 @@ vi.mock("./PageHeader", () => ({
   ),
 }));
 
-const { default: RefusedPage } = await import("./RefusedPage");
+const { default: RefusedPage, GuestRefusedPage } = await import("./RefusedPage");
 
 afterEach(cleanup);
 
@@ -47,5 +47,25 @@ describe("the refused page (AFK-5740)", () => {
     screen.getByText("You hold no role where this page is.");
     expect(screen.queryByRole("list")).toBeNull();
     await expectAccessible(document.body, "RefusedPage");
+  });
+});
+
+// AFK-14304: a Guest's form, titled from the address, leading back to their Inbox and naming no person.
+describe("a Guest's refused page (AFK-14304)", () => {
+  it("says the page is outside their seat, leads to their Inbox, and names an Admin of the client by no name", async () => {
+    render(
+      <GuestRefusedPage
+        title="ACME-145"
+        line="ACME-145 is outside what your Guest seat reaches."
+        seat="At Acme Ltd you see what is addressed to you: the teams you hold, the asks assigned to you and the questions that name you. Your Inbox holds them."
+        more="To reach more of Acme Ltd, ask an Admin of Acme Ltd."
+        inbox="/c/acme-ltd/inbox"
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "ACME-145" })).toBeTruthy();
+    screen.getByText("ACME-145 is outside what your Guest seat reaches.");
+    expect(screen.getByText("Go to your Inbox").closest("a")?.getAttribute("href")).toBe("/c/acme-ltd/inbox");
+    screen.getByText("To reach more of Acme Ltd, ask an Admin of Acme Ltd.");
+    await expectAccessible(document.body, "RefusedPage guest");
   });
 });

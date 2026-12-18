@@ -3,6 +3,7 @@ import { notAPersonRefusal } from "@/lib/person-only";
 import { pressAnswer } from "@/lib/requests/team-routes";
 import { answerRequest } from "@/lib/requests/team-press";
 import { bodyOf } from "@/lib/team-input";
+import { guestTeamRefusal } from "@/lib/guest-acts";
 
 export const dynamic = "force-dynamic";
 
@@ -17,5 +18,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (refused) return refused;
   const { id } = await params;
   const by = await actorFrom(req);
-  return pressAnswer(async () => answerRequest(id, await bodyOf(req), by), 201);
+  const body = await bodyOf(req);
+  // One of the team's people who holds Guest records answers typed in afk alone (AFK-14304).
+  const guest = await guestTeamRefusal(req, id, "answer", body);
+  if (guest) return guest;
+  return pressAnswer(async () => answerRequest(id, body, by), 201);
 }

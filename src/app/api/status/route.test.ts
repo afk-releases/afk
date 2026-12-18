@@ -67,6 +67,21 @@ describe("GET /api/status's account hold (AFK-4045)", () => {
   });
 });
 
+/* AFK-14304: a Guest and nothing more reads their Guest clients by name, and nothing of the installation's. */
+describe("GET /api/status for a Guest (AFK-14304)", () => {
+  it("names their Guest client alone, none of its products, and no count, ref or cell of the board's", async () => {
+    const acme = await createClient(`Acme ${tag()}`);
+    const globex = await createClient(`Globex ${tag()}`);
+    const shop = await createProduct(`Shop ${tag()}`, { clientId: acme.id });
+    queue = { ...quiet(), live: 3, queued: 5, heldForAccount: ["SHOP-1"], heldForAccountProducts: [shop.id] };
+    const maria = { [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: {}, guest: [acme.id] }), [PERSON_HEADER]: "person:maria" };
+    const got = await read(maria);
+    expect(got.nav.clients.map((c) => [c.id, c.products])).toEqual([[acme.id, []]]);
+    expect(got.nav.clients.some((c) => c.id === globex.id)).toBe(false);
+    expect([got.refPrefixes, got.queue, got.liveHere, got.release, got.limits]).toEqual([[], quiet(), undefined, null, []]);
+  });
+});
+
 /* AFK-11001: a whole read names each of its reads, so the hub's log says which one set its time. */
 describe("GET /api/status's parts (AFK-11001)", () => {
   const READS = [

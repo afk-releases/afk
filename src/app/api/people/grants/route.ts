@@ -3,7 +3,7 @@ import { getPerson } from "@/lib/store/bound/people";
 import { getRoleGrant, grantRole, removeRoleGrant } from "@/lib/store/bound/roles";
 import { noteSettingWrite } from "@/lib/people";
 import { adminOf } from "@/lib/people-view";
-import { isRoleOrGroup, parseScopeKey, providerName, roleLabel, sameScope, scopeKey } from "@/lib/roles";
+import { isRoleOrGroup, parseScopeKey, roleScopeRefusal, providerName, roleLabel, sameScope, scopeKey } from "@/lib/roles";
 import { recordDecision, scopeLabel } from "@/lib/approvals";
 import { isProofSessionPerson } from "@/lib/proof-session";
 
@@ -23,6 +23,8 @@ export async function POST(req: Request) {
   if (!scope || typeof body.personId !== "string" || !isRoleOrGroup(body.role)) {
     return NextResponse.json({ error: "name a person, a scope and a role or approver group" }, { status: 400 });
   }
+  const misplaced = roleScopeRefusal(body.role, scope);
+  if (misplaced) return NextResponse.json({ error: misplaced }, { status: 400 });
   const admin = await adminOf(req, scope);
   if (!admin.ok) return NextResponse.json({ error: admin.error }, { status: admin.status });
   if (admin.world.providerOnly) {

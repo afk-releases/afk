@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import PageHeader from "./PageHeader";
 
 /**
@@ -42,6 +44,36 @@ export default function RefusedPage({
               </ul>
             </div>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A Guest's form of the refused page (AFK-14304, the Guest design's
+ * out-of-reach board): the address's own title, that it is outside their
+ * Guest seat, what their seat holds, Go to your Inbox, and that an Admin of
+ * the client reaches more, by no one's name. The same for every page past
+ * their seat, whether or not it exists.
+ */
+export function GuestRefusedPage({ title, line, seat, more, inbox }: { title: string; line: string; seat: string; more: string; inbox: string }) {
+  return (
+    <div data-refused className="flex h-full flex-col overflow-hidden">
+      <PageHeader title={title} />
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+        <div className="mx-auto flex max-w-xl flex-col gap-4">
+          <p className="flex items-start gap-2.5 text-sm">
+            <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <span>{line}</span>
+          </p>
+          <div className="flex flex-col gap-3 pl-6.5">
+            <p className="text-sm text-muted-foreground">{seat}</p>
+            <Button className="w-fit" nativeButton={false} render={<Link href={inbox} />}>
+              Go to your Inbox
+            </Button>
+          </div>
+          <p className="border-t border-border pt-3 pl-6.5 text-xs text-muted-foreground">{more}</p>
         </div>
       </div>
     </div>

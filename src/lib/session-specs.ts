@@ -52,6 +52,7 @@ import {
   verifyPreamble,
   type WhosWho,
   clickOpPreamble,
+  GUEST_ROLE_WORDS,
 } from "./preambles";
 import { onHub } from "./hub";
 import { peopleAt } from "./people-view";
@@ -273,6 +274,13 @@ async function selfRefOf(sessionId: string, sessionName: string): Promise<SelfRe
   return ref ? { ref, sessionName } : undefined;
 }
 
+/** Who holds Guest at the client a scope is under, and no role at the scope (AFK-14304), by name. */
+async function guestsAt(scope: RoleScope): Promise<string[]> {
+  const [{ loadRoleWorld, guestOnlyAt }, { listPeople }] = await Promise.all([import("./roles"), import("./store/bound/people")]);
+  const [world, people] = await Promise.all([loadRoleWorld(), listPeople()]);
+  return people.filter((p) => guestOnlyAt(world, p.id, scope)).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * Who's who for a briefing on a hub (AFK-1038): the work's owner (AFK-1040),
  * the people with a role at the session's scope, and who has it open now. At a conversation's first
@@ -284,7 +292,9 @@ async function whosWhoFor(scope: RoleScope, scopeName: string, sessionId: string
   if (!onHub()) return undefined;
   const view = await peopleAt(scope, null);
   // Proof session, a fixture identity (AFK-9601), is nobody to name among the people here.
-  const people = view.people.flatMap((p) => (p.role && !p.pending && !p.fixture ? [{ name: p.person.name, role: roleLabel(p.role.role) }] : []));
+  const people = view.people.flatMap((p) => (p.role && !p.pending && !p.fixture && p.role.role !== "guest" ? [{ name: p.person.name, role: roleLabel(p.role.role) }] : []));
+  // And each Guest at the scope's client (AFK-14304), named so a session asks them only of their own team or Ask.
+  people.push(...(await guestsAt(scope)).map((name) => ({ name, role: GUEST_ROLE_WORDS })));
   const row = await getSession(sessionId);
   const here = row ? await hereWithRoles(row, hereNow(sessionId)) : [];
   if (row && !row.cliSessionId && here.length) {

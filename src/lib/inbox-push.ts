@@ -1,5 +1,5 @@
 import { nudgeClock, type ClockSpec } from "./clock";
-import { claimInboxPush, listInboxPushes, markInboxCleared, markInboxOpened, markInboxSeen, markInboxSeenBy, markInboxOpenedBy, inboxReadsOf, keepInboxSights, pruneInboxPushes, recordInboxArrival, recordInboxGone, keepInboxStayRow, recordInboxReturn, replaceInboxItem, setInboxAppearance } from "./store/bound/inbox-pushes";
+import { claimInboxPush, listInboxPushes, markInboxCleared, markInboxOpened, markInboxSeen, markInboxSeenBy, markInboxOpenedBy, inboxReadsOf, keepInboxSights, pruneInboxPushes, recordInboxArrival, recordInboxGone, keepInboxStayRow, openInboxStayRow, recordInboxReturn, replaceInboxItem, setInboxAppearance } from "./store/bound/inbox-pushes";
 import { getSetting, setSetting } from "./store/bound/settings";
 import { INBOX_BOARD_READER, INBOX_REPLACE_MS, INBOX_RETURN_MS, INBOX_SETTLED_MS, INBOX_STUCK_COOL_MS, beingSetUp, openInboxItems, stuckCause, type InboxItem, type InboxPayload, type InboxPush, type InboxRead, type InboxStayRow } from "./domain/activity";
 import { fromLine } from "./inbox-format";
@@ -130,6 +130,8 @@ export function stayRow(item: InboxItem): string {
     ...(item.kind === "held" && item.to ? { toPeople: item.to.people } : {}),
     // A team's item lists at its places and reaches its client's products' readers (AFK-14296), so History keeps both.
     ...(item.team ? { places: item.team.places, under: item.team.under } : {}),
+    // Who it reaches as a Guest (AFK-14304), whom no role lets read it, so History's cut reads them.
+    ...(item.to?.guests?.length ? { guests: item.to.guests, ...(item.to.guestClient ? { guestClient: item.to.guestClient } : {}) } : {}),
   };
   return JSON.stringify(row);
 }
@@ -376,7 +378,28 @@ export function pushFor(items: InboxItem[], personId: string): { title: string; 
   return places.size === 1 && place !== "yours" ? { ...push, url: `/inbox?tab=${place}` } : push;
 }
 
-/** The stay row each stuck item last wrote, so an unchanged one costs no write. */
+/**
+ * A settled item's row with the Guests its stay last kept (AFK-14304): what
+ * settles it reads no address, so History still lists it to the Guest it
+ * reached.
+ */
+export function withKeptGuests(row: string, kept: string | undefined): string {
+  const was = kept ? (JSON.parse(kept) as { guests?: string[]; guestClient?: string }) : {};
+  if (!was.guests?.length) return row;
+  const settled = JSON.parse(row) as { guests?: string[] };
+  return settled.guests?.length ? row : JSON.stringify({ ...settled, guests: was.guests, ...(was.guestClient ? { guestClient: was.guestClient } : {}) });
+}
+
+/**
+ * The row a settled item's stay closes with, keeping the Guests its stay
+ * last kept (AFK-14304): as this server kept it, or as the store holds it
+ * where this server kept none, as after a restart.
+ */
+async function goneRow(item: InboxItem): Promise<string> {
+  return withKeptGuests(stayRow(item), keptRows.get(item.key) ?? (await openInboxStayRow(item.key)) ?? undefined);
+}
+
+/** The stay row each stuck item, and each that reaches a Guest, last wrote, so an unchanged one costs no write. */
 const keptRows = new Map<string, string>();
 
 async function keepStayRow(item: InboxItem): Promise<void> {
@@ -440,6 +463,8 @@ export async function inboxPushTick(world: InboxPushWorld, now: Date = new Date(
     // them once it has cleared (AFK-861), a stay put back included. Talking
     // with you is the Inbox's own conversation, not why it was stuck.
     if (item.kind === "stuck" && item.stuck?.why !== "talking") await keepStayRow(item);
+    // One that reaches a Guest keeps who, as it is assigned or a team's people change, for History's cut (AFK-14304).
+    else if (item.to?.guests?.length) await keepStayRow(item);
   }
   // What left Needs you: each stay closes with the row History keeps (AFK-790).
   const leaving = [...rows.values()].filter((row) => !row.goneAt && !present.has(row.key));
@@ -447,7 +472,7 @@ export async function inboxPushTick(world: InboxPushWorld, now: Date = new Date(
     const settled = new Map((await settleSafely(world, leaving.map((row) => ({ ...row, goneAt: iso })))).map((i) => [i.key, i]));
     for (const row of leaving) {
       const item = settled.get(row.key);
-      await recordInboxGone(row.key, iso, item ? stayRow(item) : null);
+      await recordInboxGone(row.key, iso, item ? await goneRow(item) : null);
       keptRows.delete(row.key);
       if (!row.pushedAt) await world.withheld?.(row.key, row.seenAt ? "seen" : "gone");
     }

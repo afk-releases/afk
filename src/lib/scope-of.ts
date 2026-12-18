@@ -1,7 +1,7 @@
 import type { DeferredQuestion } from "./domain/cards";
 import type { RoleScope } from "./domain/jobs";
 import type { Thing } from "./route-manifest";
-import type { Sight } from "./sight";
+import { guestAt, onlyGuest, type Sight } from "./sight";
 
 /**
  * Which scope a thing is in (AFK-1039): the product or client a todo, a
@@ -19,7 +19,7 @@ const product = (id: string): RoleScope => ({ kind: "product", id });
 const client = (id: string): RoleScope => ({ kind: "client", id });
 
 async function db() {
-  return { ...(await import("./store/bound/assets")), ...(await import("./store/bound/by-eye")), ...(await import("./store/bound/clients")), ...(await import("./store/bound/decks")), ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/designs")), ...(await import("./store/bound/docs")), ...(await import("./store/bound/epics")), ...(await import("./store/bound/journeys")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/teams")) };
+  return { ...(await import("./store/bound/assets")), ...(await import("./store/bound/by-eye")), ...(await import("./store/bound/clients")), ...(await import("./store/bound/decks")), ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/designs")), ...(await import("./store/bound/docs")), ...(await import("./store/bound/epics")), ...(await import("./store/bound/inbox-assignments")), ...(await import("./store/bound/journeys")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/teams")) };
 }
 
 /** A product by id or slug. */
@@ -196,6 +196,66 @@ export async function holdsTeam(teamId: string, personId: string): Promise<boole
   return (await (await db()).teamAt(teamId))?.holderId === personId;
 }
 
+/**
+ * Whether a thing is a Guest's own item (AFK-14304, the Security standard's
+ * *Scopes*), decided from the store by its id alone and read afresh at each
+ * call, never kept: a team of a client they reach only as a Guest that
+ * they hold or belong to, an open Ask on a product they reach only as a
+ * Guest that Assign… gave them, or a stored question on such a product
+ * that names them. Where they hold another role at that scope, that role
+ * alone decides (the Security standard's *Who is let in*). Nothing else,
+ * and nothing whose client the store can't decide.
+ */
+export async function guestOwns(kind: Thing, key: string, personId: string): Promise<boolean> {
+  const owns = GUEST_OWNS[kind];
+  return !!key && !!owns && owns(key, personId);
+}
+
+/**
+ * Whether a person reaches a scope only as a Guest, read afresh: the test
+ * the handlers hold a Guest's presses by (`guest-acts.ts`), so a person who
+ * holds another role there is decided by that role alone, as `addressed` or
+ * its need says, never as a Guest.
+ */
+async function guestOnlyHere(personId: string, scope: RoleScope | null): Promise<boolean> {
+  if (!scope) return false;
+  const { loadRoleWorld, guestOnlyAt } = await import("./roles");
+  return guestOnlyAt(await loadRoleWorld(), personId, scope);
+}
+
+/** A team of a client they reach only as a Guest, that they hold or belong to. */
+async function guestOwnsTeam(key: string, personId: string): Promise<boolean> {
+  const team = await (await db()).teamAt(key);
+  if (!team || !(await guestOnlyHere(personId, { kind: "client", id: team.clientId }))) return false;
+  const { loadRoleWorld, belongsAsGuest } = await import("./roles");
+  return team.holderId === personId || belongsAsGuest(await loadRoleWorld(), personId, { id: key, clientId: team.clientId });
+}
+
+/** An open Ask that Assign… gave them, on a product they reach only as a Guest. */
+async function guestOwnsAsk(key: string, personId: string): Promise<boolean> {
+  const store = await db();
+  const todo = await store.getTodo(key);
+  if (todo?.hold !== "ask" || todo.state !== "open") return false;
+  if ((await store.getInboxAssignment(`ask:${todo.id}`))?.person.id !== personId) return false;
+  return guestOnlyHere(personId, { kind: "product", id: todo.productId });
+}
+
+/** A stored question that names them, on a product they reach only as a Guest. */
+async function guestOwnsQuestion(key: string, personId: string): Promise<boolean> {
+  const q = await (await db()).getDeferredQuestion(key);
+  if (q?.toPerson?.id !== personId) return false;
+  // Never a Command, an approval or another card's proposal, nor an act handed over: a question's words and options alone (the Security standard's *Card answers*).
+  if (q.command || q.card || q.hand) return false;
+  return guestOnlyHere(personId, q.productId ? { kind: "product", id: q.productId } : null);
+}
+
+/** The kinds of thing a Guest may own, one reader to a kind; any other is never theirs. */
+const GUEST_OWNS: Partial<Record<Thing, (key: string, personId: string) => Promise<boolean>>> = {
+  team: guestOwnsTeam,
+  todo: guestOwnsAsk,
+  question: guestOwnsQuestion,
+};
+
 /** The route manifest's lookups (`route-manifest.ts`): a thing's scope, by what its route names. */
 export async function scopeOfThing(kind: Thing, key: string): Promise<RoleScope | null> {
   return key ? SCOPE_OF[kind](key) : null;
@@ -221,12 +281,18 @@ const SCOPE_OF: Record<Thing, (key: string) => Promise<RoleScope | null>> = {
 /**
  * Where a person with no role at All clients lands when they open a page at
  * All: their first client's path where they hold one, else their first
- * product's, by name. Null for someone who holds nothing.
+ * product's, by name, else, for a Guest, their first Guest client's. Null
+ * for someone who holds nothing.
  */
 export async function homeOf(sight: Sight): Promise<string | null> {
   const store = await db();
   const clients = (await store.listClients()).filter((c) => sight.clients[c.id]).sort((a, b) => a.name.localeCompare(b.name));
   if (clients.length) return `/c/${encodeURIComponent(clients[0].slug)}`;
+  // A Guest and nothing more (AFK-14304): their first Guest client, where only the Inbox opens.
+  if (onlyGuest(sight)) {
+    const guest = (await store.listClients()).filter((c) => guestAt(sight).includes(c.id)).sort((a, b) => a.name.localeCompare(b.name));
+    return guest.length ? `/c/${encodeURIComponent(guest[0].slug)}` : null;
+  }
   const products = (await store.listProductNames())
     .filter((p) => p.status === "active" && sight.products[p.id])
     .sort((a, b) => a.name.localeCompare(b.name));

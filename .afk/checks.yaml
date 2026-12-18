@@ -634,6 +634,8 @@ checks:
       - src/lib/afk-url.ts
       - src/lib/agent-images/build.ts
       - src/lib/agent-images/devcontainer.ts
+      - src/lib/approvals.ts
+      - src/lib/attachments.ts
       - src/lib/automated.ts
       - src/lib/aws-names.ts
       - src/lib/bedrock-residency.ts
@@ -644,6 +646,7 @@ checks:
       - src/lib/ca-fetch.ts
       - src/lib/call-id.ts
       - src/lib/call-via.ts
+      - src/lib/card-groups.ts
       - src/lib/cells/ask.ts
       - src/lib/cells/build-failures.ts
       - src/lib/cells/certificates.ts
@@ -682,7 +685,9 @@ checks:
       - src/lib/client-slug.ts
       - src/lib/clip-core.ts
       - src/lib/clip-layout.ts
+      - src/lib/command-outcome.ts
       - src/lib/commit-todo.ts
+      - src/lib/connections/confluence-url.ts
       - src/lib/connections/credential.ts
       - src/lib/connections/host-check.ts
       - src/lib/connections/types.ts
@@ -696,6 +701,7 @@ checks:
       - src/lib/delivery/verdicts.ts
       - src/lib/dial-out/identity.ts
       - src/lib/dial-out/mailbox.ts
+      - src/lib/do-first-prompt.ts
       - src/lib/doc-delta.ts
       - src/lib/doc-href.ts
       - src/lib/docs-export.ts
@@ -712,8 +718,10 @@ checks:
       - src/lib/domain/declared-tools.ts
       - src/lib/domain/delivery-chains.ts
       - src/lib/domain/demo-deck.ts
+      - src/lib/domain/effort.ts
       - src/lib/domain/jobs.ts
       - src/lib/domain/journeys.ts
+      - src/lib/domain/peer-outcomes.ts
       - src/lib/domain/proof-session.ts
       - src/lib/domain/session-events.ts
       - src/lib/domain/sessions.ts
@@ -733,6 +741,7 @@ checks:
       - src/lib/exists.ts
       - src/lib/exploration-pill.ts
       - src/lib/filing-order.ts
+      - src/lib/fresh-start-words.ts
       - src/lib/gate-kept.ts
       - src/lib/gate-lookups.ts
       - src/lib/gateway/allow-list.ts
@@ -755,9 +764,11 @@ checks:
       - src/lib/guardrails/afk-tool-harness.ts
       - src/lib/guardrails/research-fetch.ts
       - src/lib/guardrails/vitest.config.mts
+      - src/lib/guests.ts
       - src/lib/hand-back.ts
       - src/lib/handed-back-reads.ts
       - src/lib/harness-tool.ts
+      - src/lib/held-line.ts
       - src/lib/hidden-key.ts
       - src/lib/history/reach.ts
       - src/lib/http-exchanges.ts
@@ -822,6 +833,7 @@ checks:
       - src/lib/ops-home.ts
       - src/lib/output-tail.ts
       - src/lib/own-sign-in.ts
+      - src/lib/owners.ts
       - src/lib/path-match.ts
       - src/lib/people.ts
       - src/lib/pod-forwards.ts
@@ -842,6 +854,7 @@ checks:
       - src/lib/redaction.ts
       - src/lib/refetch-mark.ts
       - src/lib/refs.ts
+      - src/lib/refusal-words.ts
       - src/lib/release-signing.ts
       - src/lib/release-target.ts
       - src/lib/remove-tree.ts
@@ -859,7 +872,9 @@ checks:
       - src/lib/runner-protocol.ts
       - src/lib/scheduled.ts
       - src/lib/scope-of.ts
+      - src/lib/scope.ts
       - src/lib/screens.ts
+      - src/lib/session-events.ts
       - src/lib/session-name.ts
       - src/lib/session-secrets.ts
       - src/lib/session-shells.ts
@@ -877,6 +892,7 @@ checks:
       - src/lib/sign-in.ts
       - src/lib/sim-sockets.ts
       - src/lib/simulators.ts
+      - src/lib/size-words.ts
       - src/lib/spend-pricing.ts
       - src/lib/still-blob.ts
       - src/lib/store/alert-poll.ts
@@ -884,9 +900,11 @@ checks:
       - src/lib/store/aside.ts
       - src/lib/store/ask-teams.ts
       - src/lib/store/assets.ts
+      - src/lib/store/audit.ts
       - src/lib/store/baseline.ts
       - src/lib/store/bound/alert-poll.ts
       - src/lib/store/bound/assets.ts
+      - src/lib/store/bound/audit.ts
       - src/lib/store/bound/by-eye.ts
       - src/lib/store/bound/cells.ts
       - src/lib/store/bound/click-op-runs.ts
@@ -895,6 +913,7 @@ checks:
       - src/lib/store/bound/connections.ts
       - src/lib/store/bound/credentials.ts
       - src/lib/store/bound/decks.ts
+      - src/lib/store/bound/default-owners.ts
       - src/lib/store/bound/deferred-questions.ts
       - src/lib/store/bound/deliveries.ts
       - src/lib/store/bound/designs.ts
@@ -904,6 +923,7 @@ checks:
       - src/lib/store/bound/epics.ts
       - src/lib/store/bound/identity.ts
       - src/lib/store/bound/images.ts
+      - src/lib/store/bound/inbox-assignments.ts
       - src/lib/store/bound/journeys.ts
       - src/lib/store/bound/landings.ts
       - src/lib/store/bound/macs.ts
@@ -927,6 +947,7 @@ checks:
       - src/lib/store/connections.ts
       - src/lib/store/credentials.ts
       - src/lib/store/decks.ts
+      - src/lib/store/default-owners.ts
       - src/lib/store/deferred-questions.ts
       - src/lib/store/deliveries.ts
       - src/lib/store/delivery-keep.ts
@@ -943,6 +964,7 @@ checks:
       - src/lib/store/identity.ts
       - src/lib/store/images.ts
       - src/lib/store/in-flight.ts
+      - src/lib/store/inbox-assignments.ts
       - src/lib/store/inbox-cutover.ts
       - src/lib/store/journeys.ts
       - src/lib/store/landings.ts
@@ -980,12 +1002,15 @@ checks:
       - src/lib/store/verifications.ts
       - src/lib/store/verify-passes.ts
       - src/lib/stored-card.ts
+      - src/lib/stored-events.ts
       - src/lib/stored-line.ts
       - src/lib/terminal-cast.ts
       - src/lib/terminal-note-words.ts
       - src/lib/test-report.ts
       - src/lib/thread-part.ts
       - src/lib/todo-people.ts
+      - src/lib/transcript-keep.ts
+      - src/lib/transcript.ts
       - src/lib/turn-subject.ts
       - src/lib/unmanaged.ts
       - src/lib/upload-protocol.ts

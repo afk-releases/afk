@@ -16,7 +16,7 @@ import { accountBudgetStatuses } from "@/lib/account-budgets";
 import type { AppStatus, ReleaseChrome, ReleaseSummary } from "@/lib/domain/chrome-status";
 import { isLiveStatus } from "@/lib/domain/sessions";
 import { readRoute } from "@/lib/read-memo";
-import { adminAll, seesAll, seesClient, seesProduct, type Sight } from "@/lib/sight";
+import { adminAll, guestAt, onlyGuest, seesAll, seesClient, seesProduct, type Sight } from "@/lib/sight";
 import { ownerOfIds } from "@/lib/domain/activity";
 import { countsFor, itemReaches } from "@/lib/inbox-address";
 import { requestNote, timePart, type RequestNote } from "@/lib/request-note";
@@ -117,7 +117,7 @@ const read = readRoute(async (req?: Request) => {
       // Where a team's item lists too (AFK-14296).
       places: inbox.places,
       // Who each is for (AFK-1040), its kind (AFK-2031) and whom it is assigned to (AFK-13843), read by a hub person's cut below, with who reads a team's item (AFK-14296).
-      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds, assigned: inbox.assigned, under: inbox.under } : {}),
+      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds, assigned: inbox.assigned, under: inbox.under, guests: inbox.guests } : {}),
     },
     explorationsWaiting,
     ...(onHub() ? { explorationsWaitingTo: waiting.map((w) => w.to) } : {}),
@@ -186,20 +186,19 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
   const nav = {
     clients: status.nav.clients
       .map((c) => ({ ...c, products: c.products.filter((p) => seesProduct(sight, p.id)) }))
-      .filter((c) => c.products.length > 0 || seesClient(sight, c.id)),
+      // A client where they hold Guest, by name alone (AFK-14304): none of its products.
+      .filter((c) => c.products.length > 0 || seesClient(sight, c.id) || guestAt(sight).includes(c.id)),
   };
   // Only what is addressed to this person (AFK-1040), as `itemReaches` decides
   // (AFK-2031): the badge, the tab's title and the phone's bubble count
   // their Yours and Unclaimed, as `countsFor` reads them (AFK-13843).
   const me = personIdOf(personFrom(req));
-  const { products, clients, kinds, people, assigned, places, under } = status.inbox;
+  const { products, clients, kinds, places } = status.inbox;
   const open = status.inbox.keys.map((key, i) => ({
     key,
     product: products[i],
     places: (places?.[i] ?? []).filter((p) => seesProduct(sight, p)),
-    under: under?.[i] ?? [],
-    people: people?.[i] ?? [],
-    assigned: assigned?.[i] ?? null,
+    ...addressOf(status.inbox, i),
     kind: kinds?.[i] ?? "question",
     client: products[i] ? null : (clients?.[i] ?? null),
     owner: ownerOfIds(products[i], clients?.[i]),
@@ -223,6 +222,8 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
     explorationsWaiting: waiting,
   };
   if (adminAll(sight)) return cut;
+  // A Guest and nothing more (AFK-14304): their own items' counts and their Guest clients' names, and nothing of the installation's.
+  if (onlyGuest(sight)) return guestStatus(cut);
   return {
     ...cut,
     release: null,
@@ -243,6 +244,29 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
     },
     // The reader's own statements after the memo (AFK-11001), named beside the read's.
     liveHere: await timePart("statusFor", () => liveOn(sight)),
+  };
+}
+
+/** Whom the summary's item at `i` is addressed to: the scopes under it, its people, its assignee and its Guests. */
+function addressOf(inbox: AppStatus["inbox"], i: number): { under: string[]; people: string[]; assigned: string | null; guests: string[] } {
+  return { under: inbox.under?.[i] ?? [], people: inbox.people?.[i] ?? [], assigned: inbox.assigned?.[i] ?? null, guests: inbox.guests?.[i] ?? [] };
+}
+
+/** The chrome's read for a Guest and nothing more (AFK-14304): what `cut` kept of their own items and clients, every count of the board's left at nothing. */
+function guestStatus(cut: AppStatus): AppStatus {
+  return {
+    ...cut,
+    // Each of their items counts at the client they reach it at, which every one carries (`guestClient`), and at no product.
+    inbox: { ...cut.inbox, products: cut.inbox.products.map(() => null) },
+    refPrefixes: [],
+    release: null,
+    limits: [],
+    budgets: [],
+    working: undefined,
+    queue: { cells: [], live: 0, queued: 0, stalledOn: [], heldForAccount: [], heldForAccountProducts: [], products: [], held: [] },
+    explorationsWaiting: 0,
+    // No count of sessions in its place: a Guest reaches none, so the status bar is empty (the Guest design).
+    liveHere: undefined,
   };
 }
 

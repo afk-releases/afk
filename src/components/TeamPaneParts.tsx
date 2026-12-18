@@ -99,7 +99,8 @@ function Unblocks({ r }: { r: Pick<BriefRequest, "unblocks" | "hidden"> }) {
   if (words.length === 0) return null;
   return (
     <span className="min-w-0 text-2xs text-muted-foreground">
-      Unblocks <RefText text={words.join(", ")} />
+      {/* Each ref a 44pt target on a phone, which a Guest reads this on (AFK-14304). */}
+      Unblocks <RefText text={words.join(", ")} reach />
     </span>
   );
 }

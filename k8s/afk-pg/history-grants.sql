@@ -212,6 +212,11 @@ DECLARE
     'sweep_starts',
     'resource_use',
     'role_grants',
+    -- Guest (AFK-14304): a holder named before their first sign-in, by name
+    -- and email until used or lapsed, and a Guest's link to a team, as the
+    -- *People* row keeps them (AFK-14317).
+    'pending_guests',
+    'guest_team_links',
     'role_standings',
     'runner_calls',
     'schema_migrations',

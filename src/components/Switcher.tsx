@@ -16,7 +16,7 @@ import { useStatusFailure } from "./useStatusFailure";
 import { useSight } from "./SightProvider";
 import Loading from "./Loading";
 import { useWrite } from "./useWrite";
-import { readsUnder, seesAll } from "@/lib/sight";
+import { guestAt, readsUnder, seesAll } from "@/lib/sight";
 import { SheetGrip } from "./SheetGrip";
 
 /**
@@ -238,9 +238,10 @@ function SwitcherList({
         return (
           <div key={c.id} className={i > 0 || (needle === "" && seesAll(sight)) ? "mt-1 border-t border-border pt-1" : ""}>
             {/* A row anyone may pick who reaches a page of the client: a role there, or at any of its products (AFK-14294). */}
-            {readsUnder(sight, c.id, c.products.map((p) => p.id)) ? (
+            {readsUnder(sight, c.id, c.products.map((p) => p.id)) || guestAt(sight).includes(c.id) ? (
               <ScopeRow
-                href={pageHref(here, client)}
+                // A Guest's client opens on its Inbox, the one page it holds for them (AFK-14304).
+                href={pageHref(readsUnder(sight, c.id, c.products.map((p) => p.id)) ? here : "inbox", client)}
                 onPick={() => pick(client)}
                 selected={sameScope(scope, client)}
                 count={counts.clients.get(c.id) ?? 0}

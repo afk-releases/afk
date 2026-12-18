@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { format } from "date-fns/format";
 import { UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useOnlyGuest } from "./SightProvider";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useDetail } from "@/lib/client-data";
@@ -12,7 +13,7 @@ import type { RoleScope } from "@/lib/domain/jobs";
 import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
 import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
-import { HolderPicker, NOBODY } from "./TeamParts";
+import { HolderPicker, NOBODY, NOT_IN_AFK, NotInAfkFields } from "./TeamParts";
 import { useChoices, useTeamWrite } from "./TeamDialogs";
 import { Answered, AskRow, Foot, IssueRow, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
@@ -42,6 +43,7 @@ type PaneDialog = { kind: "raise" } | { kind: "answer"; picked: string | null; c
 export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxItem; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
   const { data, missing, failure, refresh } = useDetail<TeamBrief>(`/api/teams/${encodeURIComponent(item.team!.id)}/brief`);
   const [dialog, setDialog] = useState<PaneDialog | null>(null);
+  const onlyGuest = useOnlyGuest();
   const backRow = back && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">{back}</div>;
   if (!data) return <PaneWaiting backRow={backRow} failure={failure} missing={missing} />;
   const done = async () => {
@@ -54,7 +56,7 @@ export function TeamPane({ item, readOnly, onActed, back }: { item: LeanInboxIte
       {backRow}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         <p className="px-1 text-xs text-muted-foreground">{data.client.name}</p>
-        <Brief item={item} data={data} may={pressesOf(data, !readOnly && !item.settled)} onDialog={setDialog} />
+        <Brief item={item} data={data} may={pressesOf(data, !readOnly && !item.settled, onlyGuest)} onDialog={setDialog} />
       </div>
       {dialog && <PaneDialogs dialog={dialog} data={data} onClose={() => setDialog(null)} onDone={done} />}
     </div>
@@ -77,8 +79,9 @@ function PaneWaiting({ backRow, failure, missing }: { backRow: ReactNode; failur
  * holder's on requests (`presses`), and File a conversation… (AFK-14297)
  * for whoever holds the team or steers at its client.
  */
-function pressesOf(data: TeamBrief, live: boolean): { requests: boolean; files: boolean } {
-  return { requests: live && data.presses, files: live && (data.holds || data.steers) };
+function pressesOf(data: TeamBrief, live: boolean, guest: boolean): { requests: boolean; files: boolean; answers: boolean } {
+  // A Guest holder files no conversation: the Guest terms give them no transcript to write (AFK-14304).
+  return { requests: live && data.presses, files: live && !guest && (data.holds || data.steers), answers: live && !!data.answersTyped };
 }
 
 /** Whoever holds the team, as the raises lines name the reader "you". */
@@ -99,6 +102,12 @@ function Brief({ item, data, may, onDialog }: { item: LeanInboxItem; data: TeamB
         <StallLine key={s.key} words={s.words} press={presses && s.key === "kickoff" ? <Button size="sm" variant="secondary" onClick={() => onDialog({ kind: "next" })}>Set a date…</Button> : null} />
       ))}
       <Presses data={data} raises={presses && data.requests.length > 0} files={may.files} onDialog={onDialog} />
+      {/* One of the team's people who holds Guest records answers typed in afk, and nothing else (AFK-14304). */}
+      {!presses && may.answers && data.requests.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => onDialog({ kind: "answer", picked: null })}>Record an answer…</Button>
+        </div>
+      )}
       <OpenRequests data={data} me={me} />
       {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
       <Foot item={item} data={data} readLine={readLine} onAssign={() => onDialog({ kind: "assign" })} />
@@ -193,7 +202,7 @@ function OpenRequests({ data, me }: { data: TeamBrief; me: string | null }) {
 /** The dialog the pane opened, each sending as the team's holder or an Admin of its client. */
 function PaneDialogs({ dialog, data, onClose, onDone }: { dialog: PaneDialog; data: TeamBrief; onClose: () => void; onDone: () => void }) {
   const at: RoleScope = { kind: "client", id: data.client.id };
-  const team: PressTeam = { id: data.team.id, name: data.team.name, people: data.team.people, at, holds: data.holds };
+  const team: PressTeam = { id: data.team.id, name: data.team.name, people: data.team.people, at, holds: data.holds, typedOnly: !!data.answersTyped };
   const open: PressRequest[] = data.requests.map((r) => ({ id: r.id, title: r.title, line: positionLine(r, meOf(data)), tracker: r.tracker !== null }));
   if (dialog.kind === "raise") return <MarkRaisedDialog team={team} requests={open.filter((r) => !r.tracker)} picked={[]} onClose={onClose} onDone={onDone} />;
   if (dialog.kind === "next") return <NextDialog data={data} at={at} onClose={onClose} onDone={onDone} />;
@@ -223,9 +232,30 @@ function AssignDialog({ data, at, onClose, onDone }: { data: TeamBrief; at: Role
   const read = useChoices(data.client.id);
   const was = data.team.holder?.id ?? NOBODY;
   const [holder, setHolder] = useState(was);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  // To an Admin, the client's Guests too, and someone not in afk yet (AFK-14304).
+  const naming = holder === NOT_IN_AFK;
+  const ready = naming ? !!name.trim() && !!email.trim() : holder !== was;
+  const candidates = read.data ? [...read.data.candidates, ...(read.data.guests ?? [])] : [];
   return (
-    <SmallDialog title="Who holds it" description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.`} saving={saving} error={error} disabled={holder === was} onSave={() => save({ holderId: holder === NOBODY ? null : holder })} onClose={onClose}>
-      {read.data ? <HolderPicker candidates={read.data.candidates} value={holder} onChange={setHolder} /> : <Loading failure={read.failure} name="Who may hold it" />}
+    <SmallDialog
+      title="Who holds it"
+      description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.${read.data?.guests ? " An Admin may also name a Guest, or someone not in afk yet." : ""}`}
+      saving={saving}
+      error={error}
+      disabled={!ready}
+      onSave={() => save(naming ? { pending: { name: name.trim(), email: email.trim() } } : { holderId: holder === NOBODY ? null : holder })}
+      onClose={onClose}
+    >
+      {read.data ? (
+        <>
+          <HolderPicker candidates={candidates} value={holder} onChange={setHolder} pending={!!read.data.namesPending} />
+          {naming && <NotInAfkFields name={name} email={email} onName={setName} onEmail={setEmail} />}
+        </>
+      ) : (
+        <Loading failure={read.failure} name="Who may hold it" />
+      )}
     </SmallDialog>
   );
 }

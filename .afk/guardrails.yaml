@@ -805,6 +805,9 @@ paths:
   # Which person a hub's verified sign-in becomes and the groups it records,
   # and the link codes only a chart Admin may redeem (AFK-2461).
   - src/lib/hub-sign-in.ts
+  # A Guest named before their first sign-in, bound once to a verified email
+  # at a sign-in's refresh, and who a Guest is to a team (AFK-14304).
+  - src/lib/guests.ts
   # How long the role world, a sign-in's link codes and a route's scope the
   # gate reads stand once read: until a table they read is written (AFK-3913).
   - src/lib/gate-kept.ts

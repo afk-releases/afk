@@ -38,7 +38,7 @@ runs three seconds after a nudge, every thirty seconds (for what changes
 outside the store: a release becoming available, a live session's status),
 and when a window closes.
 
-- **One push per new item,** to its addressees' devices (AFK-1040). Each person's push carries only the items that reach them (`itemReaches`, AFK-2031: an addressee who reads the item's scope, or any addressee of a held setting), never one they have seen (`inbox_reads`, per person) or whose session they have on screen. Each addressee's sight comes from one role world a tick (`sightOf`, a required member of the push world; a Mac's one person sees everything). An item whose owner holds no role at its scope is addressed to that scope's Admins instead (`ownerAway`), so it still reaches someone. On a hub, one person's sight never silences another's push, and having an item on screen marks it seen only for an addressee it reaches. It reads as the
+- **One push per new item,** to its addressees' devices (AFK-1040). Each person's push carries only the items that reach them (`itemReaches`, AFK-2031: an addressee who reads the item's scope, or any addressee of a held setting; from the `hub` delivery that carries AFK-14304's change, also a Guest the item reaches at its client (`guests` in `reachFactsOf`), whom no role of theirs lets read it), never one they have seen (`inbox_reads`, per person) or whose session they have on screen. Each addressee's sight comes from one role world a tick (`sightOf`, a required member of the push world; a Mac's one person sees everything). An item whose owner holds no role at its scope is addressed to that scope's Admins instead (`ownerAway`), so it still reaches someone. On a hub, one person's sight never silences another's push, and having an item on screen marks it seen only for an addressee it reaches. It reads as the
   item's row does (AFK-760): From as its title, *"Subject: snippet"* as its body
   (*"ACME-170 acme Do"* / *"Vault subscription: Which subscription…?"*).
   From the `hub` delivery that carried afk e549ce707 at 12:12 UTC on 26 Nov 2026, a click op's subject
@@ -456,7 +456,7 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
 - **Sent** (`sent: true`). `broadcast` writes the row whatever happens, so
   every call has one, including a send that reached no device or failed
   before any device was tried (`error`). The row holds the time, `kind`
-  (`session_blocked`, `session_waiting`, `todo_surfaced`, `demo`,
+  (`session_blocked`, `session_waiting`, `todo_surfaced`, `teams_made` (from the `hub` delivery that carries AFK-14294's change: a client's Admins told once of the teams afk made), `demo`,
   `token_refused`, `budget_spent`, `provider_stop`, `inbox`, `inbox_close`,
   `test`), the tag, title and url, the session, and the Inbox `keys` it
   carried, with `coalesced` where there was more than one. `devices` has one

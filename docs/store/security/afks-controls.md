@@ -11,7 +11,7 @@ afk's controls are built for an autonomous line rather than borrowed from a huma
 - what risk remains;
 - which role or setting in an installation can tighten it.
 
-The roles are Admin, Member and Viewer, plus the Production, Policy and Guardrail approver groups ([ADR 0079](../adr/0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)).
+The roles are Admin, Member and Viewer and, from the `hub` delivery that carries AFK-14304's change, Guest, held only at a client and reaching only what is addressed to the person ([Guest: the seat that reaches only what is addressed to it](../architecture/entities/guest-the-seat-that-reaches-only-what-is-addressed-to-it.md)), plus the Production, Policy and Guardrail approver groups ([ADR 0079](../adr/0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)).
 
 afk runs in two shapes. A **hub with cells** serves many people and clients: the hub runs the board and the store, and each cell runs sessions as pods behind an egress gateway. A **Mac** serves one person, who holds every role, and runs sessions as processes with no gateway. These rows describe the hub with cells unless they say otherwise.
 

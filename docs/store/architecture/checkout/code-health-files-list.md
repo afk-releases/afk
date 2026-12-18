@@ -34,7 +34,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 4 | `src/lib/wakes.ts` | 16 functions | 123 | *when touched* |
 | 5 | `src/components/InboxView.tsx` | 14 functions; average complexity 4.6 (limit 3.9), read at afk fa2001a after AFK-8066's split | 50 | *when touched* |
 | 6 | `src/lib/store/products.ts` | 20 functions | 53 | *when touched* |
-| 7 | `src/lib/proposed-deliveries.ts` | 23 functions | 40 | *when touched* |
+| 7 | `src/lib/proposed-deliveries.ts` | 17 functions, read at afk 914b2ba after AFK-14389 moved six into `proposed-deliveries-prepare.ts` (its rank is read again at the next pass) | 40 | *when touched* |
 | 8 | `mac-agent/agent.mts` | 70 functions | 13 | *when touched* |
 | 9 | `src/lib/tools/side-door.ts` | 18 functions; average complexity 4.1 (limit 3.9) | 45 | *when touched* |
 | 10 | `src/lib/releases-read.ts` | 15 functions | 54 | *when touched* |

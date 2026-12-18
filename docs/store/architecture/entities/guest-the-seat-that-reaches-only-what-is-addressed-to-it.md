@@ -49,7 +49,7 @@ From the `hub` delivery that carries AFK-14304's change, a rule in `route-manife
 From the `hub` delivery that carries AFK-14304's change:
 
 - A Guest with no role under the client is never admitted by `addressed` alone, even on a team they hold.
-- The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation (from the `hub` delivery that carries AFK-14460's change, filing a conversation and *Read it again* among those presses, `POST /api/teams/[id]/conversations` and its `…/read` marked `guest: "own"`), nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*.
+- The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation (from the `hub` delivery that carries AFK-14460's change, filing a conversation and *Read it again* among those presses, `POST /api/teams/[id]/conversations` and its `…/read` marked `guest: "own"`), nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done by `PATCH` and, from the `hub` delivery that carries AFK-14300's change, Not started and On it by `PATCH` with `{ person }` alone (`guestTodoPress`), its answer cut to `guestTodo`, and *Can't do this…*.
 - A Guest's answer or send-back never makes them an owner (`takeUnowned`, `takeUnownedTodo`).
 
 At a commit carrying AFK-14304, `route-manifest.test.ts` walks every route and page as a Guest.

@@ -845,6 +845,7 @@
                   "architect",
                   "click_op",
                   "go_ahead",
+                  "conversation",
                   "do"
                 ]
               },
@@ -1674,6 +1675,7 @@
                   "architect",
                   "click_op",
                   "go_ahead",
+                  "conversation",
                   "do"
                 ]
               },

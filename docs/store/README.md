@@ -350,6 +350,7 @@ installation, are left out.
 - [Connections: what every session of a client reads](architecture/entities/connections-what-every-session-of-a-client-reads.md)
 - [Credentials, which a product or a client hands its sessions by job](architecture/entities/credentials-which-a-product-or-a-client-hands-its-sessions-by-job.md)
 - [Environments, deliveries, declared tools and runs](architecture/entities/environments-deliveries-declared-tools-and-runs.md)
+- [Guest: the seat that reaches only what is addressed to it](architecture/entities/guest-the-seat-that-reaches-only-what-is-addressed-to-it.md)
 - [Holds: asks and trust todos](architecture/entities/holds-asks-and-trust-todos.md)
 - [Journeys: what a person does, its ref, roles and record](architecture/entities/journeys-what-a-person-does-its-ref-roles-and-record.md)
 - [Kiro credits: what a reading keeps and what Kiro fills](architecture/entities/kiro-credits-what-a-reading-keeps-and-what-kiro-fills.md)

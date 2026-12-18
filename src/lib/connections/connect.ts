@@ -891,11 +891,7 @@ export function readPublishInput(body: unknown): { connectionId: string } | null
  */
 export async function useForPublishing(product: Product, connectionId: string, steps?: StepsMark & { site: string }): Promise<{ view: ConnectionView; replaced: UseRow | null }> {
   if (product.managed === false) throw new ConnectionRefused(`${product.name} is a product another team runs: afk publishes only a managed product's artefacts.`);
-  const conn = await clientsConnection(product.clientId, connectionId);
-  const named = conn.name ?? connectionLabel(conn.tool, conn.reach);
-  if (conn.tool !== "confluence") throw new ConnectionRefused(`${named} isn't a Confluence connection: choose one of the client's Confluence connections.`);
-  // A proof's steps publish through the fixture Atlassian site alone (AFK-14488).
-  if (steps && conn.reach.toLowerCase() !== steps.site) throw new ConnectionRefused(`${named} isn't on ${steps.site}, the fixture Atlassian site, so a proof's steps never publish through it.`);
+  const conn = await publishingConnection(product.clientId, connectionId, steps?.site);
   const write = { id: randomUUID(), connectionId, productId: product.id, purpose: "publish" as const, scope: conn.reach, public: false, addedBy: steps?.by };
   const put = steps ? await putUse(write, undefined, steps.own) : await putUse(write);
   if (!put) throw new ConnectionRefused("That connection was disconnected meanwhile, so nothing was changed.");
@@ -903,6 +899,15 @@ export async function useForPublishing(product: Product, connectionId: string, s
   const view = (await connectionViews(product.id)).find((v) => v.id === put.row.id);
   if (!view) throw new ConnectionRefused("That use was stopped meanwhile.");
   return { view, replaced: put.replaced };
+}
+
+/** The client's Confluence connection a publish use goes through; on `site`, a proof's steps' fixture Atlassian site, only one that reaches it (AFK-14488). */
+async function publishingConnection(clientId: string, connectionId: string, site?: string): Promise<ClientConnectionRow> {
+  const conn = await clientsConnection(clientId, connectionId);
+  const named = conn.name ?? connectionLabel(conn.tool, conn.reach);
+  if (conn.tool !== "confluence") throw new ConnectionRefused(`${named} isn't a Confluence connection: choose one of the client's Confluence connections.`);
+  if (site !== undefined && conn.reach.toLowerCase() !== site) throw new ConnectionRefused(`${named} isn't on ${site}, the fixture Atlassian site, so a proof's steps never publish through it.`);
+  return conn;
 }
 
 /** Read a managed product's land or import use from a request body (AFK-9811): `{ connectionId, purpose, repos }`, the repos by name. */

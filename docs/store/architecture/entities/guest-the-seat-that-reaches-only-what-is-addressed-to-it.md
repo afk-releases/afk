@@ -62,7 +62,7 @@ From the `hub` delivery that carries AFK-14304's change:
 - A question that names a Guest reads to them as its words and options, with afk's current redaction rules run over them, and never its session, todo, product, owner or ref (`guestCut` in `guest-inbox.ts`), in the Inbox and in History.
 - An Ask assigned to a Guest lists on their Inbox and in History as its own fields alone (`guestAskCut`): its From names its product, never the session or todo that filed it. Neither the work waiting on it nor the todo row behind it reaches them, lean or whole. History cuts each stay that reached its reader as a Guest as the Inbox did, and a settled item keeps its Guests from its stored stay row where the server kept none (`goneRow` in `inbox-push.ts`).
 - An Ask reads to its Guest through `GET /api/todos/[id]/guest` (`guestAsk`): the Ask whole, the name of its product, and the title and product of the work waiting on it as plain words within AFK-14302's bounds. Anyone who reads the todo by a role is answered 404 there.
-- A team's brief gives its people who hold Guest the waiting work's titles and products as the holder reads them, and `answersTyped`.
+- A team's brief gives its people who hold Guest the waiting work's titles and products as the holder reads them, and `answersTyped`. An Ask naming the team (AFK-14303) is no Guest's own item: to a reader there as a Guest, holder or one of its people, who can't open its product, the brief counts it in `hiddenRequests` and sends nothing of it.
 
 ## Their chrome
 

@@ -7120,6 +7120,23 @@
       }
     },
     {
+      "name": "read_teams",
+      "description": "The teams outside afk that your client's work waits on: for each team with an open request, who holds its relationship, when it was last heard from and its next conversation, then each request, open or closed in the last two weeks, with where it stands (not raised, raised and when, answered and when, or the team's no), its raises and answers with their dates and how they came, and the open work waiting on it; and the team's recent conversations, with what each gave. With `team` it reads that team alone, whether or not a request is open. Work and requests on a product your reach doesn't cover are counted, never named. It writes nothing.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "team": {
+            "description": "A team's name, as the client's Teams page names it, to read that team alone",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "list_products",
       "description": "List the products this session reads: its own product, the other products of its client unless the client keeps them apart, any a grant opens, and afk's own product, where any session may file a defect it finds in afk. afk's own sessions are listed every product. Each row: id, name, status, the client it is under (clientId, clientName), the document count (docCount), and the prefix afk mints its todo refs under. This is the id source for add_todo on another product's list, and for list_docs / search_docs on another product's or client's documents — docCount says which of those trees has anything in it. effectiveTodoPrefix is what a new todo there would be called; todoPrefixFrom shows who chose it: 'product' is the product's own override, 'client' is inherited from the client, 'default' is nobody having chosen.",
       "inputSchema": {

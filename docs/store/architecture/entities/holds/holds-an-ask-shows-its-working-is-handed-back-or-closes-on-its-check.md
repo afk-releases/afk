@@ -63,6 +63,30 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   columns read as `Todo.askWorking`; an ask filed before the gate has none
   until `show_ask_working` gives it one, which also grows an ask's `for`
   within its own product. They outlive a hand-back.
+- **An ask never reaches a team** (AFK-14303, part H of the plan of
+  exploration AFK-14150). From the `hub` delivery that carries AFK-14303's
+  change, `file_ask` puts the ask's title, body and steps to a one-turn judge
+  with no tools (`requests/ask-judge.ts`, `ASK_RUBRIC`, the call `ask-judge`
+  on the filing session's own account, its spend booked as "ask judge")
+  before anything is written, and refuses one whose act messages, emails or
+  chats with a team or raises something with them, naming `file_request`,
+  the route for what work needs from a team; an ask to submit a form a team's
+  process requires is filed. It fails closed: an error, no account to run on,
+  or an answer it can't read refuses. `show_ask_working`'s new steps go to the
+  same judge before any write, so a refused rewrite leaves the ask as it was;
+  a `settings` click op isn't judged. `file_ask`'s optional `team` names a
+  team of the product's client (refused otherwise), kept in
+  `todos.ask_team_id` (`20261218000324_ask-teams.sql`, no foreign key) and
+  written in the filing's transaction behind `lockTeam`, so the team's Inbox
+  item lists the ask ([A client's teams](../a-clients-teams.md)).
+  `close_todo`'s `superseded_by` closes an open ask won't do in favour of an
+  open request on the same client (`requests/supersede.ts`): the work
+  waiting on the ask comes to need the request, `todos.ask_superseded`
+  keeps the request's ref and the team's name, a dated line goes on the
+  body, and History reads "Superseded by ACME-160, a request to Payments
+  platform" (`askSettled`). The scripted account answers the judge
+  (`SCRIPTED_ONE_TURN` in `e2e/journeys-seed.ts`), refusing steps that send
+  something "by email" and allowing the rest.
 - **No window.** `ask_url` (migration 87) and `ask_where` (migration 96)
   are no longer read or written since AFK-684 took *Do it now* away: step 1
   carries the link, and the user follows it in their own browser.

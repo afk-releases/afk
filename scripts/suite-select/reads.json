@@ -1528,6 +1528,7 @@
   "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
+  "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
   "src/lib/research/research.test.ts",
   "src/lib/research/view.test.ts",
@@ -3778,6 +3779,7 @@
   "src/lib/requests/conversation-record.test.ts",
   "src/lib/requests/judge.test.ts",
   "src/lib/requests/requests.test.ts",
+  "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
   "src/lib/research/research.test.ts",
   "src/lib/research/view.test.ts",
@@ -15512,6 +15514,9 @@
   "src/lib/requests/__snapshots__/requests.test.ts.snap": [
    "src/lib/requests/requests.test.ts"
   ],
+  "src/lib/requests/__snapshots__/team-issues.test.ts.snap": [
+   "src/lib/requests/team-issues.test.ts"
+  ],
   "src/lib/requests/__snapshots__/team-item.test.ts.snap": [
    "src/lib/requests/team-item.test.ts"
   ],
@@ -16611,6 +16616,7 @@
    "src/lib/request-split.test.ts",
    "src/lib/requests/conversation-record.test.ts",
    "src/lib/requests/requests.test.ts",
+   "src/lib/requests/team-issues.test.ts",
    "src/lib/requests/team-item.test.ts",
    "src/lib/research/research.test.ts",
    "src/lib/reset-asks-board.global.test.ts",
@@ -18450,6 +18456,7 @@
   "src/lib/repo-relocation.test.ts": [],
   "src/lib/requests/conversation-record.test.ts": [],
   "src/lib/requests/requests.test.ts": [],
+  "src/lib/requests/team-issues.test.ts": [],
   "src/lib/requests/team-item.test.ts": [],
   "src/lib/research/research.test.ts": [],
   "src/lib/research/worker-kiro.test.ts": [],
@@ -18566,6 +18573,7 @@
   ],
   "src/lib/up-next.test.ts": [],
   "src/lib/uploads.test.ts": [],
+  "src/lib/upstream/follow.test.ts": [],
   "src/lib/upstream/upstream.test.ts": [],
   "src/lib/verify-before-round.test.ts": [],
   "src/lib/verify-criteria-map.test.ts": [],

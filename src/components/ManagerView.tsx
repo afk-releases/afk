@@ -318,14 +318,16 @@ function useSwitchRole(productId: string, role: RoleJob, reread: () => Promise<u
     setSwitchSaid(null);
     const res = await saying(
       `Could not switch the ${roleInSentence(role)} ${next ? "on" : "off"}`,
-      switchRoles<{ amendment?: { ref: string } }>({ body: { role, on: next } }),
+      switchRoles<{ amendment?: { ref: string; team?: string } }>({ body: { role, on: next } }),
     );
     const amendment = res.ok ? res.data.amendment : undefined;
     if (amendment) {
+      // The team the agreement is for, where the product names one (AFK-14305).
+      const agreement = amendment.team ? `the Working agreement for ${amendment.team}` : "the Working agreement";
       setSwitchSaid(
         next
-          ? `The Working agreement doesn't name the ${roleInSentence(role)}, so it comes on once ${amendment.ref}, the amendment naming it, is accepted in the Inbox.`
-          : `Switched off. ${amendment.ref} in the Inbox takes the ${roleInSentence(role)} out of the Working agreement too.`,
+          ? `${agreement.charAt(0).toUpperCase()}${agreement.slice(1)} doesn't name the ${roleInSentence(role)}, so it comes on once ${amendment.ref}, the amendment naming it, is accepted in the Inbox.`
+          : `Switched off. ${amendment.ref} in the Inbox takes the ${roleInSentence(role)} out of ${agreement} too.`,
       );
     }
     await reread();

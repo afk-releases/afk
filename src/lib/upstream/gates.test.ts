@@ -8,12 +8,12 @@ import { ConnectionRefused, OutcomeUnknown, ToolAnswered, definiteRefusal } from
 const base: TermsInput = { productName: "Payments", terms: AGREEMENT_DEFAULTS, inForce: { inForce: true }, tracker: true, wiki: false, counts: { open: 0, lastWeek: 0 } };
 
 describe("the footer", () => {
-  it("says an agent filed it, names the product and the work, says afk reads replies and how to pause it, and names no person", () => {
-    const f = issueFooter({ product: "checkout", work: { ref: "CHK-412", title: "Take a payment once" }, stopLabel: "afk-pause" });
-    expect(f).toContain("**Filed by afk, an agent, not a person.** afk builds checkout, and this is for its work CHK-412, *Take a payment once*.");
+  it("says an agent filed it for the team, names the product and the work, says afk reads replies and how to pause it, and names no person", () => {
+    const f = issueFooter({ team: "Payments platform", product: "checkout", work: { ref: "CHK-412", title: "Take a payment once" }, stopLabel: "afk-pause" });
+    expect(f).toContain("**Filed by afk, an agent, not a person, for Payments platform.** afk builds checkout, and this is for its work CHK-412, *Take a payment once*.");
     expect(f).toContain("afk reads every reply here.");
     expect(f).toContain("add the label `afk-pause` to any of its issues");
-    expect(issueFooter({ product: "checkout", work: null, stopLabel: "afk-pause" })).toContain("afk builds checkout.");
+    expect(issueFooter({ team: null, product: "checkout", work: null, stopLabel: "afk-pause" })).toContain("**Filed by afk, an agent, not a person.** afk builds checkout.");
   });
 });
 

@@ -31,6 +31,27 @@ const { GET } = await import("../app/api/products/[id]/asked/route");
 const { SIGHT_HEADER } = await import("./access");
 const { PERSON_HEADER } = await import("./sign-in");
 const { medianDays, silenceWords } = await import("./asked");
+const { setRequestClosed, setRequestLinked, teamOfProduct } = await import("./store/bound/teams");
+const { raiseRequests } = await import("./requests/team-press");
+import type { TodoRequest } from "./domain/requests";
+
+/** A request to the team that runs `about`, on `on`'s list, for `forTodos`, filed `filed` days ago. */
+async function request({ on, about, title, filed, forTodos = [] }: { on: string; about: string; title: string; filed: number; forTodos?: string[] }) {
+  const team = (await teamOfProduct(about))!;
+  const { hold } = await fileHold({
+    productId: on,
+    hold: "request",
+    title,
+    body: "",
+    action: null,
+    check: null,
+    request: { teamId: team.id, kind: "know", need: title, why: "The work needs it.", known: [], neededBy: null, about, linkedTodoId: null, closed: null } satisfies TodoRequest,
+    filedBy: { creator: "agent", sessionId: null },
+    forTodos,
+  });
+  await connection.db.prepare("UPDATE todos SET created_at = ? WHERE id = ?").run(new Date(Date.now() - filed * DAY).toISOString(), hold.id);
+  return { ...hold, teamId: team.id };
+}
 
 const tag = () => Math.random().toString(36).slice(2, 8);
 const DAY = 86_400_000;
@@ -146,6 +167,37 @@ describe("askedOfTeam", () => {
     expect(read.holdingUp.count).toBe(0);
   });
 
+  it("names the team that runs it, and lists its open requests beside its linked issues, a linked issue a request raised once, as the request (AFK-14305)", async () => {
+    const b = await board();
+    const work = await createTodo(b.checkout.id, "Take a payment once", BY_HUMAN, "");
+    const plain = await request({ on: b.checkout.id, about: b.payments.id, title: "Which refund API version stays?", filed: 10, forTodos: [work.ref] });
+    const tracked = await request({ on: b.checkout.id, about: b.payments.id, title: "Allow the staging callback URL", filed: 5, forTodos: [work.ref] });
+    const raisedBy = await b.linked("Allow the staging callback URL", "PAY-1600", 5);
+    await setRequestLinked(tracked.id, raisedBy.id);
+    await b.linked("GET /refunds: describe the 409", "PAY-1490", 2);
+    await raiseRequests(plain.teamId, { requests: [plain.id], at: new Date(Date.now() - 4 * DAY).toISOString(), how: "meeting" }, null);
+    const team = (await teamOfProduct(b.payments.id))!;
+    const read = await askedOfTeam(b.payments.id);
+    expect({
+      team: read.team,
+      asked: read.asked.map((r) => r.key),
+      requests: read.requests.map((r) => [r.ref, r.position, r.neededBy.map((n) => n.ref)]),
+      holding: read.holdingUp.count,
+    }).toEqual({
+      team: { id: team.id, name: team.name, href: expect.stringMatching(new RegExp(`^/c/[^/]+/teams/${team.id}$`)) },
+      asked: ["PAY-1490"],
+      requests: [
+        [plain.ref, expect.stringMatching(/^Raised \d+ \w+ at a meeting$/), [work.ref]],
+        [tracked.ref, "Raised in their Jira as PAY-1600", [work.ref]],
+      ],
+      holding: 1,
+    });
+    // An answer in full this month counts in Done, from filing to its answer.
+    await setRequestClosed(plain.id, { how: "answered", reason: null, at: new Date().toISOString() });
+    await setTodoState(BY_PLATFORM, plain.id, "closed", "done");
+    expect((await askedOfTeam(b.payments.id)).done).toEqual({ count: 1, medianDays: 10 });
+  });
+
   it("names no agreement before the ops manager drafts one", async () => {
     const acme = await createClient(`Acme ${tag()}`);
     const bare = await createProductWithWorkspace(`Bare ${tag()}`, { managed: false, clientId: acme.id });
@@ -190,6 +242,18 @@ describe("GET /api/products/[id]/asked, cut to its reader", () => {
     expect(text).not.toContain(hiddenProduct.id);
     expect(text).not.toContain(hiddenWork.ref);
   });
+
+  it("counts a request on a product the reader can't open, naming none of it (AFK-14305)", async () => {
+    const b = await board();
+    const hiddenProduct = await createProduct(`Hidden ${tag()}`, { clientId: b.payments.clientId });
+    const seen = await request({ on: b.checkout.id, about: b.payments.id, title: "Seen request", filed: 3 });
+    const hidden = await request({ on: hiddenProduct.id, about: b.payments.id, title: "Hidden request", filed: 2 });
+    const sight = { all: null, clients: {}, products: { [b.payments.id]: "viewer", [b.checkout.id]: "viewer" } };
+    const res = await GET(new Request(`http://afk.test/api/products/${b.payments.id}/asked`, { headers: { [SIGHT_HEADER]: JSON.stringify(sight), [PERSON_HEADER]: `person:reader-${tag()}` } }), { params: Promise.resolve({ id: b.payments.id }) });
+    const cut = (await res.json()) as import("./asked").AskedOfTeam;
+    expect([cut.requests.map((r) => r.ref), cut.hiddenRequests]).toEqual([[seen.ref], 1]);
+    expect(JSON.stringify(cut)).not.toMatch(new RegExp(`${hidden.ref}|Hidden request`));
+  });
 });
 
 describe("one decider of a silence", () => {
@@ -214,7 +278,7 @@ describe("one decider of a silence", () => {
 
 describe("words", () => {
   it("says a silence by how far the sweep has got", () => {
-    expect(silenceWords({ days: 16, stage: "owner_told" })).toBe("no reply in 16 days, so its owner was told");
+    expect(silenceWords({ days: 16, stage: "owner_told" })).toBe("no reply in 16 days since afk followed up once, so it's on the team's Inbox item");
     expect(silenceWords({ days: 1, stage: "followed_up" })).toBe("no reply in 1 day, so afk followed up once");
   });
 

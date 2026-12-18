@@ -158,8 +158,10 @@ export function issueFields(terms: AgreementTerms, confidential: boolean): Recor
   return fields;
 }
 
-/** What the footer names: the managed product, the work that needs the issue where there is one, and how to pause afk. */
+/** What the footer names: the team it is filed for, the managed product, the work that needs the issue where there is one, and how to pause afk. */
 export interface FooterInput {
+  /** The team that runs the product it is filed in (AFK-14305); null where it names none. */
+  team: string | null;
   /** The managed product whose work needs it. */
   product: string;
   work: { ref: string; title: string } | null;
@@ -168,19 +170,25 @@ export interface FooterInput {
 
 /**
  * The footer on every issue afk files (board 4 of AFK-2418's design): an
- * agent filed it; the managed product and the work that needs it; afk
- * reads every reply; how to pause afk. It names no person (Decided 4), since
- * ownership in afk changes hands and some work has none.
+ * agent filed it, for the team (AFK-14305); the managed product and the
+ * work that needs it; afk reads every reply; how to pause afk. It names no
+ * person (Decided 4), since ownership in afk changes hands and some work has
+ * none.
  */
 export function issueFooter(f: FooterInput): string {
   const work = f.work ? `, and this is for its work ${f.work.ref}, *${f.work.title}*` : "";
   return [
     "---",
     "",
-    `**Filed by afk, an agent, not a person.** afk builds ${f.product}${work}.`,
+    `${filedLine(f.team)} afk builds ${f.product}${work}.`,
     "",
     `afk reads every reply here. It answers what it can, and passes the rest to the people working on ${f.product}. To pause afk's filings, add the label \`${f.stopLabel}\` to any of its issues.`,
   ].join("\n");
+}
+
+/** The footer's first words: an agent filed it, for the team where the product names one. */
+function filedLine(team: string | null): string {
+  return team ? `**Filed by afk, an agent, not a person, for ${team}.**` : "**Filed by afk, an agent, not a person.**";
 }
 
 /** The issue as afk files it: the session's title and body, the footer, and the terms' fields. */

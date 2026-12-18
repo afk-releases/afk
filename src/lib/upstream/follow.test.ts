@@ -78,6 +78,8 @@ const { createProductWithWorkspace } = await import("../product-workspace");
 const { productTools } = await import("../harness-mcp");
 const { workingAgreementInForce } = await import("../working-agreement-places");
 const { heldBy } = await import("../needs");
+const { readInbox } = await import("../inbox");
+const { teamOfProduct } = await import("../store/bound/teams");
 const { impossibleWaits } = await import("../park-stuck");
 const { todoNeedsFor } = await import("../todo-maps");
 const { BY_HUMAN } = await import("../domain/todos");
@@ -421,8 +423,14 @@ describe("a restricted issue's reply (AFK-6185)", () => {
   });
 });
 
+/** The Inbox item of the team that runs the product, where it has one. */
+async function teamItem(productId: string) {
+  const team = (await teamOfProduct(productId))!;
+  return (await readInbox()).items.find((i) => i.key === `team:${team.id}`);
+}
+
 describe("pausing", () => {
-  it("refuses the next write at once when the team adds its stop label, tells the owner once, and resumes when it comes off", async () => {
+  it("refuses the next write at once when the team adds its stop label, puts a line on the team's item in place of a card, and resumes when it comes off", async () => {
     const b = await filed();
     playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: true });
     // No sweep in between: the terms gate asks the tracker itself.
@@ -431,20 +439,19 @@ describe("pausing", () => {
     await expect(call(b.tools, "create_doc", { product_id: b.payments.id, title: "Notes", content: "x", wiki: true })).rejects.toThrow(/stop\.label/);
     expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: false, why: "paused" });
     await sweep(b, minutes(1));
-    const cards = (await openDeferredQuestionsOfSession(b.session.id)).filter((q) => q.header === "Team paused afk");
-    expect(cards).toHaveLength(1);
-    expect(cards[0].question).toContain(`${b.work.ref}, *${b.work.title}*, needs ${b.linked.ref} (TEST-1)`);
-    expect(cards[0].options.map((o) => o.label)).toEqual(["I'll take it up with the team", "Leave it waiting"]);
+    // AFK-14305: the team's item says it, pushed once by its time; no question goes to each owner of the waiting work.
+    expect((await openDeferredQuestionsOfSession(b.session.id)).filter((q) => q.header === "Team paused afk")).toHaveLength(0);
+    expect((await teamItem(b.payments.id))!.team!.news).toBe("paused afk");
     playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: false });
     await sweep(b, minutes(2));
     expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: true });
-    expect((await openDeferredQuestionsOfSession(b.session.id)).filter((q) => q.header === "Team paused afk")).toHaveLength(0);
+    expect((await teamItem(b.payments.id))!.team!.news).not.toBe("paused afk");
     await call(b.tools, "comment_on_issue", { todo: b.linked.ref, body: "Thanks." });
   });
 });
 
 describe("following up", () => {
-  it("comments once past the agreement's days without a reply, then tells the owner once, and says nothing more upstream", async () => {
+  it("comments once past the agreement's days without a reply, then puts a line on the team's item, and says nothing more upstream", async () => {
     const b = await filed();
     await sweep(b, days(13));
     expect(playedAt("jira", JIRA)!.issues[0].comments).toHaveLength(0);
@@ -458,7 +465,12 @@ describe("following up", () => {
     await sweep(b, days(30));
     await sweep(b, days(40));
     expect(playedAt("jira", JIRA)!.issues[0].comments).toHaveLength(1);
-    expect((await openDeferredQuestionsOfSession(b.session.id)).filter((q) => q.header === "No reply upstream")).toHaveLength(1);
+    // AFK-14305: the stamp puts the No reply line on the team's item, which its time pushes once; no question goes to each owner.
+    const told = (await getTodo(b.linked.id))!.issue!.ownerToldAt!;
+    expect(Date.parse(told)).toBeGreaterThan(days(29).getTime());
+    expect((await openDeferredQuestionsOfSession(b.session.id)).filter((q) => q.header === "No reply upstream")).toHaveLength(0);
+    const item = (await teamItem(b.payments.id))!;
+    expect([item.at, item.team!.news]).toEqual([told, "TEST-1 had no reply since afk followed up"]);
   });
 });
 

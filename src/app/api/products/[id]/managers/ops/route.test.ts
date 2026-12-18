@@ -128,3 +128,13 @@ describe("GET /api/products/[id]/managers/ops", () => {
     expect(many.count, many.statements.join("\n")).toBe(one.count);
   });
 });
+
+describe("the team a product another team runs is for (AFK-14305)", () => {
+  it("names the team on an unmanaged product, and nothing on one afk runs", async () => {
+    const run = await createProduct(`Ops ${Math.random().toString(36).slice(2)}`);
+    const other = await createProduct(`payments-api ${Math.random().toString(36).slice(2)}`, { managed: false });
+    const read = async (id: string) => (await (await get(id)).json()) as OpsSectionPayload;
+    expect((await read(other.id)).team).toBe(other.name);
+    expect(await read(run.id)).not.toHaveProperty("team");
+  });
+});

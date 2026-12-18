@@ -16,6 +16,7 @@ import { deferQuestion } from "../store/bound/deferred-questions";
 import { getDoc, signedDocFor } from "../store/bound/docs";
 import { getProduct, getTodo } from "../store/bound/products";
 import { getSession } from "../store/bound/sessions";
+import { teamOfProduct } from "../store/bound/teams";
 import { recordResearchSpend } from "../store/bound/spend";
 import { fileHold, setTodoState } from "../store/bound/todo-writes";
 import { patchTodoIssue, setClaimBody, setTodoIssue } from "../store/bound/products";
@@ -193,6 +194,22 @@ export type FiledUpstream =
   | { filed: false; card: "public"; stored?: string; declined?: string };
 
 /**
+ * The footer an issue carries (`issueFooter`): the team that runs the
+ * product it is filed in (AFK-14305), the managed product whose work needs
+ * it (the work's, or else the calling session's), and that work.
+ */
+async function footerOf(g: Gathered, work: Todo | null, stopLabel: string): Promise<string> {
+  const [workProduct, team] = await Promise.all([workProductOf(g, work), teamOfProduct(g.product.id)]);
+  return issueFooter({ team: team?.name ?? null, product: workProduct?.name ?? "afk", work: work ? { ref: work.ref, title: work.title } : null, stopLabel });
+}
+
+/** The managed product whose work needs the issue: the work's, or else the calling session's own. */
+async function workProductOf(g: Gathered, work: Todo | null): Promise<Product | null> {
+  if (work) return await getProduct(work.productId);
+  return g.caller.kind === "session" && g.caller.productId ? await getProduct(g.caller.productId) : null;
+}
+
+/**
  * File an issue in an unmanaged product's tracker through the four gates
  * (AFK-2655), and make its linked todo. A security finding (`confidential`)
  * goes by the tracker's confidential route, judged as a restricted issue;
@@ -221,8 +238,7 @@ export async function fileUpstream(
   await judged(g, "issue", input.title, input.body, sessionId, deps, { restricted: confidential });
   const { adapter, ctx } = await reachOf(conn, g.product, "issue");
   const tracker = trackerOf(adapter);
-  const workProduct = work ? await getProduct(work.productId) : g.caller.kind === "session" && g.caller.productId ? await getProduct(g.caller.productId) : null;
-  const footer = issueFooter({ product: workProduct?.name ?? "afk", work: work ? { ref: work.ref, title: work.title } : null, stopLabel: terms.stop.label });
+  const footer = await footerOf(g, work, terms.stop.label);
   const draft = issueDraft(input.title, input.body, footer, issueFields(terms, confidential));
   const route = routed && tracker.fileConfidentially ? tracker.fileConfidentially.bind(tracker) : null;
   if (!confidential && (await isPublic(adapter, ctx, conn))) {

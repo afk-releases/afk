@@ -8,6 +8,8 @@ export const {
   listTeams,
   teamNotes,
   unmanagedOfClient,
+  teamOfProduct,
+  runByOfClient,
   getTeam,
   teamsByIds,
   teamAt,
@@ -42,4 +44,6 @@ export const {
   teamConversations,
   teamStalls,
   setStalls,
+  teamIssues,
+  teamPauses,
 } = teamsArea;

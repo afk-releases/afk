@@ -76,6 +76,7 @@ const BRIEF: TeamBrief = {
     request({ id: "r0", ref: "ACME-160", title: "Which refund API version stays supported after March?", events: { raises: [{ id: "e1", at: "2026-12-04T10:00:00.000Z", how: "meeting", by: { id: "jo", name: "Jo Bell" }, conversationId: "c" }], answers: [] }, stall: "Raised 12 days ago, no answer" }),
     request({ stall: "Not raised for 6 days", unblocks: [{ ref: null, title: "Show the refund window on the site", product: "acme-site" }], hidden: 1 }),
   ],
+  issues: [],
   answered: [
     request({
       id: "r9",
@@ -215,5 +216,40 @@ describe("a team's Inbox item (AFK-14296)", () => {
     expect(screen.getAllByRole("button", { name: "Set a date…" })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
     expect(screen.getByRole("dialog", { name: "Who holds it" })).toBeTruthy();
+  });
+
+  it("lists a linked issue among the open requests, counted, with its No reply line and no press of its own (AFK-14305)", async () => {
+    const issue = {
+      id: "l1",
+      ref: "ACME-170",
+      opens: true,
+      title: "Allow acme-shop's staging callback URL on the refund webhook",
+      key: "PAY-1482",
+      tool: "Jira",
+      url: "https://example.atlassian.net/browse/PAY-1482",
+      restricted: false,
+      raw: "In Review",
+      filedAt: "2026-12-09T10:00:00.000Z",
+      lastReplyAt: null,
+      gone: null,
+      silence: "No reply in 16 days since afk followed up once, so afk says nothing more there",
+      unblocks: [{ ref: "ACME-153", title: "Prove card refunds on staging", product: "acme-shop" }],
+      hidden: 0,
+    };
+    page.brief = { ...BRIEF, issues: [issue, { ...issue, id: "l2", ref: "ACME-171", key: "PAY-1490", restricted: true, url: null, silence: null, raw: null, lastReplyAt: "2026-12-12T10:00:00.000Z" }], stalls: [{ key: "paused:p9", words: "Paused afk on payments-api on 4 Dec: afk files, comments and writes nothing in their tools until they take the stop label off" }] };
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("Open requests · 4");
+    expect(document.body.textContent).toContain("Filed 9 Dec in their Jira as PAY-1482 · in review · no reply yet");
+    // A title with an unbroken path wraps anywhere rather than scrolling a phone's pane sideways.
+    expect(screen.getAllByRole("link", { name: issue.title })[0].parentElement!.className.split(/\s+/)).toContain("wrap-anywhere");
+    expect(document.body.textContent).toContain("No reply in 16 days since afk followed up once");
+    expect(document.body.textContent).toContain("Paused afk on payments-api on 4 Dec: afk files, comments and writes nothing in their tools until they take the stop label off");
+    // A restricted issue keeps its page in the tracker, so it has no link there.
+    expect(document.body.textContent).toContain("Filed 9 Dec in their Jira as PAY-1490 · last reply 12 Dec");
+    expect(screen.getAllByRole("link", { name: /in their Jira/ }).map((a) => a.getAttribute("href"))).toEqual(["https://example.atlassian.net/browse/PAY-1482"]);
+    // Mark raised… lists the requests alone: the tracker answers a linked issue.
+    fireEvent.click(screen.getByRole("button", { name: "Mark raised…" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await expectAccessible(document.body, "TeamPane");
   });
 });

@@ -340,6 +340,24 @@ describe("a manager's place", () => {
     }
   });
 
+  it("names the team a product another team runs is for on its Working agreement, and on its empty state (AFK-14305)", () => {
+    const own = managers.otherRoles[1].docs;
+    ops.team = "Payments platform";
+    try {
+      managers.otherRoles[1].docs = [doc("d2", "Working agreement", at)];
+      view("ops_manager");
+      expect(screen.getByText("Working agreement for Payments platform")).toBeTruthy();
+      cleanup();
+      managers.otherRoles[1].docs = [];
+      view("ops_manager");
+      expect(screen.getByText("Working agreement for Payments platform")).toBeTruthy();
+      expect(screen.queryByText("Ops policy")).toBeNull();
+    } finally {
+      managers.otherRoles[1].docs = own;
+      delete ops.team;
+    }
+  });
+
   it("shows the ops manager's own cards under its sessions (AFK-2877)", () => {
     view("ops_manager", null, <p>Fixture watches card</p>);
     screen.getByText("Fixture watches card");

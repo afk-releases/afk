@@ -3,20 +3,23 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns/format";
-import { CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, MessageCircleQuestion } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HOW_WORDS, REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import type { BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
 import { answeredLine, dayOf, latestAnswer, raisesLine, roleWords } from "@/lib/requests/words";
 import RefText from "./RefText";
+import RefIcon from "./RefIcon";
+import { stateWord } from "./IssueThread";
 import { useMay } from "./SightProvider";
 
 /* ---------------------------------------------------------------------------
  * The pieces of the pane of a team's Inbox item (AFK-14296), which `TeamPane`
  * lays out: the people line, the next conversation and when they were last
  * met, a stall line, a request's row with its chip, what it unblocks and
- * when it is needed, Answered folded with Correct it…, and the foot.
+ * when it is needed, a linked issue's row (AFK-14305), Answered folded with
+ * Correct it…, and the foot.
  * ------------------------------------------------------------------------- */
 
 /** "Dev Patel, tech lead · Hannah Webb, product owner · Runs payments-api". */
@@ -89,7 +92,7 @@ function Chip({ r }: { r: BriefRequest }) {
 }
 
 /** What a request unblocks: the refs a reader opens, the titles and products its holder reads, and a count of the rest. */
-function Unblocks({ r }: { r: BriefRequest }) {
+function Unblocks({ r }: { r: Pick<BriefRequest, "unblocks" | "hidden"> }) {
   const named = r.unblocks.map((w) => (w.ref ? w.ref : `${w.title} (${w.product})`));
   const words = [...named, ...(r.hidden > 0 ? [`${r.hidden} more you can't open`] : [])];
   if (words.length === 0) return null;
@@ -100,7 +103,7 @@ function Unblocks({ r }: { r: BriefRequest }) {
   );
 }
 
-function neededWords(r: BriefRequest): string | null {
+function neededWords(r: Pick<BriefRequest, "neededBy">): string | null {
   const by = r.neededBy;
   if (!by) return null;
   return "now" in by ? "Needed now" : `Needed by ${dayOf(by.date)}`;
@@ -139,6 +142,50 @@ export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
         </div>
       )}
       {r.stall && <StallLine words={r.stall} />}
+    </div>
+  );
+}
+
+/** Where a linked issue stands, as its row says it: "Filed 9 Dec in their Jira as PAY-1482 · in review · no reply yet". */
+export function issueLine(i: BriefIssue): string {
+  const parts = [`Filed ${dayOf(i.filedAt)} in their ${i.tool} as ${i.key}`];
+  if (i.gone) parts.push(i.gone);
+  else if (i.raw) parts.push(stateWord(i.raw));
+  parts.push(i.lastReplyAt ? `last reply ${dayOf(i.lastReplyAt)}` : "no reply yet");
+  return parts.join(" · ");
+}
+
+/**
+ * A linked issue among the open requests (AFK-14305): a request raised
+ * through the team's tracker, which the tracker answers, so it takes no
+ * press here. Its issue opens in the tracker, but a restricted one, whose
+ * page stays with those it names.
+ */
+export function IssueRow({ i }: { i: BriefIssue }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <RefIcon kind={{ names: "todo", kind: null, hold: "issue", productId: "", restricted: i.restricted }} />
+        <span className="font-mono text-2xs text-muted-foreground">{i.ref}</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-info-soft px-2 py-0.5 text-2xs text-info">
+          <CircleDot aria-hidden className="size-3" />
+          Raised
+        </span>
+        <span className="ml-auto flex flex-wrap items-center gap-x-2">
+          <Unblocks r={i} />
+        </span>
+      </div>
+      {/* A title can hold an unbroken path as long as a phone is wide (AFK-10684's words). */}
+      <p className="text-sm font-medium wrap-anywhere">{i.opens ? <Link href={`/todos/${encodeURIComponent(i.ref)}`} className="hover:underline">{i.title}</Link> : i.title}</p>
+      <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground wrap-anywhere">
+        {issueLine(i)}
+        {i.url && (
+          <a href={i.url} target="_blank" rel="noreferrer" aria-label={`${i.key} in their ${i.tool}`} className="inline-flex min-h-11 min-w-11 items-center justify-center text-primary lg:min-h-0 lg:min-w-0">
+            <ArrowUpRight aria-hidden className="size-3" />
+          </a>
+        )}
+      </p>
+      {i.silence && <StallLine words={i.silence} />}
     </div>
   );
 }

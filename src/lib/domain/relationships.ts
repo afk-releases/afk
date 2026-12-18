@@ -150,8 +150,12 @@ export interface RelationshipView extends Relationship {
  * relationships whose both ends they read.
  */
 export interface ClientLandscape {
-  /** `managed` is false on a product another team runs (AFK-2661), which the drawing outlines dashed; absent on one afk runs. */
-  products: { id: string; name: string; slug: string; archived: boolean; managed?: false }[];
+  /**
+   * `managed` is false on a product another team runs (AFK-2661), which the
+   * drawing outlines dashed, and `team` names that team (AFK-14305); both
+   * absent on one afk runs.
+   */
+  products: { id: string; name: string; slug: string; archived: boolean; managed?: false; team?: string }[];
   relationships: RelationshipView[];
 }
 

@@ -14,7 +14,7 @@ import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { HolderPicker, NOBODY } from "./TeamParts";
 import { useChoices, useTeamWrite } from "./TeamDialogs";
-import { Answered, Foot, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
+import { Answered, Foot, IssueRow, NextLine, peopleLine, positionLine, RequestRow, StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, type PressRequest, type PressTeam } from "./RequestPresses";
 import { FileConversationDialog } from "./ConversationDialog";
 import { useInboxReadOnly } from "./inbox-read-only";
@@ -28,7 +28,8 @@ import { useWrite } from "./useWrite";
  * raised… and Record an answer… for whoever may press (its holder, or the
  * client's Admins while nobody holds it); its open requests, the soonest
  * needed first, each with what it unblocks, its raises, what we know and its
- * stall line; Answered, folded, with Correct it…; and the foot, saying who
+ * stall line; its linked issues, requests raised in its tracker (AFK-14305);
+ * Answered, folded, with Correct it…; and the foot, saying who
  * it waits on, with Assign… naming a new holder. A reader who may not press
  * reads it with the foot saying who acts.
  * ------------------------------------------------------------------------- */
@@ -150,16 +151,23 @@ function Presses({ data, raises, files, onDialog }: { data: TeamBrief; raises: b
   );
 }
 
-/** The open requests, the soonest needed first, and a count of those on products a client keeps apart. */
+/**
+ * The open requests, the soonest needed first, then the linked issues in
+ * the team's tracker, which are requests raised there (AFK-14305), and a
+ * count of those on products a client keeps apart.
+ */
 function OpenRequests({ data, me }: { data: TeamBrief; me: string | null }) {
   const hidden = data.hiddenRequests;
   return (
     <section aria-label="Open requests" className="flex flex-col gap-2">
       <p className="text-2xs uppercase tracking-wide text-muted-foreground">
-        Open requests · {data.requests.length + hidden} <span className="ml-1 normal-case tracking-normal">needed soonest first</span>
+        Open requests · {data.requests.length + data.issues.length + hidden} <span className="ml-1 normal-case tracking-normal">needed soonest first</span>
       </p>
       {data.requests.map((r) => (
         <RequestRow key={r.id} r={r} me={me} />
+      ))}
+      {data.issues.map((i) => (
+        <IssueRow key={i.id} i={i} />
       ))}
       {hidden > 0 && (
         <p className="text-xs text-muted-foreground">

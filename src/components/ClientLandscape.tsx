@@ -78,13 +78,17 @@ export function lineName(line: LandscapeLine): string {
 /**
  * The landscape in Mermaid's C4 syntax (AFK-2399's Decided 12): each product
  * with a relationship a `System`, in the order its first relationship was
- * accepted, and each line a `Rel` from provider to consumer, in the order
- * given, which is the order Mermaid draws its lines in.
+ * accepted, a product another team runs reading "Run by <team>" under its
+ * name (AFK-14305), and each line a `Rel` from provider to consumer, in the
+ * order given, which is the order Mermaid draws its lines in.
  */
-export function landscapeChart(lines: readonly LandscapeLine[]): string {
+export function landscapeChart(lines: readonly LandscapeLine[], runBy: ReadonlyMap<string, string> = new Map()): string {
   const alias = landscapeAliases(lines);
   const named = new Map(lines.flatMap((l) => [l.provider, l.consumer]).map((p) => [p.id, p.name]));
-  const systems = [...alias].map(([id, a]) => `  System(${a}, "${arg(named.get(id) ?? "")}")`);
+  const systems = [...alias].map(([id, a]) => {
+    const team = runBy.get(id);
+    return `  System(${a}, "${arg(named.get(id) ?? "")}"${team ? `, "Run by ${arg(team)}"` : ""})`;
+  });
   const rels = lines.map((l) => `  Rel(${alias.get(l.provider.id)}, ${alias.get(l.consumer.id)}, "${arg(lineLabel(l))}")`);
   return [
     `%%{init: {"c4": {"c4ShapeMargin": ${SHAPE_MARGIN}}}}%%`,
@@ -177,14 +181,15 @@ export function makeLinesOpen(svg: SVGSVGElement, names: readonly string[], open
  * the product that gives each to the product that uses it, labelled with its
  * kind and what crosses. A line opens its relationships. A product another
  * team runs is outlined with dashes, with a key saying which is which
- * (AFK-2661). Live products with none are named beneath. Nothing shows where the client has no relationship
+ * (AFK-2661), and reads "Run by <team>" under its name (AFK-14305). Live products with none are named beneath. Nothing shows where the client has no relationship
  * the reader reads both ends of.
  */
 export default function ClientLandscape({ clientId }: { clientId: string }) {
   const { data, failure } = useDetail<Landscape>(`/api/clients/${encodeURIComponent(clientId)}/landscape`);
   const [opened, setOpened] = useState<LandscapeLine | null>(null);
   const lines = useMemo(() => landscapeLines(data?.relationships ?? []), [data]);
-  const chart = useMemo(() => landscapeChart(lines), [lines]);
+  const runBy = useMemo(() => new Map((data?.products ?? []).flatMap((p) => (p.team ? [[p.id, p.team] as const] : []))), [data]);
+  const chart = useMemo(() => landscapeChart(lines, runBy), [lines, runBy]);
   // The drawing is kept across polls while its chart is unchanged, so its listeners read the latest lines.
   const latest = useRef(lines);
   latest.current = lines;

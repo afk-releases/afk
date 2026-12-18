@@ -175,6 +175,8 @@ export interface ManagersPayload {
  * tiers' `/health` and the rest of the tab should not wait on them.
  */
 export interface OpsSectionPayload {
+  /** On a product another team runs, that team's name: its Working agreement is for them (AFK-14305). Absent on one afk runs. */
+  team?: string;
   policy: {
     status: "none" | "unaccepted" | "no-schedule" | "accepted";
     acceptedAt: string | null;

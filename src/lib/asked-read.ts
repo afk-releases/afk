@@ -3,37 +3,46 @@ import type { ConnectionTool } from "./connections/types";
 import { ROLE_JOBS, ROLE_LABEL, type RoleJob } from "./domain/jobs";
 import type { HarnessSession } from "./domain/sessions";
 import type { Todo } from "./domain/todos";
+import type { StoredRequest } from "./store/requests";
+import { getClient } from "./store/bound/clients";
+import { closedRequestsOfTeamSince, openRequestsOfTeam, requestEvents, teamOfProduct, teamStalls } from "./store/bound/teams";
+import { requestStallWords } from "./requests/position";
+import { toolName } from "./requests/team-figures";
+import { raisesLine } from "./requests/words";
 import { acceptedByName, getDoc, signedDocFor } from "./store/bound/docs";
 import { needsForTodos } from "./store/bound/needs";
-import { linkedTodosOn, listProductNames } from "./store/bound/products";
+import { getProduct, linkedTodosOn, listProductNames, todosByIds } from "./store/bound/products";
 import { sessionsByIds } from "./store/bound/sessions";
 import { agreementPausedAt, askedOfTeamCounts, issueRepliesFor, linkedIssueCounts } from "./store/bound/upstream";
 import { seesClient, seesProduct, type Sight } from "./sight";
 import { parseAgreement, termsInWords } from "./working-agreement";
 import { agreementPlacesFor } from "./working-agreement-places";
-import { medianDays, type AgreementSummary, type AskedOfTeam, type AskedRow } from "./asked";
+import { medianDays, silenceOf, type AgreementSummary, type AskedOfTeam, type AskedRequest, type AskedRow } from "./asked";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The caps' week, as the filing gate counts it (`capCounts`). */
 const WEEK_MS = 7 * DAY_MS;
 
 /**
- * An unmanaged product's Overview (AFK-2658): what afk has asked of its
- * team, what waits on them, its Working agreement and its connections, in
- * one read. `now` is when the month and the week are counted from.
+ * An unmanaged product's Overview (AFK-2658): what afk has asked of the
+ * team that runs it, its linked issues and, beside them, the team's open
+ * requests (AFK-14305), what waits on them, its Working agreement and its
+ * connections, in one read. `now` is when the month and the week are
+ * counted from.
  */
 export async function askedOfTeam(productId: string, now: Date = new Date()): Promise<AskedOfTeam> {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-  const [linked, connections, agreement] = await Promise.all([
+  const [linked, connections, agreement, { team, requests, answered }] = await Promise.all([
     linkedTodosOn(productId, monthStart),
     connectionViews(productId),
     agreementSummary(productId, now),
+    teamAsked(productId, monthStart),
   ]);
   const open = linked.filter((t) => t.state === "open");
   const done = linked.filter((t) => t.state === "closed" && t.closedAt);
   const ids = open.map((t) => t.id);
   const [needs, replies, sessions, names, counts] = await Promise.all([
-    needsForTodos(ids),
+    needsForTodos([...ids, ...requests.map((r) => r.id)]),
     issueRepliesFor(ids),
     sessionsByIds(open.flatMap((t) => (t.creatorSessionId ? [t.creatorSessionId] : []))),
     listProductNames(),
@@ -54,7 +63,7 @@ export async function askedOfTeam(productId: string, now: Date = new Date()): Pr
       restricted: t.issue!.restricted,
       raw: t.issue!.raw ?? null,
       filedAt: t.createdAt,
-      silence: silenceOf(t, lastReply, now),
+      silence: silenceOf(t.createdAt, t.issue!, lastReply, now),
       neededBy,
       filedBy: filerOf(sessions.get(t.creatorSessionId ?? ""), new Set(work.map((n) => n.id)), nameOf),
     };
@@ -62,20 +71,24 @@ export async function askedOfTeam(productId: string, now: Date = new Date()): Pr
   // Longest waiting first: the oldest filing heads the list.
   rows.sort((a, b) => Date.parse(a.filedAt) - Date.parse(b.filedAt));
 
+  const asked = await askedRequests({ requests, team, needs, nameOf, now });
   const holding = new Map<string, string>();
-  for (const r of rows) for (const n of r.neededBy) holding.set(n.ref, n.productId);
+  for (const r of [...rows, ...asked]) for (const n of r.neededBy) holding.set(n.ref, n.productId);
   const perProduct = new Map<string, number>();
   for (const id of holding.values()) perProduct.set(id, (perProduct.get(id) ?? 0) + 1);
   const products = [...perProduct].map(([id, todos]) => ({ id, name: nameOf.get(id) ?? "", todos }));
 
   const tracker = connections.find((c) => c.kind === "tracker") ?? null;
+  const doneDays = doneDaysOf(done, answered);
   return {
+    team,
     tracker: tracker ? { toolName: tracker.toolName, url: trackerUrl(tracker.tool, tracker.place) } : null,
-    asked: rows,
+    asked: shownOnce(rows, requests),
+    requests: asked,
     // The one decider of a silence's count, which the client's landscape reads too; each row's `silence` agrees with it.
     noReply: counts.get(productId)?.noReply ?? 0,
     holdingUp: { count: holding.size, products },
-    done: { count: done.length, medianDays: medianDays(done.map((t) => Math.round((Date.parse(t.closedAt!) - Date.parse(t.createdAt)) / DAY_MS))) },
+    done: { count: doneDays.length, medianDays: medianDays(doneDays) },
     agreement,
     connections,
   };
@@ -99,20 +112,87 @@ export function cutAsked(body: AskedOfTeam, sight: Sight): AskedOfTeam {
   });
   const products = body.holdingUp.products.filter((p) => seen(p.id));
   const hidden = body.holdingUp.products.filter((p) => !seen(p.id)).reduce((n, p) => n + p.todos, 0);
-  return { ...body, asked, holdingUp: { count: body.holdingUp.count, products, ...(hidden > 0 ? { hidden } : {}) } };
+  // A request on a product the reader can't open is counted, not named (AFK-14305), as a need on one is.
+  const requests = body.requests.filter((r) => seen(r.productId)).map((r) => {
+    const neededBy = r.neededBy.filter((n) => seen(n.productId));
+    const unseen = r.neededBy.length - neededBy.length;
+    return { ...r, neededBy, ...(unseen > 0 ? { hiddenNeeds: unseen } : {}) };
+  });
+  const hiddenRequests = body.requests.length - requests.length;
+  return {
+    ...body,
+    asked,
+    requests,
+    ...(hiddenRequests > 0 ? { hiddenRequests } : {}),
+    holdingUp: { count: body.holdingUp.count, products, ...(hidden > 0 ? { hidden } : {}) },
+  };
 }
 
-/**
- * A row's silence (AFK-2418's answer on AFK-2658): afk followed up once and
- * the team hasn't replied since, counted in whole days from the filing or
- * the team's last reply, whichever is later.
- */
-function silenceOf(t: Todo, lastTeamReply: string | null, now: Date): AskedRow["silence"] {
-  const issue = t.issue!;
-  if (!issue.nudgedAt) return null;
-  if (lastTeamReply && Date.parse(lastTeamReply) > Date.parse(issue.nudgedAt)) return null;
-  const quietSince = Math.max(Date.parse(t.createdAt), lastTeamReply ? Date.parse(lastTeamReply) : 0);
-  return { days: Math.floor((now.getTime() - quietSince) / DAY_MS), stage: issue.ownerToldAt ? "owner_told" : "followed_up" };
+/** The most answered requests a month's Done counts: a bound on the read, past any team's month. */
+const ANSWERED_MAX = 500;
+
+/** The team that runs the product, with its record's path, or null where it names none. */
+async function teamOf(productId: string): Promise<{ id: string; name: string; href: string } | null> {
+  const [product, team] = await Promise.all([getProduct(productId), teamOfProduct(productId)]);
+  const client = product && team ? await getClient(product.clientId) : null;
+  return team && client ? { id: team.id, name: team.name, href: `/c/${client.slug}/teams/${team.id}` } : null;
+}
+
+/** The team that runs the product, its open requests and those closed since the month began; none where it names no team. */
+async function teamAsked(productId: string, monthStart: string): Promise<{ team: AskedOfTeam["team"]; requests: StoredRequest[]; answered: StoredRequest[] }> {
+  const team = await teamOf(productId);
+  if (!team) return { team, requests: [], answered: [] };
+  const [requests, answered] = await Promise.all([openRequestsOfTeam(team.id), closedRequestsOfTeamSince(team.id, monthStart, ANSWERED_MAX)]);
+  return { team, requests, answered };
+}
+
+/** The linked todos, but each an open request raised, which shows once, as that request (AFK-14305). */
+function shownOnce(rows: AskedRow[], requests: StoredRequest[]): AskedRow[] {
+  const raised = new Set(requests.flatMap((r) => (r.request.linkedTodoId ? [r.request.linkedTodoId] : [])));
+  return rows.filter((r) => !raised.has(r.id));
+}
+
+/** Whole days from filing to done: each linked todo closed done, and each request the team answered in full. */
+function doneDaysOf(done: Todo[], answered: StoredRequest[]): number[] {
+  return [
+    ...done.map((t) => [t.createdAt, t.closedAt!] as const),
+    ...answered.filter((r) => r.request.closed?.how === "answered").map((r) => [r.createdAt, r.request.closed!.at] as const),
+  ].map(([from, to]) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS));
+}
+
+/** What `askedRequests` reads from: the team's open requests, the needs on them, the products' names, and when. */
+interface RequestsRead {
+  requests: StoredRequest[];
+  team: AskedOfTeam["team"];
+  needs: Awaited<ReturnType<typeof needsForTodos>>;
+  nameOf: Map<string, string>;
+  now: Date;
+}
+
+/** The team's open requests as the list's rows, longest waiting first: where each stands, its stall line, and the work on other products that needs it. */
+async function askedRequests({ requests, team, needs, nameOf, now }: RequestsRead): Promise<AskedRequest[]> {
+  if (!team || requests.length === 0) return [];
+  const teamId = team.id;
+  const [events, stalls, trackers] = await Promise.all([requestEvents(requests.map((r) => r.id)), teamStalls([teamId]), todosByIds(requests.flatMap((r) => (r.request.linkedTodoId ? [r.request.linkedTodoId] : [])))]);
+  const lines = new Set((stalls.get(teamId) ?? []).map((l) => l.key));
+  return requests.map((r) => {
+    const ev = events.get(r.id) ?? { raises: [], answers: [] };
+    const issue = r.request.linkedTodoId ? trackers.get(r.request.linkedTodoId)?.issue : null;
+    const position = issue ? `Raised in their ${toolName(issue.tool)} as ${issue.key}` : ev.raises.length > 0 ? raisesLine(ev.raises, null) : "Not raised";
+    const kind = (["not_raised", "unanswered"] as const).find((k) => lines.has(`${k}:${r.id}`));
+    const work = (needs.get(r.id)?.neededBy ?? []).filter((n) => n.state === "open");
+    return {
+      id: r.id,
+      ref: r.ref,
+      title: r.title,
+      productId: r.productId,
+      productName: nameOf.get(r.productId) ?? "",
+      position,
+      stall: kind ? requestStallWords(kind, { id: r.id, createdAt: r.createdAt, events: ev }, now) : null,
+      filedAt: r.createdAt,
+      neededBy: work.map((n) => ({ ref: n.ref, productId: n.productId, productName: nameOf.get(n.productId) ?? "" })),
+    };
+  });
 }
 
 const isRole = (job: string): job is RoleJob => (ROLE_JOBS as readonly string[]).includes(job);

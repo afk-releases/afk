@@ -1,9 +1,8 @@
 import type { ConnectionAdapter, ConnectionContext } from "../connections/types";
-import { TOOLS } from "../connections/types";
 import type { Product } from "../domain/products";
 import type { ListedTodo, Todo } from "../domain/todos";
 import { log } from "../log";
-import { deferQuestion, withdrawDeferredQuestion } from "../store/bound/deferred-questions";
+import { withdrawDeferredQuestion } from "../store/bound/deferred-questions";
 import { getDoc, signedDocFor } from "../store/bound/docs";
 import { needsForTodos } from "../store/bound/needs";
 import { getTodo, linkedTodosAt, patchTodoIssue } from "../store/bound/products";
@@ -11,16 +10,17 @@ import { requestsRaisedBy } from "../store/bound/teams";
 import { setAgreementPaused } from "../store/bound/upstream";
 import type { ConnectionRow } from "../store/connections";
 import { AGREEMENT_DEFAULTS, parseAgreement, type AgreementTerms } from "../working-agreement";
-import { issueWhere, pauseCard, TEAM_ANSWERS, type WaitingWork } from "./issue-words";
+import type { WaitingWork } from "./issue-words";
 
 /**
  * The team's stop label (AFK-2656): one label on any of afk's open issues
  * pauses the Working agreement, and taking it off resumes it. Both the
  * issue sweep and the terms gate ask the tracker, the gate before each
  * write, so a pause holds at once. Whichever reads the change first writes
- * the paused state (`setAgreementPaused`, AFK-2655's field) and tells, once:
- * a card to each owner whose work waits on the team, naming all of it, and
- * on resuming those cards withdrawn.
+ * the paused state (`setAgreementPaused`, AFK-2655's field). The team's
+ * Inbox item reads that state as a line, pushed once and gone on resuming
+ * (AFK-14305); the cards a pause sent to each owner before then are
+ * withdrawn on resuming.
  */
 
 /** The agreement's terms as they stand on a product, or null where none reads. */
@@ -131,12 +131,13 @@ export async function askPaused(adapter: ConnectionAdapter, ctx: ConnectionConte
 export async function notePause(product: Product, conn: ConnectionRow, by: string | null, label: string, now: Date): Promise<"paused" | "resumed" | null> {
   if (by !== null) {
     if (!(await setAgreementPaused(product.id, now.toISOString()))) return null;
+    // The team's Inbox item reads the pause from the agreement and shows it as a line, pushed once (AFK-14305).
     log.info("upstream", `${product.slug}: the team added ${label} to ${by}, so the Working agreement is paused`);
-    await tellPaused(product, conn, by, label).catch((e) => log.error("upstream", `${product.slug}: could not tell the owners that the team paused afk: ${(e as Error).message}`));
     return "paused";
   }
   if (!(await setAgreementPaused(product.id, null))) return null;
   log.info("upstream", `${product.slug}: the team took ${label} off afk's issues, so the Working agreement is resumed`);
+  // Cards a pause sent before AFK-14305 are withdrawn still; a pause since sends none.
   await withdrawPauseCards(conn).catch((e) => log.error("upstream", `${product.slug}: could not withdraw the pause cards: ${(e as Error).message}`));
   return "resumed";
 }
@@ -163,49 +164,9 @@ async function behindRaised(linked: Todo): Promise<ListedTodo[]> {
   return raised.flatMap((r) => (edges.get(r.id)?.neededBy ?? []).filter((w) => w.state === "open"));
 }
 
-/** Whom a card about this work goes to: its owner, or its product's steerers while it is unowned. */
-export function ownerKey(work: Pick<ListedTodo, "owner" | "productId">): string {
-  return work.owner ? `person:${work.owner.id}` : `steerers:${work.productId}`;
-}
-
 /** The waiting work as a card names it. */
 export function waiting(work: Pick<ListedTodo, "ref" | "title">, linked: Todo): WaitingWork {
   return { workRef: work.ref, workTitle: work.title, linkedRef: linked.ref, key: linked.issue?.key ?? "" };
-}
-
-async function tellPaused(product: Product, conn: ConnectionRow, by: string, label: string): Promise<void> {
-  const linked = (await linkedOf(conn)).filter((t) => t.state === "open" && t.issue && !t.issue.gone);
-  const works = await worksOf(linked);
-  const groups = new Map<string, { first: ListedTodo; sessionId: string | null; items: WaitingWork[]; linked: Set<string> }>();
-  for (const t of linked) {
-    for (const work of works.get(t.id) ?? []) {
-      const key = ownerKey(work);
-      const group = groups.get(key) ?? { first: work, sessionId: null, items: [], linked: new Set<string>() };
-      group.sessionId ??= t.creatorSessionId;
-      group.items.push(waiting(work, t));
-      group.linked.add(t.id);
-      groups.set(key, group);
-    }
-  }
-  const where = issueWhere(product.name, TOOLS[conn.tool].name);
-  const cards = new Map<string, string[]>();
-  for (const group of groups.values()) {
-    if (!group.sessionId) {
-      log.warn("upstream", `${product.slug}: no session filed ${[...group.linked].join(", ")}, so no card tells ${group.first.ref}'s owner of the pause`);
-      continue;
-    }
-    const words = pauseCard({ where, label, key: by, items: group.items });
-    const q = await deferQuestion({
-      productId: group.first.productId,
-      todoId: group.first.id,
-      sessionId: group.sessionId,
-      question: words.question,
-      header: words.header,
-      options: [{ label: TEAM_ANSWERS.take }, { label: TEAM_ANSWERS.leave }],
-    });
-    for (const id of group.linked) cards.set(id, [...(cards.get(id) ?? []), q.id]);
-  }
-  for (const [id, ids] of cards) await patchTodoIssue(id, { pauseCards: ids });
 }
 
 async function withdrawPauseCards(conn: ConnectionRow): Promise<void> {

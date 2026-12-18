@@ -1381,11 +1381,11 @@ function WaitingCard({ product }: { product: Product }) {
  * answers from — an Ops policy they accepted included, which says when they
  * accepted it.
  */
-function RoleDocCard({ doc, children }: { doc: RoleDoc; children?: React.ReactNode }) {
+function RoleDocCard({ doc, label, children }: { doc: RoleDoc; label?: string; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Card
-      label={doc.title}
+      label={label ?? doc.title}
       action={
         <span className="text-2xs text-muted-foreground">
           {doc.acceptedAt
@@ -1458,16 +1458,17 @@ function OpsSection({
   // An unmanaged product's ops manager signs a Working agreement in its place (AFK-2654).
   const policy = docs?.find((d) => d.title === OPS_POLICY_TITLE || d.title === WORKING_AGREEMENT_TITLE) ?? null;
   const others = (docs ?? []).filter((d) => d !== policy);
+  const title = policyTitle(ops, policy);
   return (
     <>
       {sessionsCard(ops && <RehearsalLine rehearsal={ops.rehearsal} />)}
       {afterSessions}
       {docs === null ? (
-        <Card label={OPS_POLICY_TITLE}>
+        <Card label={title}>
           <Loading failure={docsFailure} />
         </Card>
       ) : policy ? (
-        <RoleDocCard doc={policy}>
+        <RoleDocCard doc={policy} label={title}>
           {ops && ops.policy.scheduleErrors.length > 0 && (
             <div className="flex flex-col gap-0.5 text-xs text-warning">
               <span className="font-medium">The ops-schedule block has lines the wakes can&apos;t read:</span>
@@ -1478,7 +1479,7 @@ function OpsSection({
           )}
         </RoleDocCard>
       ) : (
-        <Card label={OPS_POLICY_TITLE}>
+        <Card label={title}>
           <p className="text-sm text-muted-foreground">
             None yet. The {ROLE_LABEL.ops_manager.toLowerCase()} drafts the first
             one as a recommendation for you to accept.
@@ -1494,6 +1495,16 @@ function OpsSection({
       <WokeYouCard ops={ops} failure={failure} />
     </>
   );
+}
+
+/**
+ * The policy's heading: on a product another team runs, its Working
+ * agreement and the team it is for (AFK-14305); else the document's own
+ * title, or the Ops policy's where there is none yet.
+ */
+function policyTitle(ops: OpsSectionPayload | null, policy: RoleDoc | null): string {
+  if (ops?.team) return `${WORKING_AGREEMENT_TITLE} for ${ops.team}`;
+  return policy?.title ?? OPS_POLICY_TITLE;
 }
 
 /** A duration the way a policy writes it: "24h", "7d", "90m" — hours up to two days. */

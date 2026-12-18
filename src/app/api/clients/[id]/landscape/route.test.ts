@@ -67,12 +67,15 @@ describe("GET /api/clients/[id]/landscape", () => {
     });
   });
 
-  it("says which of the client's products another team runs (AFK-2661)", async () => {
+  it("says which of the client's products another team runs, and which team (AFK-2661, AFK-14305)", async () => {
     const { client, platform } = await aClient();
     const payments = await createProduct(`Fixture payments ${Math.random()}`, { clientId: client.id, managed: false });
     const { body } = await landscape(client.id);
     expect(body.products.find((p) => p.id === payments.id)?.managed).toBe(false);
     expect(body.products.find((p) => p.id === platform.id)).not.toHaveProperty("managed");
+    // And the team that runs it, a team of its own name where none was named (AFK-14305).
+    expect(body.products.find((p) => p.id === payments.id)?.team).toBe(payments.name);
+    expect(body.products.find((p) => p.id === platform.id)).not.toHaveProperty("team");
   });
 
   it("sends no relationship where the client has none", async () => {

@@ -269,7 +269,7 @@ describe("its roles", () => {
     expect(pending.newString).toMatch(/architect: off/);
   });
 
-  it("answers the role switch's route 202 with the amendment, and 409 before acceptance", async () => {
+  it("answers the role switch's route 202 with the amendment and its team, and 409 before acceptance", async () => {
     const { PATCH } = await import("@/app/api/products/[id]/roles/route");
     const product = await team();
     const press = async (role: string, on: boolean) =>
@@ -279,7 +279,10 @@ describe("its roles", () => {
     await applyAgreementRoles(product.id);
     const r = await press("tech_lead", true);
     expect(r.status).toBe(202);
-    expect(((await r.json()) as { amendment: { ref: string } }).amendment.ref).toMatch(/-\d+$/);
+    const body = (await r.json()) as { amendment: { ref: string; team?: string } };
+    expect(body.amendment.ref).toMatch(/-\d+$/);
+    // The team the agreement is for, which the switch's line names (AFK-14305): a team of the product's name.
+    expect(body.amendment.team).toBe(product.name);
   });
 });
 

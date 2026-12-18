@@ -1,5 +1,6 @@
 import type { Actor } from "./jobs";
 import type { ConversationHow, KnownLine, RequestEvents, RequestKind, RequestView, TodoRequest } from "./requests";
+import type { LinkedIssue } from "./todos";
 
 /**
  * A client's teams (AFK-14294, part A of AFK-14150's plan): the teams
@@ -216,18 +217,71 @@ export interface BriefRequest {
   closed: TodoRequest["closed"];
 }
 
+/**
+ * An open linked issue on an unmanaged product a team runs (AFK-14305, part
+ * J of AFK-14150's plan): a request raised through the team's tracker, read
+ * beside the team's requests. One a request raised is that request's, and
+ * isn't read as one of these.
+ */
+export interface StoredTeamIssue {
+  id: string;
+  ref: string;
+  title: string;
+  productId: string;
+  productName: string;
+  teamId: string;
+  createdAt: string;
+  issue: LinkedIssue;
+  /** When the team last replied on it, where it has. */
+  lastTeamReplyAt: string | null;
+}
+
+/** A Working agreement the team paused with its stop label, on a product it runs (AFK-14305): since when. */
+export interface StoredTeamPause {
+  teamId: string;
+  productId: string;
+  productName: string;
+  pausedAt: string;
+}
+
+/** A linked issue as the team's item draws it, cut for one reader (AFK-14305). */
+export interface BriefIssue {
+  id: string;
+  /** Its ref, and whether the reader opens its page. */
+  ref: string;
+  opens: boolean;
+  title: string;
+  /** PAY-1482, the tracker's name, and the issue's page: null on a restricted issue, as the todo pane keeps it. */
+  key: string;
+  tool: string;
+  url: string | null;
+  restricted: boolean;
+  /** The tracker's own word for its state, where the issue sweep has read one. */
+  raw: string | null;
+  filedAt: string;
+  lastReplyAt: string | null;
+  /** Why afk can't follow it any more, where the hourly look found it gone. */
+  gone: string | null;
+  /** The No reply line, once afk's one follow-up drew no reply either. */
+  silence: string | null;
+  unblocks: BriefWork[];
+  hidden: number;
+}
+
 /** What `GET /api/teams/<id>/brief` answers: the team's item's pane, the brief that is always current. */
 export interface TeamBrief {
   client: { id: string; slug: string; name: string };
   team: Team;
   lastMet: { at: string; how: ConversationHow; title: string | null } | null;
-  /** The team's own stall lines: no conversation for a while, or never met. */
+  /** The team's own stall lines: no conversation for a while, never met, or a Working agreement it paused (AFK-14305). */
   stalls: { key: string; words: string }[];
   /** Its open requests, the soonest needed first. */
   requests: BriefRequest[];
+  /** Its open linked issues, requests raised through a tracker, oldest first (AFK-14305). */
+  issues: BriefIssue[];
   /** Its requests answered or refused in the last 30 days, newest first. */
   answered: BriefRequest[];
-  /** Where the client keeps its products apart, the open requests on products the reader can't open, counted. */
+  /** Where the client keeps its products apart, the open requests and linked issues on products the reader can't open, counted. */
   hiddenRequests: number;
   /** Whether the reader may press: the holder, or the client's Admins while nobody holds it (the routes admit Admins always). */
   presses: boolean;

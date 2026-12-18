@@ -172,7 +172,8 @@ describe("a session on a managed product files on an unmanaged product of the sa
 
     const issue = playedAt("jira", JIRA)!.issues[0];
     expect(issue.title).toBe(ISSUE.title);
-    expect(issue.body).toContain("**Filed by afk, an agent, not a person.**");
+    // It names the team that runs the product, made of the product's name with it (AFK-14305).
+    expect(issue.body).toContain(`**Filed by afk, an agent, not a person, for ${b.payments.name}.**`);
     expect(issue.body).toContain(`afk builds ${b.checkout.name}, and this is for its work ${b.work.ref}`);
     expect(issue.body).toContain("add the label `afk-pause` to any of its issues");
     expect(issue.confidential).toBe(false);

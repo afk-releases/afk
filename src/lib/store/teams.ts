@@ -159,6 +159,20 @@ export function makeTeams(db: PgDb) {
     }
   }
 
+  /** The team that runs a product, by id and name (AFK-14305), or null where it names none, as a managed product never does. */
+  async function teamOfProduct(productId: string): Promise<{ id: string; name: string } | null> {
+    const row = (await db.prepare("SELECT t.id, t.name FROM products p JOIN teams t ON t.id = p.team_id WHERE p.id = ?").get(productId)) as { id: string; name: string } | undefined;
+    return row ?? null;
+  }
+
+  /** The name of the team that runs each of a client's unmanaged products, by product id (AFK-14305): one read for the client's landscape. */
+  async function runByOfClient(clientId: string): Promise<Map<string, string>> {
+    const rows = (await db
+      .prepare("SELECT p.id, t.name FROM products p JOIN teams t ON t.id = p.team_id WHERE p.client_id = ? AND p.managed = false")
+      .all(clientId)) as { id: string; name: string }[];
+    return new Map(rows.map((r) => [r.id, r.name]));
+  }
+
   /** A client's unmanaged products, live and archived, with the team each runs under: what an Admin ties to a team. */
   async function unmanagedOfClient(clientId: string): Promise<{ id: string; name: string; teamId: string | null }[]> {
     const rows = (await db
@@ -387,6 +401,8 @@ export function makeTeams(db: PgDb) {
     listTeams,
     teamNotes,
     unmanagedOfClient,
+    runByOfClient,
+    teamOfProduct,
     getTeam,
     teamsByIds,
     teamAt,

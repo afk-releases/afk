@@ -1,8 +1,10 @@
 /**
  * What afk says about a linked todo's issue (AFK-2656): where the issue is,
- * the one follow-up comment afk posts on it, and the cards that tell the
- * owner of the work that needs it. afk records no team name, so the words
- * name the product and its tracker: `Payments API's Jira`.
+ * the one follow-up comment afk posts on it, the card that tells the owner
+ * of the work that needs it of a reply no session heard, and the lines a
+ * silence or a pause puts on the team's Inbox item (AFK-14305). `where`
+ * names the product and its tracker, `Payments API's Jira`, since a
+ * session's words say which tracker; the item names the team.
  */
 
 /** Where an issue is, as its lines say it: `Payments API's Jira`. */
@@ -10,7 +12,7 @@ export function issueWhere(productName: string, toolName: string): string {
   return `${productName}'s ${toolName}`;
 }
 
-/** The answers on a card telling the owner of the work that the team went quiet or paused afk. */
+/** The answers on a card telling the owner of the work that the team replied. */
 export const TEAM_ANSWERS = { take: "I'll take it up with the team", leave: "Leave it waiting" } as const;
 
 /**
@@ -31,24 +33,18 @@ export interface WaitingWork {
   key: string;
 }
 
-function workLines(items: readonly WaitingWork[]): string {
-  return items.map((i) => `- ${i.workRef}, *${i.workTitle}*, needs ${i.linkedRef} (${i.key})`).join("\n");
+/**
+ * The line on a linked issue's row on the team's Inbox item once afk's one
+ * follow-up drew no reply either (AFK-14305), in place of the card each
+ * owner of the waiting work used to get.
+ */
+export function noReplyLine(days: number): string {
+  return `No reply in ${days} ${days === 1 ? "day" : "days"} since afk followed up once, so afk says nothing more there`;
 }
 
-/** The card to an owner when the team's stop label pauses afk: one per owner, naming all their waiting work. */
-export function pauseCard(o: { where: string; label: string; key: string; items: readonly WaitingWork[] }): { header: string; question: string } {
-  return {
-    header: "Team paused afk",
-    question: `The team behind ${o.where} added the label ${o.label} to ${o.key}, afk's issue there, which pauses afk: it files, comments and writes nothing in that team's tools until they take the label off. This work of yours waits on them:\n\n${workLines(o.items)}\n\nTake it up with the team, or leave it waiting.`,
-  };
-}
-
-/** The card to an owner once afk's one follow-up drew no reply either: after it, afk says nothing more upstream. */
-export function silenceCard(o: { where: string; days: number; item: WaitingWork }): { header: string; question: string } {
-  return {
-    header: "No reply upstream",
-    question: `${o.item.key} in ${o.where}, which ${o.item.linkedRef} stands for, has had no reply in ${o.days} days since afk's one follow-up, so afk says nothing more there. ${o.item.workRef}, *${o.item.workTitle}*, needs it.\n\nTake it up with the team, or leave it waiting.`,
-  };
+/** The team's own line on its Inbox item while it pauses afk with its stop label (AFK-14305), in place of a card to each owner. */
+export function pausedLine(o: { productName: string; day: string }): string {
+  return `Paused afk on ${o.productName} on ${o.day}: afk files, comments and writes nothing in their tools until they take the stop label off`;
 }
 
 /**

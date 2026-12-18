@@ -60,7 +60,7 @@ vi.mock("./Markdown", () => ({
   MermaidDiagram: ({ chart, onDrawn }: { chart: string; onDrawn?: (svg: SVGSVGElement) => void }) => {
     const ref = useRef<HTMLDivElement>(null);
     const rels = [...chart.matchAll(/Rel\(\w+, \w+, "([^"]*)"\)/g)].map((m) => m[1]);
-    const systems = [...chart.matchAll(/System\((\w+), "([^"]*)"\)/g)].map((m) => ({ alias: m[1], name: m[2] }));
+    const systems = [...chart.matchAll(/System\((\w+), "([^"]*)"(?:, "([^"]*)")?\)/g)].map((m) => ({ alias: m[1], name: m[2], descr: m[3] }));
     useEffect(() => {
       const svg = ref.current!.querySelector("svg")!;
       onDrawn?.(svg);
@@ -73,6 +73,7 @@ vi.mock("./Markdown", () => ({
               <rect stroke="#89b4fa" />
               <g className="label">
                 <text>{x.name}</text>
+                {x.descr && <text>{x.descr}</text>}
               </g>
             </g>
           ))}
@@ -132,6 +133,8 @@ describe("landscapeChart", () => {
       `  Rel(p0, p2, "API · ${"x".repeat(29)}…")`,
     ]);
     expect(lineName(lines[0])).toBe("Hosting, Data · 2 relationships, from Fixture platform to Fixture till: Hosting · its live cluster; Data · its own logs");
+    // A product another team runs reads "Run by <team>" under its name (AFK-14305).
+    expect(landscapeChart(lines, new Map([["p3", 'The "web" team']])).split("\n")[4]).toBe(`  System(p2, "The 'site'", "Run by The 'web' team")`);
     expect(lineName(lines[1])).toBe(`API · ${"x".repeat(29)}…, from Fixture platform to The "site": API · ${"x".repeat(80)}`);
   });
 });
@@ -171,15 +174,18 @@ describe("How its products connect", () => {
     expect(screen.getByRole("link", { name: "Fixture platform’s architect" }).getAttribute("href")).toBe("/p/fixture-platform/architect");
   });
 
-  it("outlines a product another team runs with dashes, and keys the two outlines only where one is drawn (AFK-2661)", async () => {
+  it("outlines a product another team runs with dashes, naming the team, and keys the two outlines only where one is drawn (AFK-2661, AFK-14305)", async () => {
     data = { products: [{ ...platform, archived: false }, { ...till, archived: false }], relationships: [hosting] };
     const { container, unmount } = render(<ClientLandscape clientId="c1" />);
     expect(screen.queryByRole("list", { name: "Key" })).toBeNull();
     expect(container.querySelector("[stroke-dasharray]")).toBeNull();
     unmount();
 
-    data = { products: [{ ...platform, archived: false, managed: false }, { ...till, archived: false }], relationships: [hosting] };
+    data = { products: [{ ...platform, archived: false, managed: false, team: "Platform team" }, { ...till, archived: false }], relationships: [hosting] };
     const drawn = render(<ClientLandscape clientId="c1" />).container;
+    // The box names the team that runs it (AFK-14305).
+    expect(drawn.querySelector("#mermaid-l-p0")!.textContent).toContain("Run by Platform team");
+    expect(drawn.querySelector("#mermaid-l-p1")!.textContent).not.toContain("Run by");
     expect(screen.getByRole("list", { name: "Key" }).textContent).toBe("afk runs itAnother team runs it");
     const box = (alias: string) => drawn.querySelector(`#mermaid-l-${alias} > rect`)!;
     // The platform gives, so it is p0; the till afk runs keeps its solid outline.

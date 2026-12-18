@@ -125,7 +125,7 @@ test("An epic's byline, a Still's heading, an asked row and a design's On line s
     await route.fulfill({ json: { ...read, asked: [row] } });
   });
   await page.goto(`/p/${team.slug}#asked`);
-  const asked = page.getByRole("list", { name: `Asked of ${LONG_TEAM}'s team` });
+  const asked = page.getByRole("list", { name: `Asked of ${LONG_TEAM}` });
   await expect(asked.getByRole("link", { name: LONG_TITLE })).toBeVisible({ timeout: 30_000 });
   await asked.scrollIntoViewIfNeeded();
   expect(await sideways(page)).toEqual([]);

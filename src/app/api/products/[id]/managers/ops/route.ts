@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { format } from "date-fns/format";
+import { teamOfProduct } from "@/lib/store/bound/teams";
 import { opsPolicyFor } from "@/lib/store/bound/docs";
 import { opsManagerNeedsYou, opsPolicyAcceptances, stgCommitFirstSeen } from "@/lib/store/bound/ops";
 import { getProduct } from "@/lib/store/bound/products";
@@ -137,7 +138,7 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
         }
       : null;
 
-  const payload: OpsSectionPayload = {
+  const payload: OpsSectionPayload = { ...(await agreementFor(product)),
     policy: { status: policy.status, acceptedAt: meta?.acceptedAt ?? null, scheduleErrors: policy.errors },
     waiting,
     accepted,
@@ -191,3 +192,9 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
   };
   return NextResponse.json(payload);
 });
+
+/** On a product another team runs, the team its Working agreement is for (AFK-14305); nothing on one afk runs. */
+async function agreementFor(product: Product): Promise<Pick<OpsSectionPayload, "team">> {
+  const team = product.managed === false ? await teamOfProduct(product.id) : null;
+  return team ? { team: team.name } : {};
+}

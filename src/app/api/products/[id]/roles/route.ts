@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { UnmanagedRefused } from "@/lib/unmanaged";
+import { teamOfProduct } from "@/lib/store/bound/teams";
 import { getProduct, setProductRole } from "@/lib/store/bound/products";
 import { isRoleJob } from "@/lib/domain/sessions";
 import { noteSettingWrite } from "@/lib/people";
@@ -44,7 +45,7 @@ export async function PATCH(req: Request, { params }: Params) {
     if (!under.proceed && "refused" in under) return NextResponse.json({ error: under.refused }, { status: 409 });
     if (!under.proceed) {
       await noteSettingWrite(req, `product:${id}`, "product.roles", { role: body.role, on: body.on, amendment: under.drafted.ref });
-      return NextResponse.json({ product: await getProduct(id), amendment: { ref: under.drafted.ref, title: under.drafted.title } }, { status: 202 });
+      return NextResponse.json({ product: await getProduct(id), amendment: await amendmentOf(id, under.drafted) }, { status: 202 });
     }
     const product = await setProductRole(id, body.role, body.on);
     // A person's fix for a role whose starts keep failing (AFK-12149): on lets the next wake try at once, off takes its alert down.
@@ -61,7 +62,7 @@ export async function PATCH(req: Request, { params }: Params) {
     if (body.role === "product_manager" && body.on) {
       void kickOffOnSwitch(id).catch((e) => log.error("products/roles", `preparing the kick-off on ${id} failed: ${e instanceof Error ? e.message : String(e)}`));
     }
-    return NextResponse.json({ product, ...(under.drafted ? { amendment: { ref: under.drafted.ref, title: under.drafted.title } } : {}) });
+    return NextResponse.json({ product, ...(under.drafted ? { amendment: await amendmentOf(id, under.drafted) } : {}) });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : String(e) },
@@ -69,4 +70,10 @@ export async function PATCH(req: Request, { params }: Params) {
       { status: e instanceof UnmanagedRefused ? 409 : 400 },
     );
   }
+}
+
+/** The amendment a switch drafted, with the team its Working agreement is for (AFK-14305), as the switch's line names it. */
+async function amendmentOf(productId: string, drafted: { ref: string; title: string }): Promise<{ ref: string; title: string; team?: string }> {
+  const team = await teamOfProduct(productId);
+  return { ref: drafted.ref, title: drafted.title, ...(team ? { team: team.name } : {}) };
 }

@@ -15,6 +15,8 @@ import { expectAccessible } from "./test-a11y";
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 
 const asked: AskedOfTeam = {
+  team: { id: "team1", name: "Payments platform", href: "/c/acme/teams/team1" },
+  requests: [],
   tracker: { toolName: "Jira", url: "https://example.atlassian.net/browse/API" },
   asked: [
     {
@@ -120,12 +122,12 @@ describe("An unmanaged product's Overview", () => {
     expect(tile("Done by them").getByText("6 days from filing to done, at the median")).toBeTruthy();
   });
 
-  it("lists what afk asked, naming the product's team, with a silent row in the warning colour", () => {
+  it("lists what afk asked, naming the team that runs it (AFK-14305), with a silent row in the warning colour", () => {
     page();
-    const list = within(screen.getByRole("list", { name: "Asked of Fixture API's team" }));
+    const list = within(screen.getByRole("list", { name: "Asked of Payments platform" }));
     const rows = list.getAllByRole("listitem");
     expect(rows[0].textContent).toContain("API-1455 in Jira · needed by FIX-100 on Fixture · filed by Fixture's architect");
-    const silence = within(rows[0]).getByText(/no reply in 16 days, so its owner was told/);
+    const silence = within(rows[0]).getByText(/no reply in 16 days since afk followed up once, so it's on the team's Inbox item/);
     expect(silence.className).toContain("text-warning");
     // A restricted row says where it went, with no link out.
     expect(rows[1].textContent).toContain("API-1501 in Jira, restricted to those it names");
@@ -140,7 +142,7 @@ describe("An unmanaged product's Overview", () => {
     };
     page();
     expect(within(screen.getByRole("region", { name: "Holding up" })).getByText("on Fixture, and 2 todos on products you can't see, waiting on what afk asked")).toBeTruthy();
-    const row = within(screen.getByRole("list", { name: "Asked of Fixture API's team" })).getAllByRole("listitem")[0];
+    const row = within(screen.getByRole("list", { name: "Asked of Payments platform" })).getAllByRole("listitem")[0];
     expect(row.textContent).toContain("API-1455 in Jira · needed by 1 todo on a product you can't see");
     expect(row.textContent).not.toContain("FIX-100");
     cleanup();
@@ -157,7 +159,34 @@ describe("An unmanaged product's Overview", () => {
     cleanup();
     answer = { ...asked, agreement: { ...asked.agreement!, pausedAt: "2026-11-08T10:00:00.000Z" } };
     page();
-    expect(screen.getByText(/Paused by Fixture API's team on 8 Nov/)).toBeTruthy();
+    expect(screen.getByText(/Paused by Payments platform on 8 Nov/)).toBeTruthy();
+  });
+
+  it("lists the team's requests beside its linked issues, longest waiting first, counting those on products the reader can't open (AFK-14305)", () => {
+    answer = {
+      ...asked,
+      requests: [
+        { id: "r1", ref: "FIX-140", title: "Which refund API version stays supported?", productId: "p0", productName: "Fixture", position: "Raised 4 Dec at a meeting", stall: "Raised 12 days ago, no answer", filedAt: ago(40), neededBy: [{ ref: "FIX-100", productId: "p0", productName: "Fixture" }] },
+      ],
+      hiddenRequests: 2,
+    };
+    page();
+    expect(within(screen.getByRole("region", { name: "Asked of them" })).getByText("5 open")).toBeTruthy();
+    const rows = within(screen.getByRole("list", { name: "Asked of Payments platform" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toContain("Request · Raised 4 Dec at a meeting · needed by FIX-100 on Fixture");
+    expect(within(rows[0]).getByText(/Raised 12 days ago, no answer/).className).toContain("text-warning");
+    expect(screen.getByText("And 2 requests on products you can’t open.")).toBeTruthy();
+  });
+
+  it("links the team's record from the Working agreement, and names the product's team where it names none", () => {
+    page();
+    expect(screen.getByRole("link", { name: "The team’s record" }).getAttribute("href")).toBe("/c/acme/teams/team1");
+    cleanup();
+    answer = { ...asked, team: null };
+    page();
+    expect(screen.getByRole("list", { name: "Asked of Fixture API's team" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "The team’s record" })).toBeNull();
   });
 
   it("reads as accessible to axe, and paused (Q8)", async () => {
@@ -171,9 +200,16 @@ describe("An unmanaged product's Overview", () => {
 });
 
 describe("An unmanaged product's header line (AFK-8506)", () => {
-  it("names the tracker afk files in once /asked answers", () => {
-    render(<RunBy productId="p1" />);
-    expect(screen.getByText("Run by another team · afk reads it, and files in their Jira")).toBeTruthy();
+  it("names the team, opening its record, and the tracker afk files in once /asked answers (AFK-14305)", () => {
+    const { container } = render(<RunBy productId="p1" />);
+    expect(container.textContent).toBe("Run by Payments platform · afk reads it, and files in their Jira");
+    expect(screen.getByRole("link", { name: "Payments platform" }).getAttribute("href")).toBe("/c/acme/teams/team1");
+  });
+
+  it("says another team runs it while /asked is out", () => {
+    answer = null;
+    const { container } = render(<RunBy productId="p1" />);
+    expect(container.textContent).toContain("Run by another team");
   });
 
   it("makes no claim about the tracker while /asked is out", () => {

@@ -22,6 +22,8 @@ const page = vi.hoisted(() => ({
   held: null as Promise<void> | null,
   read: null as Promise<void> | null,
   pushed: [] as string[],
+  // What a write answers where it is let through, in place of a started session's ids.
+  answer: null as Record<string, unknown> | null,
 }));
 
 // The fields of a product's read this page draws from; the rest of
@@ -71,7 +73,7 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
   useUrlState: () => [null, () => {}],
   mutate: async () => {
     await page.held;
-    return page.refuse ? { ok: false, status: 0, data: {}, line: "afk couldn't be reached." } : { ok: true, status: 200, data: { id: "s-new", sessionId: "s-new" } };
+    return page.refuse ? { ok: false, status: 0, data: {}, line: "afk couldn't be reached." } : { ok: true, status: 200, data: page.answer ?? { id: "s-new", sessionId: "s-new" } };
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (to: string) => page.pushed.push(to) }), usePathname: () => "/p/fixture/tech-lead" }));
@@ -315,5 +317,25 @@ describe("a press's refusal on a manager's page (AFK-11246)", () => {
     await act(async () => answer());
     expect(await screen.findByRole("button", { name: "Run now" })).toBeTruthy();
     expect(page.pushed).toEqual(["/sessions/s-new"]);
+  });
+});
+
+// AFK-14305. On a product another team runs, a switch the Working agreement
+// holds names the team the agreement is for.
+describe("a switch the Working agreement holds (AFK-14305)", () => {
+  afterEach(() => {
+    page.answer = null;
+  });
+
+  it("names the team the agreement is for, and only the agreement where the product names none", async () => {
+    page.answer = { amendment: { ref: "FIX-9", title: "Name the tech lead", team: "Payments platform" } };
+    view("tech_lead", false);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch on the tech lead" }));
+    expect(await screen.findByText("The Working agreement for Payments platform doesn't name the tech lead, so it comes on once FIX-9, the amendment naming it, is accepted in the Inbox.")).toBeTruthy();
+    cleanup();
+    page.answer = { amendment: { ref: "FIX-9", title: "Name the tech lead" } };
+    view("tech_lead", false);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch on the tech lead" }));
+    expect(await screen.findByText("The Working agreement doesn't name the tech lead, so it comes on once FIX-9, the amendment naming it, is accepted in the Inbox.")).toBeTruthy();
   });
 });

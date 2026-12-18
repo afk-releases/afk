@@ -15,8 +15,8 @@ import { AGREEMENT_DEFAULTS } from "../working-agreement";
 import { commentUpstream, type UpstreamDeps } from "./file";
 import { issueNotWantedMessage, upstreamAskedMessage, upstreamRestrictedReplyMessage } from "../wakes";
 import type { PlatformText } from "../platform-text";
-import { followUpComment, issueWhere, replyCard, silenceCard, TEAM_ANSWERS } from "./issue-words";
-import { agreementTermsOf, askPaused, ctxOf, linkedOf, notePause, ownerKey, placesAsked, stopLabelOf, waiting, worksOf, type AskedPlace } from "./pause";
+import { followUpComment, issueWhere, replyCard, TEAM_ANSWERS } from "./issue-words";
+import { agreementTermsOf, askPaused, ctxOf, linkedOf, notePause, placesAsked, stopLabelOf, waiting, worksOf, type AskedPlace } from "./pause";
 
 /**
  * Linked todos follow their issues (AFK-2656, U9 of AFK-2418's plan). Every
@@ -33,8 +33,8 @@ import { agreementTermsOf, askPaused, ctxOf, linkedOf, notePause, ownerKey, plac
  *   the Do on the work that needs it, else the session that filed it, else
  *   the work's owner by card, fenced as untrusted;
  * - **silence** past the agreement's days draws afk's one comment, and past
- *   as many again a card to the work's owner, after which afk says nothing
- *   more upstream;
+ *   as many again a line on the team's Inbox item (AFK-14305), after which
+ *   afk says nothing more upstream;
  * - **moved or deleted**, which no list of changes shows, is found by an
  *   hourly look at each issue open work needs: a move the connection still
  *   reaches is followed under its new key; anything else marks the issue
@@ -149,7 +149,7 @@ export async function followConnection(product: Product, conn: ConnectionRow, no
     const days = terms?.followUp.nudgeAfterDays ?? AGREEMENT_DEFAULTS.followUp.nudgeAfterDays;
     for (const todo of open) {
       try {
-        await followUp(todo, works.get(todo.id) ?? [], days, where, now, deps, t);
+        await followUp(todo, works.get(todo.id) ?? [], days, now, deps, t);
       } catch (e) {
         log.error("issue-sweep", `${product.slug}: could not follow up ${todo.ref}: ${(e as Error).message}`);
       }
@@ -303,10 +303,11 @@ async function tellReply(todo: Todo, reply: IssueReply, works: readonly ListedTo
 /**
  * Silence on one open issue: past the agreement's days without a reply, afk
  * comments once, through the gates as the session that filed it; past as
- * many days again with still none, a card tells each owner of the work that
- * needs it, once. Then nothing more is said upstream.
+ * many days again with still none, `ownerToldAt` is stamped, and the team's
+ * Inbox item shows a No reply line on the issue's row (AFK-14305). Then
+ * nothing more is said upstream.
  */
-async function followUp(todo: Todo, works: readonly ListedTodo[], days: number, where: string, now: Date, deps: FollowDeps, t: SweepTally): Promise<void> {
+async function followUp(todo: Todo, works: readonly ListedTodo[], days: number, now: Date, deps: FollowDeps, t: SweepTally): Promise<void> {
   const issue = todo.issue!;
   if (issue.ownerToldAt) return;
   const replied = await lastTeamReplyAt(todo.id);
@@ -327,15 +328,8 @@ async function followUp(todo: Todo, works: readonly ListedTodo[], days: number, 
   }
   if (replied && Date.parse(replied) > Date.parse(issue.nudgedAt)) return;
   if (now.getTime() - Date.parse(issue.nudgedAt) < days * DAY_MS || !todo.creatorSessionId) return;
+  // The stamp puts the No reply line on the team's Inbox item, which pushes it once (AFK-14305); no card goes to each owner.
   await patchTodoIssue(todo.id, { ownerToldAt: now.toISOString() });
-  const told = new Set<string>();
-  for (const work of works) {
-    const key = ownerKey(work);
-    if (told.has(key)) continue;
-    told.add(key);
-    const card = silenceCard({ where, days: Math.round((now.getTime() - quietSince) / DAY_MS), item: waiting(work, todo) });
-    await deferQuestion({ productId: work.productId, todoId: work.id, sessionId: todo.creatorSessionId, question: card.question, header: card.header, options: [{ label: TEAM_ANSWERS.take }, { label: TEAM_ANSWERS.leave }] });
-  }
 }
 
 /** The hourly look: a move the connection reaches is followed under its new key; one out of reach, or a deletion, marks the issue gone. */

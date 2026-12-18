@@ -1,4 +1,4 @@
-import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefRequest, type BriefWork, type TeamBrief } from "./domain/teams";
+import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, type BriefIssue, type BriefRequest, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
 import type { RequestEvents } from "./domain/requests";
 import type { ListedTodo } from "./domain/todos";
 import { may, seesProduct, type Sight } from "./sight";
@@ -6,6 +6,10 @@ import { teamFor, wholeTeam } from "./teams";
 import type { StoredRequest } from "./store/requests";
 import type { StoredTeam } from "./store/teams";
 import { requestStallWords, stallOf, teamStallWords } from "./requests/position";
+import { toolName, trackerLines } from "./requests/team-figures";
+import { silenceOf } from "./asked";
+import { noReplyLine, pausedLine } from "./upstream/issue-words";
+import { format } from "date-fns/format";
 
 /**
  * The team's Inbox item's pane (AFK-14296, part C of AFK-14150's plan): the
@@ -15,7 +19,12 @@ import { requestStallWords, stallOf, teamStallWords } from "./requests/position"
  * plain words to the team's holder within the Security lead's three bounds
  * (AFK-14302), and as a count to everyone else; and where the client keeps
  * its products apart, requests on products the reader can't open are
- * counted, not drawn.
+ * counted, not drawn. Its open linked issues, requests raised through the
+ * team's tracker (AFK-14305), are drawn where the reader opens the unmanaged
+ * product each is on, and counted otherwise, their waiting work cut as a
+ * request's is, each with its
+ * No reply line where afk's one follow-up drew none, and a Working agreement
+ * the team paused is one of the team's own lines.
  */
 
 /** A waiting work as the whole brief keeps it, before a reader's cut. */
@@ -28,8 +37,11 @@ type WholeWork = { id: string; ref: string; title: string; productId: string; pr
  */
 type WholeRequest = BriefRequest & { productId: string; waiting: WholeWork[] };
 
+/** A linked issue as the whole brief keeps it, its product and waiting work whole for the cut. */
+type WholeIssue = BriefIssue & { productId: string; waiting: WholeWork[] };
+
 /** The brief before a reader's cut: as a reader of everything sees it, with what the cut reads beside it. */
-export type WholeBrief = Omit<TeamBrief, "requests" | "answered"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; under: string[] };
+export type WholeBrief = Omit<TeamBrief, "requests" | "answered" | "issues"> & { apart: boolean; requests: WholeRequest[]; answered: WholeRequest[]; issues: WholeIssue[]; under: string[] };
 
 type ClientOf = { id: string; slug: string; name: string; productsApart: boolean };
 
@@ -37,20 +49,28 @@ type ClientOf = { id: string; slug: string; name: string; productsApart: boolean
 export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date = new Date()): Promise<WholeBrief> {
   const { openRequestsOfTeam, closedRequestsOfTeamSince, requestEvents, lastConversations, teamStalls } = await import("./store/bound/teams");
   const since = new Date(now.getTime() - BRIEF_ANSWERED_DAYS * 86_400_000).toISOString();
-  const [open, closed, last, stalls] = await Promise.all([
+  const { teamIssues, teamPauses } = await import("./store/bound/teams");
+  const [open, closed, last, stalls, issues, pauses] = await Promise.all([
     openRequestsOfTeam(team.id),
     closedRequestsOfTeamSince(team.id, since, BRIEF_ANSWERED_MAX),
     lastConversations([team.id]),
     teamStalls([team.id]),
+    teamIssues([team.id]),
+    teamPauses([team.id]),
   ]);
   const all = [...open, ...closed];
   const { needsForTodos } = await import("./store/bound/needs");
   const { listProductNames } = await import("./store/bound/products");
-  const [events, edges, names, trackers] = await Promise.all([requestEvents(all.map((r) => r.id)), needsForTodos(all.map((r) => r.id)), listProductNames(), trackersOf(all)]);
+  const [events, edges, names, trackers] = await Promise.all([
+    requestEvents(all.map((r) => r.id)),
+    needsForTodos([...all.map((r) => r.id), ...issues.map((i) => i.id)]),
+    listProductNames(),
+    trackersOf(all),
+  ]);
   const nameOf = new Map(names.map((p) => [p.id, p.name]));
   const lastMet = last.get(team.id) ?? null;
   const lines = new Map((stalls.get(team.id) ?? []).map((s) => [s.key, s] as const));
-  const waitingOf = (r: StoredRequest): ListedTodo[] => (edges.get(r.id)?.neededBy ?? []).filter((w) => w.state === "open");
+  const waitingOf = (r: { id: string }): ListedTodo[] => (edges.get(r.id)?.neededBy ?? []).filter((w) => w.state === "open");
   const whole = (r: StoredRequest, stall: string | null) => wholeRequest(r, { events: events.get(r.id)!, waiting: waitingOf(r), nameOf, stall, trackers });
   const requests = await Promise.all(
     open.map(async (r) => ({ ...(await whole(r, requestLine(r, events.get(r.id)!, lines, now))), neededBy: await neededByOf(r, waitingOf(r)) })),
@@ -64,8 +84,10 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
       const { kind } = stallOf(key);
       if (kind !== "quiet" && kind !== "kickoff") return [];
       return [{ key, words: teamStallWords(kind, { name: team.name, lastConversationAt: lastMet?.at ?? null, waiting: open.length }, now) }];
-    }),
+    }).concat(pausedLines(pauses)),
     requests: requests.sort(soonestFirst),
+    // Oldest first, as filed: a linked issue reads no Needed by, which would read Plan's schedule for each work waiting on it.
+    issues: issues.map((i) => wholeIssue(i, waitingOf(i), nameOf, now)),
     answered: await Promise.all(closed.filter((r) => r.request.closed?.how === "answered" || r.request.closed?.how === "no").map((r) => whole(r, null))),
     hiddenRequests: 0,
     presses: true,
@@ -88,6 +110,36 @@ function requestLine(r: StoredRequest, events: RequestEvents, lines: Map<string,
 async function neededByOf(r: StoredRequest, waiting: ListedTodo[]): Promise<BriefRequest["neededBy"]> {
   const { neededBy } = await import("./requests/view");
   return neededBy(r.id, r.productId, r.request.neededBy, waiting);
+}
+
+
+/** A linked issue whole: where it is, what the tracker last said of it, its No reply line, and the work waiting on it. */
+function wholeIssue(i: StoredTeamIssue, waiting: ListedTodo[], nameOf: Map<string, string>, now: Date): WholeIssue {
+  const quiet = trackerLines([i], [], now).length > 0 ? silenceOf(i.createdAt, i.issue, i.lastTeamReplyAt, now) : null;
+  return {
+    id: i.id,
+    ref: i.ref,
+    opens: true,
+    title: i.title,
+    key: i.issue.key,
+    tool: toolName(i.issue.tool),
+    url: i.issue.restricted ? null : i.issue.url,
+    restricted: i.issue.restricted,
+    raw: i.issue.raw ?? null,
+    filedAt: i.createdAt,
+    lastReplyAt: i.lastTeamReplyAt,
+    gone: i.issue.gone?.why ?? null,
+    silence: quiet ? noReplyLine(quiet.days) : null,
+    unblocks: waiting.map((w) => ({ ref: w.ref, title: w.title, product: nameOf.get(w.productId) ?? "" })),
+    hidden: 0,
+    productId: i.productId,
+    waiting: waiting.map((w) => ({ id: w.id, ref: w.ref, title: w.title, productId: w.productId, productName: nameOf.get(w.productId) ?? "" })),
+  };
+}
+
+/** The team's own line for each Working agreement it paused, from what the read already holds. */
+function pausedLines(pauses: StoredTeamPause[]): { key: string; words: string }[] {
+  return pauses.map((p) => ({ key: `paused:${p.productId}`, words: pausedLine({ productName: p.productName, day: format(new Date(p.pausedAt), "d MMM") }) }));
 }
 
 async function wholeRequest(r: StoredRequest, { events, waiting, nameOf, stall, trackers }: { events: RequestEvents; waiting: ListedTodo[]; nameOf: Map<string, string>; stall: string | null; trackers: Trackers }): Promise<WholeRequest> {
@@ -141,8 +193,8 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
   const at = { kind: "client" as const, id: body.client.id };
   const holds = body.team.holder !== null && body.team.holder.id === personId;
   const admin = may(sight, "admin", at);
-  const shown = (r: WholeRequest) => !body.apart || seesProduct(sight, r.productId);
-  const cut = (r: WholeRequest): BriefRequest => {
+  const shown = (r: { productId: string }) => !body.apart || seesProduct(sight, r.productId);
+  const cut = <R extends WholeRequest | WholeIssue>(r: R): Omit<R, "productId" | "waiting"> => {
     const { productId, waiting, unblocks: _whole, hidden: _none, ...rest } = r;
     const unblocks: BriefWork[] = [];
     let hidden = 0;
@@ -152,15 +204,18 @@ export function briefCut(body: WholeBrief, sight: Sight, personId: string | null
       else if (holds && !body.apart) unblocks.push({ ref: null, title: w.title, product: w.productName });
       else hidden++;
     }
-    return { ...rest, opens: seesProduct(sight, productId), unblocks, hidden };
+    // `rest` lacks only what is set back here, which TypeScript can't follow through the spread.
+    return { ...rest, opens: seesProduct(sight, productId), unblocks, hidden } as unknown as Omit<R, "productId" | "waiting">;
   };
-  const { apart, requests: _requests, answered: _answered, under, ...rest } = body;
+  const { apart, requests: _requests, answered: _answered, issues: _issues, under, ...rest } = body;
   return {
     ...rest,
     team: teamFor(body.team, sight, apart),
     requests: body.requests.filter(shown).map(cut),
+    // A linked issue is its unmanaged product's, its key, state and replies with it: a reader who can't open that product has it counted (AFK-14305).
+    issues: body.issues.filter((i) => seesProduct(sight, i.productId)).map(cut),
     answered: body.answered.filter(shown).map(cut),
-    hiddenRequests: body.requests.filter((r) => !shown(r)).length,
+    hiddenRequests: body.requests.filter((r) => !shown(r)).length + body.issues.filter((i) => !seesProduct(sight, i.productId)).length,
     presses: holds || (body.team.holder === null && admin),
     holds,
     admin,

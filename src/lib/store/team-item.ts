@@ -2,14 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
 import type { Actor } from "../domain/jobs";
 import type { AnswerFullness, ConversationHow, RequestAnswer, RequestEvents, RequestRaise } from "../domain/requests";
-import type { StoredStall, TeamConversation } from "../domain/teams";
+import type { LinkedIssue } from "../domain/todos";
+import type { StoredStall, StoredTeamIssue, StoredTeamPause, TeamConversation } from "../domain/teams";
 
 /**
  * What the team's Inbox item keeps (AFK-14296, part C of AFK-14150's plan):
  * each raise of a request and each answer to it (`request_events`), the
  * conversations a client's teams had with its people (`team_conversations`,
  * the teams there in `conversation_teams`), and the stall lines the daily
- * check put on a team (`team_stalls`).
+ * check put on a team (`team_stalls`). It also reads what a team's tracker
+ * holds of afk's (AFK-14305): the open linked issues on the products it runs,
+ * and the Working agreements it paused there.
  */
 
 type EventRow = {
@@ -108,6 +111,23 @@ export function makeTeamItem(db: PgDb) {
       WHERE e.conversation_id IN ${IDS} ORDER BY e.seq`,
   );
   const stallsOf = db.prepare(`SELECT team_id, key, since FROM team_stalls WHERE team_id IN ${IDS} ORDER BY team_id, since, key`);
+  // Each team's products, or every team's with null: live unmanaged products a team runs.
+  const RUN = `p.managed = false AND p.status <> 'archived' AND p.team_id IS NOT NULL AND (?::json IS NULL OR p.team_id IN ${IDS})`;
+  // Open linked issues on them, but those an open request raised, which are that request's (AFK-14305): both
+  // sides read through the partial index on open holds, the requests' once for every issue.
+  const issuesOf = db.prepare(
+    `WITH raised AS (
+       SELECT q.request->>'linkedTodoId' AS id FROM todos q
+        WHERE q.hold IS NOT NULL AND q.state = 'open' AND q.hold = 'request' AND q.request->>'linkedTodoId' IS NOT NULL
+     )
+     SELECT t.id, t.ref, t.title, t.product_id, p.name AS product_name, p.team_id, t.created_at, t.issue::text AS issue,
+            (SELECT max(r.at) FROM issue_replies r WHERE r.todo_id = t.id AND NOT r.by_afk) AS last_reply
+       FROM todos t JOIN products p ON p.id = t.product_id
+      WHERE ${RUN} AND t.hold IS NOT NULL AND t.state = 'open' AND t.hold = 'issue' AND t.issue IS NOT NULL
+        AND t.id NOT IN (SELECT id FROM raised)
+      ORDER BY t.created_at, t.ref`,
+  );
+  const pausesOf = db.prepare(`SELECT p.team_id, p.id, p.name, p.agreement_paused_at FROM products p WHERE ${RUN} AND p.agreement_paused_at IS NOT NULL ORDER BY lower(p.name)`);
 
   /** Each request's raises and answers, oldest first, in one read whatever their number. */
   async function requestEvents(requestIds: readonly string[]): Promise<Map<string, RequestEvents>> {
@@ -314,7 +334,38 @@ export function makeTeamItem(db: PgDb) {
     return ((await db.prepare("SELECT DISTINCT team_id FROM team_stalls").all()) as { team_id: string }[]).map((r) => r.team_id);
   }
 
-  return { requestEvents, recordEvents, recordConversationEvents, fileConversation, getConversation, setConversationReader, conversationReadBy, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls };
+  /**
+   * The open linked issues on the products these teams run, or every team's
+   * with null, oldest first, in one read whatever their number (AFK-14305):
+   * requests raised through each team's tracker, beside its requests. One an
+   * open request raised is left out, since it shows once, as that request.
+   */
+  async function teamIssues(teamIds: readonly string[] | null): Promise<StoredTeamIssue[]> {
+    if (teamIds?.length === 0) return [];
+    const ids = teamIds ? JSON.stringify(teamIds) : null;
+    type Row = { id: string; ref: string; title: string; product_id: string; product_name: string; team_id: string; created_at: string | Date; issue: string; last_reply: string | Date | null };
+    return ((await issuesOf.all(ids, ids)) as Row[]).map((r) => ({
+      id: r.id,
+      ref: r.ref,
+      title: r.title,
+      productId: r.product_id,
+      productName: r.product_name,
+      teamId: r.team_id,
+      createdAt: iso(r.created_at),
+      issue: JSON.parse(r.issue) as LinkedIssue,
+      lastTeamReplyAt: r.last_reply ? iso(r.last_reply) : null,
+    }));
+  }
+
+  /** The Working agreements these teams paused with their stop label, or every team's with null, on the products they run (AFK-14305). */
+  async function teamPauses(teamIds: readonly string[] | null): Promise<StoredTeamPause[]> {
+    if (teamIds?.length === 0) return [];
+    const ids = teamIds ? JSON.stringify(teamIds) : null;
+    type Row = { team_id: string; id: string; name: string; agreement_paused_at: string | Date };
+    return ((await pausesOf.all(ids, ids)) as Row[]).map((r) => ({ teamId: r.team_id, productId: r.id, productName: r.name, pausedAt: iso(r.agreement_paused_at) }));
+  }
+
+  return { requestEvents, recordEvents, recordConversationEvents, fileConversation, getConversation, setConversationReader, conversationReadBy, teamsWithStalls, lastConversations, teamConversations, teamStalls, setStalls, teamIssues, teamPauses };
 }
 
 /** An event's answer columns, words, who said them, how far they answer and what they correct: on a raise, only the words it was asked in and who asked, where a filed conversation gave them. */

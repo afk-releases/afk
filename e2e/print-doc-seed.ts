@@ -48,7 +48,7 @@ export async function seedPrintDoc(connection: ReturnType<typeof openConnection>
     // At the tree's top, where a fresh page shows it: a folder opens collapsed.
     "",
     null,
-    "The path a receipt takes from a closed order to paper, and what each part keeps.",
+    { description: "The path a receipt takes from a closed order to paper, and what each part keeps." },
   );
   return { productId: product.id, docId: doc.id };
 }

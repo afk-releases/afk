@@ -112,7 +112,7 @@ describe.each(REFERENCES)("who writes the $title", ({ job, title, who }) => {
     await expect(call(doTools, "move_doc", { doc_id: attached.id, product_id: product.id })).rejects.toThrow(refused);
 
     // Not even the role makes one in the tree by a rename: only its own document carries the title.
-    const tree = await createDoc({ productId: product.id }, "Names", "x", "", null, "");
+    const tree = await createDoc({ productId: product.id }, "Names", "x", "", null);
     await expect(call(await role(product, job), "update_doc", { doc_id: tree.id, title })).rejects.toThrow(refused);
   });
 

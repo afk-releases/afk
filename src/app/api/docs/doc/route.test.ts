@@ -71,7 +71,7 @@ describe("GET /api/docs/doc", () => {
     const tree = await createDoc({ productId: product.id }, "Order events", "v1");
     const terms = await createDoc({ clientId: client.id }, "Terms", "v1");
     const sources = JSON.stringify([{ id: tree.id, version: 1 }, { id: terms.id, version: 1 }]);
-    const art = await createDoc({ productId: product.id, artefact: true }, "HLD", "body", "", null, "", sources);
+    const art = await createDoc({ productId: product.id, artefact: true }, "HLD", "body", "", null, { sources });
     expect((await read(art.id)).sources).toEqual([
       { id: tree.id, title: "Order events", version: 1, now: 1, productId: product.id, clientId: null },
       { id: terms.id, title: "Terms", version: 1, now: 1, productId: null, clientId: client.id },

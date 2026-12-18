@@ -34,7 +34,7 @@ import { addedToPublishedDoc, NEUTRAL_FIXTURES, PUBLISHED_FILE, type GuardFindin
 import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
 import { artefactFindings, artefactRefusal } from "../artefact-check";
-import { refuseSourcesOff, sourcesField, sourcesFor, sourcesOfVersion, withSources, type SourceView } from "./artefact-sources";
+import { refuseSourcesOff, sourcesField, sourcesFor, versionWithSources, withSources, type SourceView } from "./artefact-sources";
 import {
   EDIT_HINT,
   NEW_STRING_HINT,
@@ -1200,7 +1200,7 @@ async function createArtefact(args: CreateArgs, { writer, product, gate }: Write
   await gate?.(null);
   await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
   const drawnFrom = await sourcesFor(named.productId, sources);
-  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, doc.description ?? "", drawnFrom ?? null);
+  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, { description: doc.description ?? "", sources: drawnFrom ?? null });
   return JSON.stringify({
     id: made.id,
     title: made.title,
@@ -1334,9 +1334,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
     async ({ doc_id, section, version, paths, repo }) => {
       refuseMisplacedPaths({ section, version, paths, repo });
       if (version !== undefined) {
-        const read = await readDocVersion(doc_id, version, writer, product);
-        const drew = read.artefact ? await sourcesOfVersion(doc_id, version) : undefined;
-        const v = drew ? { ...read, sources: drew } : read;
+        const v = await versionWithSources(await readDocVersion(doc_id, version, writer, product), doc_id, version);
         if (section === undefined) return JSON.stringify(v, null, 2);
         const found = sectionOf(v.content, section);
         if (!found || "candidates" in found) {
@@ -1470,7 +1468,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
         await requireAdrNumberFree(owner, title, folder ?? "");
         await requireNothingPrivate(owner, { title, folder: folder ?? "", content }, null);
         if ("productId" in owner) await requireQualityReferenceShape({ productId: owner.productId, roleJob: role, title, content }, null);
-        const doc = await createDoc(owner, title, content, folder ?? "", writer, description ?? "");
+        const doc = await createDoc(owner, title, content, folder ?? "", writer, { description: description ?? "" });
         // The owner, always: which altitude a document landed at is
         // invisible in every other field, and a document created at the wrong
         // one looks exactly like one created at the right one until someone
@@ -1501,7 +1499,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       ...sourcesField,
     },
     async ({ doc_id, title, description, folder, content, sources }) => {
-      if (title === undefined && content === undefined && folder === undefined && description === undefined && sources === undefined) {
+      if ([title, content, folder, description, sources].every((v) => v === undefined)) {
         throw new Error("nothing to update: pass title, description, folder, content and/or an artefact's sources");
       }
       const before = await requireDoc(doc_id);

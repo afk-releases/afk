@@ -21,15 +21,26 @@ const SOURCES_HINT =
 /** `sources`, as create_doc, edit_doc and update_doc take it. */
 export const sourcesField = { sources: z.array(z.string().min(1)).max(SOURCES_LIMIT).optional().describe(SOURCES_HINT) };
 
+/** The kind of document that is no tree's, as a refusal names it, or null for a tree's. */
+function kindRefused(c: SourceCandidate): string | null {
+  if (c.sessionId) return `${c.plan ? "a plan" : c.record ? "a record" : "a draft"}, a session's own`;
+  if (c.todoId) return "a todo's attachment";
+  if (c.artefact) return "an artefact";
+  return c.roleJob ? "a role's own document, outside the tree" : null;
+}
+
+/** Whose tree a tree document is in, as a refusal names it, or null for the artefact's product's or its client's. */
+async function placeRefused(c: SourceCandidate, productId: string, clientId: string | null): Promise<string | null> {
+  if (c.clientId) return c.clientId === clientId ? null : "another client's document";
+  if (c.productId === productId) return null;
+  const other = c.productId ? await getProduct(c.productId) : null;
+  return other && other.clientId === clientId ? "another product's document" : "another client's document";
+}
+
 /** Why a document can't be an artefact's source, or null where it can: only the tree of its product or of its client. */
 async function whyNotSource(c: SourceCandidate, productId: string, clientId: string | null): Promise<string | null> {
-  if (c.sessionId) return `${c.id} is ${c.plan ? "a plan" : c.record ? "a record" : "a draft"}, a session's own`;
-  if (c.todoId) return `${c.id} is a todo's attachment`;
-  if (c.artefact) return `${c.id} is an artefact`;
-  if (c.clientId) return c.clientId === clientId ? null : `${c.id} is another client's document`;
-  if (c.productId === productId) return c.roleJob ? `${c.id} is a role's own document, outside the tree` : null;
-  const other = c.productId ? await getProduct(c.productId) : null;
-  return other && other.clientId === clientId ? `${c.id} is another product's document` : `${c.id} is another client's document`;
+  const why = kindRefused(c) ?? (await placeRefused(c, productId, clientId));
+  return why ? `${c.id} is ${why}` : null;
 }
 
 /**
@@ -99,7 +110,9 @@ export async function withSources<T extends { id: string; artefact: boolean }>(d
   });
 }
 
-/** An artefact's sources as its version `version` drew on them, for read_doc of that version; undefined where it names none. */
-export async function sourcesOfVersion(id: string, version: number): Promise<SourceView[] | undefined> {
-  return (await artefactSourcesOf([id], version)).get(id)?.map(sourceView);
+/** read_doc of version `version`: an artefact's with the sources that version drew on, where it names any; any other as it came. */
+export async function versionWithSources<V extends { artefact: boolean }>(read: V, id: string, version: number): Promise<V & { sources?: SourceView[] }> {
+  if (!read.artefact) return read;
+  const drew = (await artefactSourcesOf([id], version)).get(id);
+  return drew ? { ...read, sources: drew.map(sourceView) } : read;
 }

@@ -220,6 +220,17 @@ function ownerColumn(owner: DocOwner): [string, string] {
   return ["session_id", owner.sessionId];
 }
 
+/** The fields an update writes, bound as its statement takes them: null for each it leaves as it was. */
+function patchParams(patch: { title?: string; folder?: string; description?: string; sources?: string }): Record<string, unknown> {
+  return {
+    title: patch.title ?? null,
+    description: patch.description !== undefined ? normalizeDescription(patch.description) : null,
+    folder: patch.folder !== undefined ? normalizeFolder(patch.folder) : null,
+    // An artefact's sources, kept on the version this write makes (AFK-14485).
+    sources: patch.sources ?? null,
+  };
+}
+
 export function makeDocs(
   db: PgDb,
   identity: Identity,
@@ -339,8 +350,7 @@ export function makeDocs(
     content: string,
     folder = "",
     writer: string | null = null,
-    description = "",
-    sources: string | null = null,
+    { description = "", sources = null }: { description?: string; sources?: string | null } = {},
   ): Promise<Doc> {
     owner = await resolveOwner(owner);
     const [productId, clientId, todoId, sessionId, record, roleJob, plan, artefact] = ownerColumns(owner);
@@ -574,13 +584,7 @@ export function makeDocs(
          content = @next::text,
          folder = COALESCE(@folder::text, folder),
          updated_at = statement_timestamp()`,
-        {
-          title: patch.title ?? null,
-          description: patch.description !== undefined ? normalizeDescription(patch.description) : null,
-          folder: patch.folder !== undefined ? normalizeFolder(patch.folder) : null,
-          // An artefact's sources, kept on the version this write makes (AFK-14485).
-          sources: patch.sources ?? null,
-        },
+        patchParams(patch),
         { base, next: patch.content ?? base },
         writer,
         "edit",

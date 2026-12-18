@@ -127,7 +127,7 @@ describe("who writes an Ops reference", () => {
 
     // Not even the ops manager makes one in the tree by a rename: only its own document carries the title.
     const { tools: opsTools } = await opsManager(product);
-    const tree = await createDoc({ productId: product.id }, "Names", "x", "", null, "");
+    const tree = await createDoc({ productId: product.id }, "Names", "x", "", null);
     await expect(call(opsTools, "update_doc", { doc_id: tree.id, title: OPS_REFERENCE_TITLE })).rejects.toThrow("only this product's ops manager");
   });
 
@@ -186,7 +186,7 @@ describe("the Security lead's wake", () => {
 
   it("wakes no lead on a product with no Ops reference, nor where the role is off", async () => {
     const bare = await aProduct();
-    await createDoc({ productId: bare.id, roleJob: "ops_manager" }, "Ops lessons", "- one", "", null, "");
+    await createDoc({ productId: bare.id, roleJob: "ops_manager" }, "Ops lessons", "- one", "", null);
     const off = await aProduct(false);
     await call((await opsManager(off)).tools, "create_doc", { title: OPS_REFERENCE_TITLE, content: "x" });
     const { w, woken } = world();

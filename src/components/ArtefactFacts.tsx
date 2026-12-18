@@ -15,14 +15,15 @@ import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
  * label sits over it.
  */
 export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id: string) => void }) {
-  if (!doc.artefact || !doc.sources || doc.sources.length === 0) return null;
+  const sources = doc.artefact ? (doc.sources ?? []) : [];
+  if (sources.length === 0) return null;
   return (
     <dl className="mb-4 rounded-md border border-border text-xs print:hidden">
       <div className="flex flex-col gap-1 px-3 py-2 lg:flex-row lg:gap-3">
         <dt className="text-muted-foreground lg:w-28 lg:shrink-0">Drawn from</dt>
         <dd className="min-w-0">
           <ul className="flex flex-col gap-1">
-            {doc.sources.map((s, i) => (
+            {sources.map((s, i) => (
               <li key={s.id || `hidden-${i}`}>
                 <SourceName source={s} onNavigateDoc={onNavigateDoc} />
                 <SourceMark source={s} />

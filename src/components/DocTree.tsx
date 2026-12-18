@@ -311,20 +311,7 @@ export default function DocTree({
           className="min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
         >
           {doc ? (
-            <article className="mx-auto max-w-3xl px-4 py-6 lg:px-6">
-              <DocTabs
-                doc={doc}
-                onNavigateDoc={onSelect}
-                head={
-                  <>
-                    <h1 className="text-xl font-semibold">{doc.title}</h1>
-                    <DocDescription doc={doc} />
-                  </>
-                }
-                byline={<p className="text-xs text-muted-foreground"><DocByline doc={doc} /></p>}
-                facts={<ArtefactFacts doc={doc} onNavigateDoc={onSelect} />}
-              />
-            </article>
+            <OpenDoc doc={doc} onSelect={onSelect} />
           ) : docLoading ? (
             <Loading failure={docFailure} name="This document" className="mx-auto max-w-3xl px-4 py-6 lg:px-6" />
           ) : (
@@ -343,5 +330,25 @@ export default function DocTree({
         </div>
       </div>
     </div>
+  );
+}
+
+/** The open document in the viewer: its head, byline, an artefact's facts (AFK-14485) and its tabs. */
+function OpenDoc({ doc, onSelect }: { doc: DocWithWriter; onSelect: (id: string) => void }) {
+  return (
+    <article className="mx-auto max-w-3xl px-4 py-6 lg:px-6">
+      <DocTabs
+        doc={doc}
+        onNavigateDoc={onSelect}
+        head={
+          <>
+            <h1 className="text-xl font-semibold">{doc.title}</h1>
+            <DocDescription doc={doc} />
+          </>
+        }
+        byline={<p className="text-xs text-muted-foreground"><DocByline doc={doc} /></p>}
+        facts={<ArtefactFacts doc={doc} onNavigateDoc={onSelect} />}
+      />
+    </article>
   );
 }

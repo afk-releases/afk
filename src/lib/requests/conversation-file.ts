@@ -176,7 +176,7 @@ export async function fileConversationFrom(teamId: string, body: FilingBody, fil
   const title = titleOf(body.title);
   const teams = await teamsOf(from, body.teams, filer);
   const text = await textOf(body);
-  const doc = await createDoc({ clientId: from.clientId }, transcriptTitle(at, how, teams, title), text, CONVERSATIONS_FOLDER, null, `What was said ${HOW_WORDS[how]} with ${teamsWords(teams.map((t) => t.name))}, filed by ${by?.name ?? "someone"}`);
+  const doc = await createDoc({ clientId: from.clientId }, transcriptTitle(at, how, teams, title), text, CONVERSATIONS_FOLDER, null, { description: `What was said ${HOW_WORDS[how]} with ${teamsWords(teams.map((t) => t.name))}, filed by ${by?.name ?? "someone"}` });
   let filed: Awaited<ReturnType<typeof fileConversation>>;
   try {
     filed = await fileConversation({ clientId: from.clientId, at, how, title, transcriptDocId: doc.id, teamIds: teams.map((t) => t.id), by });

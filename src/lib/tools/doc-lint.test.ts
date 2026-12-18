@@ -62,19 +62,17 @@ describe("doc: links at write", () => {
 describe("lint_docs", () => {
   it("reports broken links, over-size documents but no policy, missing descriptions and history narration", async () => {
     const { product, todo } = await aTodo();
-    const sound = await createDoc({ productId: product.id }, "Sound", "Present tense.", "", null, "What is sound.");
-    await createDoc({ productId: product.id }, "Linked", `[a](doc:${sound.id}) [b](doc:${GONE})`, "", null, "Links.");
-    await createDoc({ productId: product.id }, "Long", "x".repeat(50_001), "", null, "Long.");
-    await createDoc({ productId: product.id }, "Verification standard", "y".repeat(60_000), "", null, "The standard.");
+    const sound = await createDoc({ productId: product.id }, "Sound", "Present tense.", "", null, { description: "What is sound." });
+    await createDoc({ productId: product.id }, "Linked", `[a](doc:${sound.id}) [b](doc:${GONE})`, "", null, { description: "Links." });
+    await createDoc({ productId: product.id }, "Long", "x".repeat(50_001), "", null, { description: "Long." });
+    await createDoc({ productId: product.id }, "Verification standard", "y".repeat(60_000), "", null, { description: "The standard." });
     await createDoc(
       { productId: product.id },
       "History",
       "Since LNT-1 it reads. Before LNT-2's switch it wrote. Until LNT-3 lands, it waits. LNT-4 is a citation.",
       "architecture",
-      null,
-      "",
     );
-    await createDoc({ productId: product.id }, "0001 A decision", "Since LNT-1 x. Since LNT-2 y. As of LNT-3 z.", "adr", null, "A decision.");
+    await createDoc({ productId: product.id }, "0001 A decision", "Since LNT-1 x. Since LNT-2 y. As of LNT-3 z.", "adr", null, { description: "A decision." });
     await createDoc({ todoId: todo.id }, "Not the tree", `[c](doc:${GONE})`);
 
     const report = JSON.parse(await run(docLintTools(product.id), "lint_docs", {}));

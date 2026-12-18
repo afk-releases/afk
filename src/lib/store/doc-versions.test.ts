@@ -90,7 +90,7 @@ describe("document versions", () => {
 
   it("keeps a description-only write as a version of its own", async () => {
     const product = await aProduct();
-    const doc = await createDoc({ productId: product.id }, "Described", "text", "", null, "What it covers.");
+    const doc = await createDoc({ productId: product.id }, "Described", "text", "", null, { description: "What it covers." });
     await updateDoc(doc.id, { description: "What it covers now." });
     const [newest, first] = (await listDocVersions(doc.id)).versions;
     expect([first.version, first.description]).toEqual([1, "What it covers."]);

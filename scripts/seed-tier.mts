@@ -2258,7 +2258,7 @@ let standInDesign = "";
     ].join("\n"),
     "architecture",
     null,
-    "Where the stand-in's own work sits: its first todo, the icebox and the scheduled todos.",
+    { description: "Where the stand-in's own work sits: its first todo, the icebox and the scheduled todos." },
   );
   // A tree to read descriptions in (AFK-1970): a root document, a long title
   // that wraps on a phone, a folder a level down, and one written before
@@ -2274,7 +2274,7 @@ let standInDesign = "";
     ["Session lifecycle", "architecture/sessions", "How a session starts, waits, is revived and ends, and what it holds at each step."],
     ["Glossary", "", ""],
   ] as const) {
-    await store.createDoc({ productId: platformStandIn.id }, title, `# ${title}\n\nA document of the stand-in's tree.`, folder, null, description);
+    await store.createDoc({ productId: platformStandIn.id }, title, `# ${title}\n\nA document of the stand-in's tree.`, folder, null, { description });
   }
   const page = Buffer.from(
     '<!doctype html><html><head><meta charset="utf-8"><title>Stand-in</title></head>' +
@@ -2803,7 +2803,7 @@ const STAND_IN_INBOX = 12;
   // other work and never raised, and a fifth the client's refund policy already answers.
   await fileRequestOf("Split refunds across two cards: is it supported?", "Whether one refund can be paid back to the two cards an order was paid with.");
   await fileRequestOf("How long after a sale can a refund be made?", "How many days after a sale a refund can still be made.");
-  await store.createDoc({ clientId: platformStandIn.clientId }, "Refund policy", "Refunds are made up to 90 days after a sale, back to the card that paid.", "", null, "How long after a sale a refund can be made");
+  await store.createDoc({ clientId: platformStandIn.clientId }, "Refund policy", "Refunds are made up to 90 days after a sale, back to the card that paid.", "", null, { description: "How long after a sale a refund can be made" });
   // A changed journey (AFK-1862): complete, recorded once with three named steps, and answered by nobody.
   const journey = await store.addJourney({ productId: platformStandIn.id, title: "An idea explored and filed as a todo", roles: ["Admin"], why: "Most of afk's work starts as a conversation." });
   await store.completeJourneys(platformStandIn.id, [journey.ref]);

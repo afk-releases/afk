@@ -7,11 +7,40 @@ import { refusedPushes } from "./close-on-main";
 import { MOST_BLOB_BYTES, PRE_RECEIVE_HOOK, pushEnv, pushPrefix, putHook, writePushHook } from "./push-hook";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "afk-push-hook-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+// Retried, should a detached git maintenance still be writing in it (AFK-14449).
+afterAll(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 5 }));
 
+// Every git this file starts writes its trace2 events here, so the push tests
+// can read that none of them left a maintenance run behind (AFK-14449).
+const events = path.join(scratch, "trace2.events");
+const traced = { ...process.env, GIT_TRACE2_EVENT: events };
+
+// A commit starts `git maintenance run --auto --detach`, which outlives it,
+// so the work repos' commits run with it off.
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", ...args], { cwd, encoding: "utf8" }).trim();
+  return execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "-c", "maintenance.auto=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: traced,
+  }).trim();
 }
+
+// A bare repo a test pushes into, with receive-pack's maintenance run off in
+// its own config, since a local push takes no -c or GIT_CONFIG_* to it.
+function pushedInto(bare: string) {
+  execFileSync("git", ["init", "-q", "--bare", bare]);
+  execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
+  execFileSync("git", ["config", "maintenance.auto", "false"], { cwd: bare });
+}
+
+// The argv of each git child started since the trace began that runs maintenance.
+const maintenanceRuns = () =>
+  readFileSync(events, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { event: string; argv?: string[] })
+    .filter((e) => e.event === "child_start" && e.argv?.includes("maintenance"))
+    .map((e) => e.argv!.join(" "));
 
 describe("the pre-receive hook", () => {
   const z = "0".repeat(40);
@@ -94,12 +123,11 @@ describe("the pre-receive hook", () => {
 describe("pushes the cap lets through (AFK-4453)", () => {
   it("lets a normal push, a new branch, a force-push, an unrelated history and a delete through", async () => {
     const bare = path.join(scratch, "ordinary.git");
-    execFileSync("git", ["init", "-q", "--bare", bare]);
-    execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
+    pushedInto(bare);
     await writePushHook(bare);
     const work = path.join(scratch, "ordinary");
     execFileSync("git", ["init", "-q", "-b", "main", work]);
-    const env = { ...process.env, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
+    const env = { ...traced, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
     const push = (...args: string[]) => spawnSync("git", ["push", "-q", ...args], { cwd: work, env, encoding: "utf8" });
     const ok = (r: ReturnType<typeof push>) => expect(r.status, r.stderr).toBe(0);
     // One small file, so a blob under the cap goes through the hook's read;
@@ -120,6 +148,9 @@ describe("pushes the cap lets through (AFK-4453)", () => {
     ok(push(bare, "HEAD:refs/heads/s/AFK-650/other"));
     ok(push(bare, ":refs/heads/s/AFK-650/a"));
     expect(spawnSync("git", ["rev-parse", "--verify", "-q", "s/AFK-650/a"], { cwd: bare }).status).not.toBe(0);
+    // Neither the commits nor the receive-pack behind each push left a
+    // maintenance run writing in scratch after they returned (AFK-14449).
+    expect(maintenanceRuns()).toEqual([]);
     // Sized for a throttled check pod, where 15 s ran out (AFK-5872): with each
     // git spawn held 0.9 s, the least that fails main's 15 s every run, slowest 14.9 s.
   }, 60_000);
@@ -129,15 +160,14 @@ describe("a push that adds a file over MOST_BLOB_BYTES (AFK-4453)", () => {
   it("is refused, naming the file and its size, and leaves nothing of it in the repo", async () => {
     expect(MOST_BLOB_BYTES).toBe(100 * 1024 * 1024);
     const bare = path.join(scratch, "capped.git");
-    execFileSync("git", ["init", "-q", "--bare", bare]);
-    execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
+    pushedInto(bare);
     await writePushHook(bare);
     const work = path.join(scratch, "capped");
     execFileSync("git", ["init", "-q", "-b", "main", work]);
     writeFileSync(path.join(work, "small"), "small\n");
     git(work, "add", ".");
     git(work, "commit", "-q", "-m", "small");
-    const env = { ...process.env, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
+    const env = { ...traced, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
     const push = () => spawnSync("git", ["push", "-q", bare, "HEAD:refs/heads/s/AFK-650/work"], { cwd: work, env, encoding: "utf8" });
     expect(push().status).toBe(0);
     const before = readdirSync(path.join(bare, "objects", "pack")).sort();
@@ -164,6 +194,7 @@ describe("a push that adds a file over MOST_BLOB_BYTES (AFK-4453)", () => {
     git(work, "commit", "-q", "--amend", "-m", "crashed, without its core");
     expect(push().status).toBe(0);
     expect(spawnSync("git", ["cat-file", "-e", blob], { cwd: bare }).status).not.toBe(0);
+    expect(maintenanceRuns()).toEqual([]);
     // With each git spawn held 0.9 s, as the push test above, slowest 19.9 s (AFK-5872).
   }, 60_000);
 });

@@ -88,6 +88,15 @@ function noteOf(n: NoteRow): TeamNote {
 const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_name, t.next_conversation_at, t.created_at
   FROM teams t LEFT JOIN people p ON p.id = t.holder_person_id`;
 
+/** A sentence of a removal's refusal, where there is anything to name; none otherwise. */
+const ifAny = <T>(xs: T[], words: (xs: T[]) => string): string[] => (xs.length > 0 ? [words(xs)] : []);
+
+/** Todos as a refusal names them: each ref and title. */
+const named = (xs: { ref: string; title: string }[]): string => xs.map((x) => `${x.ref} ${x.title}`).join(", ");
+
+/** The word for one, or for more. */
+const oneOr = (xs: unknown[], one: string, more: string): string => (xs.length === 1 ? one : more);
+
 /**
  * A client's teams (AFK-14294): the record of each outside team its work
  * waits on, its people by name and role, its holder, the unmanaged
@@ -98,6 +107,7 @@ const TEAM = `t.id, t.client_id, t.name, t.holder_person_id, p.name AS holder_na
 export function makeTeams(db: PgDb) {
   const requests = makeRequests(db);
   const askTeams = makeAskTeams(db);
+  const states = makePersonStates(db);
   const people = db.prepare("SELECT team_id, name, role FROM team_people WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY team_id, position");
   // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
   // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
@@ -312,16 +322,17 @@ export function makeTeams(db: PgDb) {
     return found ? getTeam(id) : null;
   }
 
-  /** Why a team can't be removed now: each product it runs, its open requests, and the open Asks naming it, each sentence led by the team. */
+  /** Why a team can't be removed now: each product it runs, its open requests, the open Asks naming it, and the open Asks blocked on it, each sentence led by the team. */
   async function removalRefusals(id: string): Promise<string[]> {
     const runs = (await db.prepare("SELECT name FROM products WHERE team_id = ? ORDER BY lower(name)").all(id)) as { name: string }[];
     const open = await requests.openRequestsOfTeam(id);
     const asks = await askTeams.openAsksOfTeam(id);
-    const named = (xs: { ref: string; title: string }[]) => xs.map((x) => `${x.ref} ${x.title}`).join(", ");
+    const blocked = await states.asksBlockedOnTeam(id);
     const why = [
-      ...(runs.length > 0 ? [`runs ${runs.map((r) => r.name).join(", ")}. Give each another team first.`] : []),
-      ...(open.length > 0 ? [`has open requests: ${named(open)}. Close each, or move the work waiting on it to another team's request, first.`] : []),
-      ...(asks.length > 0 ? [`is named by open ${asks.length === 1 ? "Ask" : "Asks"}: ${named(asks)}. Close ${asks.length === 1 ? "it" : "each"} first.`] : []),
+      ...ifAny(runs, (xs) => `runs ${xs.map((r) => r.name).join(", ")}. Give each another team first.`),
+      ...ifAny(open, (xs) => `has open requests: ${named(xs)}. Close each, or move the work waiting on it to another team's request, first.`),
+      ...ifAny(asks, (xs) => `is named by open ${oneOr(xs, "Ask", "Asks")}: ${named(xs)}. Close ${oneOr(xs, "it", "each")} first.`),
+      ...ifAny(blocked, (xs) => `blocks open ${oneOr(xs, "Ask", "Asks")}: ${named(xs)}. Change where ${oneOr(xs, "it stands", "each stands")} first.`),
     ];
     return why.map((w, i) => `${i === 0 ? "This team" : "It"} ${w}`);
   }
@@ -357,11 +368,12 @@ export function makeTeams(db: PgDb) {
    * Remove a team, its people and notes. Refused while a product names it,
    * since an unmanaged product always names its team, and while it has an
    * open request, which would wait on a team nobody can raise it with
-   * (AFK-14412), or while an open Ask names it (AFK-14303): the refusal
-   * names each. False where it wasn't there. The
-   * team's row is held FOR UPDATE before the reads, so a request's or an
-   * Ask's filing (`lockTeam`) either commits first and refuses this, or
-   * finds no team (AFK-14415). So does every other write naming the team
+   * (AFK-14412), while an open Ask names it (AFK-14303), or while a person
+   * has an open Ask blocked on it (AFK-14504): the refusal names each.
+   * False where it wasn't there. The team's row is held FOR UPDATE before
+   * the reads, so a request's or an Ask's filing (`lockTeam`), or a block
+   * on it (AFK-14504), either commits first and refuses this, or finds no
+   * team (AFK-14415). So does every other write naming the team
    * (AFK-14467): a note, a conversation's filing and what its recording
    * learns, and a Guest named or linked. Once one has committed first, this
    * removes the people, notes, Guest links and pending Guests it wrote; a
@@ -457,7 +469,7 @@ export function makeTeams(db: PgDb) {
     // The Asks that name a team, and how a superseded Ask reads (AFK-14303).
     ...askTeams,
     // Where a person stands on an Ask or a request (AFK-14300).
-    ...makePersonStates(db),
+    ...states,
   };
 }
 

@@ -25,9 +25,10 @@ vi.mock("../requests/judge", async (orig) => ({
 const { createClient } = await import("../store/bound/clients");
 const { createProduct, getTodo } = await import("../store/bound/products");
 const { createSession, recordSessionStatus } = await import("../store/bound/sessions");
-const { createTodo, fileHold } = await import("../store/bound/todo-writes");
+const { createTodo, fileHold, setTodoState } = await import("../store/bound/todo-writes");
 const { needsOf } = await import("../store/bound/needs");
-const { createTeam, getRequest, personStates } = await import("../store/bound/teams");
+const { createTeam, getRequest, getTeam, personStates, removeTeam } = await import("../store/bound/teams");
+const { TeamRefused } = await import("../store/teams");
 const { grantRole } = await import("../store/bound/roles");
 const { signInOnHub } = await import("../hub-sign-in");
 const { readInbox } = await import("../inbox");
@@ -353,6 +354,40 @@ describe("a block on another team (AFK-14300)", () => {
     const kept = { id: "kept-id", ref: "ACME-1", productId: b.shop.id };
     await closeRequest((await getRequest(b.open.id))!, { how: "merged", reason: null, by: { name: "afk" }, merged: { into: kept, tidiedFor: new Date().toISOString() } }, { actor: BY_PLATFORM, closedBy: "platform" });
     expect(await stateOf(b.ask)).toMatchObject({ state: "blocked", block: { on: "team", request: { id: "kept-id", ref: "ACME-1" } }, told: null });
+  });
+
+  // A team an Admin removes while the press runs (AFK-14504): `teamOf` has read it, and the removal commits before the block's write.
+  it("refuses a block on a team removed since the press read it, writing nothing, and its filing's claim fails", async () => {
+    const b = await acme();
+    const team = await createTeam({ clientId: b.client.id, name: `Ledger ${tag()}`, people: [], holderPersonId: null, productIds: [], by: b.ada });
+    const claimed: boolean[] = [];
+    const start: StartFiler = async (_f, claim) => {
+      expect(await removeTeam(team.id)).toBe(true);
+      const s = await createSession("client", b.client.id, "File a request", "conversation", null);
+      claimed.push(await claim(s.id));
+      return null;
+    };
+    expect(await refusal(pressState(b.ask, { set: "blocked", on: "team", team: team.id, words: "Who signs it?" }, presser(b, b.jo), start))).toEqual({ status: 404, words: "That team isn't one of this client's." });
+    expect(claimed).toEqual([false]);
+    expect(await stateOf(b.ask)).toBeNull();
+  });
+
+  it("keeps a team an open Ask is blocked on from being removed, naming the Ask, until it stands elsewhere or closes", async () => {
+    const b = await acme();
+    const team = await createTeam({ clientId: b.client.id, name: `Ledger ${tag()}`, people: [], holderPersonId: null, productIds: [], by: b.ada });
+    await pressState(b.ask, { set: "blocked", on: "team", team: team.id, words: "Who signs it?" }, presser(b, b.jo), noFiler);
+    const refused = await removeTeam(team.id).catch((e: Error) => e);
+    expect(refused).toBeInstanceOf(TeamRefused);
+    expect((refused as Error).message).toBe(`This team blocks open Ask: ${b.ask.ref} ${b.ask.title}. Change where it stands first.`);
+    expect(await getTeam(team.id)).not.toBeNull();
+    await pressState(b.ask, { set: "on_it" }, presser(b, b.jo), noFiler);
+    expect(await removeTeam(team.id)).toBe(true);
+    // A closed Ask's block holds no team.
+    const later = await createTeam({ clientId: b.client.id, name: `Treasury ${tag()}`, people: [], holderPersonId: null, productIds: [], by: b.ada });
+    await pressState(b.ask, { set: "blocked", on: "team", team: later.id, words: "Who signs it?" }, presser(b, b.jo), noFiler);
+    await setTodoState(BY_PLATFORM, b.ask.id, "closed", "wont_do");
+    expect(await stateOf(b.ask)).toMatchObject({ block: { team: { id: later.id } } });
+    expect(await removeTeam(later.id)).toBe(true);
   });
 
   it("stays blocked on the team where the team says no", async () => {

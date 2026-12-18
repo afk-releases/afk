@@ -4,8 +4,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { openConnection, storeOver } from "../store";
 import type { PgDb } from "./connection";
+import { postgresDriver } from "./driver";
 import { makeTeams, TeamRefused } from "./teams";
 import { TEST_DB } from "./test-store";
+import { BY_HUMAN } from "../domain/todos";
+import type { PersonState } from "../domain/person-state";
 
 /**
  * A client's teams (AFK-14294): the record of each outside team, its
@@ -177,5 +180,66 @@ describe("a client's teams (AFK-14294)", () => {
     const claimed = await store.claimTeamsToTell();
     expect(claimed.get(client.id)?.sort()).toEqual([name, late.name].sort());
     expect((await store.claimTeamsToTell()).get(client.id)).toBeUndefined();
+  });
+});
+
+/**
+ * A person's block on a team and an Admin's Remove at once (AFK-14504): the
+ * block's write takes the team's lock (`changeTeamBlock`), so a removal that
+ * holds the team first leaves the block refused with nothing written, and a
+ * block written first refuses the removal. Each side held mid-transaction
+ * on another connection while the other waits on its row, so only on a real
+ * Postgres (`AFK_TEST_STORE=postgres`), since PGlite has one connection; the
+ * orders one after the other are `person-state.test.ts`'s.
+ */
+const realPostgres = process.env.AFK_TEST_STORE === "postgres";
+
+describe.runIf(realPostgres)("a block on a team and its removal at once, on a real Postgres (AFK-14504)", () => {
+  async function blocked() {
+    const { conn, store, client } = await world();
+    const product = await store.createProduct(`shop ${tag()}`, { clientId: client.id });
+    const work = await store.createTodo(product.id, "Move card refunds", BY_HUMAN);
+    const { hold: ask } = await store.fileHold({ productId: product.id, hold: "ask", title: "Submit the change form", body: "", action: null, check: null, filedBy: { creator: "agent", sessionId: "ops-manager" }, forTodos: [work.ref] });
+    const team = await store.createTeam({ clientId: client.id, name: `Ledger ${tag()}`, people: [], holderPersonId: null, productIds: [], by: null });
+    const schema = (await (await conn.db.driver).query("SELECT current_schema() AS s", [])).rows[0].s as string;
+    const other = await postgresDriver((process.env.AFK_TEST_PG_URL ?? "").replace(/search_path=[^&]*/, `search_path=${schema}`));
+    const block = (): PersonState => ({ state: "blocked", at: new Date().toISOString(), by: { id: "p-jo", name: "Jo" }, block: { on: "team", team: { id: team.id, name: team.name }, words: "Who signs it?", request: null, failed: null }, told: null, writing: null });
+    return { store, ask, team, other, block };
+  }
+
+  async function untilWaiting(driver: Awaited<ReturnType<typeof postgresDriver>>, like: string) {
+    for (let i = 0; i < 100; i++) {
+      if ((await driver.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1", [`%${like}%`])).rows.length > 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`nothing waited on a lock for ${like}`);
+  }
+
+  it("refuses a block that waited behind the team's removal, writing nothing", async () => {
+    const { store, ask, team, other, block } = await blocked();
+    let waiting: Promise<unknown> | null = null;
+    await other.begin(async (tx) => {
+      await tx.query("SELECT id FROM teams WHERE id = $1 FOR UPDATE", [team.id]);
+      waiting = store.changeTeamBlock(ask.id, team.id, block);
+      await untilWaiting(other, "FROM teams WHERE id = %FOR SHARE");
+      await tx.query("DELETE FROM teams WHERE id = $1", [team.id]);
+    });
+    expect(await waiting).toBe(false);
+    expect((await other.query("SELECT person_state FROM todos WHERE id = $1", [ask.id])).rows).toEqual([{ person_state: null }]);
+  });
+
+  it("refuses a removal that waited behind a block on the team, naming the Ask", async () => {
+    const { store, ask, team, other } = await blocked();
+    let removal: Promise<unknown> | null = null;
+    await other.begin(async (tx) => {
+      await tx.query("SELECT id FROM teams WHERE id = $1 FOR SHARE", [team.id]);
+      await tx.query(`UPDATE todos SET person_state = jsonb_build_object('state', 'blocked', 'block', jsonb_build_object('on', 'team', 'team', jsonb_build_object('id', $1::text, 'name', 'Ledger'))) WHERE id = $2`, [team.id, ask.id]);
+      removal = store.removeTeam(team.id).catch((e: Error) => e);
+      await untilWaiting(other, "FROM teams WHERE id = %FOR UPDATE");
+    });
+    const refused: unknown = await removal;
+    expect(refused).toBeInstanceOf(TeamRefused);
+    expect((refused as Error).message).toContain(ask.ref);
+    expect((await other.query("SELECT count(*)::int AS n FROM teams WHERE id = $1", [team.id])).rows).toEqual([{ n: 1 }]);
   });
 });

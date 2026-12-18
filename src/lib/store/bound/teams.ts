@@ -65,6 +65,8 @@ export const {
   asksSuperseded,
   personStates,
   changePersonState,
+  changeTeamBlock,
   askFiledBy,
   asksBlockedOn,
+  asksBlockedOnTeam,
 } = teamsArea;

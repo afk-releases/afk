@@ -6,7 +6,7 @@ import type { RequestRef } from "../domain/requests";
 import { log } from "../log";
 import { addTodoNeeds } from "../store/bound/needs";
 import { getProduct } from "../store/bound/products";
-import { changePersonState, getTeam, openRequestsOfTeam, personStates } from "../store/bound/teams";
+import { changePersonState, changeTeamBlock, getTeam, openRequestsOfTeam, personStates } from "../store/bound/teams";
 
 /**
  * A person's press on where they stand on an Ask or a request (AFK-14300,
@@ -179,22 +179,30 @@ function teamBlock(by: Actor, now: PersonState | null, team: { id: string; name:
  * then needs; or afk set writing one from the words. The state names the
  * filing session before its spec is read, so the session finds the Ask it
  * writes for; a start that never comes up reads as afk couldn't write it.
+ * Each write takes the team's lock (`changeTeamBlock`), so a team removed
+ * since `teamOf` read it is refused as one that isn't the client's, with
+ * nothing written, and the filing's claim fails (AFK-14504).
  */
 async function blockOnTeam(todo: Todo, press: Extract<StatePress, { on: "team" }>, presser: Presser, startFiler: StartFiler): Promise<PersonState | null> {
   const team = await teamOf(todo, press.team);
   if (press.request) {
     const request = await linkedRequest(team.id, todo, press.request, presser);
-    return (await changePersonState(todo.id, (now) => teamBlock(presser.person, now, team, { words: null, request, failed: null }))) ?? null;
+    return teamWritten(await changeTeamBlock(todo.id, team.id, (now) => teamBlock(presser.person, now, team, { words: null, request, failed: null })));
   }
   const words = press.words!;
   let state: PersonState | null = null;
   const started = await startFiler({ askId: todo.id, team, clientId: team.clientId, person: presser.person.name, words }, async (sessionId) => {
     const writing = { sessionId, at: new Date().toISOString(), team: { id: team.id, name: team.name }, words };
-    state = (await changePersonState(todo.id, (now) => ({ ...teamBlock(presser.person, now, team, { words, request: null, failed: null }), writing }))) ?? null;
+    state = (await changeTeamBlock(todo.id, team.id, (now) => ({ ...teamBlock(presser.person, now, team, { words, request: null, failed: null }), writing }))) || null;
     return state !== null;
   }).catch((e: Error) => (log.warn("person-state", `afk's writing of a request for ${todo.ref} didn't start: ${e.message}`), null));
   if (started) return state;
-  return (await changePersonState(todo.id, (now) => ({ ...teamBlock(presser.person, now, team, { words, request: null, failed: { at: new Date().toISOString(), refused: null } }), writing: null }))) ?? null;
+  return teamWritten(await changeTeamBlock(todo.id, team.id, (now) => ({ ...teamBlock(presser.person, now, team, { words, request: null, failed: { at: new Date().toISOString(), refused: null } }), writing: null })));
+}
+
+/** What a block's write left: the state, null where the todo is no open Ask or request now, refused 404 where the team has gone. */
+function teamWritten(written: PersonState | undefined | false): PersonState | null {
+  return written === false ? refuse("That team isn't one of this client's.", 404) : (written ?? null);
 }
 
 /** The state on one todo, or null. */

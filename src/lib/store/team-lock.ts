@@ -6,7 +6,8 @@ import type { PgDb } from "./connection";
  * (AFK-14415): every write naming a team takes it inside its transaction,
  * so a removal either waits for the write, then removes the people, notes,
  * Guest links and pending Guests it wrote, a filed conversation staying,
- * or the write finds no team (AFK-14467). Its own module, so the store's
+ * or refuses where it was an Ask's block on the team (AFK-14504), or the
+ * write finds no team (AFK-14467). Its own module, so the store's
  * teams, team item and roles areas share it without importing each other.
  */
 export async function lockTeamIn(db: PgDb, id: string): Promise<boolean> {

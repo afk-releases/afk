@@ -206,7 +206,8 @@ afk never reads an artefact as what is true of the product.
   On any other document it is refused. Once afk has published the
   artefact's page, a write naming another place, or a clear, is refused,
   naming the page. `read_doc` gives an artefact's place as `confluence`.
-  Publishing itself is a person's press, an Admin of the product's, on the
+  From the `hub` delivery that carries AFK-14487's change, publishing
+  itself is a person's press, an Admin of the product's, on the
   artefact's page (`POST /api/docs/<id>/publish`): no tool reaches it.
 
 ## An exploration's plans

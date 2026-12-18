@@ -47,6 +47,54 @@ const DOC_ROW = "h-auto min-h-11 py-2 max-lg:gap-3 max-lg:rounded-none max-lg:px
 
 const CLAMP = { 1: "line-clamp-1", 2: "line-clamp-2" } as const;
 
+/** The tree's list, and the Artefacts section's: below `lg` a card, its rows divided as a list's are. */
+const TREE_LIST = "max-lg:divide-y max-lg:divide-border max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border";
+
+/** Each tree level's row padding: a desk row's, and a card's row's below `lg`. */
+const ROW_PAD = "[--row-pad:0.5rem] max-lg:[--row-pad:0.875rem]";
+
+/**
+ * A row's inset at its depth: each level 20px past the row's own padding
+ * (`--row-pad`), so a document's title lines up with the folder names beside
+ * it, past the twisty's 16px box and its 4px gap.
+ */
+const inset = (depth: number) => ({ paddingLeft: `calc(var(--row-pad) + ${depth * 20}px)` });
+
+/** A document's row in the tree, or in the Artefacts section, at its depth. */
+function DocRow({ doc, depth, active, onSelect }: { doc: DocMeta; depth: number; active: boolean; onSelect: (id: string) => void }) {
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        size="sm"
+        isActive={active}
+        onClick={() => onSelect(doc.id)}
+        data-doc-id={doc.id}
+        className={`${DOC_ROW} ${ROW_PAD}`}
+        style={inset(depth)}
+      >
+        <DocRowText title={doc.title} description={doc.description} />
+        <ChevronRight aria-hidden className="text-muted-foreground lg:hidden" />
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
+/**
+ * A product's artefacts under the tree (AFK-14482), each a row as a tree
+ * document's is, in no folder; nothing where the product holds none.
+ */
+function ArtefactsSection({ artefacts, selectedDocId, onSelect }: { artefacts: DocMeta[]; selectedDocId: string | null; onSelect: (id: string) => void }) {
+  if (artefacts.length === 0) return null;
+  return (
+    <section aria-label="Artefacts" className="mt-4 flex flex-col gap-1.5 max-lg:mt-6">
+      <h2 className="px-2 text-xs text-muted-foreground max-lg:text-sm">Artefacts</h2>
+      <SidebarMenu className={TREE_LIST}>
+        {artefacts.map((d) => <DocRow key={d.id} doc={d} depth={0} active={d.id === selectedDocId} onSelect={onSelect} />)}
+      </SidebarMenu>
+    </section>
+  );
+}
+
 function DocRowText({ title, description }: { title: string; description: string }) {
   const titleRef = useRef<HTMLSpanElement>(null);
   // How many lines the title takes, measured: only a rendered title knows
@@ -87,6 +135,10 @@ function DocRowText({ title, description }: { title: string; description: string
  * designs the same owner holds under them (AFK-927): each opens its own
  * design page rather than the viewer, as a todo's Designs do.
  *
+ * A product's artefacts (AFK-14482) sit between the two, in a section of
+ * their own: documents written for readers outside afk, kept apart from the
+ * tree, in no folder.
+ *
  * Below `lg` there is room for one column, so the tree *is* the screen and a
  * document drills into it — the same move a todo makes on Todos, with the
  * same way back.
@@ -97,7 +149,7 @@ function DocRowText({ title, description }: { title: string; description: string
  * but the reader, and which are open is not remembered between visits.
  */
 export default function DocTree({
-  docs,
+  docs, artefacts = [],
   designs = [],
   designsFailure = null,
   empty,
@@ -110,7 +162,8 @@ export default function DocTree({
   drilledIn,
   back,
 }: {
-  docs: DocMeta[];
+  /** The tree, and a product's artefacts, listed under it and above the designs. */
+  docs: DocMeta[]; artefacts?: DocMeta[];
   /** The designs the same owner holds, listed under the documents. */
   designs?: DesignCard[];
   /** Why the designs couldn't be read, in failureLine's words, so the tree claims none (AFK-8509). */
@@ -148,7 +201,7 @@ export default function DocTree({
   // Open the folders above a newly selected document: from a `?doc=` link, a
   // `doc:` link inside another document, or the tree itself, where they are
   // open already. Adjusted while rendering, as React has state follow a prop.
-  const selected = selectedDocId === null ? undefined : docs.find((d) => d.id === selectedDocId);
+  const selected = selectedDocId === null ? undefined : [...docs, ...artefacts].find((d) => d.id === selectedDocId);
   if (selected && revealed !== selected.id) {
     setRevealed(selected.id);
     const above = folderPaths(selected.folder);
@@ -171,11 +224,6 @@ export default function DocTree({
     });
   }
 
-  // Each level is inset 20px past the row's own padding (`--row-pad`), and a
-  // document's title lines up with the folder names beside it: the twisty's
-  // 16px box and its 4px gap.
-  const inset = (depth: number) => ({ paddingLeft: `calc(var(--row-pad) + ${depth * 20}px)` });
-  const ROW_PAD = "[--row-pad:0.5rem] max-lg:[--row-pad:0.875rem]";
 
   function folderItems(folder: DocFolder, depth: number): ReactNode[] {
     return [
@@ -214,21 +262,7 @@ export default function DocTree({
           </SidebarMenuItem>
         );
       }),
-      ...folder.docs.map((d) => (
-        <SidebarMenuItem key={d.id}>
-          <SidebarMenuButton
-            size="sm"
-            isActive={d.id === selectedDocId}
-            onClick={() => onSelect(d.id)}
-            data-doc-id={d.id}
-            className={`${DOC_ROW} ${ROW_PAD}`}
-            style={inset(depth + 1)}
-          >
-            <DocRowText title={d.title} description={d.description} />
-            <ChevronRight aria-hidden className="text-muted-foreground lg:hidden" />
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      )),
+      ...folder.docs.map((d) => <DocRow key={d.id} doc={d} depth={depth + 1} active={d.id === selectedDocId} onSelect={onSelect} />),
     ];
   }
 
@@ -247,10 +281,11 @@ export default function DocTree({
           <p className="px-2 text-xs text-muted-foreground">{empty}</p>
         ) : (
           // Below `lg` the tree is a card, its rows divided as a list's are.
-          <SidebarMenu className="max-lg:divide-y max-lg:divide-border max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-border">
+          <SidebarMenu className={TREE_LIST}>
             {folderItems(tree, 0)}
           </SidebarMenu>
         )}
+        <ArtefactsSection artefacts={artefacts} selectedDocId={selectedDocId} onSelect={onSelect} />
         {designs.length > 0 && (
           <section aria-label="Designs" className="mt-4 flex flex-col gap-1.5 px-2">
             <h2 className="text-xs text-muted-foreground">Designs</h2>
@@ -294,7 +329,7 @@ export default function DocTree({
             <p className="mx-auto max-w-3xl px-4 py-6 text-sm text-muted-foreground lg:px-6">
               {docGone
                 ? DOC_GONE
-                : docs.length > 0
+                : docs.length + artefacts.length > 0
                 ? "Pick a document from the tree."
                 : designs.length > 0
                   ? "No docs yet — open a design from the list."

@@ -120,8 +120,12 @@ export interface AheadSentence {
   sentence: string;
 }
 
-/** Whether a version is of a document the tree holds: a product's or a client's, never a todo's, a session's or its plan or record. */
-const ofTheTree = (v: Pick<DocVersionMeta, "productId" | "clientId">) => v.productId !== null || v.clientId !== null;
+/**
+ * Whether a version is of a document the tree holds: a product's or a
+ * client's, never a todo's, a session's or its plan or record, and never an
+ * artefact (AFK-14482), which says nothing true of the product.
+ */
+const ofTheTree = (v: Pick<DocVersionMeta, "productId" | "clientId" | "artefact">) => (v.productId !== null || v.clientId !== null) && !v.artefact;
 
 /** A line's words, whitespace folded, for matching a quote against it. */
 const folded = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -143,7 +147,7 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
     before = page.next;
   } while (before);
   const byDoc = new Map<string, number[]>();
-  for (const v of versions) byDoc.set(v.documentId, [...(byDoc.get(v.documentId) ?? []), v.version]);
+  for (const v of versions.filter(ofTheTree)) byDoc.set(v.documentId, [...(byDoc.get(v.documentId) ?? []), v.version]);
   const out: AddedLines[] = [];
   for (const [documentId, mine] of byDoc) {
     const now = await getDoc(documentId);

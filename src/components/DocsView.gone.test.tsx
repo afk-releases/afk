@@ -21,6 +21,7 @@ const meta = (id: string, title: string): DocMeta => ({
   creatorSessionId: null,
   record: false,
   plan: false,
+  artefact: false,
   title,
   description: "",
   folder: "",

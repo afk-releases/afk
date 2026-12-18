@@ -161,6 +161,7 @@ function doc(id: string, title: string): DocMeta {
     roleJob: null,
     record: false,
     plan: false,
+    artefact: false,
     title,
     description: "",
     folder: "",

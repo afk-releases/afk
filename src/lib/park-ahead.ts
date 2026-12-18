@@ -115,10 +115,10 @@ const WRITES = new Set(["create", "edit", "move"]);
  * client's tree only where the product exports its installation's set. A
  * role's documents are kept out of the product's own, as the product's
  * listing leaves them out. Each version carries the owner it was written
- * under, and records never go.
+ * under, and records and artefacts (AFK-14482) never go.
  */
 export function exported(v: DocVersionMeta, set: ExportSet): boolean {
-  if (v.record) return false;
+  if (v.record || v.artefact) return false;
   if (v.productId === null) return set.installation && v.clientId === set.clientId;
   if (v.roleJob !== null) return roleExported(v.productId, v.roleJob, v.title, set);
   const listed = [{ id: v.documentId, title: v.title, folder: v.folder, record: v.record }];

@@ -43,6 +43,14 @@ export interface DocMeta {
    * always false at every other altitude.
    */
   plan: boolean;
+  /**
+   * An artefact (AFK-14482): a product's own document written for readers
+   * outside afk, such as a client's high-level design, kept apart from the
+   * product's tree. Every tree read leaves it out, and only a read naming
+   * `artefact` lists it. Always false at every other altitude and on a
+   * role's document.
+   */
+  artefact: boolean;
   title: string;
   /**
    * One line on what the document covers (AFK-1970): what a listing shows
@@ -103,6 +111,8 @@ export interface DocVersionMeta {
   roleJob: string | null;
   record: boolean;
   plan: boolean;
+  /** Whether the document was an artefact at this write (AFK-14482). */
+  artefact: boolean;
   at: string;
 }
 

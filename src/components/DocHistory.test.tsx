@@ -46,6 +46,7 @@ const doc: DocWithWriter = {
   creatorSessionId: null,
   record: false,
   plan: false,
+  artefact: false,
   title: "Ops policy",
   description: "",
   folder: "",

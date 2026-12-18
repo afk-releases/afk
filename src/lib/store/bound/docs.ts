@@ -20,6 +20,7 @@ export const {
   docsTouchedBy,
   listDocsFor,
   docPageFor,
+  treeAndArtefactsFor,
   roleDocsFor,
   docsOwnedByTodos,
   planDocsOfSessions,

@@ -5,7 +5,7 @@ import { getDesign, moveDesign, searchDesigns } from "../store/bound/designs";
 import { latestDocVersion } from "../store/bound/doc-versions";
 import { createDoc, deleteDoc, getDoc, listDocsFor, listDocsLinkingTo, existingDocIds, moveDoc, searchDocs as searchDocsOnly, setDocAccepted, signedDocFor, updateDoc } from "../store/bound/docs";
 import { settleMovedRewrites, settleStaleEdits } from "../store/bound/amendments";
-import { uuidFor } from "../store/bound/identity";
+import { knownTodoPrefixes, uuidFor } from "../store/bound/identity";
 import { getProduct, getTodo, listProductNames, todosByIds } from "../store/bound/products";
 import { getSession, sessionsByIds } from "../store/bound/sessions";
 import { normalizeFolder, type DocOwner } from "../store/docs";
@@ -33,6 +33,7 @@ import { LEFT_OUT } from "../docs-export";
 import { addedToPublishedDoc, NEUTRAL_FIXTURES, PUBLISHED_FILE, type GuardFinding, type PublishedDocText } from "../public-guard";
 import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
+import { artefactFindings, artefactRefusal } from "../artefact-check";
 import {
   EDIT_HINT,
   NEW_STRING_HINT,
@@ -86,6 +87,27 @@ export function docLevel(docs: DocMeta[], folder = ""): DocLevel {
     .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
     .map(([f, n]) => ({ folder: f, documents: n }));
   return { documents, ...(folders.length > 0 ? { folders } : {}) };
+}
+
+/**
+ * A product's artefacts as a listing's group of their own (AFK-14482), apart
+ * from its tree: `{ artefacts }` where it has any, nothing where it has none.
+ */
+async function artefactsGroup(productId: string): Promise<{ artefacts?: DocMeta[] }> {
+  const artefacts = await listDocsFor({ productId, artefact: true });
+  return artefacts.length > 0 ? { artefacts } : {};
+}
+
+/**
+ * What list_docs lists for an owner it names: that owner's documents, and
+ * for a product holding artefacts, its tree and its artefacts as two groups
+ * (AFK-14482), so a product with none lists as it always did.
+ */
+async function ownerListing(owner: DocOwner): Promise<DocMeta[] | Record<string, DocMeta[]>> {
+  const docs = await listDocsFor(owner);
+  if (!("productId" in owner)) return docs;
+  const group = await artefactsGroup(owner.productId);
+  return group.artefacts ? { tree: docs, ...group } : docs;
 }
 
 /** Whether a level lists nothing at all: a folder named that holds nothing here. */
@@ -814,8 +836,9 @@ async function ownerFrom(
   return undefined;
 }
 
-/** The owner a stored document has, as `listDocsFor` takes it. */
+/** The owner a stored document has, as `listDocsFor` takes it: an artefact's names the product's artefacts (AFK-14482). */
 function storedOwner(doc: DocMeta): DocOwner {
+  if (doc.productId && doc.artefact) return { productId: doc.productId, artefact: true };
   if (doc.productId) return { productId: doc.productId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}) };
   if (doc.clientId) return { clientId: doc.clientId };
   if (doc.todoId) return { todoId: doc.todoId };
@@ -825,10 +848,12 @@ function storedOwner(doc: DocMeta): DocOwner {
 /**
  * The product a document's owner publishes it on, where the docs export
  * would carry it to a public repo (AFK-1728): a product's own document, not
- * a role's, not a record, and not one the export leaves out by title.
+ * a role's, not a record, not an artefact (AFK-14482), and not one the
+ * export leaves out by title.
  */
 async function publishingProduct(owner: DocOwner, title: string): Promise<Product | null> {
   if (!("productId" in owner) || owner.roleJob || LEFT_OUT.has(title)) return null;
+  if (owner.artefact) return null;
   const product = await getProduct(owner.productId);
   return product?.repos.some((r) => r.public) ? product : null;
 }
@@ -895,7 +920,7 @@ async function requireAdrNumberFree(
 
 /** The owner as a document carries it, nulls dropped. */
 function ownerOf(doc: DocMeta): Record<string, string | boolean> {
-  if (doc.productId) return { productId: doc.productId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}) };
+  if (doc.productId) return { productId: doc.productId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}), ...(doc.artefact ? { artefact: true } : {}) };
   if (doc.clientId) return { clientId: doc.clientId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}) };
   if (doc.todoId) return { todoId: doc.todoId };
   return doc.record
@@ -1089,6 +1114,89 @@ export interface DocsSurfaceScope {
 const WIKI_HINT =
   "Write this as a page in the wiki of a product afk doesn't manage (AFK-2655), named by product_id, rather than as afk's own document: it goes under the Working agreement's parent page, through the reach gate, the agreement's terms and afk's judge, and leaves afk for that team to read. A later call with the same title updates the page afk made, and afk updates no other. Without it, create_doc writes afk's store, which keeps afk's own model of that product.";
 
+export const ARTEFACT_HINT =
+  "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. An artefact takes no folder, and stays an artefact: move_doc moves none.";
+
+/**
+ * Every write of an artefact is refused while it holds anything of afk's
+ * (AFK-14482, `artefact-check.ts`), the first included: what it would read
+ * as once written, title, description and content.
+ */
+async function requireArtefactClean(doc: { title: string; description: string; content: string }): Promise<void> {
+  const findings = artefactFindings(doc, await knownTodoPrefixes());
+  if (findings.length > 0) throw new Error(artefactRefusal(findings));
+}
+
+/** update_doc on an artefact (AFK-14482): no folder, and its text as it would stand, checked. Nothing on any other document. */
+async function requireArtefactUpdate(before: Doc, patch: { title?: string; description?: string; content?: string; folder?: string }): Promise<void> {
+  if (!before.artefact) return;
+  if (normalizeFolder(patch.folder ?? "") !== "") throw new Error("an artefact takes no folder: it is listed under the product's Artefacts, apart from the tree. Nothing was written.");
+  await requireArtefactClean({ title: patch.title ?? before.title, description: patch.description ?? before.description, content: patch.content ?? before.content });
+}
+
+/** edit_doc on an artefact (AFK-14482): its text as the edit leaves it, checked. Nothing on any other document. */
+async function requireArtefactEdit(doc: Doc, content: string): Promise<void> {
+  if (doc.artefact) await requireArtefactClean({ ...doc, content });
+}
+
+/** move_doc on an artefact (AFK-14482): refused, since no owner a move names carries the kind. */
+function refuseArtefactMove(doc: DocMeta): void {
+  if (doc.artefact) throw new Error(`"${doc.title}" is an artefact, and an artefact stays one where it was written: move_doc moves no document into or out of the artefacts. Write a new document with create_doc instead. Nothing was moved.`);
+}
+
+/** What create_doc's handler takes, as artefactFirst hands it on. */
+interface CreateArgs {
+  title: string;
+  description?: string;
+  content: string;
+  artefact?: boolean;
+  product_id?: string;
+  client_id?: string;
+  todo_id?: string;
+  epic_id?: string;
+  session_id?: string;
+  [other: string]: unknown;
+}
+
+/** Who writes, where, through which gate: what createArtefact needs of its surface. */
+interface WriteContext {
+  writer: string | null;
+  product: string | undefined;
+  gate: DocsSurfaceScope["gate"];
+}
+
+/** create_doc's handler with an artefact taken first (AFK-14482), so the general handler never sees one. */
+function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<string>, ctx: WriteContext): (args: A) => Promise<string> {
+  return async (args) => (args.artefact ? await createArtefact(args, ctx) : await handler(args));
+}
+
+/**
+ * create_doc with `artefact` (AFK-14482): a product's own document, named by
+ * product_id alone, with none of the other kinds' arguments, and its text
+ * checked before it is written.
+ */
+async function createArtefact(args: CreateArgs, { writer, product, gate }: WriteContext): Promise<string> {
+  const { title, description, content, artefact: _artefact, product_id, epic_id, session_id, ...others } = args;
+  const owners = { product_id, epic_id, session_id };
+  const doc = { title, description, content };
+  const clash = Object.entries(others).filter(([, v]) => v !== undefined && v !== false).map(([k]) => k);
+  if (clash.length > 0) throw new Error(`an artefact is a product's own document, written with product_id alone: leave out ${clash.join(", ")}. Nothing was written.`);
+  if (owners.product_id === undefined) throw new Error("an artefact is a product's own: name the product with product_id. Nothing was written.");
+  const named = (await ownerFrom(owners)) as { productId: string };
+  await requireOwnerWrite(named, writer, `Created document "${doc.title}"`, product);
+  await gate?.(null);
+  await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
+  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, doc.description ?? "");
+  return JSON.stringify({
+    id: made.id,
+    title: made.title,
+    ...ownerOf(made),
+    ...(await sizeWarning(made)),
+    ...descriptionWarning(made),
+    ...voiceOf([{ text: doc.title }, { text: doc.content }], "doc"),
+  });
+}
+
 /** create_doc with `wiki` (AFK-2655): only a product, which must be unmanaged, and none of what an afk document takes. */
 async function wikiPage(
   owners: { product_id?: string; client_id?: string; todo_id?: string; session_id?: string; epic_id?: string },
@@ -1131,7 +1239,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       async ({ folder, ...args }) => {
         const owner = await ownerFrom(args);
         await requireOwnerRead(owner, writer, "Listed documents", product);
-        const docs = owner ? await listDocsFor(owner) : await listScope.docs();
+        const docs = owner ? await ownerListing(owner) : await listScope.docs();
         const at = normalizeFolder(folder ?? "");
         if (Array.isArray(docs)) {
           const level = docLevel(docs, at);
@@ -1296,8 +1404,10 @@ export function docsSurface(scope: DocsSurfaceScope) {
             }
           : {}),
         wiki: z.boolean().optional().describe(WIKI_HINT),
+        artefact: z.boolean().optional().describe(ARTEFACT_HINT),
       },
-      async ({ title, description, folder, content, draft, record, why, headline, wiki, ...owners }) => {
+      // An artefact (AFK-14482) goes to createArtefact before this handler, which never sees one.
+      artefactFirst(async ({ title, description, folder, content, draft, record, why, headline, wiki, ...owners }) => {
         // A page in the wiki of an unmanaged product's team (AFK-2655): it leaves afk, through the gates.
         if (wiki) return await wikiPage(owners, { title, content, folder, description, draft: draft as boolean | undefined, record: record as boolean | undefined, why, headline }, writer, product);
         const named = await ownerFrom(owners);
@@ -1358,7 +1468,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
           ...descriptionWarning(doc),
           ...voiceOf([{ text: title }, { text: content }], "doc"),
         });
-      },
+      }, { writer, product, gate: scope.gate }),
     );
 
   const update = defTool(
@@ -1378,6 +1488,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       const before = await requireDoc(doc_id);
       await requireWritable(before, writer, product);
       await scope.gate?.(before.roleJob);
+      await requireArtefactUpdate(before, { title, description, content, folder });
       const after = { roleJob: before.roleJob, title: title ?? before.title };
       if (title !== undefined && title !== before.title) requireReferencePlace({ productId: before.productId, ...after });
       if (title !== undefined || folder !== undefined) {
@@ -1456,6 +1567,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       const before = await requireDoc(doc_id);
       await requireWritable(before, writer, product);
       await scope.gate?.(before.roleJob);
+      refuseArtefactMove(before);
       const owner = await ownerFrom(owners, { record: record !== false });
       await requireOwnerWrite(owner, writer, `Moved document "${before.title}"`, product);
       if (!owner) {
@@ -1512,6 +1624,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       await requireWritable(doc, writer, product);
       await scope.gate?.(doc.roleJob);
       const content = applyEdit(doc.content, old_string, new_string, replace_all ?? false);
+      await requireArtefactEdit(doc, content);
       await requireNothingPrivate(storedOwner(doc), { id: doc.id, title: doc.title, folder: doc.folder, content }, doc);
       await requireQualityReferenceShape({ ...doc, content }, doc.content);
       const policy = isSignedDoc(doc);
@@ -1655,6 +1768,7 @@ export function explorationDocsTools(
             drafts: kept.filter((d) => !d.plan && !d.record),
             plans: kept.filter((d) => d.plan),
             records: kept.filter((d) => d.record),
+            ...("productId" in tree ? await artefactsGroup(tree.productId) : {}),
             [key]: await listDocsFor(tree),
           };
         },
@@ -1832,6 +1946,7 @@ export function roleDocsTools(
         records: await listDocsFor(records),
         own: await listDocsFor(own),
         product: await listDocsFor(plainTree),
+        ...(await artefactsGroup(tree.productId)),
       }),
     },
     search: {
@@ -1924,6 +2039,7 @@ export async function todoDocsTools(
       docs: async () => ({
         todo: await listDocsFor({ todoId }),
         product: await listDocsFor({ productId }),
+        ...(await artefactsGroup(productId)),
       }),
     },
     search: {

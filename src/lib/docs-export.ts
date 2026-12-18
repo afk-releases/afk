@@ -106,6 +106,8 @@ export interface ListedDoc {
   title: string;
   folder: string;
   record: boolean;
+  /** An artefact (AFK-14482), which says nothing true of the product: never exported. */
+  artefact?: boolean;
 }
 
 /** One file of the export, by its path under `docs/store/`. */
@@ -143,12 +145,14 @@ export const ROLES_FOLDER = "roles";
  * The documents of a listing the export keeps, in the listing's order. With
  * `installation`, an installation's set (AFK-4411): the product's `LEFT_OUT`
  * documents stay in, then its roles' documents, then the client's tree under
- * `client/`. Records never go.
+ * `client/`. Records and artefacts never go: the tree's listing leaves
+ * artefacts out already (AFK-14482), and the selection holds to it whatever
+ * a caller lists.
  */
 export function exportedSelection<D extends ListedDoc>(listed: D[], installation: InstallationDocs<D> | null = null): D[] {
-  if (!installation) return listed.filter((d) => !d.record && !LEFT_OUT.has(d.title));
+  if (!installation) return listed.filter((d) => !d.record && !d.artefact && !LEFT_OUT.has(d.title));
   return [
-    ...listed.filter((d) => !d.record),
+    ...listed.filter((d) => !d.record && !d.artefact),
     ...installation.roles.filter((d) => !d.record),
     ...installation.client.filter((d) => !d.record).map((d) => ({ ...d, folder: path.posix.join(CLIENT_FOLDER, d.folder) })),
   ];

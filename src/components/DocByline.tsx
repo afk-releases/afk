@@ -15,14 +15,19 @@ import { momentWords } from "@/lib/moment-words";
  * `printed` is the byline on paper (AFK-13840): the version printed and the
  * day it was written, in place of a relative time that means nothing there.
  * Its version is null before the document's first write since versions.
+ *
+ * An artefact (AFK-14482) reads *Artefact* where a document shows its folder,
+ * and names no writer, on screen and on paper: it is written for readers
+ * outside afk, who know no session.
  */
 export default function DocByline({ doc, printed }: { doc: DocWithWriter; printed?: { version: number | null; at: string } }) {
+  const { place, writer } = placeAndWriter(doc);
   return (
     <>
-      {doc.folder && `${doc.folder.replaceAll("/", " / ")} · `}
-      {doc.writtenBy && (
+      {place}
+      {writer && (
         <>
-          <FiledBy creator="agent" filedBy={doc.writtenBy} verb="written" />
+          <FiledBy creator="agent" filedBy={writer} verb="written" />
           {" · "}
         </>
       )}
@@ -31,6 +36,12 @@ export default function DocByline({ doc, printed }: { doc: DocWithWriter; printe
         : `updated ${momentWords(doc.updatedAt)}`}
     </>
   );
+}
+
+/** Where the byline says the document sits, and the writer it names: an artefact sits in Artefact and names none. */
+function placeAndWriter(doc: DocWithWriter): { place: string; writer: DocWithWriter["writtenBy"] } {
+  if (doc.artefact) return { place: "Artefact · ", writer: null };
+  return { place: doc.folder ? `${doc.folder.replaceAll("/", " / ")} · ` : "", writer: doc.writtenBy };
 }
 
 /**

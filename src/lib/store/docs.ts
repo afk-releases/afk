@@ -24,6 +24,7 @@ interface DocRow {
   creator_session_id: string | null;
   record: number;
   plan: number;
+  artefact: number;
   title: string;
   description: string;
   folder: string;
@@ -39,7 +40,7 @@ interface DocRow {
  * generated search vector, to name its title.
  */
 const DOC_META_COLUMNS =
-  "id, product_id, client_id, todo_id, session_id, role_job, creator_session_id, record, plan, title, description, folder, created_at, updated_at, accepted_at";
+  "id, product_id, client_id, todo_id, session_id, role_job, creator_session_id, record, plan, artefact, title, description, folder, created_at, updated_at, accepted_at";
 
 /** The same columns, qualified for a query that names `documents d`. */
 const D_DOC_META_COLUMNS = DOC_META_COLUMNS.split(", ").map((c) => `d.${c}`).join(", ");
@@ -117,6 +118,7 @@ function toDocMeta(r: Omit<DocRow, "content">): DocMeta {
     creatorSessionId: r.creator_session_id,
     record: r.record === 1,
     plan: r.plan === 1,
+    artefact: r.artefact === 1,
     title: r.title,
     description: r.description,
     folder: r.folder,
@@ -166,14 +168,21 @@ export function normalizeDescription(description: string): string {
  * only callers that pass it are the role surfaces built server-side from the
  * calling session's own job (`roleDocsTools` in `tools/docs.ts`), so a
  * document can never arrive at a role it does not belong to.
+ *
+ * `artefact` rides on the product variant too (AFK-14482): an artefact is a
+ * product's own document kept apart from its tree, never a role's, so the
+ * two never meet. `{ productId }` alone names the tree, which leaves every
+ * artefact out, and `{ productId, artefact: true }` names the product's
+ * artefacts alone.
  */
 export type DocOwner =
-  | { productId: string; roleJob?: RoleJob }
+  | { productId: string; roleJob?: RoleJob; artefact?: false }
+  | { productId: string; artefact: true; roleJob?: undefined }
   | { clientId: string }
   | { todoId: string }
   | { sessionId: string; record?: boolean; plan?: boolean };
 
-/** The owner as the four nullable columns hold it, plus `record`, `roleJob` and `plan`: one owner column set, the rest null. */
+/** The owner as the four nullable columns hold it, plus `record`, `roleJob`, `plan` and `artefact`: one owner column set, the rest null. */
 function ownerColumns(
   owner: DocOwner,
 ): [
@@ -184,6 +193,7 @@ function ownerColumns(
   number,
   string | null,
   number,
+  number,
 ] {
   return [
     "productId" in owner ? owner.productId : null,
@@ -193,7 +203,13 @@ function ownerColumns(
     "sessionId" in owner && owner.record ? 1 : 0,
     "productId" in owner && owner.roleJob ? owner.roleJob : null,
     "sessionId" in owner && owner.plan && !owner.record ? 1 : 0,
+    "productId" in owner && owner.artefact ? 1 : 0,
   ];
+}
+
+/** Whether an owner names a product's artefacts rather than its tree (AFK-14482): the value its reads match `artefact` on. */
+function artefactOf(owner: DocOwner): number {
+  return "productId" in owner && owner.artefact ? 1 : 0;
 }
 
 /** The column and value one owner is matched on. */
@@ -212,11 +228,11 @@ export function makeDocs(
 ) {
   const { uuidFor } = identity;
 
-  /** The tree, per product — excludes every role's own documents (AFK-374), same as listDocsForProduct. */
+  /** The tree, per product — excludes every role's own documents (AFK-374) and every artefact (AFK-14482), same as listDocsForProduct. */
   async function listProductsWithDocs(): Promise<ProductWithDocs[]> {
     const docs = (await db
       .prepare(
-        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE role_job IS NULL ORDER BY lower(folder), lower(title)`,
+        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE role_job IS NULL AND artefact = 0 ORDER BY lower(folder), lower(title)`,
       )
       .all()) as DocRow[];
     return (await products.listProducts()).map((p) => ({
@@ -225,17 +241,17 @@ export function makeDocs(
     }));
   }
 
-  /** The tree, excluding every role's own documents (AFK-374) — see listDocsFor's doc comment. */
+  /** The tree, excluding every role's own documents (AFK-374) and every artefact (AFK-14482) — see listDocsFor's doc comment. */
   async function listDocsForProduct(productId: string): Promise<DocMeta[]> {
     const rows = (await db
       .prepare(
-        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE product_id = ? AND role_job IS NULL ORDER BY lower(folder), lower(title)`,
+        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE product_id = ? AND role_job IS NULL AND artefact = 0 ORDER BY lower(folder), lower(title)`,
       )
       .all(productId)) as DocRow[];
     return rows.map(toDocMeta);
   }
 
-  /** The tree, excluding every role's own documents (AFK-374) — see listDocsFor's doc comment. */
+  /** A client's tree, excluding every role's own documents (AFK-374) — see listDocsFor's doc comment. A client holds no artefact. */
   async function listDocsForClient(clientId: string): Promise<DocMeta[]> {
     const rows = (await db
       .prepare(
@@ -322,13 +338,13 @@ export function makeDocs(
     description = "",
   ): Promise<Doc> {
     owner = await resolveOwner(owner);
-    const [productId, clientId, todoId, sessionId, record, roleJob, plan] = ownerColumns(owner);
+    const [productId, clientId, todoId, sessionId, record, roleJob, plan, artefact] = ownerColumns(owner);
     // The document and its first version, one statement (AFK-1969).
     const write = versionedCreate(
-      `INSERT INTO documents (id, product_id, client_id, todo_id, session_id, record, role_job, plan, title, description, folder, content, creator_session_id, version)
-       VALUES (@id, @productId, @clientId, @todoId, @sessionId, @record, @roleJob, @plan, @title, @description, @folder, @content, @writer, 1)
+      `INSERT INTO documents (id, product_id, client_id, todo_id, session_id, record, role_job, plan, artefact, title, description, folder, content, creator_session_id, version)
+       VALUES (@id, @productId, @clientId, @todoId, @sessionId, @record, @roleJob, @plan, @artefact, @title, @description, @folder, @content, @writer, 1)
        RETURNING *`,
-      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content },
+      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, artefact, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content },
       { writer },
     );
     const row = (await db.prepare(write.sql).get(write.params)) as DocRow;
@@ -401,6 +417,10 @@ export function makeDocs(
    * and only that role's own session ever passes it (`roleDocsTools`).
    * Todo- and session-owned documents never carry a role, so the
    * clause is a no-op for them.
+   *
+   * The tree leaves artefacts out the same way (AFK-14482): `{ productId }`
+   * matches `artefact = 0`, and `{ productId, artefact: true }` lists the
+   * product's artefacts alone, which no other owner holds.
    */
   async function listDocsFor(owner: DocOwner): Promise<DocMeta[]> {
     const resolved = await resolveOwner(owner);
@@ -408,11 +428,26 @@ export function makeDocs(
     const roleJob = "roleJob" in resolved ? (resolved.roleJob ?? null) : null;
     const rows = (await db
       .prepare(
-        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE ${column} = ? AND role_job IS NOT DISTINCT FROM ?::text
+        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE ${column} = ? AND role_job IS NOT DISTINCT FROM ?::text AND artefact = ?
           ORDER BY lower(folder), lower(title)`,
       )
-      .all(value, roleJob)) as DocRow[];
+      .all(value, roleJob, artefactOf(resolved))) as DocRow[];
     return rows.map(toDocMeta);
+  }
+
+  /**
+   * A product's tree and its artefacts apart (AFK-14482), in the one
+   * statement the Docs page read for its tree alone before artefacts, each
+   * ordered as `listDocsFor` orders them.
+   */
+  async function treeAndArtefactsFor(productId: string): Promise<{ docs: DocMeta[]; artefacts: DocMeta[] }> {
+    const rows = (await db
+      .prepare(
+        `SELECT ${DOC_META_COLUMNS} FROM documents WHERE product_id = ? AND role_job IS NULL
+          ORDER BY lower(folder), lower(title)`,
+      )
+      .all(productId)) as DocRow[];
+    return { docs: rows.filter((r) => r.artefact !== 1).map(toDocMeta), artefacts: rows.filter((r) => r.artefact === 1).map(toDocMeta) };
   }
 
   /**
@@ -451,11 +486,11 @@ export function makeDocs(
     const rows = (await db
       .prepare(
         `SELECT ${DOC_META_COLUMNS}, COUNT(*) OVER () AS total FROM documents
-          WHERE ${column} = ? AND role_job IS NOT DISTINCT FROM ?::text
+          WHERE ${column} = ? AND role_job IS NOT DISTINCT FROM ?::text AND artefact = ?
           ORDER BY lower(folder), lower(title)
           LIMIT ?`,
       )
-      .all(value, roleJob, limit)) as (Omit<DocRow, "content"> & { total: number | string })[];
+      .all(value, roleJob, artefactOf(resolved), limit)) as (Omit<DocRow, "content"> & { total: number | string })[];
     return { docs: rows.map(toDocMeta), total: rows.length > 0 ? Number(rows[0].total) : 0 };
   }
 
@@ -765,7 +800,7 @@ export function makeDocs(
     // read first; one named by id, nothing.
     // The move's version carries the new owner; every version before it
     // keeps the owner it was written under (AFK-1969).
-    const [productId, clientId, todoId, sessionId, record, roleJob, plan] = ownerColumns(await resolveOwner(owner));
+    const [productId, clientId, todoId, sessionId, record, roleJob, plan, artefact] = ownerColumns(await resolveOwner(owner));
     return writeDoc(
       id,
       "move",
@@ -776,6 +811,7 @@ export function makeDocs(
          record = @record,
          role_job = @roleJob,
          plan = @plan,
+         artefact = @artefact,
          folder = COALESCE(@folder::text, folder),
          updated_at = statement_timestamp()`,
       {
@@ -786,6 +822,7 @@ export function makeDocs(
         record,
         roleJob,
         plan,
+        artefact,
         folder: folder !== undefined ? normalizeFolder(folder) : null,
       },
       null,
@@ -821,11 +858,11 @@ export function makeDocs(
     return new Set(rows.map((r) => r.id));
   }
 
-  /** A product's tree with each document's text, for the lint (AFK-1973): the rows listDocsForProduct lists. */
+  /** A product's tree with each document's text, for the lint (AFK-1973): the rows listDocsForProduct lists, artefacts left out (AFK-14482). */
   async function treeDocsWithContent(productId: string): Promise<Doc[]> {
     const rows = (await db
       .prepare(
-        `SELECT ${DOC_META_COLUMNS}, content FROM documents WHERE product_id = ? AND role_job IS NULL ORDER BY lower(folder), lower(title)`,
+        `SELECT ${DOC_META_COLUMNS}, content FROM documents WHERE product_id = ? AND role_job IS NULL AND artefact = 0 ORDER BY lower(folder), lower(title)`,
       )
       .all(productId)) as DocRow[];
     return rows.map((r) => ({ ...toDocMeta(r), content: r.content }));
@@ -836,14 +873,15 @@ export function makeDocs(
    * tree whose text matches any of `patterns`, Postgres regexes (AFK-12959):
    * what a Verify's notice of removed names reads, so only the documents that
    * hit leave the store. A todo's attachments and a session's documents are
-   * left out, as are other products'.
+   * left out, as are other products' and the product's artefacts
+   * (AFK-14482), which say nothing true of the product.
    */
   async function docsMatchingAny(patterns: string[], owners: { productId: string; clientId: string | null }): Promise<Doc[]> {
     if (patterns.length === 0) return [];
     const rows = (await db
       .prepare(
         `SELECT ${DOC_META_COLUMNS}, content FROM documents
-          WHERE (product_id = ? OR client_id = ?) AND todo_id IS NULL AND session_id IS NULL
+          WHERE (product_id = ? OR client_id = ?) AND todo_id IS NULL AND session_id IS NULL AND artefact = 0
             AND ${DOC_TEXT} ~ ANY (ARRAY(SELECT json_array_elements_text(?::json)))
           ORDER BY lower(folder), lower(title)`,
       )
@@ -943,6 +981,7 @@ export function makeDocs(
     docsTouchedBy,
     listDocsFor,
     docPageFor,
+    treeAndArtefactsFor,
     roleDocsFor,
     docsOwnedByTodos,
     planDocsOfSessions,

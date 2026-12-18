@@ -32,6 +32,7 @@ function docOwnedBy(owner: Owner, ownerId: string): DocMeta {
     roleJob: null,
     record: false,
     plan: false,
+    artefact: false,
     [owner]: ownerId,
     title: "The seam",
     description: "",

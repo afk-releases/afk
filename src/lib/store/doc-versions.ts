@@ -31,7 +31,7 @@ import { applyDelta, deltaLength, deltaSize, makeDelta, type Delta } from "../do
 export const UNCHANGED = "=";
 
 /** The owner and identity columns a version copies from the document row. */
-const OWNER = "product_id, client_id, todo_id, session_id, role_job, record, plan";
+const OWNER = "product_id, client_id, todo_id, session_id, role_job, record, plan, artefact";
 const W_OWNER = OWNER.split(", ").map((c) => `w.${c}`).join(", ");
 
 /** The columns a version row is written with, in order. */
@@ -89,7 +89,7 @@ function versionCtes(kind: VersionKind, before: string, prevRow: string): string
     found AS (
       INSERT INTO document_versions (${VERSION_COLUMNS})
       SELECT w.id, w.version - 1, 'found', p.title, p.description, p.folder, ${before}, NULL, 0, md5(${before}), 0, 0, NULL, NULL, NULL,
-             p.product_id, p.client_id, p.todo_id, p.session_id, p.role_job, p.record, p.plan
+             p.product_id, p.client_id, p.todo_id, p.session_id, p.role_job, p.record, p.plan, p.artefact
         FROM written w, ${prevRow} p, known
        WHERE NOT known.ok
     ),
@@ -239,6 +239,7 @@ interface VersionRow {
   role_job: string | null;
   record: number;
   plan: number;
+  artefact: number;
   at: string;
 }
 
@@ -262,6 +263,7 @@ function toMeta(r: VersionRow): DocVersionMeta {
     roleJob: r.role_job,
     record: r.record === 1,
     plan: r.plan === 1,
+    artefact: r.artefact === 1,
     at: r.at,
   };
 }

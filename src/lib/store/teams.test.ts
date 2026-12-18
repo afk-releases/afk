@@ -243,3 +243,58 @@ describe.runIf(realPostgres)("a block on a team and its removal at once, on a re
     expect((await other.query("SELECT count(*)::int AS n FROM teams WHERE id = $1", [team.id])).rows).toEqual([{ n: 1 }]);
   });
 });
+
+/**
+ * A product's tie to a team and an Admin's Remove at once (AFK-14508):
+ * moving products onto a team (`tieTeamProducts`) and making an unmanaged
+ * product that names one (`teamForNewProduct`) take the team's lock, so a
+ * removal that holds the team first leaves the tie refused, and no product
+ * names a team that is gone. Every store transaction in one process already
+ * runs alone (`connection.ts`), so the removal is held on another
+ * connection, standing for a writer outside that lock: only on a real
+ * Postgres, as above.
+ */
+describe.runIf(realPostgres)("a product's tie to a team and the team's removal at once, on a real Postgres (AFK-14508)", () => {
+  async function removing() {
+    const { conn, store, client } = await world();
+    const team = await store.createTeam({ clientId: client.id, name: `Ledger ${tag()}`, people: [], holderPersonId: null, productIds: [], by: null });
+    const schema = (await (await conn.db.driver).query("SELECT current_schema() AS s", [])).rows[0].s as string;
+    const other = await postgresDriver((process.env.AFK_TEST_PG_URL ?? "").replace(/search_path=[^&]*/, `search_path=${schema}`));
+    return { store, client, team, other };
+  }
+
+  /**
+   * Runs `tie` while another connection holds the team FOR UPDATE, then deletes the team once the tie waits on
+   * the team's row, or has ended without waiting, as a tie that takes no lock does.
+   */
+  async function underRemoval<T>(other: Awaited<ReturnType<typeof postgresDriver>>, teamId: string, tie: () => Promise<T>): Promise<T | Error> {
+    let ended = false;
+    let waiting: Promise<T | Error> | null = null;
+    await other.begin(async (tx) => {
+      await tx.query("SELECT id FROM teams WHERE id = $1 FOR UPDATE", [teamId]);
+      waiting = tie().catch((e: Error) => e).finally(() => (ended = true));
+      for (let i = 0; i < 100 && !ended; i++) {
+        if ((await other.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM teams WHERE id = %FOR SHARE%'", [])).rows.length > 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      await tx.query("DELETE FROM teams WHERE id = $1", [teamId]);
+    });
+    return waiting!;
+  }
+
+  it("refuses a move onto a team that waited behind its removal, leaving the product on its own team", async () => {
+    const { store, client, team, other } = await removing();
+    const till = await store.createProduct(`till ${tag()}`, { clientId: client.id, managed: false });
+    const was = (await other.query("SELECT team_id FROM products WHERE id = $1", [till.id])).rows[0].team_id as string;
+    expect(await underRemoval(other, team.id, () => store.tieTeamProducts(team.id, [till.id]))).toBeNull();
+    expect((await other.query("SELECT team_id FROM products WHERE id = $1", [till.id])).rows).toEqual([{ team_id: was }]);
+  });
+
+  it("refuses a new unmanaged product naming a team that waited behind its removal, making no product", async () => {
+    const { store, client, team, other } = await removing();
+    const name = `kiosk ${tag()}`;
+    const made = await underRemoval(other, team.id, () => store.createProduct(name, { clientId: client.id, managed: false, teamId: team.id }));
+    expect(made).toBeInstanceOf(TeamRefused);
+    expect((await other.query("SELECT count(*)::int AS n FROM products WHERE name = $1 OR team_id = $2", [name, team.id])).rows).toEqual([{ n: 0 }]);
+  });
+});

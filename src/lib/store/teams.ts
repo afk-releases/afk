@@ -46,7 +46,9 @@ export async function freeTeamNameIn(db: PgDb, clientId: string, name: string): 
  * An unmanaged product's team, in its making's transaction (AFK-14294):
  * the client's team `teamId` names, or a new one of the product's name (the
  * first free one), with no holder. A managed product names none, and one
- * named for it is refused.
+ * named for it is refused. A named team is held by `lockTeamIn` to the
+ * transaction's end, so `removeTeam` waits for the tie and refuses it, or
+ * the tie finds no team (AFK-14508).
  */
 export async function teamForNewProduct(db: PgDb, p: { id: string; name: string; clientId: string; managed: boolean; teamId?: string }): Promise<void> {
   if (p.managed) {
@@ -59,10 +61,12 @@ export async function teamForNewProduct(db: PgDb, p: { id: string; name: string;
   await db.prepare("UPDATE products SET team_id = ? WHERE id = ?").run(teamId, p.id);
 }
 
-/** Refuses a team that isn't the client's own. */
+/** Refuses a team that isn't the client's own, or is gone, once `lockTeamIn` holds it (AFK-14508). */
 async function refuseOtherClients(db: PgDb, teamId: string, clientId: string): Promise<void> {
+  const refusal = "A product is run only by a team of the client the product belongs to.";
+  if (!(await lockTeamIn(db, teamId))) throw new TeamRefused(refusal);
   const team = (await db.prepare("SELECT client_id FROM teams WHERE id = ?").get(teamId)) as { client_id: string } | undefined;
-  if (team?.client_id !== clientId) throw new TeamRefused("A product is run only by a team of the client the product belongs to.");
+  if (team?.client_id !== clientId) throw new TeamRefused(refusal);
 }
 
 const iso = (v: string | Date): string => (typeof v === "string" ? v : v.toISOString());
@@ -298,10 +302,12 @@ export function makeTeams(db: PgDb) {
   /**
    * Move products onto a team: each one of its client's unmanaged products,
    * off the team it ran under. A product never runs under no team, so none
-   * leaves a team but by moving to another.
+   * leaves a team but by moving to another. The team is held by `lockTeam`
+   * first, so a removal never leaves a product naming it (AFK-14508).
    */
   async function tieTeamProducts(id: string, productIds: readonly string[]): Promise<StoredTeam | null> {
     const found = await db.transaction(async () => {
+      if (!(await lockTeam(id))) return false;
       const at = await teamAt(id);
       if (!at) return false;
       await tieProducts(id, at.clientId, productIds);

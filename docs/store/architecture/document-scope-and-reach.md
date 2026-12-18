@@ -144,6 +144,40 @@ role answers from, by title.
   role, so a document only ever arrives at a role by that role's own session
   creating it.
 
+## A product's artefacts
+
+From the `hub` delivery that carries AFK-14482's change, a product can own an
+**artefact**: a document written for readers outside afk, such as a client's
+high-level design or ADR, kept apart from the product's tree
+(`documents.artefact`, set beside `product_id` and never with `role_job`).
+afk never reads an artefact as what is true of the product.
+
+- **Out of the tree, in the store.** `artefact` rides on `DocOwner`'s product
+  variant as `roleJob` does, so `listDocsFor` and `docPageFor` naming a plain
+  `productId` match `artefact = 0`, as `listDocsForProduct`,
+  `listProductsWithDocs`, `treeDocsWithContent` and `docsMatchingAny` do. The
+  briefing, the Docs tree, the ADR-number check, the export, the lint and every
+  tree read of `list_docs` leave artefacts out without a filter of their own.
+  `{ productId, artefact: true }` lists them alone. A version copies the flag
+  with the owner, so the documents-ahead gate (`ofTheTree`) and park-ahead's
+  `exported` leave an artefact's versions out too.
+- **Written with `artefact: true` and `product_id` alone.** `create_doc` refuses
+  it beside `draft`, `record`, `wiki`, `folder` or another owner, so an
+  artefact sits in no folder. `edit_doc` and `update_doc` edit it as any
+  document, and `update_doc` refuses it a folder. `move_doc` moves no artefact,
+  so no document moves into or out of the kind.
+- **Every write is checked** (`artefact-check.ts`). The title, the description
+  and the content are refused while they hold a ref under any prefix afk mints,
+  a `doc:`, `design:` or `event:` link, raw HTML or a markdown image, each
+  named with its line. Inside a fenced block or inline code only refs and links
+  count.
+- **Listed apart.** `list_docs` gives a product's artefacts a group of their
+  own, `artefacts`, beside the tree on the todo, exploration and role surfaces
+  and for a product named; `search_docs` still finds one, its hit marked
+  `artefact: true`. The product's Docs page lists them in an Artefacts section
+  under the tree, and an artefact's byline reads *Artefact* where a folder
+  goes, naming no writer.
+
 ## An exploration's plans
 
 A proposal lives on its todo — but a design that decomposes into seven todos

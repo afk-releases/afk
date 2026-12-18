@@ -240,7 +240,16 @@ URL. The same `DesignRow` lists a todo's designs under its attachments
 ("1 design") and each drawer's plan designs in an epic's *Drawn by*. A
 product's and a client's Docs page (`DocTree`) lists the designs that owner
 holds under its tree, beneath a muted "Designs" head, and its header counts
-them beside the docs ("1 doc · 1 design", AFK-927).
+them beside the docs ("1 doc · 1 design", AFK-927). From the `hub` delivery
+that carries AFK-14482's change, a product's Docs page lists its artefacts
+between the tree and the designs, beneath a muted "Artefacts" head, each a row
+as a tree document's is (a card's row below `lg`), and the header counts them
+apart ("2 docs · 1 artefact · 1 design"); below `lg` the header shows the
+docs and artefacts part of that count, without the designs. Where a product
+holds artefacts and no tree document, the tree's empty words say the tree is
+empty and point to the artefacts below. An artefact's byline reads
+`Artefact · updated …` with no writer, and on paper `Artefact · version n ·
+d MMM yyyy`.
 
 A `design:` link in markdown (`[title](design:<id>[@n][#board.html])`) on a
 line of its own (`remark-design-lines` marks it: alone in its paragraph or list

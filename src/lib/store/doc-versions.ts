@@ -226,6 +226,13 @@ export function versionedDelete(id: string, by: VersionBy): VersionedWrite {
   };
 }
 
+/**
+ * The most sources one version of an artefact keeps (AFK-14485): it bounds
+ * the documents one write looks up and the list every read of the artefact
+ * reads whole, which its plan is told. A design draws on a handful.
+ */
+export const SOURCES_KEPT = 20;
+
 /** A document a write may name as an artefact's source, as `sourceCandidates` reads it (AFK-14485). */
 export interface SourceCandidate {
   id: string;
@@ -544,7 +551,11 @@ export function makeDocVersions(db: PgDb) {
    * where it is given and at the newest otherwise: those of the newest
    * version at or before it whose write named them, a `[]` included, which
    * names none. One backward seek per artefact on the versions' key, stopping
-   * at the first such version. Each source comes in the order the write
+   * at the first such version, and one seek on the documents' key per source.
+   * Both lists are LATERALs with a LIMIT: Postgres guesses 100 rows for a
+   * JSON function, so without them the planner hashed every document and,
+   * past `jit_above_cost`, compiled the statement (25 ms on a copy, against
+   * 0.25 ms with them). Each source comes in the order the write
    * named it, with the version it drew on, and its title and version now,
    * or, deleted since, the title its last version had and no version now.
    * An artefact whose versions name none is left out.
@@ -565,11 +576,13 @@ export function makeDocVersions(db: PgDb) {
          ),
          each AS (
            SELECT n.document_id, s.n, s.value->>'id' AS source_id, (s.value->>'version')::int AS drew
-             FROM named n, json_array_elements(n.sources::json) WITH ORDINALITY AS s(value, n)
+             FROM named n
+             CROSS JOIN LATERAL (SELECT value, n FROM json_array_elements(n.sources::json) WITH ORDINALITY AS j(value, n) LIMIT ${SOURCES_KEPT}) s
          )
          SELECT e.document_id, e.source_id, e.drew, d.version AS now, d.product_id, d.client_id,
                 COALESCE(d.title, (SELECT lv.title FROM document_versions lv WHERE lv.document_id = e.source_id ORDER BY lv.version DESC LIMIT 1), '') AS title
-           FROM each e LEFT JOIN documents d ON d.id = e.source_id
+           FROM each e
+           LEFT JOIN LATERAL (SELECT title, version, product_id, client_id FROM documents WHERE id = e.source_id LIMIT 1) d ON true
           ORDER BY e.document_id, e.n`,
       )
       .all({ ids: JSON.stringify(ids), at: at ?? null })) as SourceRow[];

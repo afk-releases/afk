@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { artefactSourcesOf, sourceCandidates } from "../store/bound/doc-versions";
-import type { SourceCandidate } from "../store/doc-versions";
+import { SOURCES_KEPT, type SourceCandidate } from "../store/doc-versions";
 import { getProduct } from "../store/bound/products";
 import type { ArtefactSource } from "../domain/documents";
 
@@ -8,16 +8,12 @@ import type { ArtefactSource } from "../domain/documents";
  * An artefact's sources (AFK-14485): the documents in the tree of its
  * product or of its client that a version drew on, each kept with the
  * version it stood at then, beside the artefact rather than in it, since an
- * artefact names nothing of afk. A write that names none keeps the sources the version
- * before had, and `[]` clears them (`artefactSourcesOf`).
+ * artefact names nothing of afk. A write that names none keeps the sources
+ * the version before had, and `[]` clears them (`artefactSourcesOf`).
  */
 
-/**
- * The most sources one write names: it bounds the documents one write looks
- * up and the list each version keeps, which every read of the artefact
- * reads whole. A design draws on a handful of documents.
- */
-export const SOURCES_LIMIT = 20;
+/** The most sources one write names: the bound `SOURCES_KEPT` gives, there with its reason. */
+export const SOURCES_LIMIT = SOURCES_KEPT;
 
 const SOURCES_HINT =
   `On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most ${SOURCES_LIMIT}. afk keeps each with the version it stands at now, and read_doc and list_docs mark one \`behind\` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused.`;

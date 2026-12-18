@@ -104,6 +104,14 @@ describe("behind", () => {
     expect((await read(w.tools, { doc_id: id })).sources).toEqual([{ id: w.events.id, title: "Order events", version: 3, now: 3, behind: false }]);
   });
 
+  it("edit_doc names sources with its edit, recording the versions they stand at then", async () => {
+    const w = await aWorld();
+    const id = await anArtefact(w, [w.events.id]);
+    await updateDoc(w.providers.id, { content: "v2" });
+    await run(w.tools, "edit_doc", { doc_id: id, old_string: "Clean.", new_string: "Redrawn.", sources: [w.providers.id] });
+    expect((await read(w.tools, { doc_id: id })).sources).toEqual([{ id: w.providers.id, title: "Notification providers", version: 2, now: 2, behind: false }]);
+  });
+
   it("reads a version's sources as that version drew on them", async () => {
     const w = await aWorld();
     const id = await anArtefact(w, [w.events.id]);

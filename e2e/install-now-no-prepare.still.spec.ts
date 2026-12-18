@@ -66,20 +66,38 @@ const HOLD = {
   setBy: "s-ops",
 };
 
-/** A refetch the test holds open in its route until it lets it go, as the chrome's own clock can leave one at a look's end. */
-type Held = { started: () => void; hold: Promise<void> };
+/** A refetch the test holds open in its route, by its HELD_HEADER value, until it lets it go, as the chrome's own clock can leave one at a look's end. */
+type Gate = { started: () => void; hold: Promise<void>; inRoute: Promise<void>; release: () => void };
+/** The held refetches of one look, and `over`, set once that look has ended and its route is being taken down. */
+type Held = { over: boolean; gates: Record<string, Gate> };
+
+function gate(): Gate {
+  let started!: () => void;
+  let release!: () => void;
+  const inRoute = new Promise<void>((resolve) => (started = resolve));
+  const hold = new Promise<void>((resolve) => (release = resolve));
+  return { started, hold, inRoute, release };
+}
 
 async function board(page: Page, over: Record<string, unknown> = {}, held?: Held) {
   await page.route(/\/api\/status(\?.*)?$/, async (route) => {
-    if (held && route.request().headers()[HELD_HEADER]) {
-      held.started();
-      await held.hold;
+    const g = held?.gates[route.request().headers()[HELD_HEADER] ?? ""];
+    if (g) {
+      g.started();
+      await g.hold;
     }
     // Asked afresh, never as a 304 the browser would answer from its own unrewritten copy.
     const { "if-none-match": _etag, "if-modified-since": _since, ...headers } = route.request().headers();
-    const res = await route.fetch({ headers });
-    const json = await res.json().catch(() => ({}));
-    return route.fulfill({ status: 200, json: { ...json, release: summary() } });
+    try {
+      const res = await route.fetch({ headers });
+      const json = await res.json().catch(() => ({}));
+      await route.fulfill({ status: 200, json: { ...json, release: summary() } });
+    } catch (e) {
+      // Once the look is over, the unroute may have continued this route or the context closed under it: it ends quietly.
+      // Its fallback settles the route in the page, which a fulfill that threw leaves unsettled, so unrouteAll's wait ends.
+      if (!held?.over) throw e;
+      await route.fallback().catch(() => undefined);
+    }
   });
   // Staging has run the prepared commit, so the chain step's lines are met and nothing waits under Install now.
   await page.route(/\/api\/release$/, (route) =>
@@ -113,10 +131,8 @@ test("Settings' Version card on a hub at phone widths, prepared and not, with no
       // A context of its own for each state, so nothing the last look kept answers this one.
       const context = await browser.newContext({ ...testInfo.project.use, viewport: { width, height: 844 } });
       const page = await context.newPage();
-      let started!: () => void;
-      let release!: () => void;
-      const inRoute = new Promise<void>((resolve) => (started = resolve));
-      await board(page, st.over, { started, hold: new Promise<void>((resolve) => (release = resolve)) });
+      const held: Held = { over: false, gates: { first: gate(), second: gate() } };
+      await board(page, st.over, held);
       await page.goto("/settings#version");
       const card = page.locator("#version");
       await expect(card.getByText(st.shows)).toBeVisible({ timeout: 30_000 });
@@ -136,11 +152,18 @@ test("Settings' Version card on a hub at phone widths, prepared and not, with no
       await card.scrollIntoViewIfNeeded();
       await testInfo.attach(`version-card-${st.name}-${width}`, { body: await page.screenshot(), contentType: "image/png" });
       // The chrome refetches /api/status on its own clock, so a route can still be fetching as the look ends: let it finish
-      // before its context closes, or its route.fetch throws into the next state's newContext (AFK-12919). A refetch held
-      // in its route until the close has begun forces that race on every run.
-      void page.evaluate((header) => fetch("/api/status", { headers: { [header]: "1" } }).catch(() => undefined), HELD_HEADER).catch(() => undefined);
-      await inRoute;
-      setTimeout(release, 250);
+      // before its context closes, or its route.fetch throws into the next state's newContext (AFK-12919). And where a
+      // second refetch's handler finishes while unrouteAll waits, the page drops its interception and the first route is
+      // continued under its handler, so the first's fetch or fulfill throws (AFK-14520): `over`, set before the unroute,
+      // lets it end quietly. Two refetches held in the route force both races on every run: the second let go just after
+      // the unroute begins, the first 250 ms later while unrouteAll still waits on it.
+      for (const value of Object.keys(held.gates)) {
+        void page.evaluate(([header, v]) => fetch("/api/status", { headers: { [header]: v } }).catch(() => undefined), [HELD_HEADER, value]).catch(() => undefined);
+      }
+      await Promise.all(Object.values(held.gates).map((g) => g.inRoute));
+      setTimeout(held.gates.second.release, 50);
+      setTimeout(held.gates.first.release, 250);
+      held.over = true;
       await page.unrouteAll({ behavior: "wait" });
       await context.close();
     }

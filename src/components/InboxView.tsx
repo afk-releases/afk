@@ -569,13 +569,13 @@ export default function InboxView({ scope }: { scope: PageScope }) {
               </Tabs>
             ) : (
               <Tabs value={tab} onValueChange={(v) => switchTab(v as InboxTab)} className="shrink-0 border-b border-border px-4 pt-1.5">
-                <TabsList variant="line" aria-label="Inbox">
+                <TabsList variant="line" aria-label="Inbox" className={DESK_TABS}>
                   {OPEN_TABS.map((t) => (
-                    <TabsTrigger key={t} value={t} className="text-xs">
+                    <TabsTrigger key={t} value={t} className={DESK_TAB}>
                       {tabText(t, tabCount)}
                     </TabsTrigger>
                   ))}
-                  <TabsTrigger value="history" className="text-xs">
+                  <TabsTrigger value="history" className={DESK_TAB}>
                     {historyLabel}
                   </TabsTrigger>
                 </TabsList>
@@ -736,6 +736,16 @@ function CountsLine({ counts }: { counts: Record<OpenTab, number | null> }) {
     </span>
   );
 }
+
+/**
+ * The desk tab row (AFK-14437): a column too narrow for it, as at 1024 with
+ * the sidebar and an item open, takes a second line between tabs. Each tab
+ * keeps its own width and the line's 25px, so a wide column draws the row as
+ * before, and the list's 4px foot sets the last line's underline on the
+ * border.
+ */
+const DESK_TABS = "flex-wrap justify-start gap-y-2 pb-1 lg:group-data-horizontal/tabs:h-auto";
+const DESK_TAB = "flex-none text-xs lg:h-[25px]";
 
 /** The three open tabs, in order, and their names (AFK-13843). */
 const OPEN_TABS: readonly OpenTab[] = ["yours", "unclaimed", "others"];

@@ -266,7 +266,7 @@ to Confluence*), only while a version sent for review is newer than the one
 published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
 page, the page title and the version in a `dl`, and *Publish* reads
 *Publishing…* or *Checking for secrets…* until afk answers, a refusal in
-afk's words or Confluence's as `role="alert"`. From the `hub` delivery that carries AFK-14528's change, the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read its title: ⟨why⟩" where it fails. From the `hub` delivery that carries AFK-14487's change, the facts' *Confluence* row,
+afk's words or Confluence's as `role="alert"`. From the `hub` delivery that carries AFK-14528's change, the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. From the `hub` delivery that carries AFK-14487's change, the facts' *Confluence* row,
 after Review on every artefact, reads "Not published yet. It goes under page
 ⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
 "Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."

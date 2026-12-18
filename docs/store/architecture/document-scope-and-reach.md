@@ -195,6 +195,19 @@ afk never reads an artefact as what is true of the product.
   them in a *Drawn from* row under the byline (`ArtefactFacts.tsx`), off
   paper; a source in the client's tree, to a reader with no role at the
   client, is marked and never named.
+- **Where it goes in Confluence.** From the `hub` delivery that carries
+  AFK-14487's change, `create_doc`, `edit_doc` and `update_doc` on an
+  artefact take `confluence`, `{ space, parent }`: a space's key and the id
+  of the page it goes under, each checked as Confluence names one, never a
+  URL or a host (`tools/artefact-place.ts`). The version the write makes
+  keeps it as JSON in `document_versions.confluence`; a write that names
+  none leaves it NULL, so a version's place is that of the newest version at
+  or before it that names one, and `null` clears it (`{}`, `artefactPlaceOf`).
+  On any other document it is refused. Once afk has published the
+  artefact's page, a write naming another place, or a clear, is refused,
+  naming the page. `read_doc` gives an artefact's place as `confluence`.
+  Publishing itself is a person's press, an Admin of the product's, on the
+  artefact's page (`POST /api/docs/<id>/publish`): no tool reaches it.
 
 ## An exploration's plans
 

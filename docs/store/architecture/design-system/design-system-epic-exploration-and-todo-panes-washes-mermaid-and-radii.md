@@ -259,7 +259,20 @@ hold the Review row first, on every artefact: the version sent, when, and
 until when its link is open, with *Copy link*; a print's version and day; or
 "Not sent for review yet."; and each send draws the version's diagrams again
 in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on
-white, SVG text labels) and sends them as PNGs. From the `hub` delivery that carries AFK-14485's change, an
+white, SVG text labels) and sends them as PNGs. From the `hub` delivery that
+carries AFK-14487's change, an Admin of the product has *Publish to
+Confluence…* after *Send for review…* (below `lg` a 44px icon named *Publish
+to Confluence*), only while a version sent for review is newer than the one
+published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
+page, the page title and the version in a `dl`, and *Publish* reads
+*Publishing…* or *Checking for secrets…* until afk answers, a refusal in
+afk's words or Confluence's as `role="alert"`. The facts' *Confluence* row,
+after Review on every artefact, reads "Not published yet. It goes under page
+⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
+"Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."
+with *Open in Confluence*. A newest press that was refused shows above the
+facts as a `role="alert"` box on `bg-destructive-soft` with a `CircleAlert`:
+"**Version n wasn't published.** ⟨why⟩", until a later press. From the `hub` delivery that carries AFK-14485's change, an
 artefact that names sources shows its facts under the byline row and above the
 tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
 label in a `lg:w-28` column beside its line, the label over the line below

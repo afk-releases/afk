@@ -978,6 +978,7 @@ checks:
       - src/lib/store/needs.ts
       - src/lib/store/open.ts
       - src/lib/store/people.ts
+      - src/lib/store/person-states.ts
       - src/lib/store/pg-migrations
       - src/lib/store/products.ts
       - src/lib/store/prose.ts

@@ -153,7 +153,12 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   iced, scheduled or sent back, across every live product, in its *To do* section beside
   stored questions, pending amendments and stuck sessions; an ask opens its
   pane (`TodoDetail`) there. Its count, on the rail's Inbox row and the
-  phone's Inbox tab, is the only badge for them. Up next on Activity lists no holds,
+  phone's Inbox tab, is the only badge for them. From the `hub` delivery
+  that carries AFK-14300's change, the person an ask is addressed to says
+  where they stand on it (On it, Blocked on one of our people or another
+  team), which its row, its pane and the waits on it print; [A client's
+  teams](../a-clients-teams.md) sets it out under *Where
+  a person stands on an Ask or a request*. Up next on Activity lists no holds,
   since a hold is never in the order, asks and trust todos alike (AFK-3593).
   Until AFK-685 Backlog, which AFK-3593 retired, led with *Waiting on you* and
   `/api/status` carried the asks' count.

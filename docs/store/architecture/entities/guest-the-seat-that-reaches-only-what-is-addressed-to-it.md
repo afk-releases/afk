@@ -44,7 +44,7 @@ From the `hub` delivery that carries AFK-14304's change, the Inbox reaches a Gue
 From the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:
 
 - `inbox`: the client's Inbox page and its reads (`/api/inbox`, `/api/inbox/history`, `/api/status`), at a client where the person holds Guest. A `cut` or `body` route admits no one who reaches nothing but these.
-- `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept: a team's brief, its raises and answers, the `PATCH` of its record, the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.
+- `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept, and only where they reach its scope (the team's client, the Ask's or question's product) as a Guest alone, by the same `guestOnlyAt` the handlers read, so another role held there decides by itself: a team's brief, its raises and answers, the `PATCH` of its record, the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.
 
 From the `hub` delivery that carries AFK-14304's change:
 

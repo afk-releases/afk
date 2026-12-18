@@ -2013,6 +2013,14 @@
           },
           "artefact": {
             "type": "boolean"
+          },
+          "sources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
@@ -2085,6 +2093,14 @@
           },
           "artefact": {
             "type": "boolean"
+          },
+          "sources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
@@ -2159,6 +2175,14 @@
           },
           "artefact": {
             "type": "boolean"
+          },
+          "sources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
@@ -3101,6 +3125,14 @@
           },
           "replace_all": {
             "type": "boolean"
+          },
+          "sources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [
@@ -16316,6 +16348,14 @@
           },
           "content": {
             "type": "string"
+          },
+          "sources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         },
         "required": [

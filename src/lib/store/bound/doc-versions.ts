@@ -12,4 +12,6 @@ export const {
   docVersionAt,
   latestDocVersion,
   purgeDocVersions,
+  sourceCandidates,
+  artefactSourcesOf,
 } = docVersionsArea;

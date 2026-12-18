@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDoc } from "@/lib/store/bound/docs";
 import { createProduct } from "@/lib/store/bound/products";
+import { createClient } from "@/lib/store/bound/clients";
 import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
@@ -61,5 +62,26 @@ describe("GET /api/docs/doc", () => {
     const both = await as({ [product.id]: "member", [elsewhere.id]: "viewer" });
     expect(await read(doc.id, both)).toMatchObject({ creatorSessionId: session.id, writtenBy: { sessionId: session.id } });
     expect((await docs(both)).creatorSessionId).toBe(session.id);
+  });
+
+  /* AFK-14485: an artefact's sources, for its Drawn from row; a client's source to a reader who holds no role at the client is marked, never named. */
+  it("gives an artefact its sources, and a reader without the client its client source unnamed", async () => {
+    const client = await createClient(`Sources ${Math.random().toString(36).slice(2)}`);
+    const product = await createProduct(`Doc ${Math.random().toString(36).slice(2)}`, { clientId: client.id });
+    const tree = await createDoc({ productId: product.id }, "Order events", "v1");
+    const terms = await createDoc({ clientId: client.id }, "Terms", "v1");
+    const sources = JSON.stringify([{ id: tree.id, version: 1 }, { id: terms.id, version: 1 }]);
+    const art = await createDoc({ productId: product.id, artefact: true }, "HLD", "body", "", null, "", sources);
+    expect((await read(art.id)).sources).toEqual([
+      { id: tree.id, title: "Order events", version: 1, now: 1, productId: product.id, clientId: null },
+      { id: terms.id, title: "Terms", version: 1, now: 1, productId: null, clientId: client.id },
+    ]);
+    expect((await read(tree.id)).sources).toBeUndefined();
+    const person = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Ada Lovelace" });
+    const member = { [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: { [product.id]: "member" } }), [PERSON_HEADER]: `person:${person.id}` };
+    const cut = await read(art.id, member);
+    expect(cut.sources[0]).toMatchObject({ id: tree.id, title: "Order events" });
+    expect(cut.sources[1]).toMatchObject({ id: "", title: "", hidden: true });
+    expect(JSON.stringify(cut)).not.toContain(terms.id);
   });
 });

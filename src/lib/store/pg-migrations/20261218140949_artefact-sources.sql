@@ -1,0 +1,15 @@
+-- AFK-14485. Where an artefact's version came from: the tree documents a
+-- write named as its sources, each with the version it stood at then, as
+-- JSON `[{"id": …, "version": n}]`, written in the same statement as the
+-- version itself. NULL where the write named none, so a version's sources
+-- are those of the newest version at or before it that names them, and
+-- `[]` is a write that cleared them. Only an artefact's versions carry one
+-- (`tools/docs.ts` refuses `sources` on any other document).
+--
+-- query_history reads it as it reads every other column of
+-- document_versions but the text (history-grants.sql grants them by name,
+-- less `content` and `delta`), under the same row policies.
+--
+-- Expanding: a nullable column the release before never writes, so its
+-- inserts leave it NULL and its reads ignore it.
+ALTER TABLE document_versions ADD COLUMN sources text;

@@ -1,5 +1,5 @@
 import type { PgDb } from "./connection";
-import type { DocEditKind, DocVersion, DocVersionMeta } from "../domain/documents";
+import type { ArtefactSource, DocEditKind, DocVersion, DocVersionMeta } from "../domain/documents";
 import type { Actor } from "../domain/jobs";
 import { applyDelta, deltaLength, deltaSize, makeDelta, type Delta } from "../doc-delta";
 
@@ -36,6 +36,13 @@ const W_OWNER = OWNER.split(", ").map((c) => `w.${c}`).join(", ");
 
 /** The columns a version row is written with, in order. */
 const VERSION_COLUMNS = `document_id, version, kind, title, description, folder, content, delta, chain, sha, added, removed, writer_session_id, person_id, person_name, ${OWNER}`;
+
+/**
+ * The columns a write's own version is written with: the sources an
+ * artefact's write named (AFK-14485), as JSON, or NULL where it named none.
+ * A `found` or `purge` version names none.
+ */
+const KEPT_COLUMNS = `${VERSION_COLUMNS}, sources`;
 
 /** What a listing reads of a version: everything but the text. */
 const META_COLUMNS = `document_id, version, kind, title, description, folder, added, removed, writer_session_id, person_id, person_name, ${OWNER}, at`;
@@ -101,13 +108,13 @@ function versionCtes(kind: VersionKind, before: string, prevRow: string): string
         FROM written w, known
     ),
     kept AS (
-      INSERT INTO document_versions (${VERSION_COLUMNS})
+      INSERT INTO document_versions (${KEPT_COLUMNS})
       SELECT s.id, s.version, '${kind}', s.title, s.description, s.folder,
              CASE WHEN s.snap THEN s.content END,
              CASE WHEN s.snap THEN NULL ELSE s.d END,
              CASE WHEN s.snap THEN 0 ELSE s.c + s.dl END,
              md5(s.content), @added::int, @removed::int, @writer::text, @personId::text, @personName::text,
-             ${OWNER.split(", ").map((c) => `s.${c}`).join(", ")}
+             ${OWNER.split(", ").map((c) => `s.${c}`).join(", ")}, @sources::text
         FROM (SELECT *, d <> '${UNCHANGED}' AND c + dl >= length(content) AS snap FROM step) s
     )`;
 }
@@ -170,6 +177,7 @@ export function versionedUpdate(
           )` : ""}
           SELECT * FROM written`,
     params: {
+      sources: null,
       ...setParams,
       id,
       ...textParams(text),
@@ -188,13 +196,13 @@ export function versionedCreate(insert: string, insertParams: Record<string, unk
   return {
     sql: `WITH written AS (${insert}),
           kept AS (
-            INSERT INTO document_versions (${VERSION_COLUMNS})
+            INSERT INTO document_versions (${KEPT_COLUMNS})
             SELECT w.id, 1, '${kind}', w.title, w.description, w.folder, w.content, NULL, 0, md5(w.content), length(w.content), 0,
-                   @writer::text, @personId::text, @personName::text, ${W_OWNER}
+                   @writer::text, @personId::text, @personName::text, ${W_OWNER}, @sources::text
               FROM written w
           )
           SELECT * FROM written`,
-    params: { ...insertParams, writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
+    params: { sources: null, ...insertParams, writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
   };
 }
 
@@ -214,8 +222,47 @@ export function versionedDelete(id: string, by: VersionBy): VersionedWrite {
           ),
           ${versionCtes("delete", "p.content", "prev")}
           SELECT * FROM gone`,
-    params: { id, ...textParams(null), writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
+    params: { id, sources: null, ...textParams(null), writer: by.writer, personId: by.person?.id ?? null, personName: by.person?.name ?? null },
   };
+}
+
+/** A document a write may name as an artefact's source, as `sourceCandidates` reads it (AFK-14485). */
+export interface SourceCandidate {
+  id: string;
+  title: string;
+  version: number;
+  productId: string | null;
+  clientId: string | null;
+  todoId: string | null;
+  sessionId: string | null;
+  roleJob: string | null;
+  record: boolean;
+  plan: boolean;
+  artefact: boolean;
+}
+
+interface CandidateRow {
+  id: string;
+  title: string;
+  version: number;
+  product_id: string | null;
+  client_id: string | null;
+  todo_id: string | null;
+  session_id: string | null;
+  role_job: string | null;
+  record: number;
+  plan: number;
+  artefact: number;
+}
+
+interface SourceRow {
+  document_id: string;
+  source_id: string;
+  drew: number;
+  now: number | null;
+  product_id: string | null;
+  client_id: string | null;
+  title: string;
 }
 
 interface VersionRow {
@@ -464,7 +511,77 @@ export function makeDocVersions(db: PgDb) {
     return row ? { tombstone: toMeta(row), purged: row.purged } : null;
   }
 
-  return { listDocVersions, listTodoVersions, listProductVersions, getDocVersion, docVersionAt, latestDocVersion, purgeDocVersions };
+  /**
+   * Each document `ids` names as a source can be (AFK-14485): its owner and
+   * kind, which a write's check reads, and the version it stands at, which
+   * the write records. An id with no document is left out.
+   */
+  async function sourceCandidates(ids: string[]): Promise<SourceCandidate[]> {
+    if (ids.length === 0) return [];
+    const rows = (await db
+      .prepare(
+        `SELECT id, title, version, product_id, client_id, todo_id, session_id, role_job, record, plan, artefact
+           FROM documents WHERE id IN (SELECT value FROM json_array_elements_text(?::json) AS value)`,
+      )
+      .all(JSON.stringify(ids))) as CandidateRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      version: r.version,
+      productId: r.product_id,
+      clientId: r.client_id,
+      todoId: r.todo_id,
+      sessionId: r.session_id,
+      roleJob: r.role_job,
+      record: r.record === 1,
+      plan: r.plan === 1,
+      artefact: r.artefact === 1,
+    }));
+  }
+
+  /**
+   * The sources of each artefact `ids` names (AFK-14485), at version `at`
+   * where it is given and at the newest otherwise: those of the newest
+   * version at or before it whose write named them, a `[]` included, which
+   * names none. One backward seek per artefact on the versions' key, stopping
+   * at the first such version. Each source comes in the order the write
+   * named it, with the version it drew on, and its title and version now,
+   * or, deleted since, the title its last version had and no version now.
+   * An artefact whose versions name none is left out.
+   */
+  async function artefactSourcesOf(ids: string[], at?: number): Promise<Map<string, ArtefactSource[]>> {
+    const out = new Map<string, ArtefactSource[]>();
+    if (ids.length === 0) return out;
+    const rows = (await db
+      .prepare(
+        `WITH named AS (
+           SELECT i.value AS document_id, l.sources
+             FROM json_array_elements_text(@ids::json) AS i(value)
+             CROSS JOIN LATERAL (
+               SELECT v.sources FROM document_versions v
+                WHERE v.document_id = i.value AND v.sources IS NOT NULL AND (@at::int IS NULL OR v.version <= @at::int)
+                ORDER BY v.version DESC LIMIT 1
+             ) l
+         ),
+         each AS (
+           SELECT n.document_id, s.n, s.value->>'id' AS source_id, (s.value->>'version')::int AS drew
+             FROM named n, json_array_elements(n.sources::json) WITH ORDINALITY AS s(value, n)
+         )
+         SELECT e.document_id, e.source_id, e.drew, d.version AS now, d.product_id, d.client_id,
+                COALESCE(d.title, (SELECT lv.title FROM document_versions lv WHERE lv.document_id = e.source_id ORDER BY lv.version DESC LIMIT 1), '') AS title
+           FROM each e LEFT JOIN documents d ON d.id = e.source_id
+          ORDER BY e.document_id, e.n`,
+      )
+      .all({ ids: JSON.stringify(ids), at: at ?? null })) as SourceRow[];
+    for (const r of rows) {
+      const list = out.get(r.document_id) ?? [];
+      list.push({ id: r.source_id, title: r.title, version: r.drew, now: r.now, productId: r.product_id, clientId: r.client_id });
+      out.set(r.document_id, list);
+    }
+    return out;
+  }
+
+  return { listDocVersions, listTodoVersions, listProductVersions, getDocVersion, docVersionAt, latestDocVersion, purgeDocVersions, sourceCandidates, artefactSourcesOf };
 }
 
 export type DocVersions = ReturnType<typeof makeDocVersions>;

@@ -7,6 +7,7 @@ import type { DesignCard } from "@/lib/design-ref";
 import { docTree, folderPaths, type DocFolder } from "@/lib/doc-tree";
 import { useSplitter } from "./Splitter";
 import Loading, { ReadFailed } from "./Loading";
+import ArtefactFacts from "./ArtefactFacts";
 import DocByline, { DocDescription } from "./DocByline";
 import { DocTabs } from "./DocHistory";
 import AttachedDesigns from "./AttachedDesigns";
@@ -321,6 +322,7 @@ export default function DocTree({
                   </>
                 }
                 byline={<p className="text-xs text-muted-foreground"><DocByline doc={doc} /></p>}
+                facts={<ArtefactFacts doc={doc} onNavigateDoc={onSelect} />}
               />
             </article>
           ) : docLoading ? (

@@ -77,6 +77,25 @@ export interface DocMeta {
  */
 export interface DocWithWriter extends Doc {
   writtenBy: TodoFiledBySession | null;
+  /** An artefact's sources at its newest version (AFK-14485); absent on any other document, and on an artefact that names none. */
+  sources?: ArtefactSource[];
+}
+
+/**
+ * A tree document an artefact's version drew on (AFK-14485): the version it
+ * stood at when the artefact's write named it, and the version it stands at
+ * now, null where it was deleted since, when `title` is the one its last
+ * version had. It is behind where `now` is past `version`.
+ */
+export interface ArtefactSource {
+  id: string;
+  title: string;
+  version: number;
+  now: number | null;
+  productId: string | null;
+  clientId: string | null;
+  /** Set where the reader holds no role at the client whose tree it is in: its id and title are taken out. */
+  hidden?: boolean;
 }
 
 /** What a session did to a document after writing it (AFK-233). */

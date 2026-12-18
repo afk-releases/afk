@@ -34,6 +34,7 @@ import { addedToPublishedDoc, NEUTRAL_FIXTURES, PUBLISHED_FILE, type GuardFindin
 import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
 import { artefactFindings, artefactRefusal } from "../artefact-check";
+import { refuseSourcesOff, sourcesField, sourcesFor, sourcesOfVersion, withSources, type SourceView } from "./artefact-sources";
 import {
   EDIT_HINT,
   NEW_STRING_HINT,
@@ -67,16 +68,17 @@ export type { ApprovePolicy } from "../session-channels";
  * tree grows: list_docs names a folder to go down into it.
  */
 export interface DocLevel {
-  documents: { id: string; title: string; description: string }[];
+  /** An artefact's carries its sources, where it names any (AFK-14485). */
+  documents: { id: string; title: string; description: string; sources?: SourceView[] }[];
   folders?: { folder: string; documents: number }[];
 }
 
-export function docLevel(docs: DocMeta[], folder = ""): DocLevel {
+export function docLevel(docs: (DocMeta & { sources?: SourceView[] })[], folder = ""): DocLevel {
   const at = normalizeFolder(folder);
   const prefix = at === "" ? "" : `${at}/`;
   const documents = docs
     .filter((d) => d.folder === at)
-    .map((d) => ({ id: d.id, title: d.title, description: d.description }));
+    .map((d) => ({ id: d.id, title: d.title, description: d.description, ...(d.sources ? { sources: d.sources } : {}) }));
   const counts = new Map<string, number>();
   for (const d of docs) {
     if (d.folder === at || !d.folder.startsWith(prefix)) continue;
@@ -93,9 +95,9 @@ export function docLevel(docs: DocMeta[], folder = ""): DocLevel {
  * A product's artefacts as a listing's group of their own (AFK-14482), apart
  * from its tree: `{ artefacts }` where it has any, nothing where it has none.
  */
-async function artefactsGroup(productId: string): Promise<{ artefacts?: DocMeta[] }> {
+async function artefactsGroup(productId: string): Promise<{ artefacts?: (DocMeta & { sources?: SourceView[] })[] }> {
   const artefacts = await listDocsFor({ productId, artefact: true });
-  return artefacts.length > 0 ? { artefacts } : {};
+  return artefacts.length > 0 ? { artefacts: await withSources(artefacts) } : {};
 }
 
 /**
@@ -1144,12 +1146,19 @@ function refuseArtefactMove(doc: DocMeta): void {
   if (doc.artefact) throw new Error(`"${doc.title}" is an artefact, and an artefact stays one where it was written: move_doc moves no document into or out of the artefacts. Write a new document with create_doc instead. Nothing was moved.`);
 }
 
+/** update_doc's and edit_doc's `sources` (AFK-14485): refused off an artefact, checked on one, as the JSON its version keeps. */
+async function artefactSourcesFor(doc: Doc, sources: string[] | undefined): Promise<string | undefined> {
+  refuseSourcesOff(doc, sources);
+  return doc.artefact ? await sourcesFor(doc.productId!, sources) : undefined;
+}
+
 /** What create_doc's handler takes, as artefactFirst hands it on. */
 interface CreateArgs {
   title: string;
   description?: string;
   content: string;
   artefact?: boolean;
+  sources?: string[];
   product_id?: string;
   client_id?: string;
   todo_id?: string;
@@ -1167,7 +1176,11 @@ interface WriteContext {
 
 /** create_doc's handler with an artefact taken first (AFK-14482), so the general handler never sees one. */
 function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<string>, ctx: WriteContext): (args: A) => Promise<string> {
-  return async (args) => (args.artefact ? await createArtefact(args, ctx) : await handler(args));
+  return async (args) => {
+    if (args.artefact) return await createArtefact(args, ctx);
+    refuseSourcesOff({ artefact: false }, args.sources);
+    return await handler(args);
+  };
 }
 
 /**
@@ -1176,7 +1189,7 @@ function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<strin
  * checked before it is written.
  */
 async function createArtefact(args: CreateArgs, { writer, product, gate }: WriteContext): Promise<string> {
-  const { title, description, content, artefact: _artefact, product_id, epic_id, session_id, ...others } = args;
+  const { title, description, content, artefact: _artefact, sources, product_id, epic_id, session_id, ...others } = args;
   const owners = { product_id, epic_id, session_id };
   const doc = { title, description, content };
   const clash = Object.entries(others).filter(([, v]) => v !== undefined && v !== false).map(([k]) => k);
@@ -1186,7 +1199,8 @@ async function createArtefact(args: CreateArgs, { writer, product, gate }: Write
   await requireOwnerWrite(named, writer, `Created document "${doc.title}"`, product);
   await gate?.(null);
   await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
-  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, doc.description ?? "");
+  const drawnFrom = await sourcesFor(named.productId, sources);
+  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, doc.description ?? "", drawnFrom ?? null);
   return JSON.stringify({
     id: made.id,
     title: made.title,
@@ -1320,7 +1334,9 @@ export function docsSurface(scope: DocsSurfaceScope) {
     async ({ doc_id, section, version, paths, repo }) => {
       refuseMisplacedPaths({ section, version, paths, repo });
       if (version !== undefined) {
-        const v = await readDocVersion(doc_id, version, writer, product);
+        const read = await readDocVersion(doc_id, version, writer, product);
+        const drew = read.artefact ? await sourcesOfVersion(doc_id, version) : undefined;
+        const v = drew ? { ...read, sources: drew } : read;
         if (section === undefined) return JSON.stringify(v, null, 2);
         const found = sectionOf(v.content, section);
         if (!found || "candidates" in found) {
@@ -1340,7 +1356,8 @@ export function docsSurface(scope: DocsSurfaceScope) {
         );
       }
       await requireReadable(doc, writer, product);
-      if (section === undefined) return JSON.stringify(await wholeOrPartsMet(doc, paths, repo), null, 2);
+      const [withDrawn] = await withSources([doc]);
+      if (section === undefined) return JSON.stringify(await wholeOrPartsMet(withDrawn, paths, repo), null, 2);
       // One section of a long document (AFK-1742): a Verify applies one rule to one diff.
       const found = sectionOf(doc.content, section);
       if (found && "candidates" in found) {
@@ -1354,7 +1371,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
           `"${doc.title}" has no heading "${section}". The headings: ${headings.length > 0 ? headings.join(" · ") : "none"}`,
         );
       }
-      const { content: _content, ...meta } = doc;
+      const { content: _content, ...meta } = withDrawn;
       return JSON.stringify(
         {
           ...meta,
@@ -1405,9 +1422,10 @@ export function docsSurface(scope: DocsSurfaceScope) {
           : {}),
         wiki: z.boolean().optional().describe(WIKI_HINT),
         artefact: z.boolean().optional().describe(ARTEFACT_HINT),
+        ...sourcesField,
       },
       // An artefact (AFK-14482) goes to createArtefact before this handler, which never sees one.
-      artefactFirst(async ({ title, description, folder, content, draft, record, why, headline, wiki, ...owners }) => {
+      artefactFirst(async ({ title, description, folder, content, draft, record, why, headline, wiki, sources: _sources, ...owners }) => {
         // A page in the wiki of an unmanaged product's team (AFK-2655): it leaves afk, through the gates.
         if (wiki) return await wikiPage(owners, { title, content, folder, description, draft: draft as boolean | undefined, record: record as boolean | undefined, why, headline }, writer, product);
         const named = await ownerFrom(owners);
@@ -1480,15 +1498,17 @@ export function docsSurface(scope: DocsSurfaceScope) {
       description: docDescriptionSchema(),
       folder: z.string().max(200).optional().describe(UPDATE_FOLDER_HINT),
       content: z.string().optional().describe("The complete new markdown body"),
+      ...sourcesField,
     },
-    async ({ doc_id, title, description, folder, content }) => {
-      if (title === undefined && content === undefined && folder === undefined && description === undefined) {
-        throw new Error("nothing to update: pass title, description, folder and/or content");
+    async ({ doc_id, title, description, folder, content, sources }) => {
+      if (title === undefined && content === undefined && folder === undefined && description === undefined && sources === undefined) {
+        throw new Error("nothing to update: pass title, description, folder, content and/or an artefact's sources");
       }
       const before = await requireDoc(doc_id);
       await requireWritable(before, writer, product);
       await scope.gate?.(before.roleJob);
       await requireArtefactUpdate(before, { title, description, content, folder });
+      const drawnFrom = await artefactSourcesFor(before, sources);
       const after = { roleJob: before.roleJob, title: title ?? before.title };
       if (title !== undefined && title !== before.title) requireReferencePlace({ productId: before.productId, ...after });
       if (title !== undefined || folder !== undefined) {
@@ -1522,7 +1542,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
         if ("declined" in verdict) return verdict.declined;
         acceptedBy = verdict.by;
       }
-      const updated = (await updateDoc(doc_id, { title, content, folder, description }, writer, { read: before.content }))!;
+      const updated = (await updateDoc(doc_id, { title, content, folder, description, sources: drawnFrom }, writer, { read: before.content }))!;
       const doc = policy ? (await stampAccepted(doc_id, isSignedDoc(updated), acceptedBy, writer))! : updated;
       return JSON.stringify({
         id: doc.id,
@@ -1618,13 +1638,15 @@ export function docsSurface(scope: DocsSurfaceScope) {
       old_string: z.string().min(1).describe(OLD_STRING_HINT),
       new_string: z.string().describe(NEW_STRING_HINT),
       replace_all: z.boolean().optional().describe(REPLACE_ALL_HINT),
+      ...sourcesField,
     },
-    async ({ doc_id, old_string, new_string, replace_all }) => {
+    async ({ doc_id, old_string, new_string, replace_all, sources }) => {
       const doc = await requireDoc(doc_id);
       await requireWritable(doc, writer, product);
       await scope.gate?.(doc.roleJob);
       const content = applyEdit(doc.content, old_string, new_string, replace_all ?? false);
       await requireArtefactEdit(doc, content);
+      const drawnFrom = await artefactSourcesFor(doc, sources);
       await requireNothingPrivate(storedOwner(doc), { id: doc.id, title: doc.title, folder: doc.folder, content }, doc);
       await requireQualityReferenceShape({ ...doc, content }, doc.content);
       const policy = isSignedDoc(doc);
@@ -1652,7 +1674,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
       // accepted this exact text, against the policy as it stood.
       const write = async (read: Doc) => {
         const edited = read === doc ? content : applyEdit(read.content, old_string, new_string, replace_all ?? false);
-        return await updateDoc(doc_id, { content: edited }, writer, { ifContent: read.content });
+        return await updateDoc(doc_id, { content: edited, sources: drawnFrom }, writer, { ifContent: read.content });
       };
       const written = (await write(doc)) ?? (policy ? null : await write(await requireDoc(doc_id)));
       if (!written) {

@@ -328,7 +328,11 @@ export function makeDocs(
     return row ? { ...toDocMeta(row), content: row.content } : null;
   }
 
-  /** `writer` is the session that wrote it; null where a human did, or nobody is recorded. */
+  /**
+   * `writer` is the session that wrote it; null where a human did, or nobody
+   * is recorded. `sources` is what an artefact's first version drew on, as
+   * JSON (AFK-14485), kept on that version.
+   */
   async function createDoc(
     owner: DocOwner,
     title: string,
@@ -336,6 +340,7 @@ export function makeDocs(
     folder = "",
     writer: string | null = null,
     description = "",
+    sources: string | null = null,
   ): Promise<Doc> {
     owner = await resolveOwner(owner);
     const [productId, clientId, todoId, sessionId, record, roleJob, plan, artefact] = ownerColumns(owner);
@@ -344,7 +349,7 @@ export function makeDocs(
       `INSERT INTO documents (id, product_id, client_id, todo_id, session_id, record, role_job, plan, artefact, title, description, folder, content, creator_session_id, version)
        VALUES (@id, @productId, @clientId, @todoId, @sessionId, @record, @roleJob, @plan, @artefact, @title, @description, @folder, @content, @writer, 1)
        RETURNING *`,
-      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, artefact, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content },
+      { id: randomUUID(), productId, clientId, todoId, sessionId, record, roleJob, plan, artefact, title, description: normalizeDescription(description), folder: normalizeFolder(folder), content, sources },
       { writer },
     );
     const row = (await db.prepare(write.sql).get(write.params)) as DocRow;
@@ -541,7 +546,7 @@ export function makeDocs(
 
   async function updateDoc(
     id: string,
-    patch: { title?: string; content?: string; folder?: string; description?: string },
+    patch: { title?: string; content?: string; folder?: string; description?: string; sources?: string },
     writer: string | null = null,
     { ifContent, read }: { ifContent?: string; read?: string } = {},
   ): Promise<Doc | null> {
@@ -573,6 +578,8 @@ export function makeDocs(
           title: patch.title ?? null,
           description: patch.description !== undefined ? normalizeDescription(patch.description) : null,
           folder: patch.folder !== undefined ? normalizeFolder(patch.folder) : null,
+          // An artefact's sources, kept on the version this write makes (AFK-14485).
+          sources: patch.sources ?? null,
         },
         { base, next: patch.content ?? base },
         writer,

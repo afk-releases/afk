@@ -135,6 +135,21 @@ describe("a product's artefacts on Docs", () => {
   });
 });
 
+describe("an artefact's Drawn from (AFK-14485)", () => {
+  it("sits between the byline and the tabs on the open artefact", async () => {
+    listed = { docs: [meta("d1", "Goals")], artefacts: [HLD] };
+    open = { ...HLD, content: "## Context\n\nThe basket.", writtenBy: null, sources: [{ id: "d1", title: "Goals", version: 1, now: 2, productId: "p1", clientId: null }] };
+    docsPage();
+    await screen.findByText("The basket.");
+    const facts = screen.getByText("Drawn from").closest("dl")!;
+    const tabs = screen.getByRole("tablist");
+    const byline = screen.getByText(/Artefact · updated /);
+    expect(byline.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(facts.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(facts.textContent).toContain("Changed since: this version drew on version 1, and it is at version 2 now.");
+  });
+});
+
 describe("an artefact's byline", () => {
   it("reads Artefact where a folder goes, and names no writer, on screen and on paper", () => {
     const doc = { ...HLD, folder: "adr", content: "", writtenBy: { ref: "FIX-7", sessionId: "s1", title: "Fixture Do", href: "/sessions/s1" } } as DocWithWriter;

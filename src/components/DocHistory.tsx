@@ -139,14 +139,15 @@ function PrintByline({ doc, version, at }: { doc: DocWithWriter; version: number
 /**
  * A document's page from its head down: the head (title, description) and
  * the byline it is handed, Print or save as PDF at the end of the byline's
- * row, the tabs, and whichever tab is open. On a phone the History tab is a
+ * row, the facts it is handed (an artefact's, AFK-14485), the tabs, and
+ * whichever tab is open. On a phone the History tab is a
  * page of its own, so the head and the tabs give way to it.
  *
  * Printed, only this survives (`data-print-doc`, the print media in
  * `globals.css`): the head, the byline on paper and the document, with the
  * tabs and the press left out.
  */
-export function DocTabs({ doc, head, byline, onNavigateDoc }: { doc: DocWithWriter; head: ReactNode; byline?: ReactNode; onNavigateDoc?: (id: string) => void }) {
+export function DocTabs({ doc, head, byline, facts, onNavigateDoc }: { doc: DocWithWriter; head: ReactNode; byline?: ReactNode; facts?: ReactNode; onNavigateDoc?: (id: string) => void }) {
   const view = useDocView();
   const id = encodeURIComponent(doc.id);
   const { data: first, failure: firstFailure } = useDetail<DocHistoryPage>(`/api/docs/history?id=${id}`);
@@ -170,6 +171,7 @@ export function DocTabs({ doc, head, byline, onNavigateDoc }: { doc: DocWithWrit
         <div className="min-w-0 flex-1 print:hidden">{byline}</div>
         {!view.onHistory && <PrintPress />}
       </div>
+      {facts}
       <Tabs value={view.onHistory ? "history" : "document"} onValueChange={(v) => switchTab(v as string)} className="mb-4 border-b border-border print:hidden">
         <TabsList variant="line" aria-label="Document or its history">
           <TabsTrigger value="document" className="text-sm max-lg:min-h-11">

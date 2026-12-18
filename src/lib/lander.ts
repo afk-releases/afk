@@ -4953,18 +4953,34 @@ export function guardOfText(product: Product, repo: ProductRepo, files: { path: 
   return readingClone(product, repo, async ({ clone, bare, sha }) => {
     const guard = await publicGuard(product, repo, clone, sha);
     const findings = files.flatMap((f) => scanText(guard, f.path, f.text));
-    const scratch = path.join(/*turbopackIgnore: true*/ LANDER_ROOT, product.slug, ".trees", `text-${createHash("sha256").update(`${sha}${Math.random()}`).digest("hex").slice(0, 8)}`);
-    try {
-      const tree = await treeOfText(clone, sha, files, scratch, `${scratch}.index`);
-      const { file, check } = landingSecretsCheck(await treeBytes(clone, tree));
-      const ctx: CheckContext = { product, repo, clone, bare, sha, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() };
-      const [secrets] = await placeFor(product).run({ ...ctx, tree: { sha: tree, dir: scratch } }, file, [check]);
-      return { findings, secrets: secrets ?? null };
-    } finally {
-      rmSync(`${scratch}.index`, { force: true });
-      await removeTree(scratch);
-    }
+    return { findings, secrets: await secretsInClone({ product, repo, clone, bare, sha }, files) };
   });
+}
+
+/**
+ * gitleaks over text that was never committed, as `guardOfText` runs it but
+ * without the public guard (AFK-14486): an artefact's version before it is
+ * sent for review, with the `.gitleaks.toml` at `repo`'s main and no
+ * `gitleaks:allow`, at the product's check place, never in this process.
+ */
+export function secretsOfText(product: Product, repo: ProductRepo, files: { path: string; text: string }[]): Promise<CheckOutcome | null> {
+  return readingClone(product, repo, async ({ clone, bare, sha }) => secretsInClone({ product, repo, clone, bare, sha }, files));
+}
+
+/** `files` written as a tree in a reading clone and read by the landing's gitleaks, with main's `.gitleaks.toml` at `sha`. */
+async function secretsInClone(at: { product: Product; repo: ProductRepo; clone: string; bare: string; sha: string }, files: { path: string; text: string }[]): Promise<CheckOutcome | null> {
+  const { product, repo, clone, bare, sha } = at;
+  const scratch = path.join(/*turbopackIgnore: true*/ LANDER_ROOT, product.slug, ".trees", `text-${createHash("sha256").update(`${sha}${Math.random()}`).digest("hex").slice(0, 8)}`);
+  try {
+    const tree = await treeOfText(clone, sha, files, scratch, `${scratch}.index`);
+    const { file, check } = landingSecretsCheck(await treeBytes(clone, tree));
+    const ctx: CheckContext = { product, repo, clone, bare, sha, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() };
+    const [secrets] = await placeFor(product).run({ ...ctx, tree: { sha: tree, dir: scratch } }, file, [check]);
+    return secrets ?? null;
+  } finally {
+    rmSync(`${scratch}.index`, { force: true });
+    await removeTree(scratch);
+  }
 }
 
 /** What the public guard finds in one release's images (AFK-12416): each finding on its image and platform, and gitleaks' run. */

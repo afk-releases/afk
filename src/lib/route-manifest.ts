@@ -264,6 +264,9 @@ export const API_ROUTES: Record<string, Methods> = {
   // A person only, an Admin at All clients: the route refuses every machine, and deleting reads the secret back first (AFK-10955).
   "/api/moved-files": { GET: r("adminAll", ALL, "scope"), POST: r("adminAll", ALL) },
   "/api/docs/doc": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
+  // An artefact's review links (AFK-14486, the Security standard's *Routes*): a person's alone, at the artefact, as a design's share links are.
+  "/api/docs/[id]/reviews": { GET: r("read", { at: "doc", param: "id" }, "scope"), POST: r("steer", { at: "doc", param: "id" }) },
+  "/api/docs/[id]/reviews/[share]": { DELETE: r("steer", { at: "doc", param: "id" }) },
   // A document's History (AFK-1974): gated at the document, each version cut to where it was written.
   "/api/docs/history": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
   "/api/docs/version": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
@@ -626,6 +629,9 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   // Filing a conversation and reading it again (AFK-14297).
   "/api/teams/[id]/conversations",
   "/api/teams/[id]/conversations/[conversation]/read",
+  // Sending an artefact's version for review, its links and their revoke (AFK-14486, the Security standard's *Routes*).
+  "/api/docs/[id]/reviews",
+  "/api/docs/[id]/reviews/[share]",
 ];
 
 export const PAGES: Record<string, Rule> = {

@@ -44,6 +44,10 @@ const store: DesignOriginStore = {
   getDesignShare: async (by) => ("id" in by ? (by.id === share.id ? share : null) : by.token === share.token ? share : null),
   hasDesignPdf: async () => pdf !== null,
   getDesignPdf: async () => pdf,
+  getArtefactShare: async () => null,
+  getDocVersion: async () => null,
+  artefactDiagramHashes: async () => [],
+  getArtefactDiagram: async () => null,
 };
 let pdf: Buffer | null = null;
 

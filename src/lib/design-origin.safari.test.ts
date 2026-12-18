@@ -75,6 +75,10 @@ const store: DesignOriginStore = {
   getDesignShare: async () => null,
   hasDesignPdf: async () => false,
   getDesignPdf: async () => null,
+  getArtefactShare: async () => null,
+  getDocVersion: async () => null,
+  artefactDiagramHashes: async () => [],
+  getArtefactDiagram: async () => null,
 };
 
 describe.skipIf(!SWIFTC)("the design origin in Safari's engine", () => {

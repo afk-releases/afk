@@ -73,6 +73,10 @@ const store: DesignOriginStore = {
   getDesignShare: async () => null,
   hasDesignPdf: async () => false,
   getDesignPdf: async () => null,
+  getArtefactShare: async () => null,
+  getDocVersion: async () => null,
+  artefactDiagramHashes: async () => [],
+  getArtefactDiagram: async () => null,
 };
 
 const browsers = stillsBrowsers();

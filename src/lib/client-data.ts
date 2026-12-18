@@ -879,6 +879,13 @@ export function useDoc(
   return { doc: current, docLoading: selectedDocId !== null && current === null, docFailure, docGone, selectedDocId, setSelectedDocId };
 }
 
+/** A write's body and its type: raw bytes as they are, such as an artefact's send with its diagrams (AFK-14486), anything else as JSON. */
+function bodyInit(body: unknown): RequestInit {
+  if (body === undefined) return {};
+  if (body instanceof Uint8Array) return { headers: { "Content-Type": "application/octet-stream" }, body: body as BodyInit };
+  return { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
 /**
  * A JSON write: method + Content-Type + body stringify, and the one error
  * shape. Callers branch on `ok` and read the parsed body from `data` (e.g.
@@ -895,15 +902,7 @@ export async function mutate<T = unknown>(
 ): Promise<Sent<T>> {
   let res: Response;
   try {
-    res = await fetch(url, {
-      method: opts.method ?? "POST",
-      ...(opts.body !== undefined
-        ? {
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(opts.body),
-          }
-        : {}),
-    });
+    res = await fetch(url, { method: opts.method ?? "POST", ...bodyInit(opts.body) });
   } catch (e) {
     const line = await failureLine(e);
     return { ok: false, status: 0, data: {} as T, line };

@@ -9,6 +9,7 @@ import { makeAccounts } from "./accounts";
 import { makePools } from "./pools";
 import { makeAssets } from "./assets";
 import { makeDesigns } from "./designs";
+import { makeArtefactReviews } from "./artefact-reviews";
 import { makeDocs } from "./docs";
 import { makeDocVersions } from "./doc-versions";
 import { makeSessions } from "./sessions";
@@ -179,6 +180,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const docVersions = makeDocVersions(db);
   const assets = makeAssets(db, identity);
   const designs = makeDesigns(db, identity);
+  const artefactReviews = makeArtefactReviews(db);
   const needs = makeNeeds(db, products);
   const todoHistory = makeTodoHistory(db);
   const todoFilingBackfill = makeTodoFilingBackfill(db);
@@ -311,6 +313,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...docVersions,
     ...assets,
     ...designs,
+    ...artefactReviews,
     ...needs,
     ...epics,
     ...journeys,

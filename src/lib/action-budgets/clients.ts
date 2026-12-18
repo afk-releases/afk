@@ -8,6 +8,12 @@ import { signInPerson } from "../store/bound/people";
 import { createProduct, getProduct } from "../store/bound/products";
 import { createTeam, fileConversation } from "../store/bound/teams";
 import { createDoc } from "../store/bound/docs";
+import { getDocVersion } from "../store/bound/doc-versions";
+import { sendForReview } from "../store/bound/artefact-reviews";
+import { reviewFences, scanKey, scannedFiles } from "../artefact-review";
+import { secretsVerdict } from "../artefact-secrets";
+import { frameSend } from "../review-send";
+import type { CheckOutcome } from "../check-place/shared";
 import { createTodo, fileHold } from "../store/bound/todo-writes";
 import { BY_HUMAN } from "../domain/todos";
 import { giveGrant } from "../store/bound/reach";
@@ -26,7 +32,7 @@ import { writeDeliverySecret } from "../delivery/secrets";
 import { PERSON_HEADER } from "../sign-in";
 import { isExempt, type ActionBudget, type Board, type Call } from "./harness";
 
-/** What `setup` keeps: an Admin at All clients, a client with no products, a cell, a design, and a client for teams. */
+/** What `setup` keeps: an Admin at All clients, a client with no products, a cell, a design, an artefact, and a client for teams. */
 export async function clientsSetup(b: Board) {
   const admin = await signInPerson({ issuer: "https://budget.example", subject: "admin", name: "Budget Admin" });
   await grantRole({ personId: admin.id, scope: { kind: "all" }, role: "admin", by: null });
@@ -44,9 +50,24 @@ export async function clientsSetup(b: Board) {
   b.kept.client = client.id;
   b.kept.cell = cell.id;
   b.kept.design = design.id;
+  // An artefact with one diagram, whose sends the review's presses make (AFK-14486).
+  b.kept.artefact = (await createDoc({ productId: p.id, artefact: true }, "High-level design", REVIEWED)).id;
   b.kept.ownClient = (await getProduct(p.id))!.clientId;
   // A client of its own for the teams' presses (AFK-14294), whose unmanaged products grow apart from the kept client's.
   b.kept.teams = (await createClient("Budget teams")).id;
+}
+
+/** The artefact a review's presses send: one mermaid diagram. */
+const REVIEWED = "# Flow\n\n```mermaid\nflowchart LR\n  a --> b\n```\n";
+
+/** The smallest bytes a diagram's check takes as a PNG: the signature and a little more. */
+const aPng = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+/** gitleaks' pass on the artefact's first version, as a finished scan leaves it. */
+async function passedScan(docId: string): Promise<void> {
+  const version = (await getDocVersion(docId, 1))!;
+  secretsVerdict(scanKey(docId, 1, scannedFiles(version)), async () => ({ state: "passed", output: "" }) as CheckOutcome);
+  await new Promise((done) => setImmediate(done));
 }
 
 /** The header the proxy sets for the signed-in Admin. */
@@ -182,6 +203,23 @@ const ACTIONS: Record<string, ActionBudget> = {
     arrange: async (b) => ({ params: {}, body: { endpoint: `https://metrics.example/all/${b.step}`, installation: "afk", header: null, credential: null }, headers: you(b) }),
   },
   "POST /api/designs/[id]/shares": { status: 201, arrange: async (b) => ({ params: { id: b.kept.design }, body: { version: 1, days: 30 }, headers: you(b) }) },
+  // A send of an artefact's version for review, its diagram and its gitleaks verdict already in hand: the scan's pod is never this process's.
+  "POST /api/docs/[id]/reviews": {
+    status: 201,
+    arrange: async (b) => {
+      const doc = b.kept.artefact;
+      await passedScan(doc);
+      const fences = reviewFences(REVIEWED);
+      const pngs = fences.map(aPng);
+      return { params: { id: doc }, body: frameSend({ version: 1, how: "link", days: 30, diagrams: fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) }, pngs), headers: you(b) };
+    },
+  },
+  "DELETE /api/docs/[id]/reviews/[share]": {
+    arrange: async (b) => {
+      const review = await sendForReview({ documentId: b.kept.artefact, version: 1, how: "link", lastsMs: 86_400_000, diagrams: [], by: null });
+      return { params: { id: b.kept.artefact, share: review.share.id }, headers: you(b) };
+    },
+  },
   "DELETE /api/designs/[id]/shares/[share]": {
     arrange: async (b) => {
       const share = await createDesignShare(b.kept.design, 1, new Date(Date.now() + 86_400_000).toISOString(), null);

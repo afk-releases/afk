@@ -139,7 +139,8 @@ function PrintByline({ doc, version, at }: { doc: DocWithWriter; version: number
 /**
  * A document's page from its head down: the head (title, description) and
  * the byline it is handed, Print or save as PDF at the end of the byline's
- * row, the facts it is handed (an artefact's, AFK-14485), the tabs, and
+ * row with any presses after it, the facts it is handed (an artefact's,
+ * AFK-14485, AFK-14486), the tabs, and
  * whichever tab is open. On a phone the History tab is a
  * page of its own, so the head and the tabs give way to it.
  *
@@ -147,7 +148,23 @@ function PrintByline({ doc, version, at }: { doc: DocWithWriter; version: number
  * `globals.css`): the head, the byline on paper and the document, with the
  * tabs and the press left out.
  */
-export function DocTabs({ doc, head, byline, facts, onNavigateDoc }: { doc: DocWithWriter; head: ReactNode; byline?: ReactNode; facts?: ReactNode; onNavigateDoc?: (id: string) => void }) {
+export function DocTabs({
+  doc,
+  head,
+  byline,
+  presses,
+  facts,
+  onNavigateDoc,
+}: {
+  doc: DocWithWriter;
+  head: ReactNode;
+  byline?: ReactNode;
+  /** Presses after Print or save as PDF, such as an artefact's Send for review… (AFK-14486). */
+  presses?: ReactNode;
+  /** What sits between the byline's row and the tabs, such as an artefact's facts (AFK-14486). */
+  facts?: ReactNode;
+  onNavigateDoc?: (id: string) => void;
+}) {
   const view = useDocView();
   const id = encodeURIComponent(doc.id);
   const { data: first, failure: firstFailure } = useDetail<DocHistoryPage>(`/api/docs/history?id=${id}`);
@@ -169,7 +186,12 @@ export function DocTabs({ doc, head, byline, facts, onNavigateDoc }: { doc: DocW
       {/* The screen's byline stays off paper, where PrintByline names the version and day. */}
       <div className="mt-1 mb-4 flex items-center gap-3">
         <div className="min-w-0 flex-1 print:hidden">{byline}</div>
-        {!view.onHistory && <PrintPress />}
+        {!view.onHistory && (
+          <>
+            <PrintPress />
+            {presses}
+          </>
+        )}
       </div>
       {facts}
       <Tabs value={view.onHistory ? "history" : "document"} onValueChange={(v) => switchTab(v as string)} className="mb-4 border-b border-border print:hidden">

@@ -18,6 +18,18 @@ const ALLOWED = new Map([
     "startDesignOrigin's store, which only the server calls; the runner reaches design-origin.ts through runner-uploads.ts for its pure helpers",
   ],
   [
+    'src/lib/design-origin.ts imports import("./store/bound/artefact-reviews")',
+    "startDesignOrigin's store for an artefact's review page (AFK-14486), which only the server calls",
+  ],
+  [
+    'src/lib/design-origin.ts imports import("./store/bound/doc-versions")',
+    "startDesignOrigin's store for an artefact's review page (AFK-14486), which only the server calls",
+  ],
+  [
+    'src/lib/design-origin.ts imports import("./connections/confluence-markdown")',
+    "the converter an artefact's review page is drawn with (AFK-14486), which only the server's design origin serves",
+  ],
+  [
     'runner/runner.mts imports import(pathToFileURL(path.join(found, "sdk.mjs")).href)',
     "loadSdk's SDK, a package file found on disk at run time, which node loads by its full URL",
   ],

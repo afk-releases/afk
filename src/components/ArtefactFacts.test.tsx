@@ -2,13 +2,43 @@
 //
 // AFK-14485. An artefact's Drawn from row: each source on a line, linked, a
 // changed one marked in the warning colour with a triangle and both versions,
-// a deleted one by its last title, and nothing where it names none.
+// a deleted one by its last title, and no row where it names none.
+// AFK-14486. Its Review row, on every artefact.
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
+import type { ArtefactReviewView } from "./ArtefactReviewDialog";
 import { expectAccessible } from "./test-a11y";
-import ArtefactFacts from "./ArtefactFacts";
+
+const view: ArtefactReviewView = {
+  version: 4,
+  fences: [],
+  shares: [],
+  review: {
+    version: 4,
+    how: "link",
+    at: "2026-12-18T09:40:00.000Z",
+    share: { id: "s1", version: 4, purpose: "link", url: "https://designs.example/r/t", expiresAt: "2099-01-17T09:40:00.000Z", revokedAt: null, createdAt: "2026-12-18T09:40:00.000Z", createdBy: null },
+  },
+};
+vi.mock("@/lib/client-data", async (actual) => ({
+  ...(await actual<typeof import("@/lib/client-data")>()),
+  useDetail: () => ({ data: view, failure: null, missing: false, refresh: async () => {} }),
+}));
+
+const { default: ArtefactFacts } = await import("./ArtefactFacts");
+
+// The Review row words a day in the reader's zone: these fixtures read in London's, UTC in December.
+let zone: string | undefined;
+beforeAll(() => {
+  zone = process.env.TZ;
+  process.env.TZ = "Europe/London";
+});
+afterAll(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
 
 afterEach(cleanup);
 
@@ -77,9 +107,20 @@ describe("Drawn from", () => {
     expect(screen.getByText("A document of the client’s you can’t open")).toBeTruthy();
   });
 
-  it("draws nothing for an artefact that names none, or a document that is no artefact", () => {
-    expect(render(<ArtefactFacts doc={artefact(undefined)} />).container.innerHTML).toBe("");
-    expect(render(<ArtefactFacts doc={artefact([])} />).container.innerHTML).toBe("");
+  it("leaves Drawn from out for an artefact that names none, and draws nothing for a document that is no artefact", () => {
+    for (const sources of [undefined, []]) {
+      const { container } = render(<ArtefactFacts doc={artefact(sources)} />);
+      expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review"]);
+      cleanup();
+    }
     expect(render(<ArtefactFacts doc={artefact([source({ id: "d1", title: "Order events", version: 1, now: 2 })], false)} />).container.innerHTML).toBe("");
+  });
+});
+
+describe("Review (AFK-14486)", () => {
+  it("comes first, saying which version was sent, when, and until when its link opens", () => {
+    const { container } = render(<ArtefactFacts doc={artefact([source({ id: "d1", title: "Order events", version: 1, now: 1 })])} />);
+    expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["Review", "Drawn from"]);
+    expect(container.querySelector("dd")?.textContent).toMatch(/^Version 4, sent on 18 Dec 2026\. The link is open until 17 Jan 2099\./);
   });
 });

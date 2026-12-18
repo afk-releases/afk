@@ -128,6 +128,10 @@ export async function drawDesign(dir: string, tools: PodTools): Promise<Uploaded
     getDesignShare: async () => null,
     hasDesignPdf: async () => false,
     getDesignPdf: async () => null,
+    getArtefactShare: async () => null,
+    getDocVersion: async () => null,
+    artefactDiagramHashes: async () => [],
+    getArtefactDiagram: async () => null,
   };
   const origin = http.createServer((req, res) => {
     handleDesignRequest(req, res, store).catch(() => {

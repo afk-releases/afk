@@ -356,8 +356,10 @@ export async function callAction(key: string, call: Call): Promise<Response> {
     handlers.set(key, handler);
   }
   const url = `http://x${fill(pattern, call.params)}${call.query ? `?${call.query}` : ""}`;
-  const init: RequestInit = { method, headers: { ...(call.body !== undefined ? { "content-type": "application/json" } : {}), ...call.headers } };
-  if (call.body !== undefined) init.body = JSON.stringify(call.body);
+  // Raw bytes go as they are, as an artefact's send does (AFK-14486); anything else as JSON.
+  const raw = call.body instanceof Uint8Array;
+  const init: RequestInit = { method, headers: { ...(call.body !== undefined ? { "content-type": raw ? "application/octet-stream" : "application/json" } : {}), ...call.headers } };
+  if (call.body !== undefined) init.body = raw ? (call.body as BodyInit) : JSON.stringify(call.body);
   return await handler(new Request(url, init), { params: Promise.resolve(call.params) });
 }
 

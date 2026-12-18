@@ -7,6 +7,9 @@ import { arrived } from "./door-traffic.ts";
 import { onHub } from "./hub.ts";
 import { admitted, RETRY_AFTER_S } from "./leader-gate.ts";
 import { storedFileHeaders } from "./stored-file-headers.ts";
+import { REVIEW_CSS, REVIEW_GONE, REVIEW_JS, reviewPage } from "./review-page.ts";
+import type { ArtefactShare } from "./domain/artefact-reviews.ts";
+import type { DocVersion } from "./domain/documents.ts";
 import { log } from "./log.ts";
 
 /**
@@ -37,7 +40,10 @@ import { log } from "./log.ts";
  *   (AFK-846), with no script at all; the print page at `/print/<token>`,
  *   every board a page of its own for the renderer to print (AFK-973), with
  *   no script either; and a share's PDF at `/s/<token>/pdf`, stored bytes
- *   checked against the share on every request.
+ *   checked against the share on every request; and an artefact's review
+ *   page at `/r/<token>` (AFK-14486), one version of an artefact with the
+ *   PNGs of its diagrams at `/r/<token>/d/<hash>.png`, each read against
+ *   its link on every request and never cached, so a revoke ends both.
  *
  * Bound to 127.0.0.1 off a hub, like the side port, so nothing on the
  * network reaches it. On a hub, `AFK_DESIGN_HOST` binds it where the
@@ -58,6 +64,11 @@ export interface DesignOriginStore {
   getDesignShare(by: { id: string } | { token: string }): Promise<DesignShare | null>;
   hasDesignPdf(id: string, version: number): Promise<boolean>;
   getDesignPdf(id: string, version: number): Promise<Buffer | null>;
+  /** An artefact's review link, its version and its stored diagrams (AFK-14486). */
+  getArtefactShare(by: { token: string }): Promise<ArtefactShare | null>;
+  getDocVersion(documentId: string, version: number): Promise<DocVersion | null>;
+  artefactDiagramHashes(documentId: string, version: number): Promise<string[]>;
+  getArtefactDiagram(documentId: string, version: number, hash: string): Promise<Buffer | null>;
 }
 
 interface DesignListener {
@@ -147,7 +158,7 @@ function topLevel(req: IncomingMessage, file: string): boolean {
 }
 
 /** A share still opens: not revoked, not expired, and for the version a token names. */
-function shareLive(share: DesignShare | null, now = Date.now()): share is DesignShare {
+function shareLive<S extends DesignShare | ArtefactShare>(share: S | null, now = Date.now()): share is S {
   return !!share && !share.revokedAt && Date.parse(share.expiresAt) > now;
 }
 
@@ -202,13 +213,62 @@ function ownOrigin(req: IncomingMessage): string[] {
   return own && !own.includes("[") ? [own] : [];
 }
 
-function gone(res: ServerResponse): void {
+/** A design's share closed. */
+const DESIGN_GONE = { title: "Link closed", heading: "This link has been revoked or has expired.", note: "Ask whoever sent it for a new one." };
+
+/** A closed link's page, in the words of what it opened (`REVIEW_GONE` for an artefact's, AFK-14486). */
+function gone(res: ServerResponse, words = DESIGN_GONE, css = "/share.css", noindex = false): void {
   send(
     res,
     410,
-    { "content-type": "text/html; charset=utf-8", "content-security-policy": SHARE_PAGE_CSP, "cache-control": "no-store" },
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link closed</title><link rel="stylesheet" href="/share.css"></head><body><h1>This link has been revoked or has expired.</h1><p class="note">Ask whoever sent it for a new one.</p></body></html>`,
+    { "content-type": "text/html; charset=utf-8", "content-security-policy": SHARE_PAGE_CSP, "cache-control": "no-store", ...(noindex ? NOINDEX : {}) },
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${words.title}</title>${noindex ? '<link rel="stylesheet" href="/fonts/geist.css">' : ""}<link rel="stylesheet" href="${css}"></head><body${noindex ? ' class="gone"' : ""}><h1>${words.heading}</h1><p class="note">${words.note}</p></body></html>`,
   );
+}
+
+/** What keeps an artefact's review page out of every index (the Security standard's *Routes*). */
+const NOINDEX = { "x-robots-tag": "noindex, nofollow" };
+
+/** An artefact's review link that still opens, and the version it names, or null where either is gone. */
+async function openReview(store: DesignOriginStore, token: string): Promise<{ share: ArtefactShare; version: DocVersion } | null> {
+  const share = await store.getArtefactShare({ token });
+  if (!shareLive(share)) return null;
+  const version = await store.getDocVersion(share.documentId, share.version);
+  return version?.artefact ? { share, version } : null;
+}
+
+/**
+ * An artefact's review page (AFK-14486): its version on white paper, its
+ * stored diagrams at this link's own paths, under the design share page's
+ * CSP, `no-store` and `noindex`; a closed link's page in words of its own.
+ */
+async function serveReview(res: ServerResponse, store: DesignOriginStore, token: string): Promise<void> {
+  const open = await openReview(store, token);
+  if (!open) return gone(res, REVIEW_GONE, "/review.css", true);
+  const { share, version } = open;
+  const stored = new Set(await store.artefactDiagramHashes(share.documentId, share.version));
+  const imageUrl = (file: string) => {
+    const hash = file.replace(/\.png$/, "");
+    return stored.has(hash) ? `/r/${token}/d/${hash}.png` : null;
+  };
+  // The converter, loaded only here: a runner loads this file for its helpers, and never serves this page.
+  const { markdownStorage, storageHtml } = await import("./connections/confluence-markdown");
+  const body = storageHtml(markdownStorage(version.content), { imageUrl });
+  send(
+    res,
+    200,
+    { "content-type": "text/html; charset=utf-8", "content-security-policy": SHARE_PAGE_CSP, "cache-control": "no-store", ...NOINDEX },
+    reviewPage({ title: version.title, description: version.description, version: version.version, sentAt: share.createdAt }, body),
+  );
+}
+
+/** One of a review link's stored diagrams, as `image/png` with `nosniff`, read against the link on every request and never cached. */
+async function serveReviewDiagram(res: ServerResponse, store: DesignOriginStore, token: string, hash: string): Promise<void> {
+  const open = await openReview(store, token);
+  if (!open) return gone(res, REVIEW_GONE, "/review.css", true);
+  const png = await store.getArtefactDiagram(open.share.documentId, open.share.version, hash);
+  if (!png) return notFound(res);
+  send(res, 200, { "content-type": "image/png", "cache-control": "no-store", "content-length": String(png.length), ...NOINDEX }, png);
 }
 
 async function serveShare(res: ServerResponse, store: DesignOriginStore, token: string): Promise<void> {
@@ -303,6 +363,8 @@ async function servePrintPage(res: ServerResponse, store: DesignOriginStore, tok
 const STATIC: Record<string, { type: string; body: () => Buffer | string | null }> = {
   "/share.css": { type: "text/css; charset=utf-8", body: () => SHARE_CSS },
   "/share.js": { type: "text/javascript; charset=utf-8", body: () => SHARE_JS },
+  "/review.css": { type: "text/css; charset=utf-8", body: () => REVIEW_CSS },
+  "/review.js": { type: "text/javascript; charset=utf-8", body: () => REVIEW_JS },
   "/fonts/geist.css": { type: "text/css; charset=utf-8", body: () => FONTS_CSS },
   "/fonts/Geist.woff2": { type: "font/woff2", body: () => font("Geist.woff2") },
   "/fonts/GeistMono.woff2": { type: "font/woff2", body: () => font("GeistMono.woff2") },
@@ -320,6 +382,8 @@ export async function handleDesignRequest(req: IncomingMessage, res: ServerRespo
   if ((m = p.match(/^\/d\/([^/]+)\/(.+)$/))) return serveDesignFile(req, res, store, m[1], m[2]);
   if ((m = p.match(/^\/s\/([A-Za-z0-9_-]{16,})\/?$/))) return serveShare(res, store, m[1]);
   if ((m = p.match(/^\/s\/([A-Za-z0-9_-]{16,})\/pdf$/))) return serveSharePdf(res, store, m[1]);
+  if ((m = p.match(/^\/r\/([A-Za-z0-9_-]{32,})\/?$/))) return serveReview(res, store, m[1]);
+  if ((m = p.match(/^\/r\/([A-Za-z0-9_-]{32,})\/d\/([0-9a-f]{64})\.png$/))) return serveReviewDiagram(res, store, m[1], m[2]);
   if ((m = p.match(/^\/still\/([^/]+)\/(.+)$/))) return serveStillPage(res, store, m[1], m[2]);
   if ((m = p.match(/^\/print\/([^/]+)$/))) return servePrintPage(res, store, m[1]);
   const fixed = STATIC[p];
@@ -354,7 +418,7 @@ export function startDesignOrigin(): Promise<void> {
         send(res, 503, { "content-type": "text/plain; charset=utf-8", "retry-after": String(RETRY_AFTER_S) }, "afk is not serving here yet. Ask again.\n");
         return;
       }
-      const db = { ...(await import("./store/bound/designs")) };
+      const db = { ...(await import("./store/bound/designs")), ...(await import("./store/bound/artefact-reviews")), ...(await import("./store/bound/doc-versions")) };
       await handleDesignRequest(req, res, db);
     })().catch((e) => {
       log.error("design-origin", "the design origin failed a request", e);

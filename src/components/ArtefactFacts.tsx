@@ -1,27 +1,32 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
+import { ReviewFact } from "./ArtefactReview";
 
 /**
- * An artefact's facts under its byline ([the design](design:7e6981a1-530a-4296-b9fc-05faf21c1ff9@3),
- * `artefact-source-changed.html`): for now its Drawn from row alone
- * (AFK-14485), the tree documents its newest version drew on, one to a line.
- * A source that has moved on since is marked in the warning colour with a
- * triangle, so it reads without colour too, giving both versions. Nothing
- * where the artefact names no sources, and nothing on paper, which goes
- * outside afk. At desk each row is its label beside its line; on a phone the
- * label sits over it.
+ * An artefact's facts under its byline ([the design](design:7e6981a1-530a-4296-b9fc-05faf21c1ff9@3)):
+ * its Review row (AFK-14486), which version was sent for review, and its
+ * Drawn from row (AFK-14485, `artefact-source-changed.html`), the tree
+ * documents its newest version drew on, one to a line. A source that has
+ * moved on since is marked in the warning colour with a triangle, so it
+ * reads without colour too, giving both versions; Drawn from is left out
+ * where the artefact names no sources. Nothing on paper, which goes outside
+ * afk. At desk each row is its label beside its line; on a phone the label
+ * sits over it.
  */
 export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id: string) => void }) {
-  const sources = doc.artefact ? (doc.sources ?? []) : [];
-  if (sources.length === 0) return null;
+  if (!doc.artefact) return null;
+  const sources = doc.sources ?? [];
   return (
-    <dl className="mb-4 rounded-md border border-border text-xs print:hidden">
-      <div className="flex flex-col gap-1 px-3 py-2 lg:flex-row lg:gap-3">
-        <dt className="text-muted-foreground lg:w-28 lg:shrink-0">Drawn from</dt>
-        <dd className="min-w-0">
+    <dl className="mb-4 divide-y divide-border rounded-md border border-border text-xs print:hidden">
+      <Fact label="Review">
+        <ReviewFact docId={doc.id} />
+      </Fact>
+      {sources.length > 0 && (
+        <Fact label="Drawn from">
           <ul className="flex flex-col gap-1">
             {sources.map((s, i) => (
               <li key={s.id || `hidden-${i}`}>
@@ -30,9 +35,18 @@ export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWrit
               </li>
             ))}
           </ul>
-        </dd>
-      </div>
+        </Fact>
+      )}
     </dl>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 px-3 py-2 lg:flex-row lg:gap-3">
+      <dt className="text-muted-foreground lg:w-28 lg:shrink-0">{label}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
   );
 }
 

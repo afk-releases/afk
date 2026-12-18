@@ -411,7 +411,7 @@ describe("the store's read cache", () => {
     ).toEqual(["settings"]);
     expect(tablesWritten("DELETE FROM runner_calls WHERE created_at < ?")).toEqual(["runner_calls"]);
     expect(new Set(tablesWritten("WITH x AS (SELECT 1) DELETE FROM todos") as string[])).toEqual(
-      new Set(["todos", "assets", "click_op_runs", "click_op_presses", "deferred_questions", "documents", "document_edits", "document_versions", "demo_slides", "policy_amendments", "spend", "spend_shares", "todo_needs", "todo_history", "ask_outputs", "ask_sent_back_outputs", "designs", "design_shares", "design_versions", "design_stills", "design_pdfs", "design_version_files", "reach_grants", "incident_checks", "stale_asks", "upkeep_scores", "do_claims", "do_messages", "readiness_deferrals", "verifications", "verify_asks", "proposals", "proposal_versions", "proposal_messages", "place_nexts", "issue_replies", "journeys"]),
+      new Set(["todos", "assets", "click_op_runs", "click_op_presses", "deferred_questions", "documents", "document_edits", "document_versions", "demo_slides", "policy_amendments", "spend", "spend_shares", "todo_needs", "todo_history", "ask_outputs", "ask_sent_back_outputs", "designs", "design_shares", "design_versions", "design_stills", "design_pdfs", "design_version_files", "artefact_shares", "artefact_diagrams", "artefact_reviews", "reach_grants", "incident_checks", "stale_asks", "upkeep_scores", "do_claims", "do_messages", "readiness_deferrals", "verifications", "verify_asks", "proposals", "proposal_versions", "proposal_messages", "place_nexts", "issue_replies", "journeys"]),
     );
     expect(tablesWritten("WITH gone AS (DELETE FROM x RETURNING id) SELECT 1 FROM gone")).toEqual(["x"]);
     expect(tablesWritten("DELETE $1")).toBe("all");

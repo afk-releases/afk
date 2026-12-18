@@ -22,6 +22,7 @@ import { addCell } from "./store/bound/cells";
 import { answerDeferredQuestion, deferQuestion } from "./store/bound/deferred-questions";
 import { putDeliveryTarget, recordEvaluation, updateDelivery } from "./store/bound/deliveries";
 import { publishDesign } from "./store/bound/designs";
+import { sendForReview } from "./store/bound/artefact-reviews";
 import { createDoc, setDocAccepted } from "./store/bound/docs";
 import { createEpic, getEpicWithMembers, listEpicsForProduct, setTodoEpic } from "./store/bound/epics";
 import { addJourney } from "./store/bound/journeys";
@@ -239,6 +240,8 @@ type Board = {
   ask: string;
   /** An open todo on the first product that nobody has started and the Roadmap queues (AFK-1832): its journey reads the kept reading's start. */
   queued: string;
+  /** An artefact on the first product, sent for review once (AFK-14486): its Review row's read. */
+  artefact: string;
   /** A journey on the first product, its hub todo's criteria naming it (AFK-1856): its page's read. */
   journey: string;
   /** A taken still of the first product's hub todo (AFK-1866): its pane's read. */
@@ -337,6 +340,13 @@ async function releasesProduct(products: BoardProduct[]): Promise<Releases> {
   const landing = await createLanding({ productId: p.id, repoName: "deploy", sessionId: null, ref: landed.ref, branch: "b", headSha: first });
   await updateLanding(landing.id, { state: "landed", landedSha: first });
   return { productId: p.id, checkout: repo.localPath, bare, commits: 1, landed: landed.id, first };
+}
+
+/** An artefact with a diagram, sent for review once by link (AFK-14486). */
+async function artefactSentOn(productId: string): Promise<string> {
+  const doc = await createDoc({ productId, artefact: true }, "High-level design", "# Flow\n\n```mermaid\nflowchart LR\n  a --> b\n```\n");
+  await sendForReview({ documentId: doc.id, version: 1, how: "link", lastsMs: 86_400_000, diagrams: [], by: null });
+  return doc.id;
 }
 
 /** Main gains a unit's commits, each passed, and afk's remote fetches them. */
@@ -954,6 +964,8 @@ const BUDGETS: Record<string, Budget> = {
   // The secret files the move into OpenBao left (AFK-10955): a handful on any board, none on a seeded one.
   "/api/moved-files": {},
   "/api/docs/doc": { url: (b) => `/api/docs/doc?id=${b.products[0].lastDoc}` },
+  // An artefact's review (AFK-14486), a person's read alone: its newest version's diagrams, its live links and its newest send, none growing with the board.
+  "/api/docs/[id]/reviews": { params: (b) => ({ id: b.artefact }), headers: () => ({ [PERSON_HEADER]: "loopback" }) },
   // A document's History (AFK-1974): one page of 20 versions, and one version's diff, neither growing with the board.
   "/api/docs/history": { url: (b) => `/api/docs/history?id=${b.products[0].lastDoc}` },
   "/api/docs/version": { url: (b) => `/api/docs/version?id=${b.products[0].lastDoc}&version=1` },
@@ -1674,7 +1686,7 @@ describe("route budgets: the board grows", () => {
     const unmanaged = await unmanagedBeside(p.id, p.hub.ref);
     await codeReadOn(PERSONAL_CLIENT_ID);
     const due = await dueCardsOn(p);
-    const b: Board = { due, cross, products, grown: [], design: design.id, asset: asset.id, question: question.id, amendment: "", byEye, proposal: proposal.id, placeNext, mac, runner, job: "", releases, ...(await runningLanding(p).then((r) => ({ landingId: r.landing }))), milestone: milestone.id, milestoneRef: milestone.ref, ask: ask.hold.id, queued: queued.id, journey: journey.ref, still: named.id, letThrough, queuedSession: (await parkedWithAnswers(p.id, 0)).session, ...(await parkedUnanswered(p.id).then((u) => ({ unansweredSession: u.session, unansweredTodo: u.todo }))), toucher: (await createSession("product", p.id, "Touches things")).id, unmanaged, worked: await createTodo(p.id, "Landed after a conflict", BY_HUMAN) };
+    const b: Board = { artefact: await artefactSentOn(p.id), due, cross, products, grown: [], design: design.id, asset: asset.id, question: question.id, amendment: "", byEye, proposal: proposal.id, placeNext, mac, runner, job: "", releases, ...(await runningLanding(p).then((r) => ({ landingId: r.landing }))), milestone: milestone.id, milestoneRef: milestone.ref, ask: ask.hold.id, queued: queued.id, journey: journey.ref, still: named.id, letThrough, queuedSession: (await parkedWithAnswers(p.id, 0)).session, ...(await parkedUnanswered(p.id).then((u) => ({ unansweredSession: u.session, unansweredTodo: u.todo }))), toucher: (await createSession("product", p.id, "Touches things")).id, unmanaged, worked: await createTodo(p.id, "Landed after a conflict", BY_HUMAN) };
     await grow(b);
     b.amendment = (await listPendingAmendments(p.id))[0].id;
     await writeDeliverySecret(PERSONAL_CLIENT_ID, HELD_DELIVERY_SECRET, { value: "apiVersion: v1" });

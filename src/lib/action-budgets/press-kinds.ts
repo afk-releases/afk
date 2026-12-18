@@ -110,6 +110,8 @@ export const SAYS: readonly string[] = [
   "src/components/DeliverySecrets.tsx RemoveDeliverySecretDialog send",
   "src/components/DesignShareDialog.tsx DesignShareDialog DELETE /api/designs/[id]/shares/[share]",
   "src/components/DesignShareDialog.tsx DesignShareDialog POST /api/designs/[id]/shares",
+  "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog DELETE /api/docs/[id]/reviews/[share]",
+  "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog POST /api/docs/[id]/reviews",
   "src/components/DocPurgeCard.tsx DocPurgeCard POST /api/doc-purge",
   "src/components/EpicPane.tsx EpicPane POST /api/products/[id]/place",
   "src/components/EpicPill.tsx EpicLabelEditor PATCH /api/epics/[id]",

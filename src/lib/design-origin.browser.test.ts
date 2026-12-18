@@ -125,6 +125,10 @@ describe.skipIf(!runnable)("the design origin against AFK-827's hostile page", (
     getDesignShare: async () => share,
     hasDesignPdf: async () => false,
     getDesignPdf: async () => null,
+    getArtefactShare: async () => null,
+    getDocVersion: async () => null,
+    artefactDiagramHashes: async () => [],
+    getArtefactDiagram: async () => null,
   };
 
   const listen = (srv: Server, host: string) =>

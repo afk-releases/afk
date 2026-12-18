@@ -61,6 +61,8 @@ DECLARE
     'alert_group_states',
     'alert_sources',
     'architect_state',
+    'artefact_diagrams',
+    'artefact_reviews',
     'assets',
     'audit_decisions',
     'board_flags',
@@ -279,7 +281,8 @@ DECLARE
     'settings'
   ];
   -- Neither role reads these. A design share's token opens the design to
-  -- anyone holding it (AFK-845). The SIEM export's queue holds copies of
+  -- anyone holding it (AFK-845), and an artefact share's opens a version
+  -- of an artefact (AFK-14486). The SIEM export's queue holds copies of
   -- every client's records on their way out (AFK-1061). A link code's hash
   -- binds a hub sign-in to a person until it is spent (AFK-1937). A GitHub
   -- binding's state is what GitHub's callback is let in by (AFK-2650), and a
@@ -288,6 +291,7 @@ DECLARE
   withheld text[] := ARRAY[
     'push_subscriptions',
     'design_shares',
+    'artefact_shares',
     'siem_outbox',
     'person_link_codes',
     'github_bindings',

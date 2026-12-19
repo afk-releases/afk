@@ -37,7 +37,7 @@ export const {
   markNoticeOpened,
   listUnreadNotices,
   amendmentsByIds,
-  supersededSince,
+  replacedSince,
   licensingAmendments,
   spendAmendmentTool,
 } = amendmentsArea;

@@ -1,3 +1,4 @@
+import { REWRITE_MOVED } from "./store/amendments";
 import { acceptAmendment, acceptedAmendmentFor, acceptedVersionOf, settleMovedRewrites, draftAmendment, fileFirstDraftOnce, openFirstDraftFor, getAmendment, pendingAmendmentFor, settleAmendment } from "./store/bound/amendments";
 import { getDoc, signedDocFor } from "./store/bound/docs";
 import { getProduct, getTodo } from "./store/bound/products";
@@ -138,8 +139,6 @@ export function rewriteRefusal(document: AmendedDocument, managed = true): strin
   return null;
 }
 
-/** What a rewrite's Accept leaves the Inbox and the drafting role, once its document moved (AFK-6983). */
-export const REWRITE_MOVED = "the document had moved since it was drafted";
 
 /**
  * What a rewrite's Accept would write (AFK-6983): its whole text, only while

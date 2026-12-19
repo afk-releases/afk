@@ -1,9 +1,12 @@
 // AFK-13479. A redraft, or a question asked again, within a minute of what
 // it replaces stands in that Inbox item: no second push, no second stay,
-// and unread again where the earlier one was opened.
+// and unread again where the earlier one was opened. AFK-14537: so does a
+// redraft after its document moved, and a question another session of the
+// same role re-places, once the item it replaces has left.
 
 import { beforeAll, describe, expect, it } from "vitest";
-import { draftAmendment } from "@/lib/store/bound/amendments";
+import { draftAmendment, settleAmendment } from "@/lib/store/bound/amendments";
+import { REWRITE_MOVED, STALE_EDIT_NOTE, movedNote } from "@/lib/store/amendments";
 import { connection } from "@/lib/store/bound/connection";
 import { deferQuestion, withdrawDeferredQuestion } from "@/lib/store/bound/deferred-questions";
 import { getInboxPush, listInboxHistory, newestInboxStayOf } from "@/lib/store/bound/inbox-pushes";
@@ -159,6 +162,35 @@ describe("an item standing in the one it replaces", () => {
     expect((await getInboxPush(asked.key))?.arrivedAt).toBe(late.toISOString());
   });
 
+  it("keeps a re-placed question in its predecessor's stay where another session of the role withdrew it 2 s later", async () => {
+    const first = item("question");
+    const placed = item("question", { at: at(WINDOW_MS + 4_000).toISOString() });
+    const { state, sent, w } = world([first], { [placed.key]: first.key });
+    await inboxPushTick(w, at(0));
+    await inboxPushTick(w, at(WINDOW_MS));
+    state.items = [];
+    await inboxPushTick(w, at(WINDOW_MS + 2_000));
+    state.items = [placed];
+    await inboxPushTick(w, at(WINDOW_MS + 6_000));
+    await inboxPushTick(w, at(WINDOW_MS * 4));
+    expect(sent).toEqual([[first.key]]);
+    expect(await getInboxPush(first.key)).toBeNull();
+    expect(await getInboxPush(placed.key)).toMatchObject({ arrivedAt: at(0).toISOString(), goneAt: null });
+  });
+
+  it("leaves a re-placed question an item of its own, pushed, while its predecessor still holds another", async () => {
+    const first = item("question");
+    const placed = item("question", { at: at(WINDOW_MS + 4_000).toISOString() });
+    const { state, sent, w } = world([first], { [placed.key]: first.key });
+    await inboxPushTick(w, at(0));
+    await inboxPushTick(w, at(WINDOW_MS));
+    state.items = [first, placed];
+    await inboxPushTick(w, at(WINDOW_MS + 6_000));
+    await inboxPushTick(w, at(WINDOW_MS * 4));
+    expect(sent).toEqual([[first.key], [placed.key]]);
+    expect(await getInboxPush(first.key)).toMatchObject({ arrivedAt: at(0).toISOString(), goneAt: null });
+  });
+
   it("never takes over an item still listed under its own key", async () => {
     const first = item("amendment");
     const other = item("amendment");
@@ -191,6 +223,80 @@ describe("replacedKeys", () => {
     // Replaced more than a minute before the redraft was drafted, it is another item's.
     await connection.db.prepare("UPDATE policy_amendments SET answered_at = answered_at - interval '61 seconds' WHERE id = ?").run(first.id);
     expect(await replacedKeys(item("amendment", { key: `amendment:${redraft.id}`, at: redraft.createdAt }))).toEqual([]);
+  });
+
+  it("names a draft refused because its document moved, and not one refused for another reason", async () => {
+    for (const why of [movedNote, STALE_EDIT_NOTE, `${REWRITE_MOVED}: it rewrites version 3, and version 4 is the accepted one`]) {
+      const { p, trust } = await trustTodo();
+      const draft = (s: string) => draftAmendment({ productId: p.id, trustTodoId: trust.id, sessionId: null, oldString: "old", newString: s, replaceAll: false });
+      const refused = await draft("new");
+      await settleAmendment(refused.id, "refused", why);
+      const redraft = await draft("newer");
+      expect(await replacedKeys(item("amendment", { key: `amendment:${redraft.id}`, at: redraft.createdAt }))).toEqual([`amendment:${refused.id}`]);
+    }
+    const { p, trust } = await trustTodo();
+    const draft = (s: string) => draftAmendment({ productId: p.id, trustTodoId: trust.id, sessionId: null, oldString: "old", newString: s, replaceAll: false });
+    const refused = await draft("new");
+    await settleAmendment(refused.id, "refused", "It can't be written as AFK-1 could not be, as the relationship moved");
+    const redraft = await draft("newer");
+    expect(await replacedKeys(item("amendment", { key: `amendment:${redraft.id}`, at: redraft.createdAt }))).toEqual([]);
+  });
+
+  it("names the item of a question another session of the same role withdrew as re-placed, and no other", async () => {
+    const p = await createProduct(`Replaces ${Math.random().toString(36).slice(2)}`);
+    const [earlier, later, tech] = await Promise.all([
+      createSession("product", p.id, "Ops", "ops_manager"),
+      createSession("product", p.id, "Ops", "ops_manager"),
+      createSession("product", p.id, "Tech", "tech_lead"),
+    ]);
+    const ask = (sessionId: string, question: string) =>
+      deferQuestion({ productId: p.id, todoId: null, sessionId, question, options: [{ label: "Yes", recommended: true }, { label: "No" }] });
+    const asked = (q: { sessionId: string; createdAt: string }) =>
+      item("question", { key: `questions:${q.sessionId}`, at: q.createdAt, product: { id: p.id, name: p.name }, question: { sessionId: q.sessionId } as InboxItem["question"] });
+
+    const first = await ask(earlier.id, "Drop the stalled replica slot?");
+    const again = await ask(later.id, "Drop the stalled replica slot, now?");
+    expect(await replacedKeys(asked(again))).toEqual([]);
+    await withdrawDeferredQuestion(first.id, `Re-placed as ${again.id.slice(0, 8)}`);
+    expect(await replacedKeys(asked(again))).toEqual([`questions:${earlier.id}`]);
+
+    // Another role's withdrawal naming it, or one naming another question, is not its predecessor.
+    const theirs = await ask(tech.id, "Drop the stalled replica slot?");
+    const other = await ask(later.id, "Restart afk-pg-1?");
+    await withdrawDeferredQuestion(theirs.id, `Re-placed as ${other.id}`);
+    expect(await replacedKeys(asked(other))).toEqual([`questions:${earlier.id}`]);
+
+    // Withdrawn more than a minute before the question, it is a new one.
+    await connection.db.prepare("UPDATE deferred_questions SET withdrawn_at = withdrawn_at - interval '61 seconds' WHERE id = ?").run(first.id);
+    expect(await replacedKeys(asked(again))).toEqual([]);
+  });
+
+  it("names no predecessor withdrawn on another product, by a prefix under 8 characters, by a Do, or naming a command placed for it", async () => {
+    const [p, elsewhere] = await Promise.all([1, 2].map(() => createProduct(`Replaces ${Math.random().toString(36).slice(2)}`)));
+    const [mine, theirs, shy] = await Promise.all([
+      createSession("product", p.id, "Ops", "ops_manager"),
+      createSession("product", elsewhere.id, "Ops", "ops_manager"),
+      createSession("product", p.id, "Ops", "ops_manager"),
+    ]);
+    const ask = (productId: string, todoId: string | null, sessionId: string) =>
+      deferQuestion({ productId, todoId, sessionId, question: "Drop the slot?", options: [{ label: "Yes", recommended: true }, { label: "No" }] });
+    const asked = (q: { sessionId: string; todoId: string | null; createdAt: string }) =>
+      item("question", { key: `questions:${q.todoId ?? q.sessionId}`, at: q.createdAt, product: { id: p.id, name: p.name }, question: { sessionId: q.sessionId } as InboxItem["question"] });
+
+    const placed = await ask(p.id, null, mine.id);
+    await withdrawDeferredQuestion((await ask(elsewhere.id, null, theirs.id)).id, `Re-placed as ${placed.id}`);
+    await withdrawDeferredQuestion((await ask(p.id, null, shy.id)).id, `Re-placed as ${placed.id.slice(0, 7)}`);
+    // A command placed for the same session is an item of its own (`askerKey`'s ":placed").
+    const command = { title: "Drop the slot", why: "It holds WAL.", command: "psql -c 'select 1'", productId: p.id, ref: null };
+    const forIt = await deferQuestion({ productId: p.id, todoId: null, sessionId: mine.id, question: "Drop the slot", options: [{ label: "Done", recommended: true }, { label: "Not done" }], forwardedBy: "the ops manager", command });
+    await withdrawDeferredQuestion((await ask(p.id, null, shy.id)).id, `Re-placed as ${forIt.id}`);
+    expect(await replacedKeys(asked(placed))).toEqual([]);
+
+    const [a, b] = await Promise.all(["One", "Two"].map((t) => createTodo(p.id, t, BY_HUMAN)));
+    const [doA, doB] = await Promise.all([createSession("todo", a.id, "Do", "do"), createSession("todo", b.id, "Do", "do")]);
+    const next = await ask(p.id, b.id, doB.id);
+    await withdrawDeferredQuestion((await ask(p.id, a.id, doA.id)).id, `Re-placed as ${next.id}`);
+    expect(await replacedKeys(asked(next))).toEqual([]);
   });
 
   it("names a question's own item where its asker withdrew a question just before, and not where one was dropped", async () => {

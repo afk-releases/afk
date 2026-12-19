@@ -169,10 +169,16 @@ function decisionColumn(decision: AmendmentDecision | null): string | null {
 }
 
 /** Why a rewrite settled unwritten once its document moved (AFK-6983): the role is told this line. */
-const movedNote = "another change to the document was accepted first, so the version it rewrites is no longer the accepted one";
+export const movedNote = "another change to the document was accepted first, so the version it rewrites is no longer the accepted one";
 
 /** Why a waiting edit settled unwritten once its document moved under it (AFK-10265), before the reason it no longer applies. */
 export const STALE_EDIT_NOTE = "another change to the document was written first, so the edit no longer applies";
+
+/** What a rewrite's Accept leaves the Inbox and the drafting role, once its document moved (AFK-6983). */
+export const REWRITE_MOVED = "the document had moved since it was drafted";
+
+/** How each refusal because the document moved begins (AFK-14537): a redraft after one is the same act, unlike a relationships refusal or a set member refused beside another. */
+const MOVED_REFUSALS = [movedNote, STALE_EDIT_NOTE, REWRITE_MOVED];
 
 /** A set member's write refused (AFK-13045): thrown to roll the set's writes back, carrying which and why where a write was refused. */
 class SetRefused extends Error {
@@ -911,17 +917,23 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     return new Map(rows.map((r) => [r.id, amendmentOf(r)]));
   }
 
-  /** The amendments a redraft replaced on these trust todos since then, newest first (AFK-13479): what a redraft's Inbox item stands in for. */
-  async function supersededSince(trustTodoIds: string[], since: string): Promise<string[]> {
+  /**
+   * The amendments a redraft replaced on these trust todos since then, newest
+   * first (AFK-13479): what a redraft's Inbox item stands in for. A draft
+   * refused because its document moved counts too (AFK-14537), since the
+   * redraft that follows is the same act.
+   */
+  async function replacedSince(trustTodoIds: string[], since: string): Promise<string[]> {
     if (trustTodoIds.length === 0) return [];
     return (await db
       .prepare(
         `SELECT id FROM policy_amendments
-          WHERE trust_todo_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) AND outcome = 'superseded' AND answered_at >= ?::timestamptz
+          WHERE trust_todo_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) AND answered_at >= ?::timestamptz
+            AND (outcome = 'superseded' OR (outcome = 'refused' AND EXISTS (SELECT 1 FROM json_array_elements_text(?::json) AS m WHERE starts_with(note, m))))
           ORDER BY answered_at DESC, rowid DESC`,
       )
       .pluck()
-      .all(JSON.stringify([...new Set(trustTodoIds)]), since)) as string[];
+      .all(JSON.stringify([...new Set(trustTodoIds)]), since, JSON.stringify(MOVED_REFUSALS))) as string[];
   }
 
   return {
@@ -956,7 +968,7 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     markNoticeOpened,
     listUnreadNotices,
     amendmentsByIds,
-    supersededSince,
+    replacedSince,
     licensingAmendments,
     spendAmendmentTool,
   };

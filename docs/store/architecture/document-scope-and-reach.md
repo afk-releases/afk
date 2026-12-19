@@ -122,7 +122,7 @@ role answers from, by title.
   same as default scope*, below, already draws for a todo's attachments.
 - **Write does not.** `update_doc`, `edit_doc`, `move_doc` and `delete_doc`
   refuse a role-owned document from any session not doing that role's job on
-  that product (`requireWritable`, `src/lib/tools/docs.ts`) — the one
+  that product (`requireWritable`, `src/lib/tools/docs-owners.ts`) — the one
   scope check any doc tool makes, and the one exception to *reads and writes
   both reach the whole store* at the top of this page. The refusal tells the
   session to ask that role instead (an `ask_questions` question of its kind, or
@@ -320,7 +320,8 @@ created at the wrong altitude looks exactly like one created at the right one
 until somebody goes looking for it where it isn't.
 
 **A tree document past 50,000 characters warns at the write** (AFK-1602,
-`DOC_SPLIT_AT` and `sizeWarning` in `src/lib/tools/docs.ts`). Once a
+`DOC_SPLIT_AT` in `src/lib/policies.ts`, and `sizeWarning` in
+`src/lib/tools/docs-warnings.ts`). Once a
 `read_doc` result is too large for the CLI it is saved to a file instead, and
 sessions read it in slices. *Session lifecycle* and *Entity model* reached that
 by sessions appending corrections, and AFK-1552 split them. So every
@@ -381,7 +382,7 @@ body, below the statement." The write goes through. A record carries no
 policy's title, so a write to one never warns.
 
 **A `doc:` link to no document warns at the write** (AFK-1973,
-`linkWarning` in `src/lib/tools/docs.ts`, over `src/lib/doc-lint.ts`). Every
+`linkWarning` in `src/lib/tools/docs-warnings.ts`, over `src/lib/doc-lint.ts`). Every
 `create_doc`, `update_doc` and `edit_doc` reads the ids its text links to,
 markdown or bare, against the whole store (`existingDocIds`), so a link to a
 todo's attachment or a session's record is sound. Each id that names no

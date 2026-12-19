@@ -28,7 +28,7 @@ documents apart from the tree, and its `create_doc` lands there by default.
 
 ## The write gate
 
-`requireWritable` (`src/lib/tools/docs.ts`) is the one scope check any doc
+`requireWritable` (`src/lib/tools/docs-owners.ts`) is the one scope check any doc
 tool makes, and it is silent for every document `role_job` is null on — which
 is every document but a role's own. `update_doc`, `edit_doc`, `move_doc` and
 `delete_doc` all call it on the document they are about to touch: a session

@@ -62,8 +62,8 @@ Sessions on product afk (`PLATFORM_SLUG`) read everything, under the shared hub'
   - `update_todo`, `edit_todo` and `close_todo` are held to the edit set.
   - A need's ends (AFK-3831): `file()` and `needsParking` in `side-door.ts`, `resolveNeeds` in `store/needs.ts` and `wait_for`'s todo input (`wait-inputs.ts`) refuse an unseen end; `needEndsFor` (`wait-loops.ts`) says one in read_todo, list_todos and the park and rest refusals, and in the briefing, revivals and wakes over the reader's `callerSees`: `doSees`, `endsForDo` and `waitFor` in `session-manager.ts`, `waitingWork` in `ask-send-back.ts` and `heldRefs` in `tools/ops-manager.ts` (AFK-4540).
   - `list_products` and `list_clients` (`side-door.ts`, `catalogue.ts`, `surfaces.ts`) name only what `namesProduct` allows.
-- **Documents** (`docs.ts`):
-  - `requireReadable` and `requireWritable`;
+- **Documents** (`docs.ts`, and `docs-owners.ts` beside it):
+  - `requireReadable` and `requireWritable`, in `docs-owners.ts`;
   - a named owner is held;
   - `search_docs everywhere` drops what the session doesn't reach.
 - **Designs, assets and epics:** `designs.ts`, `assets.ts` and `exploration.ts`. A design pinned on a card or slide (`pinDesign`) counts as a read.

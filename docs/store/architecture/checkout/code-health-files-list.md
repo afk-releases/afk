@@ -48,7 +48,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 18 | `src/lib/release-train.ts` | 15 functions | 42 | *when touched* |
 | 19 | `src/lib/delivery/deliver.ts` | 12 functions, read at afk d98e653 after AFK-8753's split | 48 | *when touched* |
 | 20 | `src/lib/environments/full-copies.ts` | 28 functions | 20 | *when touched* |
-| 21 | `src/lib/tools/docs.ts` | 22 functions; average complexity 4.0 (limit 3.9) | 24 | *when touched* |
+| 21 | `src/lib/tools/docs.ts` | 22 functions; average complexity 4.0 (limit 3.9) | 24 | AFK-14555 |
 | 22 | `src/lib/a11y-check.ts` | 14 functions | 35 | *when touched* |
 | 23 | `src/lib/gateway/orders.ts` | 13 functions; average complexity 4.0 (limit 3.9) | 34 | *when touched* |
 | 24 | `src/lib/session-asking.ts` | 21 functions | 22 | *when touched* |

@@ -29,6 +29,7 @@ import { answerCommand, toolSet } from "./mcp-rpc";
 import { landTools } from "./tools/land";
 import { withCheckout } from "./checkout-lock";
 import { PUBLICATION_READING_FOUND } from "./public-guard";
+import { DOCS_EXPORT_GRACE_MS } from "./docs-export-alert";
 import { fakePlace, checksAt, OWN_CHECKS, landingReport, git, commit, world, cellChecks, push, verifyRound, land, viaApp } from "./lander-testing";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
 // module load, so it is evaluated in vi.hoisted, ahead of every import.
@@ -197,7 +198,9 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     const { docsExportReadings } = await import("./docs-export-alert");
     const source = (await storeAlertPoll.listAlertSources(w.product.id)).find((s) => s.kind === "docs_export");
     expect(source).toBeDefined();
-    const [bad] = await docsExportReadings(w.product.id);
+    // Good while the next export may yet clear it (AFK-9408), bad once that has passed.
+    expect((await docsExportReadings(w.product.id, new Date()))[0]).toMatchObject({ groupKey: "docs_export:app", bad: false });
+    const [bad] = await docsExportReadings(w.product.id, pastGrace());
     expect(bad).toMatchObject({ groupKey: "docs_export:app", bad: true });
     expect(JSON.stringify(bad.details)).toContain("docs/store/adr/0001-use-the-store.md");
     expect(JSON.stringify(bad.details)).not.toContain(tag);
@@ -207,7 +210,17 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     await storeDocs.updateDoc(doc.id, { content: "As the deck showed." });
     const again = await syncDocsStore(w.product, w.repo);
     expect((await holdLanding((again as { landing: { id: string } }).landing.id, 60_000))!.state).toBe("landed");
-    expect((await docsExportReadings(w.product.id))[0]).toMatchObject({ groupKey: "docs_export:app", bad: false });
+    expect((await docsExportReadings(w.product.id, pastGrace()))[0]).toMatchObject({ groupKey: "docs_export:app", bad: false });
+
+    // Refused again after that landing, its streak starts afresh (AFK-9408).
+    const first = done.endedAt!;
+    await storeDocs.updateDoc(doc.id, { content: `As hydra-portal-${tag}'s deck showed, again.` });
+    const third = await syncDocsStore(w.product, w.repo);
+    const refusedAgain = (await holdLanding((third as { landing: { id: string } }).landing.id, 60_000))!;
+    expect(refusedAgain.state).toBe("failed");
+    await vi.waitFor(async () => expect((await refusalOf(w))?.landing).toBe(refusedAgain.id));
+    expect((await refusalOf(w))!.since).not.toBe(first);
+    expect(Date.parse((await refusalOf(w))!.since!)).toBeGreaterThan(Date.parse(first));
   });
 
   /** A landing of a change to `file` on the world's repo, confirmed and left to run. */
@@ -264,6 +277,9 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     return readDocsRefusal(await storeSettings.getSetting(docsRefusedKey(w.product.id, "app")));
   };
 
+  /** A reading's time once a refusal's grace has passed (AFK-9408). */
+  const pastGrace = () => new Date(Date.now() + DOCS_EXPORT_GRACE_MS);
+
   /** Long enough for a hold to reach its wait, or, woken past its hour, to act on its landing, as 2 Nov's shape did within it. */
   const POLLED_MS = 500;
 
@@ -292,7 +308,7 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     expect((await holdLanding(ahead.id, 60_000))?.state).toBe("landed");
     const done = (await holdLanding(id, 60_000))!;
     expect(done.state).toBe("failed");
-    expect(await refusalOf(w)).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), landing: id });
+    expect(await refusalOf(w)).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), landing: id, since: (await storeLandings.getLanding(id))!.endedAt });
     expect((await storeAlertPoll.listAlertSources(w.product.id)).some((s) => s.kind === "docs_export")).toBe(true);
     expect(docsBranch(w)).toBe("");
     // The same export isn't staged again at the next sweep.
@@ -313,7 +329,7 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     const newer = (await syncDocsStore(w.product, w.repo)) as { state: string; landing: { id: string; createdAt: string } };
     expect(newer.state).toBe("landing");
 
-    const [bad] = await docsExportReadings(w.product.id);
+    const [bad] = await docsExportReadings(w.product.id, pastGrace());
     const at = (iso: string) => new Date(iso).toISOString().slice(11, 16);
     expect(bad).toMatchObject({ bad: true, label: `app's docs/store export refused at ${at(refused.endedAt!)} UTC; a newer export has waited since ${at(newer.landing.createdAt)} UTC` });
     expect(bad.details).toMatchObject({ refusedAt: refused.endedAt, landing: refused.id, waiting: newer.landing.id });
@@ -321,7 +337,9 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     expect(JSON.stringify(bad.details)).not.toContain(w.tag);
     hold();
     await holdLanding(ahead.id, 60_000);
-    await holdLanding(newer.landing.id, 60_000);
+    expect((await holdLanding(newer.landing.id, 60_000))!.state).toBe("failed");
+    // The second refusal in a row keeps the first one's start (AFK-9408).
+    expect(await refusalOf(w)).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), landing: newer.landing.id, since: refused.endedAt });
   });
 
   it("remembers a refusal its landing ends with after a restart, in a server that never staged it (AFK-4469)", async () => {
@@ -346,7 +364,7 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     await takeOverLandings();
     expect((await holdLanding(ahead.id, 60_000))?.state).toBe("landed");
     expect((await holdLanding(id, 60_000))?.state).toBe("failed");
-    expect(await refusalOf(w)).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), landing: id });
+    expect(await refusalOf(w)).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), landing: id, since: (await storeLandings.getLanding(id))!.endedAt });
     expect((await storeAlertPoll.listAlertSources(w.product.id)).some((s) => s.kind === "docs_export")).toBe(true);
     expect(docsBranch(w)).toBe("");
     expect((await syncDocsStore(w.product, w.repo)).state).toBe("refused before");
@@ -395,7 +413,7 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     const sync = await syncDocsStore(w.product, w.repo);
     expect((await holdLanding((sync as { landing: { id: string } }).landing.id, 60_000))!.state).toBe("landed");
     expect(await refusalOf(w)).toBeNull();
-    expect((await docsExportReadings(w.product.id))[0]).toMatchObject({ bad: false });
+    expect((await docsExportReadings(w.product.id, pastGrace()))[0]).toMatchObject({ bad: false });
   });
 
   it("still refuses a bare hash an earlier lander kept, and stages once more an export whose staging wasn't recorded (AFK-4469)", async () => {
@@ -417,10 +435,10 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     release();
     await holdLanding(ahead.id, 60_000);
     expect((await holdLanding(again.landing.id, 60_000))!.state).toBe("failed");
-    expect(await refusalOf(w)).toEqual({ hash: null, landing: again.landing.id });
+    expect(await refusalOf(w)).toEqual({ hash: null, landing: again.landing.id, since: (await storeLandings.getLanding(again.landing.id))!.endedAt });
     expect(docsBranch(w)).toBe("");
     const { docsExportReadings } = await import("./docs-export-alert");
-    expect((await docsExportReadings(w.product.id))[0]).toMatchObject({ bad: true });
+    expect((await docsExportReadings(w.product.id, pastGrace()))[0]).toMatchObject({ bad: true });
     const third = await syncDocsStore(w.product, w.repo);
     expect(third.state).toBe("landing");
     await holdLanding((third as { landing: { id: string } }).landing.id, 60_000);

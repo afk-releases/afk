@@ -28,6 +28,7 @@ import { anotherClientNames } from "./fence";
 import type { CheckoutRefusal } from "./product-workspace-types";
 import { methodWords } from "./pull-requests/record";
 import { exists } from "./exists";
+import { LANDER_SWEEP_MS } from "./docs-export";
 
 /**
  * The lander's sweep (AFK-648, ADR 0059), on two clocks of one tick:
@@ -56,7 +57,6 @@ import { exists } from "./exists";
 
 const exec = promisify(execFile);
 
-export const LANDER_SWEEP_MS = 10 * 60_000;
 export const PRUNE_GRACE_MS = 3 * 24 * 3_600_000;
 
 async function git(args: string[], cwd: string): Promise<string> {

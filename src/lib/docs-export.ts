@@ -68,11 +68,38 @@ export const docsRefusedKey = (productId: string, repoName: string) => `docs_exp
  */
 export const docsStagedKey = (productId: string, repoName: string) => `docs_export_staged:${productId}/${repoName}`;
 
-/** A refused export: its hash (null where its staging wasn't recorded) and the landing that refused it (null for a bare hash an earlier lander wrote). */
+/**
+ * How often the lander's sweep runs (`lander-sweep.ts`), and with it each
+ * repo's docs export: a refused export's next try comes about this long
+ * after it. Here rather than in the sweep, so the docs export's alert reads
+ * it without importing the sweep, which imports the lander, which imports
+ * the alert.
+ */
+export const LANDER_SWEEP_MS = 10 * 60_000;
+
+/**
+ * A refused export: its hash (null where its staging wasn't recorded), the
+ * landing that refused it (null for a bare hash an earlier lander wrote),
+ * and since when exports have been refused without one landing between
+ * (AFK-9408; null where an earlier lander kept none).
+ */
 export interface DocsRefusal {
   hash: string | null;
   landing: string | null;
+  since: string | null;
 }
+
+/**
+ * The refusal to keep once `landing` refuses an export at `at`: the streak
+ * runs on from one the setting still holds, and starts at `at` otherwise.
+ * Read then written with no claim, since one export is in flight per repo;
+ * a lost race only starts the streak again.
+ */
+export function nextDocsRefusal(prior: DocsRefusal | null, hash: string | null, landing: string, at: string): DocsRefusal {
+  return { hash, landing, since: prior?.since ?? at };
+}
+
+const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 /** What {@link docsRefusedKey} holds: a {@link DocsRefusal}, or the bare hash it held before AFK-4469. */
 export function readDocsRefusal(value: string | null | undefined): DocsRefusal | null {
@@ -80,13 +107,13 @@ export function readDocsRefusal(value: string | null | undefined): DocsRefusal |
   try {
     const read: unknown = JSON.parse(value);
     if (read && typeof read === "object" && "hash" in read) {
-      const { hash, landing } = read as Record<string, unknown>;
-      return { hash: typeof hash === "string" ? hash : null, landing: typeof landing === "string" ? landing : null };
+      const { hash, landing, since } = read as Record<string, unknown>;
+      return { hash: stringOrNull(hash), landing: stringOrNull(landing), since: stringOrNull(since) };
     }
   } catch {
     // A bare hash.
   }
-  return { hash: value, landing: null };
+  return { hash: value, landing: null, since: null };
 }
 
 /** The export staged at `head`'s hash, from {@link docsStagedKey}'s value; null where it names another commit or none. */

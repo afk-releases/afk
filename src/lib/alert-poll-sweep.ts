@@ -200,7 +200,7 @@ async function collectForSource(
     case "docs_export": {
       // Each of the product's repos whose docs export has landed or been refused; null while none has.
       const { docsExportReadings } = await import("./docs-export-alert");
-      const readings = await docsExportReadings(source.productId);
+      const readings = await docsExportReadings(source.productId, new Date());
       return readings.length > 0 ? readings : null;
     }
     case "hub_pg_disk": {

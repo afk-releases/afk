@@ -57,7 +57,7 @@ import { checkoutFree, checkoutHeld, withCheckout } from "./checkout-lock";
 import { LANDER_ROOT, repoDirName, SECRETS_DIR } from "./repo-path";
 import { productSessionName } from "./session-name";
 import { agentAuthor, AFK_COMMITTER, commitDomain, gitIdentityEnv, trailerValueOf } from "./commit-identity";
-import { DOCS_BRANCH, DOCS_REF, docsRefusedKey, docsStagedKey, EXPORT_DIR, readDocsRefusal, stagedHashAt, exportDocs, exportedSelection, ROLES_FOLDER, writeExport, type InstallationDocs } from "./docs-export";
+import { DOCS_BRANCH, DOCS_REF, docsRefusedKey, docsStagedKey, EXPORT_DIR, nextDocsRefusal, readDocsRefusal, stagedHashAt, exportDocs, exportedSelection, ROLES_FOLDER, writeExport, type InstallationDocs } from "./docs-export";
 import { ensureDocsExportSource } from "./docs-export-alert";
 import { ownerOfSessionId } from "./owners";
 import { landingMoved, type PullWake } from "./landing-wait";
@@ -4795,23 +4795,29 @@ export async function syncDocsStore(product: Product, repo: ProductRepo): Promis
 
 /**
  * A docs export's end, wherever it ends (AFK-4469): a refusal is remembered
- * with the hash staged at its head, a landing spends any refusal before it,
+ * with the hash staged at its head and the start of the run of refusals it
+ * ends (AFK-9408), a landing spends any refusal before it,
  * and its branch goes. A failure on the lander's side remembers nothing, so
  * the same export is staged again.
  */
 async function settleDocsLanding(landing: Landing, end: LandingEnd, hash: string | null): Promise<void> {
   const refusedKey = docsRefusedKey(landing.productId, landing.repoName);
   if (end.state === "landed" || end.state === "nothing") await deleteSetting(refusedKey);
-  if (end.state === "failed" && !end.result?.infrastructure) {
-    await setSettingQuietly(refusedKey, JSON.stringify({ hash, landing: landing.id }));
-    // Said where the ops manager reads it, not only on the console (AFK-1728).
-    await ensureDocsExportSource(landing.productId).catch((e) => log.warn("lander", `docs export ${landing.productId}: its alert source wasn't made`, e));
-  }
+  if (end.state === "failed" && !end.result?.infrastructure) await rememberDocsRefusal(landing, refusedKey, hash);
   const product = await getProduct(landing.productId);
   if (product) await run("git", ["update-ref", "-d", `refs/heads/s/${DOCS_REF}/${DOCS_BRANCH}`], bareRepoPath(product.slug, landing.repoName));
   if (end.state !== "landed") log.warn("lander", `docs export ${product?.slug ?? landing.productId}/${landing.repoName}: ${end.state}: ${JSON.stringify(end.result).slice(0, 500)}`);
 }
 
+
+/** A refused export, remembered with the start of the run of refusals it ends, so its alert outlasts the next export's try (AFK-9408). */
+async function rememberDocsRefusal(landing: Landing, refusedKey: string, hash: string | null): Promise<void> {
+  const prior = readDocsRefusal(await getSetting(refusedKey));
+  const at = (await getLanding(landing.id))?.endedAt ?? new Date().toISOString();
+  await setSettingQuietly(refusedKey, JSON.stringify(nextDocsRefusal(prior, hash, landing.id, at)));
+  // Said where the ops manager reads it, not only on the console (AFK-1728).
+  await ensureDocsExportSource(landing.productId).catch((e) => log.warn("lander", `docs export ${landing.productId}: its alert source wasn't made`, e));
+}
 
 /**
  * An installation's further documents (AFK-4411): the tree of the client

@@ -325,6 +325,13 @@ describe("reading the lines", () => {
     expect(DOC_HUB_AHEAD_RUBRIC).toContain("A document whose first line is its title, at any heading level, opens with the paragraph under that title: shown in the context under the title, it is the document's opening and the section's at once.");
   });
 
+  it("tells the reading that a tied paragraph's clause ties the list right under it (AFK-14545)", () => {
+    // AFK-14486's shape: a tied bold-lead paragraph, then bold-lead items going on with no blank line, nested under no list item.
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("A clause on a paragraph ties the list right under it, whose items go on from that paragraph, often after a colon, as it ties the paragraph's later sentences: every item that goes on describing what the paragraph opened, an item whose bold lead names a part of it");
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("Such an item needs no clause of its own unless it turns to something the paragraph did not open, and the items of a list under a paragraph that nothing ties are read one by one, as any other sentence is.");
+    expect(DOC_HUB_AHEAD_RUBRIC).toContain("Outside the context, a clause ties only the sentences of its own paragraph, the list right under that paragraph and the items nested under it,");
+  });
+
   it("names each document and sentence in its refusal, and how to reword it", () => {
     const words = docHubAheadRefusal([{ documentId: "d2", title: "Routes", sentence: "A route never closes a loop." }]);
     expect(words).toMatch(/^A sentence your sessions added to afk's documents under this todo states .*in \*Routes\* \(doc d2\): "A route never closes a loop\."\. No Verify was asked for\./);

@@ -276,7 +276,9 @@ facts as a `role="alert"` box on `bg-destructive-soft` with a `CircleAlert`:
 artefact that names sources shows its facts under the byline row and above the
 tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
 label in a `lg:w-28` column beside its line, the label over the line below
-`lg`, and off paper. Its one row so far, *Drawn from*, lists each source on a
+`lg`, and off paper. Its *Drawn from* row, only where the artefact names sources (from the
+`hub` delivery that carries AFK-14486's change, below the Review row every
+artefact shows), lists each source on a
 line, linked to it; a source changed since the version drew on it is followed
 by `text-warning` words with a `TriangleAlert`, "Changed since: this version
 drew on version n, and it is at version m now.", and a deleted one by

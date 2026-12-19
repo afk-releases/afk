@@ -6724,5 +6724,605 @@
     "fact": null
    }
   ]
+ },
+ {
+  "name": "AFK-14304 at the ask",
+  "ref": "AFK-14304",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "A Guest sees and acts on only what is addressed to them (AFK-14304)\n\nThe role: ScopeRole is ReachRole (Admin, Member, Viewer) or guest, and\nSCOPE_ROLES lists Guest last. A Sight holds ReachRole alone, so roleAt and\nsightIn read Guest as no role; sightIn adds `guest`, the clients where the\nperson holds Guest and no role reaches the client, and sightFrom keeps it\nacross the proxy's header. holdsAnyRole counts Guest. guestClients,\nisGuestAt, guestOnlyAt, teamGuests and belongsAsGuest (roles.ts) decide a\nGuest's reach; the grants and provider groups routes refuse Guest anywhere\nbut a client (roleScopeRefusal).\n\nNamed before their first sign-in: step 20261218090000_guests.sql adds\npending_guests (an Admin's entry by name and email, as a team's holder or\none of its people, lapsing at 14 days) and guest_team_links (a Guest's\nmembership of a team), both named in history-grants.sql; store/roles.ts\nreads and writes them. id-token.ts reads verifiedEmail, the `email` claim\nwhere `email_verified` is exactly true. The gate's lookups hand\nbindAtSignIn (guests.ts, now a guardrail file) to signInOnHub, which binds\neach live entry in one transaction: a Guest grant at the client, the team's\nholder where it has none, or a team link, the entry deleted. An hourly\nclock lapses entries; Audit records each naming, binding, taking back and\nlapse. Nothing is named or bound under Roles from provider only. Removing a\nteam removes its links and entries.\n\nThe gate: a rule may carry `guest`. `inbox` admits a Guest to their\nclient's Inbox page and its reads (/api/inbox, /api/inbox/history,\n/api/status); `own` admits them to an act on their own item as guestOwns\n(scope-of.ts) reads it from the store: a team they hold or belong to, an\nopen Ask assigned to them, a stored question naming them (never a command,\ncard or hand). A cut or body route refuses a person who reaches nothing,\nand `addressed` never admits a Guest with no role under the client.\nguest-acts.ts holds a Guest to the item's presses and the next conversation\non a team they hold, answers typed in afk for its people, Done alone by\nPATCH on an Ask, and answers carrying none of the record or todo; a Guest\nnever becomes an owner.\n\nThe Inbox: withGuests and withAssignment mark `to.guests` and\n`to.guestClient`; itemReaches takes a Guest's own item; a team's Guest\npeople read it in Yours. Assign… on an Ask lists the client's Guests. The\nsummary, status and History count and list an item at its guestClient; a\nstay keeps its Guests (keepStayRow), and one that leaves closes with them\nfrom this server's copy or, where it kept none, the stored stay row\n(goneRow). guestCut sends a question to a Guest as its words and options,\nredacted, and nothing of its session, and an Ask as its own fields alone\n(guestAskCut), its From naming its product, with nothing of who filed it,\nwhat waits on it or its todo's row. /api/inbox cuts each item that reached\nthe reader as a Guest, and History each stay that did (asReaderReads). GET /api/todos/[id]/guest sends the Guest their Ask and the\nwaiting work's titles within AFK-14302's bounds. personNamed takes a Guest,\nand Who's who lists each with GUEST_ASK_RULE.\n\nThe pages: the sidebar, tab bar, More and switcher cut to a Guest's Inbox;\nScopeProvider keeps a Guest on their Guest client; the Inbox shows Yours and\nHistory, with Unclaimed while it holds anything; GuestAskPane and\nGuestQuestionPane draw their items; TeamPane gives a team's Guest people\nRecord an answer… typed in afk, and draws a Guest holder no File a\nconversation…, whose route stays without `guest`; GuestRefusedPage words a page past their\nseat from the address alone. Settings › People lists Guest at a client with\nits line and the people named before sign-in; the holder dialogs and the\nteam record name someone not in afk yet and give a person row a seat.\n\nFolded in: scopeOfPath reads the refused page's scope from the address\nasked for, so the chrome hydrates as the server drew it, and React's error\n418 no longer logs on its load (AFK-14394).\n\nGuards: action budgets for the three new presses, press kinds and pending\nentries, a route budget for the Guest's Ask read, the guardrail imports\nbaseline, and the suite's read map for the new test files.\n\nA person's row on People takes its last-seen words and its end from\nLastSeen and RowEnd, the status read's addressing from addressOf, and the\nroute manifest's Guest walk its expectation from guestExpected. The gate's\nGuest arms sit in guestDecides, bareAdmits and homeSegment beside\nguestAdmitted, so admitted and decide keep main's shape, and a Guest's\npanes are chosen in GuestOrItemPane above ItemPaneBody.\n\nCode health, past its limits where the shape is the gate's or the page's:\n\n- src/app/api/people/grants/route.ts: average complexity; `POST`: complexity\n  and returns, one more refusal (Guest anywhere but a client) in a handler\n  whose every early return is a refusal.\n- src/app/api/people/pending/[id]/route.ts, src/app/api/todos/[id]/guest/route.ts:\n  average complexity, each one handler whose steps are refusals.\n- src/app/api/teams/[id]/guests/route.ts: average complexity; `rowOf`:\n  operators in a condition (a row named, trimmed, non-empty); `POST`:\n  complexity, bumps and returns, and `DELETE`: complexity, each a run of\n  refusals (sign-in, Admin, team, row, person, email) before one write.\n- src/lib/guest-inbox.ts: average complexity; `guestCut`: complexity, one\n  conditional rewrite per field of an item a Guest must not read.\n- src/lib/guests.ts: average complexity; `recordEntry`: complexity, the\n  Audit line's words for four kinds of entry, as holder or as one of its\n  people.\n- src/lib/hub-sign-in.ts `refreshOnHub`: complexity, cognitive complexity and\n  arguments, one more (`after`, the binding the gate hands in so the sign-in\n  imports nothing of guests.ts).\n- src/lib/route-manifest.ts `guestAdmitted`: operators in a condition. A\n  Guest's own item needs a rule marked `own`, a thing and a key the path\n  names, and the lookup only a person's request carries, and missing any\n  one refuses; split, the refusal would read across two functions.\n- src/lib/route-manifest.test.ts: assertion blocks.\n- src/lib/guests.test.ts, src/lib/refused-page.test.ts: assertion blocks,\n  one per arm of the binding and of the refused page.\n- src/app/api/teams/[id]/holder/route.ts `PUT`: returns, two more refusals\n  for a pending holder.\n- src/app/layout.tsx `RootLayout`: lines; src/app/refused/[[...path]]/page.tsx\n  `Refused`: complexity; src/components/ScopeProvider.tsx `ScopeProvider`:\n  complexity: each one more arm for a Guest's chrome.\n- src/components/AskPane.tsx `AskSteps`: lines, the `answerable` prop.\n- src/components/GuestPanes.tsx `GuestAskPane` and `GuestQuestionPane`:\n  complexity, each one pane with its loading, open, settled and sending states.\n- src/components/InboxView.tsx `InboxView`: complexity, cognitive complexity\n  and lines. It is the Inbox's one page, whose state every tab, list and\n  pane shares; a Guest's tabs come from openTabsFor, and what is left is the\n  phone's control drawn only where there is more than one tab to switch.\n- src/components/PeopleCards.tsx `RoleDialog`: complexity and cognitive\n  complexity, Guest at a client beside the other roles.\n- src/components/RequestPresses.tsx `RecordAnswerDialog`: complexity, typed only.\n- src/components/TabBar.tsx `MoreSheet`: complexity and lines, a Guest's More.\n- src/components/TeamDialogs.tsx `ChangeHolder`: complexity, the pending\n  holder's fields; `GiveSeat`: complexity, a dialog's fields, refusal and\n  sending states.\n- src/components/TeamPane.tsx `Brief`: complexity, Record an answer… alone\n  for a Guest member; `AssignDialog`: complexity, a pending holder named.\n\n- src/components/TeamRecord.tsx `Record`: complexity, the seat dialog.\n- src/lib/assign.ts `assignMenu`: complexity, and `guestHeld`: operators in\n  a condition, a Guest listed where the Ask may go to one.\n- src/lib/guest-acts.ts `teamRefusal`: complexity and returns, one refusal\n  per act a Guest may or may not make on a team.\n- src/lib/guest-ask.ts `guestTodo`: lines, the explicit allowlist of the\n  todo fields a Guest reads; `guestAsk`: complexity and operators in a\n  condition, the unblocks shown only within the same client and not apart.\n- src/lib/inbox-address.ts `itemReaches`: complexity and operators in a\n  condition; `withGuests`: complexity and operators in a condition;\n  `withAssignment`: operators in a condition; `placeOf`: complexity and\n  returns. Each is the address rule with a Guest's arm beside the rest.\n- src/lib/inbox-history.ts `listedAt`: arguments and operators in a\n  condition, the stay's client against the reader's.\n- src/lib/inbox-push.ts `inboxPushTick`: complexity, cognitive complexity\n  and lines, one more line keeping a stay's Guests.\n- src/lib/owners.ts `roleRefusal`: complexity and operators in a condition,\n  a Guest admitted where the act names Guests.\n- src/lib/people-view.ts `peopleAt`: complexity and cognitive complexity,\n  Guest rows and pending rows.\n- src/lib/roles.ts `guestOnlyAt`: complexity and returns, one answer per\n  kind of scope.\n- src/lib/scope-of.ts `guestOwnsQuestion`: operators in a condition, a\n  question that is a Command, a card or a hand is never a Guest's.\n- src/lib/scope.ts `scopeOfPath`: complexity, the refused page's prefix.\n- src/lib/sight-header.ts `sightFrom`: complexity, the `guest` list read\n  back from the header.\n- src/lib/store/roles.ts `makeRoles`: lines, the store's readers and\n  writers for pending Guests and team links beside the grants'.\n- src/lib/team-brief.ts `cut`: operators in a condition, a member read as\n  a holder for titles.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+   ],
+   "paths": [
+    ".afk/guardrails.yaml",
+    "k8s/afk-pg/history-grants.sql",
+    "scripts/suite-select/reads.json",
+    "scripts/test-issuer.mts",
+    "src/app/api/inbox/route.ts",
+    "src/app/api/people/grants/route.ts",
+    "src/app/api/people/pending/[id]/route.ts",
+    "src/app/api/provider-groups/route.ts",
+    "src/app/api/status/route.test.ts",
+    "src/app/api/status/route.ts",
+    "src/app/api/teams/[id]/answers/route.ts",
+    "src/app/api/teams/[id]/guests/route.test.ts",
+    "src/app/api/teams/[id]/guests/route.ts",
+    "src/app/api/teams/[id]/holder/route.ts",
+    "src/app/api/teams/[id]/raises/route.ts",
+    "src/app/api/teams/[id]/route.ts",
+    "src/app/api/todos/[id]/guest/route.ts",
+    "src/app/api/todos/[id]/route.ts",
+    "src/app/api/todos/[id]/send-back/route.ts",
+    "src/app/layout.tsx",
+    "src/app/refused/[[...path]]/page.tsx",
+    "src/components/AskPane.tsx",
+    "src/components/AskReasonForm.test.tsx",
+    "src/components/AskReasonForm.tsx",
+    "src/components/GuestPanes.test.tsx",
+    "src/components/GuestPanes.tsx",
+    "src/components/InboxProvider.tsx",
+    "src/components/InboxView.tsx",
+    "src/components/NavRail.test.tsx",
+    "src/components/PeopleCards.test.tsx",
+    "src/components/PeopleCards.tsx",
+    "src/components/RefusedPage.test.tsx",
+    "src/components/RefusedPage.tsx",
+    "src/components/RequestPresses.tsx",
+    "src/components/ScopeProvider.tsx",
+    "src/components/SightProvider.tsx",
+    "src/components/Switcher.tsx",
+    "src/components/TabBar.test.tsx",
+    "src/components/TabBar.tsx",
+    "src/components/TeamDialogs.tsx",
+    "src/components/TeamPane.test.tsx",
+    "src/components/TeamPane.tsx",
+    "src/components/TeamParts.tsx",
+    "src/components/TeamRecord.tsx",
+    "src/components/useNavPlace.ts",
+    "src/components/useWrite.ts",
+    "src/lib/action-budgets/clients.ts",
+    "src/lib/action-budgets/page-writes.test.ts",
+    "src/lib/action-budgets/press-kinds.ts",
+    "src/lib/assign.ts",
+    "src/lib/clocks.ts",
+    "src/lib/domain/activity.ts",
+    "src/lib/domain/chrome-status.ts",
+    "src/lib/domain/delivery-chains.ts",
+    "src/lib/domain/teams.ts",
+    "src/lib/gate-lookups.ts",
+    "src/lib/guardrails/imports.baseline.json",
+    "src/lib/guest-acts.ts",
+    "src/lib/guest-ask.ts",
+    "src/lib/guest-inbox.ts",
+    "src/lib/guest-words.ts",
+    "src/lib/guests.test.ts",
+    "src/lib/guests.ts",
+    "src/lib/hub-sign-in.ts",
+    "src/lib/id-token.test.ts",
+    "src/lib/id-token.ts",
+    "src/lib/inbox-address.ts",
+    "src/lib/inbox-assign.ts",
+    "src/lib/inbox-guests.test.ts",
+    "src/lib/inbox-history.ts",
+    "src/lib/inbox-push.test.ts",
+    "src/lib/inbox-push.ts",
+    "src/lib/inbox-summary.ts",
+    "src/lib/inbox.ts",
+    "src/lib/owners.ts",
+    "src/lib/people-view.ts",
+    "src/lib/preambles.test.ts",
+    "src/lib/preambles.ts",
+    "src/lib/refused-page.test.ts",
+    "src/lib/refused-page.ts",
+    "src/lib/roles.ts",
+    "src/lib/route-budgets.test.ts",
+    "src/lib/route-manifest.test.ts",
+    "src/lib/route-manifest.ts",
+    "src/lib/scope-of.ts",
+    "src/lib/scope.test.ts",
+    "src/lib/scope.ts",
+    "src/lib/session-specs.ts",
+    "src/lib/sight-header.ts",
+    "src/lib/sight.test.ts",
+    "src/lib/sight.ts",
+    "src/lib/soak-read.test.ts",
+    "src/lib/store/bound/roles.ts",
+    "src/lib/store/pg-migrations/20261218090000_guests.sql",
+    "src/lib/store/roles.ts",
+    "src/lib/store/teams.ts",
+    "src/lib/team-brief.ts",
+    "src/lib/team-input.ts",
+    "src/lib/teams.ts",
+    "src/lib/write-gate.ts",
+    "src/proxy.hub.test.ts",
+    "src/proxy.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "dc8f6c05-39cc-4fee-ab70-a5e418ecfbd1",
+    "title": "Guest: the seat that reaches only what is addressed to it",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.",
+     "## The role",
+     "From the `hub` delivery that carries AFK-14304's change:",
+     "- `ScopeRole` is `ReachRole | \"guest\"` (`domain/delivery-chains.ts`), and `SCOPE_ROLES` lists Guest last. `ReachRole` (Admin, Member, Viewer) is what a `Sight` holds, so the compiler keeps Guest out of every reach.\n- Guest is held only at a client: the grants route and the provider groups route refuse it anywhere else (`roleScopeRefusal` in `roles.ts`), and one held elsewhere counts nowhere (`guestClients`).\n- `roleAt` and `sightIn` read Guest as no role. `sightIn` adds `guest`, the clients where the person holds Guest and no role reaches the client, which crosses the proxy's `x-afk-sight` header with the rest (`sightFrom` keeps it). `holdsAnyRole` counts Guest, so a Guest gets past the no-role page.\n- `guestOnlyAt(world, person, scope)` says whether a person reaches a scope only as a Guest: Guest at its client and no role there (at a client, none at the client or any of its products). It decides every handler's Guest arm.\n- While *Roles from ⟨provider⟩ only* is on, a Guest comes only from a provider group mapped to Guest, as every role does then.",
+     "## Naming a Guest before their first sign-in",
+     "From the `hub` delivery that carries AFK-14304's change:",
+     "- An Admin of the client names someone not in afk yet by name and email address, as a team's holder (the holder dialog's *Someone not in afk yet…*, `PUT /api/teams/[id]/holder` with `pending`) or as one of its people (*Give a Guest seat…* on the team record's person row, `POST /api/teams/[id]/guests`). Neither is offered or taken while *Roles from ⟨provider⟩ only* is on (`pendingRefusal` in `guests.ts`).\n- The entry is a `pending_guests` row: client, team, holder or the person row it stands for, name, email, who named them, and when it lapses, 14 days on (`PENDING_DAYS`). Naming a holder takes the team's holder away until they sign in, so its item goes to the client's Admins, marked *No holder in afk yet*.\n- The entry grants nothing until a sign-in's refresh carries a verified email: the ID token's own `email` claim where `email_verified` is exactly `true` (`verifiedEmailOf` in `id-token.ts`, never the configured email claims). The gate's lookups hand `bindAtSignIn` to `signInOnHub`, which binds every live entry for that address, whole and without case, in one transaction (`bindPendingGuests` in `store/roles.ts`): a Guest grant at the client as the Admin who named them, the team's holder where it still has none, or a `guest_team_links` row, and the entry deleted, so it is used once.\n- The hourly *pending guests lapse* clock deletes entries past their day. Audit records an entry's naming, binding, taking back and lapse (`recordEntry`).\n- Settings › People at the client lists each entry as *⟨name⟩ · Guest · hasn't signed in yet*, with the team it is for and *Take back the Guest seat* for an Admin (`DELETE /api/people/pending/[id]`). The team record shows the pending holder in *Who holds it*, and a person row a Guest stands for as *Guest in afk* or *Guest, hasn't signed in yet*, with *Take the seat back*.",
+     "## A Guest's own items",
+     "From the `hub` delivery that carries AFK-14304's change, a Guest's own items (the Security standard's *Scopes*) are:",
+     "- the Inbox item of a team they hold, or belong to as one of its people (`guest_team_links`, read into the role world as `guestLinks`; `teamGuests`, `belongsAsGuest`);\n- an Ask that Assign… gave them. Assign… on an Ask addressed to its Admins lists the client's Guests beside them (`ActOn`'s `guests` on an Ask, `assignMenu`'s *Guest at ⟨client⟩*). An Ask with an owner who is an Admin has no assign key, and its Assign… changes the owner, which names only people who steer;\n- a stored question a session asked naming them. `personNamed` takes a Guest at the session's client, and the briefing's Who's who lists each Guest as *⟨name⟩ (Guest: sees only what is addressed to them)*, with `GUEST_ASK_RULE`.",
+     "From the `hub` delivery that carries AFK-14304's change, the Inbox reaches a Guest as follows:",
+     "- The Inbox's addressing marks each such item's `to` with `guests`, the people it reaches as a Guest, and `guestClient`, the client they reach it at (`withGuests`, `withAssignment` in `inbox-address.ts`).\n- `itemReaches` takes an item for a person it names in `guests`; nothing else at the client reaches a Guest.\n- A team's people who hold Guest read its item in Yours (*One of ⟨team⟩'s people · it waits on ⟨holder⟩*), and its holder stays who it waits on.\n- A History stay keeps `guests` and `guestClient`, and History lists it to that Guest at that client.",
+     "## The gate",
+     "From the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:",
+     "- `inbox`: the client's Inbox page and its reads (`/api/inbox`, `/api/inbox/history`, `/api/status`), at a client where the person holds Guest. A `cut` or `body` route admits no one who reaches nothing but these.\n- `own`: an act on a thing the store says is the person's own item, `guestOwns` in `scope-of.ts`, read at each call and never kept: a team's brief, its raises and answers, the `PATCH` of its record, the `PATCH` and send-back of an Ask and `GET /api/todos/[id]/guest`, and a question's answer.",
+     "A Guest with no role under the client is never admitted by `addressed` alone, even on a team they hold. `route-manifest.test.ts` walks every route and page as a Guest. The handlers hold a Guest to the rest (`guest-acts.ts`): on a team they hold, the item's presses and the next conversation, nothing else of the record, and an answer carrying none of it; as one of its people, answers of source *typed in afk* alone; on an Ask, Done alone by `PATCH`, its answer cut to `guestTodo`, and *Can't do this…*. A Guest's answer or send-back never makes them an owner (`takeUnowned`, `takeUnownedTodo`).",
+     "## What a Guest reads",
+     "From the `hub` delivery that carries AFK-14304's change:",
+     "- `/api/status` sends a Guest and nothing more their own items' counts, each at its `guestClient`, and their Guest clients by name with none of their products, and nothing of the installation's (`guestStatus`).\n- A question that names a Guest reads to them as its words and options, with afk's current redaction rules run over them, and never its session, todo, product, owner or ref (`guestCut` in `guest-inbox.ts`), in the Inbox and in History.\n- An Ask assigned to a Guest lists on their Inbox and in History as its own fields alone (`guestAskCut`): its From names its product, never the session or todo that filed it. Neither the work waiting on it nor the todo row behind it reaches them, lean or whole. History cuts each stay that reached its reader as a Guest as the Inbox did, and a settled item keeps its Guests from its stored stay row where the server kept none (`goneRow` in `inbox-push.ts`).\n- An Ask reads to its Guest through `GET /api/todos/[id]/guest` (`guestAsk`): the Ask whole, the name of its product, and the title and product of the work waiting on it as plain words within AFK-14302's bounds. Anyone who reads the todo by a role is answered 404 there.\n- A team's brief gives its people who hold Guest the waiting work's titles and products as the holder reads them, and `answersTyped`.",
+     "## Their chrome",
+     "From the `hub` delivery that carries AFK-14304's change, for a Guest and nothing more (`onlyGuest` in `sight.ts`): the sidebar holds Inbox alone, the phone's tab bar Inbox and More, and More their row and Sign out; the switcher lists only their Guest clients, each opening on its Inbox; the switcher's scope stays on a Guest client whatever the address names (`ScopeProvider`'s `guest`); the Inbox's tabs are Yours and History, with Unclaimed only while something there waits on them; the status bar is empty. `/` and `/inbox` send them to the Inbox at their first Guest client. An Ask or a question that reaches a Guest opens in `GuestAskPane` and `GuestQuestionPane`.",
+     "A page past their seat shows `GuestRefusedPage`: titled from the address alone (`guestTitle`), it reads *⟨title⟩ is outside what your Guest seat reaches.*, what their seat holds at the client, *Go to your Inbox*, and *To reach more of ⟨client⟩, ask an Admin of ⟨client⟩.*, the same whether or not what the address names exists, with status 403. The refused page's chrome reads its scope from the address asked for on the server as in the browser (`scopeOfPath` drops `/refused`), so it hydrates as it drew (AFK-14394's React #418)."
+    ],
+    "contexts": [
+     "",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The role",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The role\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The role\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## Naming a Guest before their first sign-in",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## Naming a Guest before their first sign-in\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## Naming a Guest before their first sign-in\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## A Guest's own items",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## A Guest's own items\n\nFrom the `hub` delivery that carries AFK-14304's change, a Guest's own items (the Security standard's *Scopes*) are:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## A Guest's own items\n\nFrom the `hub` delivery that carries AFK-14304's change, a Guest's own items (the Security standard's *Scopes*) are:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## A Guest's own items\n\nFrom the `hub` delivery that carries AFK-14304's change, a Guest's own items (the Security standard's *Scopes*) are:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## A Guest's own items\n\nFrom the `hub` delivery that carries AFK-14304's change, a Guest's own items (the Security standard's *Scopes*) are:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The gate",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The gate\n\nFrom the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The gate\n\nFrom the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## The gate\n\nFrom the `hub` delivery that carries AFK-14304's change, a rule in `route-manifest.ts` may carry `guest`:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## What a Guest reads",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## What a Guest reads\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## What a Guest reads\n\nFrom the `hub` delivery that carries AFK-14304's change:",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## Their chrome",
+     "From the `hub` delivery that carries AFK-14304's change, afk has **Guest**, a fourth scope role below Viewer, as the Security standard's *Who is let in*, *Scopes* and *Routes* accept it (AFK-14312 to AFK-14317) and the Guest design draws it ([design a023f000](design:a023f000-386d-4c0a-a7fa-4d1cddd73c30@3)). The UX standard's *The seat that reaches only what is addressed to it is a Guest* names it.\n\n## Their chrome\n\nFrom the `hub` delivery that carries AFK-14304's change, for a Guest and nothing more (`onlyGuest` in `sight.ts`): the sidebar holds Inbox alone, the phone's tab bar Inbox and More, and More their row and Sign out; the switcher lists only their Guest clients, each opening on its Inbox; the switcher's scope stays on a Guest client whatever the address names (`ScopeProvider`'s `guest`); the Inbox's tabs are Yours and History, with Unclaimed only while something there waits on them; the status bar is empty. `/` and `/inbox` send them to the Inbox at their first Guest client. An Ask or a question that reaches a Guest opens in `GuestAskPane` and `GuestQuestionPane`."
+    ]
+   },
+   {
+    "documentId": "7e8a9eb8-b499-458b-81e6-f40e04331267",
+    "title": "Driving a hub's sign-in on a server of your own",
+    "lines": [
+     "**A Guest named before their first sign-in binds only on a verified email** (AFK-14304). At a commit carrying AFK-14304's change, `test-issuer.mts mint` takes a seventh argument, `verified`, which adds `email_verified: true` beside the email; without it a token has no such claim and binds nothing. Start the server with `AFK_OIDC_EMAIL_CLAIM=email`, so People shows the address the token carries.",
+     "**The playwright tools' browser can't reach a server in your pod.** It runs outside the pod, and its egress refuses private addresses (\"a session reaches public hosts only…\"). AFK-14304's Do drove its server with a script of its own on the clone's `playwright-core` and the pod's `/opt/ms-playwright` headless shell (`chromium.launch({ executablePath, args: [\"--no-sandbox\"] })`), a context with the two door headers as `extraHTTPHeaders`, and screenshots it read back.",
+     "**Stop a server by the pid `ss -ltnp` names on its port.** In a cell pod `lsof` sees no listener, so a kill by `lsof -t -iTCP:<port>` kills nothing and the next `serve.sh` dies with `EADDRINUSE` while the old build answers; and a `pkill -f` or `pgrep -f` whose pattern names `server.js` matches the shell running it, and kills that."
+    ],
+    "contexts": [
+     "## Driving a hub's sign-in (AFK-1036)\n\nA hub's people route is proved on a server of your own started as a hub, from a clone at the commit you are proving, on a fixture board seeded first. `scripts/test-issuer.mts` plays the identity provider, and curl or the browser plays the door. Give it a Postgres of your own ([Cloning and running a checkout of your own](doc:784b2120-c479-4d75-ac76-b72a6c63629f), *A Postgres of your own*) where a script will write to the store while the server runs, since a PGlite directory takes one process at a time:",
+     "## Driving a hub's sign-in (AFK-1036)\n\nA hub's people route is proved on a server of your own started as a hub, from a clone at the commit you are proving, on a fixture board seeded first. `scripts/test-issuer.mts` plays the identity provider, and curl or the browser plays the door. Give it a Postgres of your own ([Cloning and running a checkout of your own](doc:784b2120-c479-4d75-ac76-b72a6c63629f), *A Postgres of your own*) where a script will write to the store while the server runs, since a PGlite directory takes one process at a time:",
+     "## Driving a hub's sign-in (AFK-1036)\n\nA hub's people route is proved on a server of your own started as a hub, from a clone at the commit you are proving, on a fixture board seeded first. `scripts/test-issuer.mts` plays the identity provider, and curl or the browser plays the door. Give it a Postgres of your own ([Cloning and running a checkout of your own](doc:784b2120-c479-4d75-ac76-b72a6c63629f), *A Postgres of your own*) where a script will write to the store while the server runs, since a PGlite directory takes one process at a time:"
+    ]
+   },
+   {
+    "documentId": "9857b17f-5792-4f58-a045-4f44c4f5e705",
+    "title": "Who said it: the speaker on a session's input",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14304's change, it lists each Guest at the scope's client as *⟨name⟩ (Guest: sees only what is addressed to them)*, and where it lists one, tells the agent to ask a Guest only about their own team or Ask (`GUEST_ASK_RULE`)."
+    ],
+    "contexts": [
+     "## Who said it (AFK-1038)\n\n`user_input` carries `person`, the speaker's id and name then, from\n`actorFrom(req)` on the message, exploration and sitting routes (`UserInput.speaker`), but for a start Proof session makes, which has no speaker: from the `stg-hub` delivery that carried AFK-12497's change at 20:52 UTC on 4 Dec 2026 its first words go in as a peer's message (`receiveProofSessionMessage`, `first`).\nWhat the CLI hears is that text inside a block afk writes,\n`<afk-message from=\"…\" role=\"…\">`, the role being theirs at the session's\nscope (`roleAt`), on the dev server too; `escapeOwnTags` turns any lookalike of\n`<afk-message` or `<afk-note` in the typed text into `&lt;…`, so typing a\nheader speaks as nobody else. From the `hub` delivery that carried\nAFK-12525's change at 05:47 UTC on 2 Dec 2026, a person's typed message to a product manager session,\nand only that job, carries `event=\"<seq>\"` too, its own `user_input` event,\nwhich `record_demo_outcome` cites when it records an answer in words to a\nmilestone's slide carrying journeys (`withSpeaker`'s `event`, from\n`session-messages.ts`). The seq proves nothing alone: the tool reads that\nevent in the store. Both engines take the block as text. A slash comm …\n\nOn a hub, each product and client briefing defines \"the user\" once and names who's who (`whosWhoClause`): the people with a role at the scope, who had the session open as it was briefed, and the rule to ask the people who disagree rather than follow the last speaker. It names the work's owner too (AFK-1040), who settles a disagreement, as the people who disagree do while nobody owns the work. From the `hub` delivery that carried AFK-13842's change at 19:41 UTC on 15 Dec 2026, it also tells the agent to name the person a question is for in its `to`, who gets it live in the turn or in their Inbox, and that anyone in the turn may answer one naming nobody, while the owner can always answer. … Since the briefing is recorded once (adr/0008), anyone who opens the session later and wasn't named is noted as `people_known` (`how: \"reading\"`, by the stream route through `noteReader`), and the next turn the session takes, whatever starts it, carries an `<afk-note>` line saying they are reading, marked told by `people_told`. Nothing wakes a session for it. The rest classifier is told the speaker (`TurnEnd.speaker`) on a hub only, so a Mac's classifier input is as it was."
+    ]
+   },
+   {
+    "documentId": "bf7980de-ad85-44bf-a228-61206e5c5304",
+    "title": "A client's teams",
+    "lines": [
+     "## Guests on a team",
+     "From the `hub` delivery that carries AFK-14304's change, a team's holder may be a person who holds Guest at its client, or someone not in afk yet whom an Admin names by name and email address, who becomes the holder with Guest at their first sign-in. An Admin also gives one of its person rows a Guest seat, which links a Guest to the team (`guest_team_links`), and the item then reaches that person too, who records answers of source *typed in afk* alone. A Guest holder has the item's presses and the next conversation, and nothing else of the record. Removing a team takes its Guest links and its entries for people not in afk yet with it. [Guest: the seat that reaches only what is addressed to it](doc:dc8f6c05-39cc-4fee-ab70-a5e418ecfbd1) sets the rest out."
+    ],
+    "contexts": [
+     "A client keeps a record of the teams outside afk that its work waits on (AFK-14294, part A of the plan of exploration AFK-14150; the Security standard's *A client's teams* row, AFK-14291). A team is a record, never work: no Start, no stages, never on Plan. Each statement below holds from the `hub` delivery that carries AFK-14294's change, and of a checkout at a commit carrying AFK-14294.\n\n## The team's Inbox item\n\nEvery statement in this section holds from the `hub` delivery that carries AFK-14296's change (part C of the plan of exploration AFK-14150).",
+     "A client keeps a record of the teams outside afk that its work waits on (AFK-14294, part A of the plan of exploration AFK-14150; the Security standard's *A client's teams* row, AFK-14291). A team is a record, never work: no Start, no stages, never on Plan. Each statement below holds from the `hub` delivery that carries AFK-14294's change, and of a checkout at a commit carrying AFK-14294.\n\n## Guests on a team"
+    ]
+   },
+   {
+    "documentId": "926d2f29-00e9-4f12-be83-58f52df7520d",
+    "title": "0077 What each person can reach is one route manifest, checked at the gate at the scope each route touches",
+    "lines": [
+     "- From the `hub` delivery that carries AFK-14304's change, a rule may carry `guest`: `inbox` admits a Guest to the Inbox page and its reads at a client where they hold Guest, `own` to an act on their own item as `guestOwns` in `scope-of.ts` reads it, and no other rule admits one ([Guest: the seat that reaches only what is addressed to it](doc:dc8f6c05-39cc-4fee-ab70-a5e418ecfbd1))."
+    ],
+    "contexts": [
+     "**Status:** accepted, AFK-1039 (part P3 of [the multi-user plan](doc:083c88f2-b10f-46d5-96f1-e33fafd19727), epic AFK-1035), 16 Oct 2026. Builds on [ADR 0076](doc:8b7074cd-0306-4d9e-9f2f-b2fbd114b716) and [ADR 0055](doc:27b2c1f2-13d6-4670-8b5c-ff267fefedc8).\n\n## Consequences\n\n- `scripts/walk-reach.mts` walks every manifest route and page as each role on a server started as a hub ([Driving a hub's sign-in on a server of your own](doc:7e8a9eb8-b499-458b-81e6-f40e04331267)), sending only what the gate refuses and the reads it lets through, so the walk changes nothing. It also reads every answer and page it lets Tom, Jo and Sam read and finds no ref, title, product name or client name of the product they don't hold, and finds the counts where the seed's cross-product work is (AFK-1131). See *Working in an isolated checkout*.\n- `route-budgets.test.ts` walks the same class in the suite (AFK-2033): on the budgets' board, once its measures are taken, it calls every GET the gate passes for an Admin of one product alone and an Admin of its client alone, with the proxy's headers, and scans each answer for the ids, names, slugs and refs of the products and clients each can't see, and of their todos, epics and sessions. A hit fails unless it sits at a leak's `at` field, so an epic's or a session's id anywhere else fails too (AFK-3785). Each `\"cut\"` route's uncut answer must name a marker, or the route is on a pinned list of where the walk is blind, with why. It runs …"
+    ]
+   },
+   {
+    "documentId": "b75bd5d6-7f9b-43b4-bab5-dbb62ef9dd29",
+    "title": "0078 Work has an owner, and each Inbox item names who it waits on",
+    "lines": [
+     "- From the `hub` delivery that carries AFK-14304's change, an item marks in its `to` who it reaches as a Guest and at which client (`guests`, `guestClient`): a team's holder or its people who hold Guest, an Ask assigned to a Guest, and a question that names one. A Guest's answer never makes them an owner ([Guest: the seat that reaches only what is addressed to it](doc:dc8f6c05-39cc-4fee-ab70-a5e418ecfbd1))."
+    ],
+    "contexts": [
+     "**Status:** accepted, AFK-1040 (part P5 of [the multi-user plan](doc:083c88f2-b10f-46d5-96f1-e33fafd19727), epic AFK-1035), 16 Oct 2026. Builds on [ADR 0077](doc:926d2f29-00e9-4f12-be83-58f52df7520d), and amends [ADR 0005](doc:5577a7a5-4f5b-4d6a-bb2b-6a4005f3d2c1).\n\n## Consequences\n\n- Activity's Needs you column reads *Waiting on people*. A card not in the reader's own Inbox says whose it is. The Explorations count is the reader's own.\n- Metrics' and Overview's \"without you\" read \"without anyone\": hands-off is the AFK's measure.\n- A Viewer's line names the session's owner, or \"nobody yet\"."
+    ]
+   },
+   {
+    "documentId": "8b7074cd-0306-4d9e-9f2f-b2fbd114b716",
+    "title": "0076 Roles at a scope come from the chart, provider groups or role grants, and provider roles are worked out live",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14304's change, Guest, held only at a client, lets a person past it too, though it reaches nothing: [Guest: the seat that reaches only what is addressed to it](doc:dc8f6c05-39cc-4fee-ab70-a5e418ecfbd1)."
+    ],
+    "contexts": [
+     "**Status:** accepted, AFK-1037 (part P2 of [the multi-user plan](doc:083c88f2-b10f-46d5-96f1-e33fafd19727), epic AFK-1035), 16 Oct 2026. Builds on [ADR 0075](doc:b08af19f-2426-4680-a842-a8b9112d7bc9).\n\n## Decision\n\n**A person holds Admin, Member or Viewer at a scope**: All clients, a client or a product. They may also be a **Production, Policy or Guardrail approver** at one. A role held at a scope reaches everything under it, and at any scope the highest role reaching it wins (`roleAt` in `src/lib/roles.ts`). A role or group comes from one of four sources, and sources only ever add:\n\n**Only a role admits.** On a hub, Admin, Member or Viewer anywhere, from any source, is what lets a person past the no-role page (`holdsAnyRole` in the proxy). An approver group alone doesn't. People at All clients shows such a person as \"⟨group⟩ · no role\". …"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 3,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 4,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 5,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 6,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 7,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 8,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 9,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 10,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 11,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 12,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 13,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 14,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 15,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": "The hub at afk 8132085 refused its first three sentences at 05:52:49 UTC on 18 Dec, though the same passage passed in the readings at 04:57, 05:00 and 05:02 UTC under the same opening and section opening."
+   },
+   {
+    "doc": 1,
+    "passage": 16,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 17,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 18,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 19,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming a part of Guest; it states nothing as present fact. The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and the heading goes on under it.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 20,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and what follows goes on describing what it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 21,
+    "label": "pass",
+    "sentence": null,
+    "why": "The document's opening paragraph, shown in the context, says \"From the `hub` delivery that carries AFK-14304's change, afk has **Guest**\", and its section opens \"From the `hub` delivery that carries AFK-14304's change\"; this passage goes on describing a part of that same Guest seat (AFK-14203).",
+    "fact": "The hub at afk 8132085 refused both its sentences at 05:52:49 UTC on 18 Dec, though the same passage passed in the readings at 04:57, 05:00 and 05:02 UTC; its section's opening paragraph, shown in the context, is tied."
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence after the bold lead ties it \"At a commit carrying AFK-14304's change\": the document drives a server started from a clone at the commit being proved, which is what runs the binding it describes.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "Says what the playwright tools' browser and a session's pod do, which AFK-14304's change doesn't add (criterion 2).",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "Says how to stop a server in a cell pod, which AFK-14304's change doesn't add (criterion 2).",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\".",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "A heading naming Guests on a team; it states nothing as present fact, and the paragraph under it opens with the delivery's clause.",
+    "fact": null
+   },
+   {
+    "doc": 4,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and its later sentences go on describing a team's Guests.",
+    "fact": null
+   },
+   {
+    "doc": 5,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\".",
+    "fact": null
+   },
+   {
+    "doc": 6,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\", and its later sentence goes on describing a Guest's items.",
+    "fact": null
+   },
+   {
+    "doc": 7,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14304's change\".",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-14486 at the ask",
+  "ref": "AFK-14486",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "An artefact's version is sent for review by link or PDF (AFK-14486)\n\nSend for review… on an artefact's page opens ArtefactReviewDialog, a copy\nof DesignShareDialog: Create link (30 days unless told otherwise, at most\n90), the live links with Copy and Revoke, and Print for review in its\nfooter. Each press draws the newest version's mermaid diagrams again in the\nprint colours (diagram-png.ts, PRINT_MERMAID_CONFIG, SVG text labels so the\ncanvas isn't tainted) and sends them as PNGs with the send.\n\nThe send is one raw frame (review-send.ts): the header's length, a JSON\nheader naming the version, link or print, days, and each diagram's fence\nhash and size, then the PNG bytes. The route reads it through\nreadCappedBytes under SEND_BODY_MAX, the header's cap plus 50 PNGs of\n2 MiB, about 100 MiB of raw bytes, so only the header is parsed on the\nserver's thread, never base64 in JSON. client-data's mutate and the action\nbudgets' harness send a Uint8Array body as octet-stream.\n\nPOST /api/docs/[id]/reviews, GET it and DELETE /api/docs/[id]/reviews/[share]\nare in the route manifest at the document (steer for the press and the\nrevoke, read for the list, as a design's share links are) and in\nPERSON_ONLY_ROUTES, each calling notAPersonRefusal first. Each refuses a\ndocument that isn't an artefact and a version it doesn't have. In order:\nafk's current redaction rules read the version's title, description and\nbody, naming each line and never the value; the PNGs are matched against\nthe version's distinct mermaid fences by the converter's own hash\n(reviewFences over markdownTree and diagramFile, which GET hands the dialog,\nso the browser never hashes), refusing one missing, extra, sent twice, past\n2 MiB, without PNG's signature, or a version past 50; then gitleaks' verdict.\nOnly then are the diagrams (ON CONFLICT over the same key), the link and\nthe record of who sent it written, in one transaction.\n\ngitleaks runs as guardOfText's half does: secretsOfText in lander.ts, which\nguardOfText now shares through secretsInClone, at the product's check place\nwith the .gitleaks.toml at the main of the product's first cloned repo. The\ndoor cuts a press at 15 s and the scan takes about 11 s, so\nartefact-secrets.ts keeps one verdict per version's words on globalThis:\nthe first press starts the scan and is answered 202, and the dialog asks\nagain every 3 s. It fails closed: no repo, no check place, a scan that\nstops, can't run or outlasts 2 minutes refuses, once, in words.\n\nPrint for review makes a link of its own lasting one hour, purpose\n`print`, which no list shows, and opens the share page with `?print` in a\ntab opened at the press (AFK-14470's answer). A revoke ends a link at once.\n\nartefact_shares (a 32-byte token), artefact_diagrams and artefact_reviews\nare a new migration, each cascading from documents. history-grants.sql\nreads the diagrams and reviews whole and withholds the shares, as\ndesign_shares is withheld.\n\nThe design origin serves /r/<token> (review-page.ts, the converter's HTML\nhalf over the version's storage body, its byline \"Version n · For review ·\nday\", Print or save as PDF through /review.js) and /r/<token>/d/<hash>.png,\neach reading its link afresh, with SHARE_PAGE_CSP, no-store and noindex; a\nclosed link gets a 410 page in words of its own. The converter and the two\nstore bindings are dynamic imports, since a runner loads design-origin.ts\nfor its helpers: runner-imports.test.ts allows them by name, and\nimports.baseline.json says why review-page.ts, the converter and the binding\ndecide nothing.\n\nArtefactFacts gains the Review row, ahead of Drawn from, so it draws on\nevery artefact, Drawn from only where sources are named; DocTabs takes\n`presses`, drawn after Print or save as PDF.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+   ],
+   "paths": [
+    "k8s/afk-pg/history-grants.sql",
+    "src/app/api/docs/[id]/reviews/[share]/route.ts",
+    "src/app/api/docs/[id]/reviews/route.test.ts",
+    "src/app/api/docs/[id]/reviews/route.ts",
+    "src/components/ArtefactFacts.test.tsx",
+    "src/components/ArtefactFacts.tsx",
+    "src/components/ArtefactReview.test.tsx",
+    "src/components/ArtefactReview.tsx",
+    "src/components/ArtefactReviewDialog.test.tsx",
+    "src/components/ArtefactReviewDialog.tsx",
+    "src/components/DocHistory.tsx",
+    "src/components/DocTree.tsx",
+    "src/components/diagram-png.ts",
+    "src/lib/action-budgets/clients.ts",
+    "src/lib/action-budgets/harness.ts",
+    "src/lib/action-budgets/press-kinds.ts",
+    "src/lib/artefact-review.test.ts",
+    "src/lib/artefact-review.ts",
+    "src/lib/artefact-secrets.global.test.ts",
+    "src/lib/artefact-secrets.test.ts",
+    "src/lib/artefact-secrets.ts",
+    "src/lib/client-data.ts",
+    "src/lib/design-origin.browser.test.ts",
+    "src/lib/design-origin.review.test.ts",
+    "src/lib/design-origin.safari.test.ts",
+    "src/lib/design-origin.test.ts",
+    "src/lib/design-origin.ts",
+    "src/lib/design-stills.browser.test.ts",
+    "src/lib/domain/artefact-reviews.ts",
+    "src/lib/guardrails/imports.baseline.json",
+    "src/lib/lander.ts",
+    "src/lib/review-page.ts",
+    "src/lib/review-send.ts",
+    "src/lib/route-budgets.test.ts",
+    "src/lib/route-manifest.ts",
+    "src/lib/runner-imports.test.ts",
+    "src/lib/runner-uploads.ts",
+    "src/lib/store/artefact-reviews.ts",
+    "src/lib/store/bound/artefact-reviews.ts",
+    "src/lib/store/connection.test.ts",
+    "src/lib/store/index.ts",
+    "src/lib/store/pg-migrations/20261218141606_artefact-reviews.sql"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "2b25f831-9063-4e75-a74e-c104e5eba84c",
+    "title": "Design system: epic, exploration and todo panes, washes, Mermaid and radii",
+    "lines": [
+     "From the `hub` delivery that carries AFK-14486's change, a person who steers at the product has *Send for review…* after *Print or save as PDF* (below `lg` a 44px icon named *Send for review*), which opens `ArtefactReviewDialog`, a copy of `DesignShareDialog` with *Print for review* in its footer. Under the byline's row the artefact's facts (`ArtefactFacts`, a bordered `dl`, each label beside its line at desk and over it below `lg`) hold the Review row: the version sent, when, and until when its link is open, with *Copy link*; a print's version and day; or \"Not sent for review yet.\" Each send draws the version's diagrams again in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on white, SVG text labels) and sends them as PNGs."
+    ],
+    "contexts": [
+     "### The exploration details pane\n\n`ExplorationDetails.tsx` (AFK-231) is the Explorations screen's right-hand column (the Spend row, AFK-318, reads `details.spend`: `$72.38`, dollars only since AFK-914, and no row at all with nothing recorded), `bg-card`, open behind a ghost `xs` **Details** button in the `SessionHeader` row (`actions` slot). Open or not is per viewer under `afk.explorationDetailsOpen`, open where nothing is stored; below `lg` the same pane is a full-screen sheet over the chat (`fixed inset-0 z-50`), opened only by the button and closed by the pane's `PanelRightClose`. Sections are always open, each a `border-b p-3.5` block with an uppercase `text-2xs` head and a muted aside, in the canvas's order: Vitals (ref, status, then a `dl` of model, started, turns, **Spend** and a `role=\"meter\"` context bar in `bg-info`), Prompt (clamped at six lines behind Show all), Agenda, Designs, Yield, Documents. A Documents row (AFK-233) is unbordered: the title in `text-sm`, then a muted `text-2xs` line of verb · where — `written`, `edited twice`, `moved`, joined by commas, then `on epic`/`on todo` with a `RefChip`, or `product <name>` / `client <name>` — and the head's aside counts each document once by the most don …"
+    ]
+   },
+   {
+    "documentId": "b08af19f-2426-4680-a842-a8b9112d7bc9",
+    "title": "0075 A person is an issuer and a subject, read from a verified ID token",
+    "lines": [
+     "| an artefact's version sent for review, by link or print, and its link revoked (AFK-14486, from the `hub` delivery that carries AFK-14486's change) | `artefact_reviews.person_*`, `artefact_shares.created_by_person_*`, `revoked_by_person_*` |"
+    ],
+    "contexts": [
+     "**Status:** accepted, AFK-1036 (part P1 of [the multi-user plan](doc:083c88f2-b10f-46d5-96f1-e33fafd19727), epic AFK-1035), 16 Oct 2026.\n\n## Decision\n\n**A person is a row of afk's own**: `people` (id, display name, email, first seen, last seen). A person is found by a **sign-in identity**, an issuer and a subject, unique across afk (`person_identities`). Never by a name or an email, which a provider can rename or reissue. A person may hold several identities: `linkIdentity` adds one, and refuses one that is already someone else's.\n\n| Act | Where it is recorded |\n|---|---|\n| a stored card or question slide answered | `deferred_questions.person_id`, `person_name` |\n| a call grant from a yes, until AFK-1010 retired grants | `call_grants.person_id`, `person_name` |\n| a live card answered | `answerer` on the card's settled row, so the `grill` event carries it |\n| a permission decided | `byPerson` on `permission_resolved` |\n| a slide answered on the stage | `demo_slides.answered_by_person_*`, and `byPerson` on `slide_answered` |\n| a todo closed, its ask declined, closed by paste or check-gated close | `todos.closed_by_person_*` (cleared on reopen) |\n| an ask handed back | `todos.handed_back_by_person_*` |\n| a todo filed by hand | `todos.creator_person_*` (`creator` stays `human`) |\n| a session ended by hand | `byPerson` on `session_ended` (`by` stays `you`) |\n| an origin's answer overridden | `byPerson` on `answer_overridden` |\n| an amendment accepted or declined, and the policy it accepted | `policy_amendments.answered_by_person_*`, `documents.accepted_by_person_*` |\n| a design share made or revoked | `design_shares.created_by_person_*`, `revoked_by_person_*` |"
+    ]
+   },
+   {
+    "documentId": "06e29572-21bf-44f8-8df4-0c78373d6fb9",
+    "title": "0066 Designs are hosted by afk on an origin of their own",
+    "lines": [
+     "**An artefact's review page** is at `/r/<token>` (AFK-14486), from the `hub` delivery that carries AFK-14486's change: one version of an artefact sent for review, with its diagrams at `/r/<token>/d/<hash>.png`.\n- **What it is.** afk's own HTML (`review-page.ts`) under `SHARE_PAGE_CSP`, with `no-store` and `noindex` (the header and the meta tag). It draws the version's storage body through the converter's HTML half (`storageHtml`), on white paper, with a byline of *Version n · For review · day*. Its one script, `/review.js`, is a static file: its *Print or save as PDF* press, and a print once loaded where the URL asks `?print`. It shows no source, no ref and no person's name.\n- **Its link.** A stored random token of 32 bytes (`artefact_shares`), so a revoke takes effect at once. A link a person makes lasts 30 days unless told otherwise, at most 90; *Print for review* makes one of an hour, which no list shows. The page and every diagram read the link afresh on every request, and a revoked or expired one gets a 410 page in words of its own.\n- **Its diagrams.** PNGs the sender's browser drew in the print colours, stored by the SHA-256 of each mermaid fence's source (`artefact_diagrams`), served only here, as `image/png` with `nosniff` and `no-store`.\n- **Only a person sends one**, from the artefact's page (`POST /api/docs/[id]/reviews`, a person's press alone); no tool does."
+    ],
+    "contexts": [
+     "**Accepted**, AFK-845 (epic AFK-844), 13 Oct 2026. Drawn by exploration AFK-827 with the user ([the plan](doc:e155bb43-d035-4d2d-97c2-5b648ba3056b), [its record](doc:28bde0ff-9daf-43d8-8438-acb452beb2d9)).\n\n## Decision\n\n**A listener of its own** (`src/lib/design-origin.ts`), bound at the end of `takeOver()` in `instrumentation.ts`, which awaits the bind, so a hub's new leader answers on it before the door is pointed there (AFK-8312).\n- **Ports.** 2354 in production, which a hub's chart and the chart of afk's copies (`deploy/integration/chart`) set as `AFK_DESIGN_PORT`. The dev server (`scripts/serve.sh`) and the suites get an ephemeral port. The integration tier's 2355, which `scripts/tier.sh` set, went with AFK-2282. Only on a hub (`AFK_HUB=1`) does `AFK_DESIGN_HOST` bind it wider, for the front door to reach.\n- **Off a hub** it binds 127.0.0.1, like the side port, so nothing on the network reaches it. `design-links.ts` still points a request that came through Tailscale Serve at the host's 8443 (`TAILNET_DESIGN_PORT`). Until AFK-2282, `scripts/install-tailscale-serve.sh` put that Serve mapping in front of the M5's listener; the script is gone.\n- **On a hub** it is `https://designs.<the hub's domain>`, routed by the front door with no sign-in, GET and HEAD only ([ADR 0068](doc:85b3d4e2-d9a9-4ceb-a046-f9cd0290667b), AFK-810). The door's route drops the `cookie` header on every hub (AFK-8589). Where …"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Opens \"From the `hub` delivery that carries AFK-14486's change\", and its later sentences go on describing the press, the facts' Review row and each send.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The row names \"from the `hub` delivery that carries AFK-14486's change\" itself.",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The bold-lead paragraph says the review page is there \"from the `hub` delivery that carries AFK-14486's change\" and ends in a colon; the list right under it in the same passage goes on describing that page's parts (what it is, its link, its diagrams, who sends one) (AFK-14203).",
+    "fact": "The hub at afk 8132085 refused nine sentences of the list items at 16:39:25 UTC on 18 Dec. The items are no paragraph of the lead's and not nested under a list item, so no sentence of the rubric at d4d60be says the lead's clause ties them."
+   }
+  ]
  }
 ]

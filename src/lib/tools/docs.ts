@@ -1,42 +1,43 @@
 import { z } from "zod";
 import { writeWikiPage } from "../upstream/file";
-import { getClient, listClients } from "../store/bound/clients";
+import { listClients } from "../store/bound/clients";
 import { getDesign, moveDesign, searchDesigns } from "../store/bound/designs";
 import { latestDocVersion } from "../store/bound/doc-versions";
-import { createDoc, deleteDoc, getDoc, listDocsFor, listDocsLinkingTo, existingDocIds, moveDoc, searchDocs as searchDocsOnly, setDocAccepted, signedDocFor, updateDoc } from "../store/bound/docs";
+import { createDoc, deleteDoc, getDoc, listDocsFor, listDocsLinkingTo, moveDoc, searchDocs as searchDocsOnly, setDocAccepted, updateDoc } from "../store/bound/docs";
 import { settleMovedRewrites, settleStaleEdits } from "../store/bound/amendments";
-import { knownTodoPrefixes, uuidFor } from "../store/bound/identity";
+import { uuidFor } from "../store/bound/identity";
 import { getProduct, getTodo, listProductNames, todosByIds } from "../store/bound/products";
-import { getSession, sessionsByIds } from "../store/bound/sessions";
+import { sessionsByIds } from "../store/bound/sessions";
 import { normalizeFolder, type DocOwner } from "../store/docs";
 import { AMENDED_DOCUMENTS, type AmendedDocument } from "../domain/amendments";
 import { type Doc, type DocMeta, type DocSearchHit } from "../domain/documents";
-import { ROLE_LABEL, type Actor, type RoleJob } from "../domain/jobs";
+import { type Actor, type RoleJob } from "../domain/jobs";
 import { type Product } from "../domain/products";
-import { ARCHITECTURE_TITLE, QUESTION_KIND_ROLE, OPS_POLICY_TITLE, QUALITY_REFERENCE_TITLE, QUALITY_REGISTER_TITLE, ROLE_REFERENCE_TITLES, SIGNED_ROLE_DOCS, WORKING_AGREEMENT_TITLE, referenceRoleOf, signedDocTitle } from "../domain/sessions";
+import { ARCHITECTURE_TITLE, OPS_POLICY_TITLE, QUALITY_REGISTER_TITLE, SIGNED_ROLE_DOCS, WORKING_AGREEMENT_TITLE, signedDocTitle } from "../domain/sessions";
 import { agreementCheckFor } from "../working-agreement-places";
 import { documentName, fileFirstDraft, staleEditCheck } from "../amendments";
 import { lineLabelRefusal } from "../line-labels";
-import { qualityReferenceRefusal, registerShapeRefusal } from "../register-shape";
+import { registerShapeRefusal } from "../register-shape";
 import { acceptedArchitecture, ARCHITECT_UNSIGNED } from "../architect";
-import { DOC_SPLIT_AT, headingsOf, POLICY_TITLE_KEYS, policyWarning, sectionOf } from "../policies";
-import { docLinkIds, linkWarningFor } from "../doc-lint";
-import { evidenceWarning } from "../rule-text";
+import { DOC_SPLIT_AT, headingsOf, sectionOf } from "../policies";
 import { askPlanVerify, planPassFor, type PlanDraft } from "../plan-verify";
 import { FINDING_CAP, VERIFY_BACKSTOP } from "../verify-rounds";
 import { addAssetTool, readAssetTool } from "./assets";
 import { docDescriptionSchema, docTitleSchema } from "./catalogue";
 import { designTools } from "./designs";
-import { EPIC_RETIRED, epicRefused } from "./epic-retired";
+import { epicRefused } from "./epic-retired";
 import { exportDocsTool } from "./export-docs";
 import { LEFT_OUT } from "../docs-export";
 import { addedToPublishedDoc, NEUTRAL_FIXTURES, PUBLISHED_FILE, type GuardFinding, type PublishedDocText } from "../public-guard";
 import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
-import { artefactFindings, artefactRefusal } from "../artefact-check";
 import { refuseSourcesOff, sourcesField, sourcesFor, versionWithSources, withSources, type SourceView } from "./artefact-sources";
 import { confluenceField, placeFor, withPlace } from "./artefact-place";
 import type { ArtefactPlace } from "../domain/documents";
+import { artefactFields, artefactFirst, artefactsGroup, artefactWritesFor, refuseArtefactMove, requireArtefactEdit, requireArtefactUpdate } from "./docs-artefacts";
+import { ownerFrom, ownerOf, requireDoc, requireOwnerRead, requireOwnerWrite, requireReadable, requireWritable, storedOwner, type WriteGate } from "./docs-owners";
+import { isQualityRegister, isSignedDoc, policyFollowUp, referenceOwner, registerOwner, requireQualityReferenceShape, requireReferencePlace } from "./docs-signed";
+import { descriptionWarning, evidenceWarningOf, linkWarning, sizeWarning } from "./docs-warnings";
 import {
   EDIT_HINT,
   NEW_STRING_HINT,
@@ -44,7 +45,7 @@ import {
   REPLACE_ALL_HINT,
 } from "./edit";
 import { wheresFor } from "../session-where";
-import { callerFor, placeOf, placeOfRow, reachableHits, requireEdit, requireRead, type Owner } from "../reach";
+import { callerFor, reachableHits } from "../reach";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { voiceOf, withVoice } from "./voice";
 import { docHistoryTool, readDocVersion } from "./doc-history";
@@ -91,15 +92,6 @@ export function docLevel(docs: (DocMeta & { sources?: SourceView[] })[], folder 
     .sort(([a], [b]) => a.toLowerCase().localeCompare(b.toLowerCase()))
     .map(([f, n]) => ({ folder: f, documents: n }));
   return { documents, ...(folders.length > 0 ? { folders } : {}) };
-}
-
-/**
- * A product's artefacts as a listing's group of their own (AFK-14482), apart
- * from its tree: `{ artefacts }` where it has any, nothing where it has none.
- */
-async function artefactsGroup(productId: string): Promise<{ artefacts?: (DocMeta & { sources?: SourceView[] })[] }> {
-  const artefacts = await listDocsFor({ productId, artefact: true });
-  return artefacts.length > 0 ? { artefacts: await withSources(artefacts) } : {};
 }
 
 /**
@@ -194,311 +186,8 @@ export async function searchDocs(query: string, opts?: SearchOpts): Promise<Sear
 
 export const UPDATE_DOC_HINT = `For a change smaller than the document, use edit_doc — it takes an old_string and a new_string, the same contract as Claude Code's Edit, and never needs you to reproduce what you are not changing. This tool replaces the whole markdown body, so reach for it only for a genuine rewrite: read_doc first, edit, then send the full result. A title- or folder-only change needs no read and resends nothing. ${LINKING}`;
 
-/**
- * Reads and writes reach every altitude of what the session's reach covers
- * (AFK-993, ADR 0074): its own product, its client, its client's other
- * products unless they are kept apart, and another client's work only by a
- * grant — afk's own sessions read everything, logged where each client sees
- * it. Within that, nothing refuses an altitude: `requireReadable` and
- * `requireWritable` below hold the reach, and nothing else asks.
- *
- * It was not always so. Writes used to pin to the session's own altitude, on
- * the reasoning that one product's session rewriting another's canon is how a
- * canonical document stops being safe to believe. What that actually bought,
- * across AFK-18, AFK-19 and AFK-28, was three faces of one defect and a
- * hand-written UPDATE into `~/.afk/afk.db` to get round it. The wall never
- * stopped a session reasoning wrongly about where a document belonged — it
- * turned every *correct* cross-altitude write into a refusal, and since reads
- * had already been widened, ids flowed freely regardless. It stopped the
- * write and not the confusion.
- *
- * What holds a document at the right altitude now is the pair that was always
- * doing the real work: the **default** — a create_doc that names no owner
- * lands where this session's work naturally belongs — and the **doctrine**,
- * stated in the preamble and repeated on the tools that place a document. It
- * is one system with one user; discovering the right altitude is the problem,
- * and a refusal was never the thing that solved it.
- *
- * A role-owned document is the one exception (AFK-372's *Documents a role
- * owns*, AFK-374): `requireWritable`, below, is the one scope check any doc
- * tool makes, and it only ever refuses a document carrying `role_job`.
- */
-async function requireDoc(docId: string): Promise<Doc> {
-  const doc = await getDoc(docId);
-  if (!doc) throw new Error(`no document with id ${docId}`);
-  return doc;
-}
-
-/**
- * The one scope every doc tool keeps since AFK-993 (ADR 0074): a session reads
- * its own product's documents, its client's, its siblings' unless the client
- * keeps its products apart, and another client's only by a grant. afk's own
- * sessions read them all, logged where that client sees it.
- */
-async function requireReadable(doc: DocMeta, sessionId: string | null, product?: string): Promise<void> {
-  await requireRead(await callerFor(sessionId, product), await placeOfRow(doc), { what: `Read document "${doc.title}"` }, doc.id);
-}
-
-/** An owner a session names, to read: held to its reach. */
-async function requireOwnerRead(owner: DocOwner | undefined, sessionId: string | null, what: string, product?: string): Promise<void> {
-  if (!owner || !("productId" in owner || "clientId" in owner || "todoId" in owner)) return;
-  await requireRead(await callerFor(sessionId, product), await placeOf(owner as Owner), { what });
-}
-
-/** An owner a session names, to write into: held to what it may edit. */
-async function requireOwnerWrite(owner: DocOwner | undefined, sessionId: string | null, what: string, product?: string): Promise<void> {
-  if (!owner || !("productId" in owner || "clientId" in owner || "todoId" in owner)) return;
-  await requireEdit(await callerFor(sessionId, product), await placeOf(owner as Owner), { what });
-}
-
-/** What a role is called, in prose. */
-function roleLabel(job: RoleJob): string {
-  return ROLE_LABEL[job] ?? job;
-}
-
-/**
- * The write gate a role-owned document holds every other document to none of
- * (AFK-372's *Documents a role owns*, AFK-374): `update_doc`, `edit_doc`,
- * `move_doc` and `delete_doc` all call this on the document they are about
- * to change, and it is silent for every document `role_job` is null on —
- * which is every document but a role's own, so nothing here narrows what the
- * rest of this file's own comment says about scope.
- *
- * A session may write a role's document only doing that job, on the same
- * product the document is on — checked against the session row
- * fresh on every call, never cached, the same way every other permission
- * check on this surface is. `sessionId` is `docsSurface`'s own `writer`: null
- * on the store-wide HTTP surface, which therefore can never satisfy this —
- * the web app has no document editor either, so a role's document is written
- * only from that role's own session, by construction.
- */
-async function requireWritable(doc: DocMeta, sessionId: string | null, product?: string): Promise<void> {
-  await requireEdit(await callerFor(sessionId, product), await placeOfRow(doc), { what: `Edited document "${doc.title}"` }, doc.creatorSessionId);
-  if (!doc.roleJob) return;
-  const session = sessionId ? await getSession(sessionId) : null;
-  const onOwner = doc.productId && session?.altitude === "product" && session.attachId === doc.productId;
-  if (session?.job === doc.roleJob && onOwner) return;
-  if (isQualityRegister(doc) && (await registerOpen(doc.productId, sessionId, product))) return;
-  throw new Error(
-    `"${doc.title}" is the ${roleLabel(doc.roleJob)}'s document — only that role's own session may write it. ${routeToRole(doc.roleJob)}`,
-  );
-}
-
-/**
- * Whether a document is a product's Quality register (AFK-1743): the tech
- * lead's own document under its title.
- */
-function isQualityRegister(doc: { roleJob: DocMeta["roleJob"]; title: string }): boolean {
-  return doc.roleJob === "tech_lead" && doc.title === QUALITY_REGISTER_TITLE;
-}
-
-/**
- * Whether a session not doing the tech lead's job may write a product's
- * Quality register (AFK-1743, on AFK-1676's answer): only while that
- * product's tech lead is off, and only from a session on that product. Every
- * such write still parks on the user's card, which is the gate; this only
- * says who may put one there. The other signed documents keep their
- * owner-only rule whether or not their role is on, since a wider rule would
- * let any session open an Ops policy or Security standard change.
- */
-async function registerOpen(productId: string | null, sessionId: string | null, product?: string): Promise<boolean> {
-  if (!productId || !sessionId) return false;
-  const caller = await callerFor(sessionId, product);
-  if (caller.kind !== "session" || caller.productId !== productId) return false;
-  return !(await getProduct(productId))?.rolesOn.includes("tech_lead");
-}
-
-/**
- * Where a create_doc of a Quality register in a product's tree goes
- * (AFK-1743): among the tech lead's own documents, where it is signed, so a
- * register is never an ordinary tree document by its title. Refused where the
- * tech lead is on, or the session is not on that product, or the product has
- * one already. Any other owner is handed back as it came.
- */
-async function registerOwner(owner: DocOwner, title: string, writer: string | null, product?: string): Promise<DocOwner> {
-  if (title !== QUALITY_REGISTER_TITLE || !("productId" in owner) || ("roleJob" in owner && owner.roleJob)) return owner;
-  if (!(await registerOpen(owner.productId, writer, product))) {
-    throw new Error(
-      `the ${QUALITY_REGISTER_TITLE} is the Tech lead's document, and while the tech lead is off there, only a session on that product writes it — nothing was written. ${routeToRole("tech_lead")}`,
-    );
-  }
-  const existing = await signedDocFor(owner.productId, "tech_lead");
-  if (existing) {
-    throw new Error(`this product has a ${QUALITY_REGISTER_TITLE} already (doc_id ${existing.id}) — change it with edit_doc or update_doc, which need the user's Accept on a card`);
-  }
-  return { productId: owner.productId, roleJob: "tech_lead" };
-}
-
-/**
- * Whether a session is a product's own role of `job`, on that product:
- * checked against the session row fresh, as `requireWritable` checks a role's.
- */
-async function isRoleOn(productId: string, sessionId: string | null, job: RoleJob): Promise<boolean> {
-  const session = sessionId ? await getSession(sessionId) : null;
-  return session?.job === job && session.altitude === "product" && session.attachId === productId;
-}
-
-/** Who writes each role's reference, as its refusal names them, and the todo that made it: the Ops reference's, then the two that followed it. */
-const REFERENCE_WRITER: Partial<Record<RoleJob, { who: string; ref: string }>> = {
-  ops_manager: { who: "ops manager", ref: "AFK-6984" },
-  architect: { who: "architect", ref: "AFK-7225" },
-  tech_lead: { who: "tech lead", ref: "AFK-7225" },
-};
-
-function referenceRefused(job: RoleJob): string {
-  const writer = REFERENCE_WRITER[job]!;
-  return `only this product's ${writer.who} writes its ${ROLE_REFERENCE_TITLES[job]}, among its own documents (${writer.ref}) — nothing was written. ${routeToRole(job)}`;
-}
-
-/**
- * Where a create_doc of a role's reference on a product goes (AFK-6984,
- * AFK-7225): among that product's role's own documents — the ops manager's
- * Ops reference, the architect's Architecture reference, the tech lead's
- * Quality reference — where only that role writes, whichever product owner
- * it named. Refused to every other session, so no session plants a document
- * under one of those titles anywhere on a product. Any other owner or title
- * is handed back as it came.
- */
-async function referenceOwner(owner: DocOwner, title: string, writer: string | null): Promise<DocOwner> {
-  const job = referenceRoleOf(title);
-  if (!job || !("productId" in owner)) return owner;
-  if (!(await isRoleOn(owner.productId, writer, job))) throw new Error(referenceRefused(job));
-  return { productId: owner.productId, roleJob: job };
-}
-
-/**
- * A rename onto a reference's title, or a move of a document under one onto
- * a product, by any write but its role's to its own document (AFK-6984,
- * AFK-7225): refused, as `referenceOwner` refuses a create. `to` is where
- * the document would stand after the write.
- */
-function requireReferencePlace(to: { productId: string | null; roleJob: DocMeta["roleJob"]; title: string }): void {
-  const job = referenceRoleOf(to.title);
-  if (!job || !to.productId || to.roleJob === job) return;
-  throw new Error(referenceRefused(job));
-}
-
-/**
- * A write that leaves the tech lead's Quality reference with a breach of its
- * shape it lacked before (AFK-7225): refused, against the product's Quality
- * register as it stands. `before` is null for a create or a rename onto the
- * title.
- */
-async function requireQualityReferenceShape(
-  after: { productId: string | null; roleJob: DocMeta["roleJob"]; title: string; content: string },
-  before: string | null,
-): Promise<void> {
-  if (after.roleJob !== "tech_lead" || after.title !== QUALITY_REFERENCE_TITLE || !after.productId) return;
-  const register = await signedDocFor(after.productId, "tech_lead");
-  const registerContent = register ? ((await getDoc(register.id))?.content ?? null) : null;
-  const refusal = qualityReferenceRefusal(before, after.content, registerContent);
-  if (refusal) throw new Error(refusal);
-}
-
-/**
- * Where a session refused by `requireWritable` goes instead (AFK-437): the
- * role that owns the document, by the question kind that reaches it. Before
- * this the refusal said only no, and a client Do's session had nowhere to take
- * what it needed. The Ops policy says more, because the ops manager does not
- * grant it either — it brings it to the user as a recommendation.
- */
-function routeToRole(job: RoleJob): string {
-  const kind = (Object.keys(QUESTION_KIND_ROLE) as (keyof typeof QUESTION_KIND_ROLE)[]).find(
-    (k) => QUESTION_KIND_ROLE[k] === job,
-  );
-  if (job === "ops_manager") {
-    return "If you need something the Ops policy does not cover, ask the ops manager — an ask_questions question of kind ops, or a loose end — and the ops manager brings it to the user as a recommendation to amend the policy. Nobody else writes it, and no one-off yes replaces it.";
-  }
-  return kind
-    ? `If it needs to change, ask the ${roleLabel(job)}: an ask_questions question of kind ${kind}, or a loose end.`
-    : `If it needs to change, say so to the ${roleLabel(job)} as a loose end.`;
-}
-
-/**
- * Whether a document is one only the user's acceptance changes (AFK-992): a
- * role's own document under the title `SIGNED_ROLE_DOCS` names for it — the
- * ops manager's Ops policy, the security lead's Security standard, and the
- * ops manager's Working agreement on an unmanaged product (AFK-2654). Read
- * off a document as it stands, or as a write would leave it, so a rename onto
- * or off the title counts both ways.
- */
-function isSignedDoc(doc: { roleJob: DocMeta["roleJob"]; title: string }): boolean {
-  if (doc.roleJob === "ops_manager" && doc.title === WORKING_AGREEMENT_TITLE) return true;
-  return doc.roleJob !== null && SIGNED_ROLE_DOCS[doc.roleJob] === doc.title;
-}
-
-/**
- * What a write of a signed document hands back beside the usual fields: its
- * acceptance stamp, read off the document as it stands after the write, so a
- * rename onto or off the title counts. An Ops policy write once also handed
- * the derive into auto-mode entries, retired with them (AFK-1010).
- */
-function policyFollowUp(doc: DocMeta): { acceptedAt?: string | null } {
-  return isSignedDoc(doc) ? { acceptedAt: doc.acceptedAt } : {};
-}
-
 /** Where a tree's document is warned to split: `DOC_SPLIT_AT` in `policies.ts`, which also briefs a long policy by its contents. */
 export { DOC_SPLIT_AT };
-
-/**
- * A policy, known by its title whoever owns it, is never warned by its size
- * (AFK-3345): a stated cap became the thing managed. It is warned where a
- * section a session reads by part no longer returns in one read_doc, or a
- * policy with no shape doesn't, and where a `<repo>:` prefix names no repo of
- * its product (`policyWarning`). No warning names a number.
- */
-async function sizeWarning(doc: Doc): Promise<{ warning?: string }> {
-  if (doc.todoId || doc.sessionId) return {};
-  if (POLICY_TITLE_KEYS.includes(doc.title.toLowerCase())) {
-    const product = doc.productId ? await getProduct(doc.productId) : null;
-    const warning = policyWarning(doc.content, product ? product.repos.map((r) => r.name) : null);
-    return warning ? { warning } : {};
-  }
-  if (doc.content.length <= DOC_SPLIT_AT) return {};
-  const size = `This document is now ${doc.content.length.toLocaleString("en-GB")} characters, past the ${DOC_SPLIT_AT.toLocaleString("en-GB")} at which read_doc's result risks being too large to return whole, so sessions would read it from a saved file in slices.`;
-  return {
-    warning: doc.roleJob
-      ? `${size} Sessions read a role's document by title as one page, so trim it rather than splitting it: cut what the todo list or another document already contains down to a line that points there.`
-      : `${size} Split it along its top-level headings into a folder of parts, each one reading whole in a single read_doc and titled by its subject so search_docs finds it; move the text verbatim rather than rewriting it. Keep this document, with the same id and folder, as the index: a short page saying what the parts cover, with a doc: link to each, so every link to this id still lands.`,
-  };
-}
-
-/**
- * A write to a policy, known by its title whoever owns it, that adds a date,
- * a commit id or an "until" clause to a rule's text (AFK-6573): evidence
- * goes in the record its section links; or that adds a sentence to a rule's
- * statement, which is one sentence (AFK-9071). Warned, never refused, and
- * never on a record, which carries no policy's title, or a draft on a todo or
- * session.
- */
-function evidenceWarningOf(before: string, doc: Doc): { evidenceWarning?: string } {
-  if (doc.todoId || doc.sessionId || !POLICY_TITLE_KEYS.includes(doc.title.toLowerCase())) return {};
-  const warning = evidenceWarning(before, doc.content);
-  return warning ? { evidenceWarning: warning } : {};
-}
-
-/**
- * A `doc:` link to no document (AFK-1973), at any altitude: nothing else
- * notices one, since a link target is plain text. Warned, as sizeWarning is.
- */
-async function linkWarning(doc: Doc): Promise<{ linkWarning?: string }> {
-  const ids = docLinkIds(doc.content);
-  const found = await existingDocIds(ids);
-  return linkWarningFor(ids.filter((id) => !found.has(id)));
-}
-
-/**
- * A document in a product's or a client's tree carries a description
- * (AFK-1970): create_doc writes one without, and says so rather than
- * refusing, as `sizeWarning` does.
- */
-function descriptionWarning(doc: DocMeta): { descriptionWarning?: string } {
-  if (doc.description !== "" || doc.roleJob || !(doc.productId || doc.clientId)) return {};
-  return {
-    descriptionWarning:
-      "This document is in a tree and has no description. Every tree document carries one line on what it covers, which list_docs and the Docs tree show beside its title: add it with update_doc's description.",
-  };
-}
 
 const POLICY_DECLINED = "The user declined. Nothing was written.";
 
@@ -659,31 +348,6 @@ export const PLACEMENT =
   "Nothing refuses you an altitude, so where a document belongs is your judgement, and the rule is that an artefact goes in one place, at the altitude of its natural scope: a client's tree is what is true of the engagement, a product's tree is canonical for that codebase, a todo's attachments are what one pass settled about one piece of intent, and an exploration's plan is what it drew across the todos it filed — what no single todo covers, and never an epic's, since an epic has no documents. " +
   TENSE;
 
-/* AFK-206 retired the session as a named owner: an epic held what an
-   exploration drew across todos, and no tool took `session_id`. AFK-1315
-   (ADR 0089) gave the plan back to the exploration and retired the epic as
-   an owner in its turn — see EPIC_RETIRED. Reading drops
-   the field outright; placing keeps it, only to refuse it, because a zod
-   schema strips a field it does not know — and an exploration whose briefing
-   still says `session_id` would have its plan land silently in the canonical
-   tree, the misfiling AFK-107 recorded.
-
-   AFK-234 brought the owner back, not the argument: an exploration keeps a
-   *draft* — a proposal it is still iterating on, before there is an epic or
-   a todo to hold it — with `draft: true` on its own create_doc. The surface
-   is built with the caller's session, so it already knows whose draft it is,
-   and an id argument could only be wrong.
-
-   AFK-100 brought the argument back on `move_doc` alone, and the asymmetry is
-   the point. A session-owned document is one a session *starts* — which is
-   always its own, so create_doc still refuses the id. A move is the other
-   direction: what is being placed is a finished document that belongs to a
-   pass, and that pass is usually long ended, so naming it is the only way the
-   repair can be made at all. The refusal below is therefore create_doc's,
-   which is where it was always doing its work. */
-const SESSION_RETIRED =
-  "create_doc takes no session_id owner — an exploration keeps a draft on itself with draft: true and turns it into its plan with make_plan, or keeps a record of this pass with record: true; attach what one pass settled about one todo with todo_id. move_doc does take session_id, for placing a finished document on the pass it came from";
-
 /**
  * What an exploration's own create_doc and list_docs say about the two things
  * a session keeps (AFK-100, ADR 0038).
@@ -769,87 +433,6 @@ export const REACH_HINT =
   "Reads and writes both reach the whole store: name another owner with product_id, client_id or todo_id, or omit them all for this session's own. A stored document is the canonical copy — prefer it over any copy of it sitting in a repo on disk.";
 
 /**
- * The owner a set of arguments names, or undefined when they name none.
- *
- * A named todo is resolved to its uuid here rather than left as the ref it
- * probably arrived as: `listDocsFor` and `createDoc` resolve refs themselves,
- * but `searchDocs` matches the column raw, so a ref would silently return
- * nothing rather than fail. Validating and normalising in one place is what
- * keeps those two apart from each other.
- */
-async function ownerFrom(
-  {
-    product_id: productId,
-    client_id: clientId,
-    todo_id: todoId,
-    epic_id: epicId,
-    session_id: sessionId,
-  }: {
-    product_id?: string;
-    client_id?: string;
-    todo_id?: string;
-    epic_id?: string;
-    session_id?: string;
-  },
-  /** Only `move_doc` may name a session — see SESSION_RETIRED for why. */
-  session?: { record: boolean },
-): Promise<DocOwner | undefined> {
-  if (epicId !== undefined) throw new Error(EPIC_RETIRED);
-  if (sessionId !== undefined && !session) throw new Error(SESSION_RETIRED);
-  const named = [productId, clientId, todoId, sessionId].filter(
-    (v) => v !== undefined,
-  );
-  if (named.length > 1) {
-    throw new Error(
-      `pass at most one of product_id, client_id${session ? ", todo_id or session_id" : " or todo_id"}`,
-    );
-  }
-  if (sessionId !== undefined && session) {
-    if (!await getSession(sessionId)) {
-      throw new Error(
-        `no session ${sessionId} — pass the session uuid, from a search hit or the details pane`,
-      );
-    }
-    return { sessionId, record: session.record };
-  }
-  if (productId !== undefined) {
-    if (!await getProduct(productId)) {
-      throw new Error(
-        `no product with id ${productId} — call list_products for the valid ids`,
-      );
-    }
-    return { productId };
-  }
-  if (clientId !== undefined) {
-    if (!await getClient(clientId)) {
-      throw new Error(
-        `no client with id ${clientId} — call list_products, which lists the owning client of each product`,
-      );
-    }
-    return { clientId };
-  }
-  if (todoId !== undefined) {
-    const todo = await getTodo(todoId);
-    if (!todo) {
-      throw new Error(
-        `no todo ${todoId} — pass a ref (AFK-71) or an id, and check the product it is on`,
-      );
-    }
-    return { todoId: todo.id };
-  }
-  return undefined;
-}
-
-/** The owner a stored document has, as `listDocsFor` takes it: an artefact's names the product's artefacts (AFK-14482). */
-function storedOwner(doc: DocMeta): DocOwner {
-  if (doc.productId && doc.artefact) return { productId: doc.productId, artefact: true };
-  if (doc.productId) return { productId: doc.productId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}) };
-  if (doc.clientId) return { clientId: doc.clientId };
-  if (doc.todoId) return { todoId: doc.todoId };
-  return { sessionId: doc.sessionId!, record: doc.record, plan: doc.plan };
-}
-
-/**
  * The product a document's owner publishes it on, where the docs export
  * would carry it to a public repo (AFK-1728): a product's own document, not
  * a role's, not a record, not an artefact (AFK-14482), and not one the
@@ -920,18 +503,6 @@ async function requireAdrNumberFree(
   throw new Error(
     `ADR ${number} is already "${holder.title}" (${holder.id}) — this tree's next free number is ${String(highest + 1).padStart(4, "0")}`,
   );
-}
-
-/** The owner as a document carries it, nulls dropped. */
-function ownerOf(doc: DocMeta): Record<string, string | boolean> {
-  if (doc.productId) return { productId: doc.productId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}), ...(doc.artefact ? { artefact: true } : {}) };
-  if (doc.clientId) return { clientId: doc.clientId, ...(doc.roleJob ? { roleJob: doc.roleJob } : {}) };
-  if (doc.todoId) return { todoId: doc.todoId };
-  return doc.record
-    ? { sessionId: doc.sessionId!, record: true }
-    : doc.plan
-      ? { sessionId: doc.sessionId!, plan: true }
-      : { sessionId: doc.sessionId!, draft: true };
 }
 
 /**
@@ -1049,7 +620,7 @@ export interface DocsSurfaceScope {
    * own, by the written document's role: the architect's, until its
    * Architecture is accepted (AFK-2427). Absent, nothing more is refused.
    */
-  gate?: (roleJob: RoleJob | null) => Promise<void>;
+  gate?: WriteGate;
   /**
    * Omitted on the store-wide surface, whose listing is list_products. The
    * documents are one list, or groups of them by name (a todo's own and the
@@ -1120,113 +691,6 @@ const WIKI_HINT =
 
 export const ARTEFACT_HINT =
   "Write it as an artefact of the product named by product_id: a document for readers outside afk, such as a client's high-level design or ADR, kept apart from the product's tree, which never reads it as true of the product. Write for those readers: where the client's tree holds a template for this kind of document, follow it; name nothing of afk — no ref, no doc:, design: or event: link, no session, todo or role — and use no raw HTML or images, since every write is refused while it holds one. An artefact takes no folder, and stays an artefact: move_doc moves none. Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for.";
-
-/**
- * Every write of an artefact is refused while it holds anything of afk's
- * (AFK-14482, `artefact-check.ts`), the first included: what it would read
- * as once written, title, description and content.
- */
-async function requireArtefactClean(doc: { title: string; description: string; content: string }): Promise<void> {
-  const findings = artefactFindings(doc, await knownTodoPrefixes());
-  if (findings.length > 0) throw new Error(artefactRefusal(findings));
-}
-
-/** update_doc on an artefact (AFK-14482): no folder, and its text as it would stand, checked. Nothing on any other document. */
-async function requireArtefactUpdate(before: Doc, patch: { title?: string; description?: string; content?: string; folder?: string }): Promise<void> {
-  if (!before.artefact) return;
-  if (normalizeFolder(patch.folder ?? "") !== "") throw new Error("an artefact takes no folder: it is listed under the product's Artefacts, apart from the tree. Nothing was written.");
-  await requireArtefactClean({ title: patch.title ?? before.title, description: patch.description ?? before.description, content: patch.content ?? before.content });
-}
-
-/** edit_doc on an artefact (AFK-14482): its text as the edit leaves it, checked. Nothing on any other document. */
-async function requireArtefactEdit(doc: Doc, content: string): Promise<void> {
-  if (doc.artefact) await requireArtefactClean({ ...doc, content });
-}
-
-/** move_doc on an artefact (AFK-14482): refused, since no owner a move names carries the kind. */
-function refuseArtefactMove(doc: DocMeta): void {
-  if (doc.artefact) throw new Error(`"${doc.title}" is an artefact, and an artefact stays one where it was written: move_doc moves no document into or out of the artefacts. Write a new document with create_doc instead. Nothing was moved.`);
-}
-
-/** What create_doc, update_doc and edit_doc take of an artefact alone: its sources (AFK-14485) and its place in Confluence (AFK-14487). */
-const artefactFields = { ...sourcesField, ...confluenceField };
-
-/** update_doc's and edit_doc's `sources` and `confluence`, each as the JSON the version keeps, or undefined where the write names none. */
-async function artefactWritesFor(doc: Doc, sources: string[] | undefined, confluence: ArtefactPlace | null | undefined): Promise<[string | undefined, string | undefined]> {
-  return [await artefactSourcesFor(doc, sources), await placeFor(doc, confluence)];
-}
-
-/** update_doc's and edit_doc's `sources` (AFK-14485): refused off an artefact, checked on one, as the JSON its version keeps. */
-async function artefactSourcesFor(doc: Doc, sources: string[] | undefined): Promise<string | undefined> {
-  refuseSourcesOff(doc, sources);
-  return doc.artefact ? await sourcesFor(doc.productId!, sources) : undefined;
-}
-
-/** What create_doc's handler takes, as artefactFirst hands it on. */
-interface CreateArgs {
-  title: string;
-  description?: string;
-  content: string;
-  artefact?: boolean;
-  sources?: string[];
-  confluence?: ArtefactPlace | null;
-  product_id?: string;
-  client_id?: string;
-  todo_id?: string;
-  epic_id?: string;
-  session_id?: string;
-  [other: string]: unknown;
-}
-
-/** Who writes, where, through which gate: what createArtefact needs of its surface. */
-interface WriteContext {
-  writer: string | null;
-  product: string | undefined;
-  gate: DocsSurfaceScope["gate"];
-}
-
-/** create_doc's handler with an artefact taken first (AFK-14482), so the general handler never sees one. */
-function artefactFirst<A extends CreateArgs>(handler: (args: A) => Promise<string>, ctx: WriteContext): (args: A) => Promise<string> {
-  return async (args) => {
-    if (args.artefact) return await createArtefact(args, ctx);
-    refuseSourcesOff({ artefact: false }, args.sources);
-    await placeFor({ id: null, artefact: false }, args.confluence);
-    return await handler(args);
-  };
-}
-
-/**
- * create_doc with `artefact` (AFK-14482): a product's own document, named by
- * product_id alone, with none of the other kinds' arguments, and its text
- * checked before it is written.
- */
-async function createArtefact(args: CreateArgs, { writer, product, gate }: WriteContext): Promise<string> {
-  const { title, description, content, artefact: _artefact, sources, confluence, product_id, epic_id, session_id, ...others } = args;
-  const owners = { product_id, epic_id, session_id };
-  const doc = { title, description, content };
-  const clash = Object.entries(others).filter(([, v]) => v !== undefined && v !== false).map(([k]) => k);
-  if (clash.length > 0) throw new Error(`an artefact is a product's own document, written with product_id alone: leave out ${clash.join(", ")}. Nothing was written.`);
-  if (owners.product_id === undefined) throw new Error("an artefact is a product's own: name the product with product_id. Nothing was written.");
-  const named = (await ownerFrom(owners)) as { productId: string };
-  await requireOwnerWrite(named, writer, `Created document "${doc.title}"`, product);
-  await gate?.(null);
-  await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
-  const drawnFrom = await sourcesFor(named.productId, sources);
-  const place = await placeFor({ id: null, artefact: true }, confluence);
-  const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, {
-    description: doc.description ?? "",
-    sources: drawnFrom ?? null,
-    confluence: place ?? null,
-  });
-  return JSON.stringify({
-    id: made.id,
-    title: made.title,
-    ...ownerOf(made),
-    ...(await sizeWarning(made)),
-    ...descriptionWarning(made),
-    ...voiceOf([{ text: doc.title }, { text: doc.content }], "doc"),
-  });
-}
 
 /** create_doc with `wiki` (AFK-2655): only a product, which must be unmanaged, and none of what an afk document takes. */
 async function wikiPage(

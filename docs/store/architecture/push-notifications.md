@@ -131,7 +131,17 @@ and when a window closes.
   it rather than arriving: an amendment redrafted on its trust todo, or a set
   member's, takes over the replaced draft's item, and a batch an asker sends
   within a minute of withdrawing a question with a reason of its own
-  (`askerWithdrew`) takes over its own item. The tick asks `replacedKeys`
+  (`askerWithdrew`) takes over its own item. From the `hub` delivery that
+  carries AFK-14537's change, a redraft also takes over a draft refused
+  because its document moved (the moved rewrite, an Accept of a rewrite
+  whose version moved, or the stale edit, never a relationships refusal or
+  a set member refused beside another; `replacedSince` in
+  `store/amendments.ts`), and a question takes over the item of a question
+  another session of the same role, on the same product, withdrew within the
+  minute with words naming one of its ids, or a prefix of 8 characters or
+  more ("Re-placed as 33d12d81"). That item must have left: while it still
+  lists another question, the re-placed one arrives as an item of its own.
+  The tick asks `replacedKeys`
   (`inbox-replaces.ts`) only as an item arrives, and only where the replaced
   item's record still stands or left within that minute and, unless it is
   the item's own key (a re-asked question's), its key is no longer listed; `replaceInboxItem` then moves its record, newest stay and

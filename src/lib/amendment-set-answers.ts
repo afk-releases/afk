@@ -17,12 +17,14 @@ import { type Todo } from "./domain/todos";
  * The set this waiting amendment is answered in (AFK-13045), in filing
  * order: itself alone where it is in none. Only amendments on open trust
  * todos count, and no Architecture change an open proposal carries, which
- * the proposal answers alone (AFK-13156), as the Inbox draws them.
+ * the proposal answers alone (AFK-13156), as the Inbox draws them. `sets`
+ * groups them, `amendmentSets` as the Inbox does by default, or
+ * `linkedSets` for the members `with` alone holds to it.
  */
-export async function waitingSetOf(amendment: PolicyAmendment): Promise<PolicyAmendment[]> {
+export async function waitingSetOf(amendment: PolicyAmendment, sets: (waiting: PolicyAmendment[]) => PolicyAmendment[][] = amendmentSets): Promise<PolicyAmendment[]> {
   const waiting = (await listPendingAmendments(amendment.productId)).filter((a) => !a.notice);
   const open = await answeredInItems(waiting, await todosByIds(waiting.map((a) => a.trustTodoId)));
-  return amendmentSets(open).find((s) => s.some((a) => a.id === amendment.id)) ?? [amendment];
+  return sets(open).find((s) => s.some((a) => a.id === amendment.id)) ?? [amendment];
 }
 
 /**

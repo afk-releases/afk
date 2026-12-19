@@ -184,6 +184,36 @@ describe("a set in the Inbox (AFK-13045)", () => {
     ]);
   });
 
+  it("draws amendments carrying one decision as one item though nobody linked them, and answers them as one (AFK-14538)", async () => {
+    const b = await board();
+    const lone = await run(b.opsTools, "file_trust", { title: "Let sessions read stg's events", body: "why", old_string: "read logs on stg", new_string: "read logs and events on stg", decision: { plan: b.plan.id } });
+    const fence = await run(b.securityTools, "file_trust", { title: "Fence stg's events", body: "why", old_string: "read stg's logs", new_string: "read stg's logs and events", decision: { plan: b.plan.id } });
+    const [a, c] = [(await pendingAmendmentFor((await getTodo(lone.ref))!.id))!, (await pendingAmendmentFor((await getTodo(fence.ref))!.id))!];
+    expect([a.with, c.with]).toEqual([[], []]);
+    const items = (await readInbox()).items.filter((i) => i.product?.id === b.product.id && i.kind === "amendment");
+    expect(items.map((i) => [i.key, i.count, i.subject])).toEqual([[`amendment:${a.id}`, 2, "Ops policy and Security standard amendments"]]);
+    expect((await amendmentDetail(c)).members?.map((m) => m.trust?.ref)).toEqual([lone.ref, fence.ref]);
+    const set = await waitingSetOf(c);
+    expect(set.map((m) => m.id)).toEqual([a.id, c.id]);
+    expect((await settlePendingSet(set, "accepted", null, LAURENCE))?.map((m) => m.outcome)).toEqual(["accepted", "accepted"]);
+    expect([(await getDoc(b.policy.id))!.content, (await getDoc(b.standard.id))!.content]).toEqual([
+      POLICY.replace("read logs on stg", "read logs and events on stg"),
+      STANDARD.replace("read stg's logs", "read stg's logs and events"),
+    ]);
+  });
+
+  it("leaves a rewrite carrying the decision apart from another change to its document, and refuses neither filing (AFK-14538)", async () => {
+    const b = await board();
+    const edit = await run(b.opsTools, "file_trust", { title: "Events", body: "why", old_string: "read logs on stg", new_string: "read logs and events on stg", decision: { plan: b.plan.id } });
+    const rewrite = await run(b.opsTools, "file_trust", { title: "A shorter policy", body: "why", rewrite: "## Scope\n\nLogs.\n", decision: { plan: b.plan.id } });
+    const fence = await run(b.securityTools, "file_trust", { title: "Fence", body: "why", old_string: "read stg's logs", new_string: "read stg's logs and events", decision: { plan: b.plan.id } });
+    const [e, r, f] = await Promise.all([edit, rewrite, fence].map(async (t) => (await pendingAmendmentFor((await getTodo(t.ref))!.id))!));
+    const items = (await readInbox()).items.filter((i) => i.product?.id === b.product.id && i.kind === "amendment");
+    // Each item stands at its newest member, which a fast filing can tie.
+    expect(new Map(items.map((i) => [i.key, i.count]))).toEqual(new Map([[`amendment:${e.id}`, 2], [`amendment:${r.id}`, 1]]));
+    expect([(await waitingSetOf(f)).map((m) => m.id), (await waitingSetOf(r)).map((m) => m.id)]).toEqual([[e.id, f.id], [r.id]]);
+  });
+
   it("marks an amendment that names no decision as a new decision, on its row and its push", async () => {
     const b = await board();
     const filed = await run(b.opsTools, "file_trust", { title: "Let sessions spend £20 on stg", body: "why", old_string: "read logs on stg", new_string: "read logs on stg, and spend £20 there" });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftAmendment, pendingAmendmentFor } from "@/lib/store/bound/amendments";
+import { draftAmendment, markAmendmentSet, pendingAmendmentFor } from "@/lib/store/bound/amendments";
 import { createDoc, setDocAccepted } from "@/lib/store/bound/docs";
 import { createProduct, getTodo, setProductRole, setTodoHold } from "@/lib/store/bound/products";
 import { createProposal, setProposalArchitecture } from "@/lib/store/bound/proposals";
@@ -92,6 +92,24 @@ describe("a set and an Architecture change a proposal carries (AFK-13156)", () =
     expect((await waitingSetOf(b.shape.amendment)).map((a) => a.id)).toEqual([b.shape.amendment.id]);
     const items = (await readInbox()).items.filter((i) => i.product?.id === b.product.id && i.kind === "amendment");
     expect(items.map((i) => [i.key, i.count])).toEqual([[`amendment:${member.id}`, 1]]);
+  });
+
+  it("takes on a change that shares only its decision with another, which the Inbox then draws apart (AFK-14538)", async () => {
+    const b = await board();
+    const explorer = await createSession("product", b.product.id, "Guests");
+    const plan = await createDoc({ sessionId: explorer.id, plan: true }, "Plan: guests", "## Decided\n\nGuests order.");
+    await markAmendmentSet(b.shape.amendment.id, { with: [], decision: { kind: "plan", id: plan.id }, tool: null });
+    const ops = await fileOps(b, { decision: { plan: plan.id } });
+    const member = (await pendingAmendmentFor((await getTodo(ops.ref))!.id))!;
+    expect((await waitingSetOf(member)).map((a) => a.id)).toEqual([b.shape.amendment.id, member.id]);
+
+    const p = await proposal(b, "architect");
+    expect(await run(b.archTools, "propose_shape", { proposal: p.id, architecture: b.shape.trust.ref })).toEqual({ proposal: p.id, architecture: b.shape.trust.ref });
+    expect((await waitingSetOf(member)).map((a) => a.id)).toEqual([member.id]);
+    // Filing beside the carried change on the same decision is refused nothing, since no `with` names it.
+    const later = await fileOps(b, { title: "Let sessions read stg's pods", decision: { plan: plan.id } });
+    const second = (await pendingAmendmentFor((await getTodo(later.ref))!.id))!;
+    expect((await waitingSetOf(second)).map((a) => a.id)).toEqual([member.id, second.id]);
   });
 
   it("refuses a proposal taking on a member of a set, from the architect's tool and the product manager's, and takes a lone one", async () => {

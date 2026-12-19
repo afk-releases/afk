@@ -367,6 +367,25 @@ describe("answering a set of amendments", () => {
   });
 });
 
+describe("answering amendments carrying one decision (AFK-14538)", () => {
+  it("answers two nobody linked as one set, refusing an answer to one alone", async () => {
+    // The board's own amendment names no decision, so it stays apart.
+    const { product } = await board();
+    const decision = { kind: "plan" as const, id: "plan-1" };
+    const draft = async (title: string, oldString: string, newString: string) =>
+      await draftAmendment({ productId: product.id, trustTodoId: (await createTodo(product.id, title, BY_HUMAN)).id, sessionId: null, oldString, newString, replaceAll: false, decision });
+    const events = await draft("Read events on stg", "## Allowed", "## Allowed on stg");
+    const pods = await draft("Read pods on stg", "On stg:", "On stg, pods included:");
+    expect((await answer(product.id, pods.id, "loopback")).status).toBe(409);
+    const res = await answer(product.id, pods.id, "loopback", "accepted", undefined, [events.id, pods.id]);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { amendments: { id: string; outcome: string }[] }).amendments.map((a) => [a.id, a.outcome])).toEqual([
+      [events.id, "accepted"],
+      [pods.id, "accepted"],
+    ]);
+  });
+});
+
 function answer(productId: string, amendmentId: string, who: string | null, outcome = "accepted", note?: string, set?: string[]) {
   return POST(
     new Request(`http://x/api/products/${productId}/amendments/${amendmentId}`, {

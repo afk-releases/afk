@@ -104,15 +104,69 @@ export interface LicensedTool {
 /** A decision an amendment carries (AFK-13045): an exploration's plan, by its document id, or a person's answer, by its stored question's id. */
 export type AmendmentDecision = { kind: "plan"; id: string } | { kind: "answer"; id: string };
 
+/** Filing order: oldest first, and by id where two were filed at once. */
+const filingOrder = (a: Pick<PolicyAmendment, "id" | "createdAt">, b: Pick<PolicyAmendment, "id" | "createdAt">) =>
+  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
 /**
  * Waiting amendments grouped into the sets they are accepted in
- * (AFK-13045): two are in one set where either names the other's trust todo
- * in `with`, and a set holds everything linked to it so. Each set is in
- * filing order, and the sets in the order of their oldest member. One that
- * names nothing, and nothing names, is a set of one.
+ * (AFK-13045), and in which the Inbox draws them: the sets `with` links
+ * (`linkedSets`), each joined with the others carrying the same decision
+ * (AFK-14538), so one decision is one item whoever linked what. A linked set
+ * that would break a set limit there (`setLimit`), such as one holding a
+ * first draft, or a rewrite beside another change to its document, stays
+ * apart, and the rest still join. Each set is in filing order, and the sets
+ * in the order of their oldest member.
  */
-export function amendmentSets<A extends Pick<PolicyAmendment, "id" | "trustTodoId" | "createdAt" | "with">>(waiting: readonly A[]): A[][] {
-  const ordered = [...waiting].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+export function amendmentSets<A extends Pick<PolicyAmendment, "id" | "trustTodoId" | "createdAt" | "with" | "decision" | "document" | "rewrites" | "creates">>(waiting: readonly A[]): A[][] {
+  const linked = linkedSets(waiting);
+  const joinedInto = new Map<A[], A[]>();
+  for (const group of byDecision(linked)) {
+    const joining = joinable(group);
+    const joined = joining.flat().sort(filingOrder);
+    for (const set of joining) joinedInto.set(set, joined);
+  }
+  // A joined set stands where its oldest linked set did.
+  const sets = new Set(linked.map((s) => joinedInto.get(s) ?? s));
+  return [...sets];
+}
+
+/** Linked sets grouped by the decision each carries, in the order of their oldest; a set carrying none is in no group. */
+function byDecision<A extends Pick<PolicyAmendment, "decision">>(linked: A[][]): A[][][] {
+  const groups = new Map<string, A[][]>();
+  for (const set of linked) {
+    const d = setDecision(set);
+    const key = d && `${d.kind}:${d.id}`;
+    if (key) groups.set(key, [...(groups.get(key) ?? []), set]);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The linked sets of one decision's group that join (AFK-14538): each set
+ * holding the member that breaks a limit leaves, until none breaks, and
+ * none joins where a set carries a second decision, which filing refuses,
+ * so nothing is guessed.
+ */
+function joinable<A extends Pick<PolicyAmendment, "decision" | "document" | "rewrites" | "creates">>(group: A[][]): A[][] {
+  let joining = group;
+  for (let limit = setLimit(joining.flat()); limit && joining.length > 1; limit = setLimit(joining.flat())) {
+    if (limit.limit === "decisions") return [];
+    const breaker = limit.member;
+    joining = joining.filter((s) => !s.includes(breaker));
+  }
+  return joining;
+}
+
+/**
+ * Waiting amendments grouped by `with` alone (AFK-13045): two are in one
+ * set where either names the other's trust todo, and a set holds everything
+ * linked to it so. What a filing names is checked against these. Each set
+ * is in filing order, and the sets in the order of their oldest member. One
+ * that names nothing, and nothing names, is a set of one.
+ */
+export function linkedSets<A extends Pick<PolicyAmendment, "id" | "trustTodoId" | "createdAt" | "with">>(waiting: readonly A[]): A[][] {
+  const ordered = [...waiting].sort(filingOrder);
   const byTrust = new Map(ordered.map((a) => [a.trustTodoId, a]));
   const root = new Map(ordered.map((a) => [a.id, a.id]));
   const find = (id: string): string => {
@@ -140,6 +194,28 @@ export const SET_REFUSED = "nothing in the set was written:";
 /** The one decision a set carries (AFK-13045): the first its members name, since filing refuses a set naming two. */
 export function setDecision(set: readonly Pick<PolicyAmendment, "decision">[]): AmendmentDecision | null {
   return set.find((a) => a.decision)?.decision ?? null;
+}
+
+/** A set limit a set breaks (AFK-13045), with the member that breaks it where one does. */
+export type SetLimit<M> = { limit: "decisions"; count: number } | { limit: "first"; member: M } | { limit: "rewrite"; member: M };
+
+/**
+ * The limit a set of two or more breaks, or null (AFK-13045): a set carries
+ * one decision at most, a first draft stands in none, since it is reviewed
+ * whole on a pane of its own, and a rewrite stands beside no other member on
+ * its document, since its version guard can't hold once another member
+ * writes there. The one decider for what a filing may join (`setRefusal`)
+ * and for which amendments carrying one decision the Inbox draws together
+ * (`amendmentSets`, AFK-14538).
+ */
+export function setLimit<M extends Pick<PolicyAmendment, "decision" | "document" | "rewrites" | "creates">>(set: readonly M[]): SetLimit<M> | null {
+  if (set.length < 2) return null;
+  const decisions = new Set(set.flatMap((a) => (a.decision ? [`${a.decision.kind}:${a.decision.id}`] : [])));
+  if (decisions.size > 1) return { limit: "decisions", count: decisions.size };
+  const first = set.find((a) => a.creates);
+  if (first) return { limit: "first", member: first };
+  const rewrite = set.find((a) => a.rewrites != null && set.some((b) => b !== a && b.document === a.document));
+  return rewrite ? { limit: "rewrite", member: rewrite } : null;
 }
 
 /** How a notice was written, and whether a person undid it (AFK-7227). */

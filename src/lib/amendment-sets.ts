@@ -4,7 +4,7 @@ import { openProposalsCarrying } from "./store/bound/proposals";
 import { waitingSetOf } from "./amendment-set-answers";
 import { decisionRefusal } from "./amendment-decisions";
 import { documentName } from "./amendments";
-import { amendmentSets, type AmendmentDecision, type LicensedTool, type PolicyAmendment } from "./domain/policy-amendments";
+import { linkedSets, setLimit, type AmendmentDecision, type LicensedTool, type PolicyAmendment } from "./domain/policy-amendments";
 import type { DeclaredToolSpec } from "./domain/declared-tools";
 import { type AmendedDocument } from "./domain/amendments";
 import { type Todo } from "./domain/todos";
@@ -14,8 +14,9 @@ import { type Todo } from "./domain/todos";
  * other trust todos whose amendments it must be accepted with (`with`), on
  * any signed document of its product, and the earlier decision it carries:
  * an exploration's plan, or a person's answer. Every waiting amendment linked
- * to another by `with`, whichever side named it, is one set: the Inbox draws
- * it as one item, and one Accept writes every member or none
+ * to another by `with`, whichever side named it, is one set, joined with the
+ * others carrying the same decision where no set limit breaks (AFK-14538):
+ * the Inbox draws it as one item, and one Accept writes every member or none
  * (`amendment-set-answers.ts`). This module checks what a filing names.
  */
 
@@ -71,12 +72,13 @@ export interface SetCandidate {
 }
 
 /**
- * Why an amendment named so can't stand in the set it would join, or null
- * (AFK-13045): a set carries one decision at most, a rewrite stands beside
- * no other member on its document, since its version guard can't hold once
- * another member writes there, and a first draft stands in none, since it
- * is reviewed whole on a pane of its own. Read against every amendment
- * waiting on the product, this one in place of the one its trust todo holds.
+ * Why an amendment named so can't stand in the set its `with` would link it
+ * into, or null (AFK-13045): the set breaks a limit `setLimit` reads. Read
+ * against every amendment waiting on the product, this one in place of the
+ * one its trust todo holds. Only `with` links count here: one that carries
+ * the same decision as another, unlinked, never makes a filing refused, and
+ * the Inbox joins it to that one's set only where no limit breaks
+ * (AFK-14538).
  * Nor does an Architecture change an open proposal carries (AFK-13156),
  * this one's own included, since the proposal's answer settles it alone.
  */
@@ -93,7 +95,7 @@ export async function setRefusal(productId: string, candidate: SetCandidate): Pr
     rewrites: candidate.shape === "rewrite" ? 0 : null,
     creates: candidate.shape === "first",
   };
-  const set = amendmentSets([...waiting, me]).find((s) => s.includes(me))!;
+  const set = linkedSets([...waiting, me]).find((s) => s.includes(me))!;
   if (set.length === 1) return null;
   const refs = await refsOf(set.filter((a) => a !== me).map((a) => a.trustTodoId));
   return (await carriedRefusal(set.filter((a) => a.trustTodoId !== "the new trust todo"), refs)) ?? setShapeRefusal(set, refs);
@@ -115,20 +117,20 @@ async function carriedRefusal(set: readonly Pick<PolicyAmendment, "trustTodoId" 
  * proposal's answer would settle it alone.
  */
 export async function refuseSetForProposal(trust: Todo, pending: PolicyAmendment): Promise<void> {
-  const set = await waitingSetOf(pending);
+  // Only a `with` link holds it: a set it joins by its decision alone lets it go once a proposal carries it, as the Inbox does (AFK-14538).
+  const set = await waitingSetOf(pending, linkedSets);
   if (set.length === 1) return;
   const refs = await refsOf(set.filter((a) => a.id !== pending.id).map((a) => a.trustTodoId));
   throw new Error(`${trust.ref}'s Architecture change is in a set with ${refs}, which one Accept answers all or none, so a proposal can't carry it: ask the architect to drop the set (draft_amendment with an empty with, on each side that names it), or propose without architecture`);
 }
 
-/** Why a set of two or more can't be answered together, naming its other members' refs, or null. */
+/** Why a set of two or more can't be answered together, naming its other members' refs, or null: `setLimit`'s reading, in words. */
 function setShapeRefusal(set: readonly Pick<PolicyAmendment, "decision" | "document" | "rewrites" | "creates">[], refs: string): string | null {
-  const decisions = new Set(set.flatMap((a) => (a.decision ? [`${a.decision.kind}:${a.decision.id}`] : [])));
-  if (decisions.size > 1) return `the set it would join (${refs}) would carry ${decisions.size} decisions, and a set carries one: name the same decision, or file it apart`;
-  if (set.some((a) => a.creates)) return `a first draft is accepted alone, so it can't be in a set (${refs}): name the set once the document is accepted`;
-  const rewrite = set.find((a) => a.rewrites != null && set.some((b) => b !== a && b.document === a.document));
-  if (rewrite) {
-    return `a rewrite of the ${documentName(rewrite.document)} can't be accepted beside another change to it in the set (${refs}), since its version guard holds only while nothing else writes there`;
+  const limit = setLimit(set);
+  if (limit?.limit === "decisions") return `the set it would join (${refs}) would carry ${limit.count} decisions, and a set carries one: name the same decision, or file it apart`;
+  if (limit?.limit === "first") return `a first draft is accepted alone, so it can't be in a set (${refs}): name the set once the document is accepted`;
+  if (limit?.limit === "rewrite") {
+    return `a rewrite of the ${documentName(limit.member.document)} can't be accepted beside another change to it in the set (${refs}), since its version guard holds only while nothing else writes there`;
   }
   return null;
 }

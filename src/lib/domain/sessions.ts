@@ -795,7 +795,7 @@ export const OPS_POLICY_TITLE = "Ops policy";
  * beside Ops lessons, naming the resources, identities, namespaces, scripts
  * and steps each rule of the Ops policy covers. Its writes park no card, and
  * it never allows what the policy doesn't. Only that product's ops manager
- * writes a document under this title on a product (`tools/docs.ts`), and a
+ * writes a document under this title on a product (`tools/docs-signed.ts`), and a
  * new version wakes the product's Security lead to read it against the
  * policy, at most once a day (`ops-reference-sweep.ts`).
  */
@@ -823,7 +823,7 @@ export const QUALITY_REFERENCE_TITLE = "Quality reference";
 /**
  * Each role's reference by title (AFK-6984, AFK-7225): only that role's own
  * session on a product writes a document under it there, and its create
- * lands among the role's own documents (`tools/docs.ts`).
+ * lands among the role's own documents (`tools/docs-signed.ts`).
  */
 export const ROLE_REFERENCE_TITLES: Partial<Record<RoleJob, string>> = {
   ops_manager: OPS_REFERENCE_TITLE,
@@ -868,7 +868,7 @@ export const BALANCE_STANDARD_TITLE = "Balance standard";
  * changes only when the user accepts the write on a card. Unlike the other
  * signed documents, while the tech lead is off on its product any session on
  * that product may write it, still only through the card, so a product whose
- * tech lead is not on can have one (`tools/docs.ts`'s `requireWritable`).
+ * tech lead is not on can have one (`tools/docs-owners.ts`'s `requireWritable`).
  */
 export const QUALITY_REGISTER_TITLE = "Quality register";
 

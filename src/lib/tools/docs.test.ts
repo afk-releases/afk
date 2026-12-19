@@ -1582,6 +1582,9 @@ describe("identifiers from a private repo in a published document (AFK-6326)", (
     return { product, todo, dirs, tools: await todoDocsTools(product.id, todo.id) };
   }
   const run = (tools: HarnessTool[], name: string, args: object) => Promise.resolve().then(() => tool(tools, name).run(args as never));
+  /** A private repo's copy of an exported document, as the lander's export writes one. */
+  const copy = (id: string, title: string, body: string) =>
+    `<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "${title}" (${id}); change it there. -->\n\n${body}\n`;
 
   it("refuses a hostname, an IP address and a GUID, saying where and what kind, never the value", async () => {
     const w = await published();
@@ -1637,8 +1640,6 @@ describe("identifiers from a private repo in a published document (AFK-6326)", (
     const w = await published();
     const cells = await createDoc({ productId: w.product.id }, "Cells", `The door is ${COPIED}.`);
     const hosts = await createDoc({ productId: w.product.id }, "Hosts", "The registry.");
-    const copy = (id: string, title: string, body: string) =>
-      `<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "${title}" (${id}); change it there. -->\n\n${body}\n`;
     commit(w.dirs.deploy, { "docs/store/cells.md": copy(cells.id, "Cells", `The door is ${COPIED}.`), "docs/store/hosts.md": copy(hosts.id, "Hosts", "The registry.") });
     const before = docWriteReads.exported;
     await run(w.tools, "create_doc", { title: "First", content: `Behind ${COPIED}.` });
@@ -1653,10 +1654,45 @@ describe("identifiers from a private repo in a published document (AFK-6326)", (
     const after = await countStatements(() => run(w.tools, "create_doc", { title: "Fourth", content: `Behind ${COPIED} again.` }));
     expect(after.count).toBe(second.count);
     expect(docWriteReads.exported - before).toBe(12);
-    // Written, the document no longer carries the address, so its copy's counts, and only it is read again.
+    // Written, the document no longer carries the address, so its copy is a step behind, and the write reads
+    // every other exported document once, the fifteen the export carries, for what they publish (AFK-9405).
     await run(w.tools, "edit_doc", { doc_id: cells.id, old_string: `The door is ${COPIED}.`, new_string: "The door." });
-    await expect(run(w.tools, "create_doc", { title: "Third", content: `Behind ${COPIED}.` })).rejects.toThrow(/line 1: an IP address from deploy/);
-    expect(docWriteReads.exported - before).toBe(13);
+    expect(docWriteReads.exported - before).toBe(27);
+    // First, Second and Fourth publish the address, so it still passes; only the document written is read
+    // again, for its copy and among every exported one, and the write after that only Third, written since.
+    await run(w.tools, "create_doc", { title: "Third", content: `Behind ${COPIED}.` });
+    expect(docWriteReads.exported - before).toBe(29);
+    await run(w.tools, "create_doc", { title: "Fifth", content: `Behind ${COPIED} at last.` });
+    expect(docWriteReads.exported - before).toBe(30);
+  });
+
+  it("lands a line moved between exported documents while the private copy holds the old split (AFK-9405)", async () => {
+    const { publicGuard, identifierIn, privateChangeMeets } = await import("@/lib/public-guard");
+    const { readChange } = await import("@/lib/landing-change");
+    const { getProduct } = await import("@/lib/store/bound/products");
+    // Only the private copy holds this address, as the store's document did before the move.
+    const MOVED = "10.71.4.30";
+    const w = await published();
+    const cases = await createDoc({ productId: w.product.id }, "Cases", `Cases.\nThe bot is at ${MOVED}.`);
+    await run(w.tools, "create_doc", { title: "Ops cases", content: `The bot is at ${MOVED}.` });
+    await run(w.tools, "edit_doc", { doc_id: cases.id, old_string: `\nThe bot is at ${MOVED}.`, new_string: "" });
+    const ops = (await listDocsForProduct(w.product.id)).find((d) => d.title === "Ops cases")!;
+    commit(w.dirs.app, { "docs/store/ops-cases.md": copy(ops.id, "Ops cases", `The bot is at ${MOVED}.`) });
+    // deploy's export lands the old split after app's landed the new one.
+    const base = git(w.dirs.deploy, "rev-parse", "HEAD").trim();
+    commit(w.dirs.deploy, { "docs/store/cases.md": copy(cases.id, "Cases", `Cases.\nThe bot is at ${MOVED}.`) });
+    const product = (await getProduct(w.product.id))!;
+    const repo = (name: string) => product.repos.find((r) => r.name === name)!;
+    expect(await privateChangeMeets(product, repo("deploy"), w.dirs.deploy, await readChange(w.dirs.deploy, base, "HEAD"))).toEqual([]);
+    const guard = () => publicGuard(product, repo("app"), w.dirs.app, git(w.dirs.app, "rev-parse", "HEAD").trim());
+    // The landing of app's export reads the copy without what Ops cases holds now, and still reads the rest.
+    const moved = (await guard()).identifiers!;
+    expect(identifierIn(moved, MOVED)).toBeNull();
+    expect(identifierIn(moved, IP)).toBe("an IP address from deploy");
+    // Once no exported document holds it, the copy's counts again.
+    await run(w.tools, "update_doc", { doc_id: ops.id, content: "The bot." });
+    expect(identifierIn((await guard()).identifiers!, MOVED)).toBe("an IP address from deploy");
+    await expect(run(w.tools, "create_doc", { title: "Again", content: `At ${MOVED}.` })).rejects.toThrow(/line 1: an IP address from deploy/);
   });
 
   it("judges a link to another document as the export writes it, without the linked id (AFK-6658)", async () => {

@@ -513,12 +513,41 @@ describe("a private repo's copy of the documents the public repo exports (AFK-46
     const [note] = await exportDocs("fixture", listed, content);
     const forged = `${note.content}Also the tenant ${TENANT}, and 198.51.100.7.\n`;
     const deploy = repoWith({ [`docs/store/${note.rel}`]: forged, "docs/store/other.md": `${note.content.split("\n")[0]}\nOnly a header, then 203.0.113.9.\n` });
-    const ids = await privateIdentifiers([{ repo: "deploy", gitDir: deploy }], null, exported);
+    // Every exported document read as well, for what the copy holds beyond its own (AFK-9405): none holds the rest.
+    const ids = await privateIdentifiers([{ repo: "deploy", gitDir: deploy }], null, exported, async () => listed.map((d) => d.id));
     expect(identifierIn(ids, SHARED)).toBeNull();
     expect(identifierIn(ids, "192.0.2.44")).toBeNull();
     expect(identifierIn(ids, TENANT)).toBe("a GUID from deploy");
     expect(identifierIn(ids, "198.51.100.7")).toBe("an IP address from deploy");
     expect(identifierIn(ids, "203.0.113.9")).toBe("an IP address from deploy");
+  });
+
+  it("lands a line moved into another exported document while the sibling's copy still holds the old split (AFK-9405)", async () => {
+    const MOVED = "0e1d2c3b-4a59-4687-9a6b-5c4d3e2f1a00";
+    const from = { id: SHARED, title: "The cases", folder: "architecture", record: false };
+    const to = { id: MOVED, title: "The ops cases", folder: "architecture", record: false };
+    const before: Record<string, string> = { [SHARED]: "Cases.\nThe bot mails ci-bot@fixture.test.\n", [INSTALLED]: "Mail ops@fixture.test.\n" };
+    const after: Record<string, string> = { [SHARED]: "Cases.\n", [MOVED]: "The bot mails ci-bot@fixture.test.\n" };
+    // The sibling's export still holds the old split, with a code file and a left-out document of its own.
+    const old = await exportDocs("fixture", [from], (id) => Promise.resolve(before[id]), { roles: [], client: [installed] });
+    const deploy = repoWith({ ...at(old), "main.tf": `tenant = "${TENANT}"\n` });
+    const docs = [from, to];
+    const store = async (id: string) => (docs.some((d) => d.id === id) ? (after[id] ?? null) : null);
+    const ids = await privateIdentifiers([{ repo: "deploy", gitDir: deploy }], null, store, async () => docs.map((d) => d.id));
+    const now = await exportDocs("fixture", docs, (id) => Promise.resolve(after[id]));
+    expect(scanChange(await landing(at(now)), { terms: [], identifiers: ids })).toEqual([]);
+    expect(identifierIn(ids, TENANT)).toBe("a GUID from deploy");
+    expect(identifierIn(ids, "ops@fixture.test")).toBe("an email address from deploy");
+    // A copy whose header names no exported document is read whole, whatever the exported ones hold.
+    const left = await exportDocs("fixture", [], async () => "The bot mails ci-bot@fixture.test.\n", { roles: [], client: [installed] });
+    const leftOut = await privateIdentifiers([{ repo: "deploy", gitDir: repoWith(at(left)) }], null, store, async () => docs.map((d) => d.id));
+    expect(identifierIn(leftOut, "ci-bot@fixture.test")).toBe("an email address from deploy");
+
+    // Read by the copy's own document alone, as before, the moved line refuses the export.
+    const own = await privateIdentifiers([{ repo: "deploy", gitDir: deploy }], null, store);
+    expect(describeFindings(scanChange(await landing(at(now)), { terms: [], identifiers: own }))).toEqual([
+      "docs/store/architecture/the-ops-cases.md:5: an email address from deploy",
+    ]);
   });
 });
 

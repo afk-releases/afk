@@ -738,14 +738,18 @@ export interface PrivateSource {
  * AFK-4901): `exported` gives that document's content in the store now, and
  * the copy is read without the document's id and what that content holds,
  * since the public export is guarded on its own content and a new document's
- * id would otherwise refuse it. Whatever else the copy holds still counts, so
- * a copy forged or edited on the private side hides nothing, and a header
- * naming no exported document discounts nothing.
+ * id would otherwise refuse it. Where the copy holds more than that, it is
+ * also read without what every document `exportedIds` names holds in the
+ * store now, since text moved into another exported document is published
+ * there while the copy is a step behind (AFK-9405). Whatever else the copy
+ * holds still counts, so a copy forged or edited on the private side hides
+ * nothing, and a header naming no exported document discounts nothing.
  */
 export async function privateIdentifiers(
   sources: PrivateSource[],
   publishedText: string | null,
   exported: (id: string) => Promise<string | null> = async () => null,
+  exportedIds: () => Promise<string[]> = async () => [],
 ): Promise<PrivateIdentifiers> {
   const held: HeldSource[] = [];
   for (const src of sources) {
@@ -753,10 +757,11 @@ export async function privateIdentifiers(
     const at = await heldOf(src.gitDir, sha);
     held.push({ repo: src.repo, files: at.files, unread: at.unread });
   }
-  return identifiersHeld(held, publishedText, async (id, path) => {
+  const carried = async (id: string, path: string) => {
     const content = await exported(id);
     return content === null ? null : carriedKeys(id, path, content);
-  });
+  };
+  return identifiersHeld(held, publishedText, carried, everyCarried(exportedIds, carried));
 }
 
 /** One private file that holds identifiers: its path, the document it is a copy of where its header names one, and what it holds. */
@@ -836,36 +841,69 @@ function carriedKeys(id: string, path: string, content: string): Set<string> {
 }
 
 /**
+ * What every exported document `ids` names is read without, as `carried`
+ * gives each, all in one set: read only where a copy holds more than its own
+ * document (AFK-9405).
+ */
+function everyCarried(ids: () => Promise<string[]>, carried: (id: string, path: string) => Promise<Set<string> | null>): () => Promise<Set<string>> {
+  return async () => {
+    const out = new Set<string>();
+    for (const id of await ids()) for (const key of (await carried(id, `${DOCS_STORE_PREFIX}${id}.md`)) ?? []) out.add(key);
+    return out;
+  };
+}
+
+/**
+ * What a private file at `path` is read without, as a test of each
+ * identifier's key: nothing, unless `copyOf` names a document the public
+ * export carries (`carried`), and then that document's discount, or where it
+ * misses, `every` exported document's, read once a `discounts` (AFK-9405).
+ */
+function discounts(carried: (id: string, path: string) => Promise<Set<string> | null>, every: () => Promise<Set<string>>) {
+  let everyKeys: Set<string> | null = null;
+  return async (copyOf: string | null, path: string): Promise<(key: string) => Promise<boolean>> => {
+    const own = copyOf ? await carried(copyOf, path) : null;
+    if (!own) return async () => false;
+    return async (key) => own.has(key) || (everyKeys ??= await every()).has(key);
+  };
+}
+
+/** Add one value a private file holds to what guards, as its finding: a certificate's windows, or the value but what `ids.allow` publishes. */
+function hold(ids: Pick<PrivateIdentifiers, "values" | "bodies"> & { allow: ReturnType<typeof parsePublished> }, kind: IdentifierKind, value: string, finding: string): void {
+  if (kind === "certificate") {
+    for (let i = 0; i + CERT_WINDOW <= value.length; i += CERT_STEP) {
+      const w = value.slice(i, i + CERT_WINDOW);
+      if (!ids.bodies.has(w)) ids.bodies.set(w, finding);
+    }
+    return;
+  }
+  const v = value.toLowerCase();
+  if (!ids.values.has(v) && !published(ids.allow, kind, v)) ids.values.set(v, finding);
+}
+
+/**
  * The identifiers `held` adds up to, but what `publishedText` lists, with
  * AFK-4676's discount for a copy of an exported document: `carried` gives
  * what a copy at a path of the document with that id is read without, or
- * null where the public export carries no such document.
+ * null where the public export carries no such document. What such a copy
+ * holds beyond that is read without `every`, what every exported document
+ * holds now: a copy a step behind the store still holds text since moved
+ * into another exported document, which that document's export publishes
+ * (AFK-9405).
  */
 async function identifiersHeld(
   held: HeldSource[],
   publishedText: string | null,
   carried: (id: string, path: string) => Promise<Set<string> | null>,
+  every: () => Promise<Set<string>>,
 ): Promise<PrivateIdentifiers> {
-  const allow = parsePublished(publishedText);
-  const values = new Map<string, string>();
-  const bodies = new Map<string, string>();
-  const none = new Set<string>();
+  const ids = { values: new Map<string, string>(), bodies: new Map<string, string>(), allow: parsePublished(publishedText) };
+  const discountOf = discounts(carried, every);
   for (const src of held) {
     for (const { path, copyOf, found } of src.files) {
-      const discount = (copyOf ? await carried(copyOf, path) : null) ?? none;
+      const discounted = await discountOf(copyOf, path);
       for (const { kind, value } of found) {
-        if (discount.has(identifierKey(kind, value))) continue;
-        const finding = `${IDENTIFIER_KINDS[kind]} from ${src.repo}`;
-        if (kind === "certificate") {
-          for (let i = 0; i + CERT_WINDOW <= value.length; i += CERT_STEP) {
-            const w = value.slice(i, i + CERT_WINDOW);
-            if (!bodies.has(w)) bodies.set(w, finding);
-          }
-          continue;
-        }
-        const v = value.toLowerCase();
-        if (values.has(v) || published(allow, kind, v)) continue;
-        values.set(v, finding);
+        if (!(await discounted(identifierKey(kind, value)))) hold(ids, kind, value, `${IDENTIFIER_KINDS[kind]} from ${src.repo}`);
       }
     }
   }
@@ -876,7 +914,7 @@ async function identifiersHeld(
     unreadSaid.add(key);
     log.warn("public-guard", `${u.repo}'s ${u.path} (${u.bytes} bytes) is past ${MAX_PRIVATE_FILE} bytes, so the public guard didn't read it for identifiers`);
   }
-  return { values, bodies, size: values.size + bodies.size, unread };
+  return { values: ids.values, bodies: ids.bodies, size: ids.values.size + ids.bodies.size, unread };
 }
 
 /**
@@ -913,7 +951,8 @@ export const docWriteReads = { files: 0, published: 0, exported: 0 };
  * repos that isn't public, but what `PUBLISHED_FILE` on `repo`'s main lists.
  * A private copy of a document the export carries is read without what the
  * store holds of it, and of `doc` itself, without what this write leaves it
- * holding, as the landing of its export will read it.
+ * holding, and where it holds more, without what every exported document
+ * holds (AFK-9405), as the landing of its export will read it.
  */
 async function docWriteIdentifiers(product: Product, repo: ProductRepo, doc: PublishedDocText): Promise<PrivateIdentifiers | null> {
   const held: HeldSource[] = [];
@@ -939,10 +978,10 @@ async function docWriteIdentifiers(product: Product, repo: ProductRepo, doc: Pub
     publishedAt.set(bare, list);
   }
   let listed: Map<string, string> | null = null;
+  const listing = async () => (listed ??= new Map(exportedSelection(await listDocsFor({ productId: product.id })).map((d) => [d.id, d.updatedAt])));
   const carried = async (id: string, path: string) => {
     if (id === doc.id) return carriedKeys(id, path, doc.content);
-    listed ??= new Map(exportedSelection(await listDocsFor({ productId: product.id })).map((d) => [d.id, d.updatedAt]));
-    const at = listed.get(id);
+    const at = (await listing()).get(id);
     if (at === undefined) return null;
     const key = `${id}\0${path}`;
     const kept = carriedAt.get(key);
@@ -954,7 +993,7 @@ async function docWriteIdentifiers(product: Product, repo: ProductRepo, doc: Pub
     if (read) carriedAt.set(key, { updatedAt: read.updatedAt, keys });
     return keys;
   };
-  return identifiersHeld(held, list?.text ?? null, carried);
+  return identifiersHeld(held, list?.text ?? null, carried, everyCarried(async () => [...(await listing()).keys()], carried));
 }
 
 /** What identifier of the product's `text` carries, as its finding, or null. */
@@ -1070,15 +1109,23 @@ async function guardIdentifiers(product: Product, repo: ProductRepo, gitDir: str
     if (await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(() => true, () => false)) sources.push({ repo: r.name, gitDir: bare });
   }
   const list = await git(gitDir, ["show", `${mainSha}:${PUBLISHED_FILE}`]).catch(() => null);
-  return privateIdentifiers(sources, list, exportedOf(product));
+  const exported = exportedOf(product);
+  return privateIdentifiers(sources, list, exported.content, exported.ids);
 }
 
-/** The content in the store now of each document the public repo's own export carries, as `syncDocsStore` selects them for a repo that isn't an installation's. */
-function exportedOf(product: Product): (id: string) => Promise<string | null> {
+/** The documents the public repo's own export carries: the content in the store now of each, and their ids. */
+interface Exported {
+  content: (id: string) => Promise<string | null>;
+  ids: () => Promise<string[]>;
+}
+
+/** What `product`'s public export carries, as `syncDocsStore` selects them for a repo that isn't an installation's, listed once. */
+function exportedOf(product: Product): Exported {
   let carried: Promise<Set<string>> | null = null;
-  return async (id) => {
-    carried ??= listDocsFor({ productId: product.id }).then((docs) => new Set(exportedSelection(docs).map((d) => d.id)));
-    return (await carried).has(id) ? ((await getDoc(id))?.content ?? "") : null;
+  const ids = () => (carried ??= listDocsFor({ productId: product.id }).then((docs) => new Set(exportedSelection(docs).map((d) => d.id))));
+  return {
+    content: async (id) => ((await ids()).has(id) ? ((await getDoc(id))?.content ?? "") : null),
+    ids: async () => [...(await ids())],
   };
 }
 
@@ -1134,16 +1181,17 @@ async function addedHeld(gitDir: string, change: LandingChange): Promise<HeldFil
  * Where public `pub`'s main holds a value of `added` that its `.afk/published`
  * doesn't list and no private repo's main already holds, each as a finding.
  */
-async function meetingsIn(product: Product, pub: ProductRepo, added: HeldSource, exported: (id: string) => Promise<string | null>): Promise<GuardFinding[]> {
+async function meetingsIn(product: Product, pub: ProductRepo, added: HeldSource, exported: Exported): Promise<GuardFinding[]> {
   const bare = bareRepoPath(product.slug, pub.name);
   await prepareBare(bare, pub.localPath);
   const sha = (await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
   if (!sha) return [];
   const list = await git(bare, ["show", `${sha}:${PUBLISHED_FILE}`]).catch(() => null);
-  const fresh = await identifiersHeld([added], list, async (id, path) => {
-    const content = await exported(id);
+  const carried = async (id: string, path: string) => {
+    const content = await exported.content(id);
     return content === null ? null : carriedKeys(id, path, content);
-  });
+  };
+  const fresh = await identifiersHeld([added], list, carried, everyCarried(exported.ids, carried));
   const held = await guardIdentifiers(product, pub, bare, sha);
   for (const v of held.values.keys()) fresh.values.delete(v);
   for (const w of held.bodies.keys()) fresh.bodies.delete(w);

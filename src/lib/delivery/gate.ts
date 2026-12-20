@@ -489,27 +489,41 @@ export function keptItems(patterns: ChangePattern[], items: ChangeItem[]): { ite
 }
 
 /**
+ * Whose approval a kept change's stored words name: no reader (AFK-14591),
+ * since each reader's cut words it, as `approvalWorded` in
+ * `approval-words.ts` reads these words. Held here rather than imported, so
+ * this guardrail file imports no unlisted module.
+ */
+const STORED_WHOSE = "a Production approver's";
+
+/**
  * What a step's `changes` patterns keep for the user, a line each, worded as
  * row W7 of AFK-9415's plan words a data delete (AFK-9593): no staging proof
- * and no role's verdict lifts one.
+ * and no role's verdict lifts one. Stored once on the Delivery for every
+ * reader, so it names none (`STORED_WHOSE`, AFK-14591).
  */
 export function keptChanges(target: string, patterns: ChangePattern[], items: ChangeItem[]): string[] {
   const verb = (i: ChangeItem) => (i.from === null ? "add" : i.to === null ? "delete" : "change");
-  return keptItems(patterns, items).map(({ item, pattern }) => `${target} would ${verb(item)} ${item.what} in ${item.where}, which the chain keeps for your approval (${patternWords(pattern)})`);
+  return keptItems(patterns, items).map(({ item, pattern }) => `${target} would ${verb(item)} ${item.what} in ${item.where}, which the chain keeps for ${STORED_WHOSE} approval (${patternWords(pattern)})`);
 }
 
 /**
  * The step's `changes` gate as row W1 of AFK-9415's plan words a gate
  * (AFK-9593): a line it informs with, never one that refuses, since the card
- * the judge puts up is what a kept change waits on. Null where the step names
- * no patterns.
+ * the judge puts up is what a kept change waits on. Stored once in the
+ * judgement, so it names no reader (AFK-14591): Releases words it for each.
+ * Null where the step names no patterns.
  */
 export function keptLine(patterns: ChangePattern[], items: ChangeItem[]): EvidenceItem | null {
   if (patterns.length === 0) return null;
   const kept = keptItems(patterns, items);
   const label =
-    kept.length === 0 ? "no change needs your approval" : kept.length === 1 ? `your approval: ${kept[0].item.what} in ${kept[0].item.where}` : `${kept.length} of ${items.length} changes need your approval`;
-  const detail = kept.map(({ item, pattern }) => `${item.what} in ${item.where}: needs your approval (${patternWords(pattern)})`);
+    kept.length === 0
+      ? `no change needs ${STORED_WHOSE} approval`
+      : kept.length === 1
+        ? `${STORED_WHOSE} approval: ${kept[0].item.what} in ${kept[0].item.where}`
+        : `${kept.length} of ${items.length} changes need ${STORED_WHOSE} approval`;
+  const detail = kept.map(({ item, pattern }) => `${item.what} in ${item.where}: needs ${STORED_WHOSE} approval (${patternWords(pattern)})`);
   return { key: "changes", label, met: kept.length === 0, overridable: false, informs: true, ...(detail.length ? { detail } : {}) };
 }
 

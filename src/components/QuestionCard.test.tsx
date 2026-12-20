@@ -581,3 +581,26 @@ describe("Copy inside an open question or permission", () => {
     expect(onResolve).not.toHaveBeenCalled();
   });
 });
+
+// AFK-14591. A Delivery's card hands its gate to the body, so its reasons
+// read for the reader: here the gate is still unread, so they name the
+// Production approvers, never *you*, and with no gate they read as a Mac's.
+describe("a Delivery's card with its gate", () => {
+  const delivery: Permission = {
+    kind: "permission",
+    requestId: "req-deliver",
+    toolName: "mcp__harness__delivery",
+    input: { kind: "delivery", product: "Acme", target: "prd", version: "0123456789abcdef0123456789abcdef01234567", changeSet: "~ web", what: "web at 0123456" },
+  };
+  const card = (gateKey: string | null) => (
+    <PermissionCard item={delivery} gateKey={gateKey} panelRef={createRef<HTMLDivElement>()} folded={false} agenda={null} onToggleFold={() => {}} onResolve={resolve} onReplyInstead={resolve} />
+  );
+
+  it("reads its reasons through the gate it names", () => {
+    render(card("live:s1:req-deliver"));
+    expect(screen.getByText(/^The Ops policy reserves this target to the Production approvers\./)).toBeTruthy();
+    cleanup();
+    render(card(null));
+    expect(screen.getByText(/^The Ops policy reserves this target to you\./)).toBeTruthy();
+  });
+});

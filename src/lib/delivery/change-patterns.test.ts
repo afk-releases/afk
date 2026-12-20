@@ -53,13 +53,14 @@ describe("a chain step's changes gate", () => {
     expect(patternMatches({}, LB)).toBe(false);
   });
 
+  // Each line is stored on the Delivery for every reader, so it names none (AFK-14591).
   it("keeps a matched item for the user on every line, whatever staging proved and whatever a role says", () => {
     const proof = { read: { staging: "stg", deliveries: [{ id: "d-stg", version: "v1", changes: [LB] }], reads: true, passed: true }, items: [{ item: LB, shownBy: "d-stg", why: null }] };
     for (const line of ["prd by afk, ask-data", "prd by ops_manager", "prd by ops_manager, ask-destructive", "prd by do, ask", "prd by ops_manager, ask-security"]) {
       const r = personsReasons(rule(line), PRD, [LB, POOL], false, proof, { job: "afk_promotion" }, BASE);
       expect(r.kept).toEqual([
-        "prd would add Service/afk-ingress in afk-cell-fixture, which the chain keeps for your approval (kind Service, line LoadBalancer)",
-        "prd would change release afk-cell in afk-cell-fixture, which the chain keeps for your approval (key pool.*)",
+        "prd would add Service/afk-ingress in afk-cell-fixture, which the chain keeps for a Production approver's approval (kind Service, line LoadBalancer)",
+        "prd would change release afk-cell in afk-cell-fixture, which the chain keeps for a Production approver's approval (key pool.*)",
       ]);
     }
     // A rollback reads the same.
@@ -68,11 +69,12 @@ describe("a chain step's changes gate", () => {
     expect(personsReasons(rule("prd by afk, ask-data"), PRD, [LB], false, proof, { job: "afk_promotion" }).kept).toEqual([]);
   });
 
-  it("words the step's gate as row W1 words a gate, and informs rather than holds", () => {
+  // Stored once in the judgement for every reader, so it names none: *your approval* was wrong to a reader who isn't a Production approver (AFK-14591).
+  it("words the step's gate as row W1 words a gate, naming no reader, and informs rather than holds", () => {
     expect(keptLine([], [LB])).toBeNull();
-    expect(keptLine(BASE, [GATEWAY])).toMatchObject({ key: "changes", label: "no change needs your approval", met: true, informs: true });
-    expect(keptLine(BASE, [LB, GATEWAY])).toMatchObject({ label: "your approval: Service/afk-ingress in afk-cell-fixture", met: false, informs: true, detail: ["Service/afk-ingress in afk-cell-fixture: needs your approval (kind Service, line LoadBalancer)"] });
-    expect(keptLine(BASE, [LB, POOL, GATEWAY])).toMatchObject({ label: "2 of 3 changes need your approval" });
+    expect(keptLine(BASE, [GATEWAY])).toMatchObject({ key: "changes", label: "no change needs a Production approver's approval", met: true, informs: true });
+    expect(keptLine(BASE, [LB, GATEWAY])).toMatchObject({ label: "a Production approver's approval: Service/afk-ingress in afk-cell-fixture", met: false, informs: true, detail: ["Service/afk-ingress in afk-cell-fixture: needs a Production approver's approval (kind Service, line LoadBalancer)"] });
+    expect(keptLine(BASE, [LB, POOL, GATEWAY])).toMatchObject({ label: "2 of 3 changes need a Production approver's approval" });
   });
 });
 
@@ -161,7 +163,7 @@ describe("the turn, with a step's changes gate", () => {
   it("puts a kept change on the user's card as its reason, on an ask-data line afk names, though staging ran it", async () => {
     expect(await judgeDelivery(turn({ rule: "prd by afk, ask-data", items: [LB], step: stepWith(BASE, [LB]) }))).toMatchObject({
       verdict: "card",
-      kept: ["prd would add Service/afk-ingress in afk-cell-fixture, which the chain keeps for your approval (kind Service, line LoadBalancer)"],
+      kept: ["prd would add Service/afk-ingress in afk-cell-fixture, which the chain keeps for a Production approver's approval (kind Service, line LoadBalancer)"],
       judgement: expect.stringContaining("changes its chain step keeps for the user: prd would add Service/afk-ingress"),
     });
   });

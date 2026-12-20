@@ -14,11 +14,16 @@ import { ReadFailed } from "./Loading";
  * shows nothing there and the card reads as it always did.
  */
 
-interface GatePayload extends GateState {
+/** What `/api/gates` answers of an approval card's gate. */
+export interface ApprovalGate extends GateState {
   hub: boolean;
   scope: string;
   you: { id: string; name: string; as: { asRole: string; asSource: string } | null; approved: boolean } | null;
 }
+
+/** The gate's read, which a Delivery's reasons share (AFK-14591): one fetch per URL. */
+export const gateUrl = (gateKey: string) => `/api/gates?key=${encodeURIComponent(gateKey)}`;
+export const GATE_POLL_MS = 5000;
 
 const ORDINAL = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"];
 
@@ -39,7 +44,7 @@ export function ApprovalCount({ gate }: { gate: Pick<GateState, "approvals" | "n
 }
 
 export default function ApprovalLines({ gateKey, verb = "approval" }: { gateKey: string; verb?: string }) {
-  const { data, failure } = useDetail<GatePayload>(`/api/gates?key=${encodeURIComponent(gateKey)}`, { pollMs: 5000 });
+  const { data, failure } = useDetail<ApprovalGate>(gateUrl(gateKey), { pollMs: GATE_POLL_MS });
   // A first read that failed says so where the lines go, never as nobody approving (AFK-9161).
   if (failure !== null) return <ReadFailed className="border-t border-border pt-3 text-xs" failure={failure} name="Who approves this" />;
   if (!data || !data.hub) return null;

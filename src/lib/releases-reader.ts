@@ -1,4 +1,5 @@
-import { isWaiting, type ReleaseGate, type ReleasesPayload, type ReleasesWaiting } from "./domain/releases";
+import { isWaiting, type ReleaseGate, type ReleaseMoveSheet, type ReleasesPayload, type ReleasesWaiting } from "./domain/releases";
+import { approvalWorded } from "./approval-words";
 import { onHub } from "./hub";
 import { groupsAt, keptRoleWorld } from "./roles";
 import { personFrom, personIdOf } from "./sign-in";
@@ -6,11 +7,12 @@ import { PRODUCTION_APPROVERS, whoseOf } from "./waiting-on";
 import { DOOR_LOGOUT } from "./you";
 
 /**
- * Whose approval Releases names, read for each reader (AFK-14586): the kept
- * reading words a Production approver's approval as *your approval*, and
- * marks each such line (`approval`, `onApproval`), and this cut words it as
- * the group's for anyone who isn't one of them. Moved out of
- * `releases-read.ts`, which `releasesSeenBy` calls it from.
+ * Whose approval Releases and a move's sheet name, read for each reader
+ * (AFK-14586, AFK-14591): the kept reading words a Production approver's
+ * approval as *your approval*, a step's `changes` gate included, and marks
+ * each such line (`approval`, `onApproval`), and this cut words it as the
+ * group's for anyone who isn't one of them. Moved out of `releases-read.ts`,
+ * which `releasesSeenBy` calls it from.
  */
 
 /** "your", as the kept reading words a Production approver's approval before any reader's cut. */
@@ -21,6 +23,7 @@ export const APPROVAL_WORDS = {
   stored: (whose: string) => `${whose} approval`,
   asked: (whose: string) => `${whose} approval, once it is asked for`,
   step: (whose: string) => `moves on ${whose} approval`,
+  rollback: (whose: string) => `waits on the ops manager's call and ${whose} approval`,
 };
 
 /**
@@ -61,9 +64,9 @@ export async function releasesReadBy(payload: ReleasesPayload | ReleasesWaiting,
  * a row waits on its reader only where some gate is still theirs.
  */
 export function approvalsSeenBy(payload: ReleasesPayload, reader: ReleasesReader): ReleasesPayload {
-  const whose = whoseOf(reader.approves ? { ...PRODUCTION_APPROVERS, you: true } : PRODUCTION_APPROVERS, reader);
+  const whose = whoseFor(reader);
   if (whose === YOUR) return payload;
-  const gate = (g: ReleaseGate): ReleaseGate => (g.approval ? { ...g, label: APPROVAL_WORDS[g.approval](whose), ...(g.mark === "you" ? { mark: "under-way" as const } : {}) } : g);
+  const gate = (g: ReleaseGate) => gateSeen(g, whose);
   return {
     ...payload,
     groups: payload.groups.map((g) => ({
@@ -74,5 +77,46 @@ export function approvalsSeenBy(payload: ReleasesPayload, reader: ReleasesReader
         return { ...r, moves, waitsOnYou: moves.some((m) => m.gates.some((x) => x.mark === "you")) };
       }),
     })),
+  };
+}
+
+/** Whose approval a reader reads: "your" to a Production approver at the product, a Mac's one person and a machine, the group's to anyone else. */
+function whoseFor(reader: ReleasesReader): string {
+  return whoseOf(reader.approves ? { ...PRODUCTION_APPROVERS, you: true } : PRODUCTION_APPROVERS, reader);
+}
+
+/**
+ * A gate as `whose` reads it: a stored or asked approval in `APPROVAL_WORDS`,
+ * a `changes` gate's own label with its approval worded (AFK-14591), and a
+ * gate on the reader's hand under way rather than theirs. Any other as it is.
+ */
+function gateSeen<G extends ReleaseGate>(g: G, whose: string): G {
+  if (!g.approval) return g;
+  const mark = g.mark === "you" ? { mark: "under-way" as const } : {};
+  if (g.approval !== "changes") return { ...g, label: APPROVAL_WORDS[g.approval](whose), ...mark };
+  return { ...g, label: approvalWorded(g.label, whose), ...(g.detail ? { detail: approvalWorded(g.detail, whose) } : {}), ...(g.lines ? { lines: g.lines.map((l) => approvalWorded(l, whose)) } : {}), ...mark };
+}
+
+/** A move's sheet as the request's reader reads whose approval (AFK-14591); a reading still under way as it is. */
+export async function moveReadBy(sheet: ReleaseMoveSheet | ReleasesWaiting, req: Request, productId: string): Promise<ReleaseMoveSheet | ReleasesWaiting> {
+  if (isWaiting(sheet)) return sheet;
+  return moveSeenBy(sheet, await releasesReaderOf(req, productId));
+}
+
+/**
+ * A move's sheet as one reader reads whose approval its gates and rollbacks
+ * wait on (AFK-14591), as `approvalsSeenBy` reads Releases: a gate's reading
+ * and the lines under it too, and an evaluated rollback's state.
+ */
+export function moveSeenBy(sheet: ReleaseMoveSheet, reader: ReleasesReader): ReleaseMoveSheet {
+  const whose = whoseFor(reader);
+  if (whose === YOUR) return sheet;
+  return {
+    ...sheet,
+    gates: sheet.gates.map((g) => {
+      const seen = gateSeen(g, whose);
+      return seen === g ? g : { ...seen, reading: g.approval === "changes" ? approvalWorded(g.reading, whose) : seen.label };
+    }),
+    rollbacks: sheet.rollbacks.map((r) => (r.onApproval ? { ...r, state: APPROVAL_WORDS.rollback(whose) } : r)),
   };
 }

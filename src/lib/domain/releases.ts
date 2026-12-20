@@ -22,9 +22,10 @@ export interface ReleaseGate {
   /**
    * A Production approver's approval (AFK-14586): a stored Delivery's, or
    * one once it is asked for. Each reader's cut words it as theirs or as the
-   * Production approvers' (`releasesSeenBy`).
+   * Production approvers' (`releasesSeenBy`). `changes` marks a step's
+   * `changes` gate (AFK-14591), whose label names the change kept for it.
    */
-  approval?: "stored" | "asked";
+  approval?: "stored" | "asked" | "changes";
   /** A gate waiting on a role's verdict (AFK-9443): the role's page it opens, never the Inbox, since it isn't the reader's. */
   href?: string | null;
   /** afk's own "a Production approver's Install now": the version panel's Install now press (AFK-5520). */
@@ -218,8 +219,10 @@ export interface ReleaseRollback {
   at: string;
   /** "afk", "the ops manager". */
   by: string;
-  /** "rolled back", "waits on your approval"… */
+  /** "rolled back", "waits on the ops manager's call and your approval"… */
   state: string;
+  /** An evaluated rollback, waiting on a Production approver's approval: each reader's cut words whose (AFK-14591). */
+  onApproval?: boolean;
   /** Why: afk's breach line, or the session's own words. */
   why: string | null;
 }

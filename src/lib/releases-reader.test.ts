@@ -2,17 +2,22 @@
 // warning name, read by each person: a Production approver at the product
 // reads *your approval*, anyone else the group's, as the Inbox addresses a
 // stored Delivery (`addresseesOf`). A Mac's one person approves everything.
+//
+// AFK-14591. A step's `changes` gate, stored naming no reader or, before it,
+// as *your approval*, and a move's sheet, its gates' readings and an
+// evaluated rollback, read the same way.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProduct } from "./store/bound/products";
 import { grantRole } from "./store/bound/roles";
 import { signInOnHub } from "./hub-sign-in";
 import { PERSON_HEADER } from "./sign-in";
-import { releasesSeenBy } from "./releases-read";
-import { releasesReaderOf, type ReleasesReader } from "./releases-reader";
+import { evidenceGates, placeRollbacks, releasesSeenBy } from "./releases-read";
+import { moveSeenBy, releasesReaderOf, type ReleasesReader } from "./releases-reader";
 import { EVERYTHING } from "./sight";
 import type { Actor } from "./domain/jobs";
-import type { ReleaseGate, ReleasesPayload } from "./domain/releases";
+import type { Delivery, EvidenceItem } from "./domain/declared-tools";
+import type { ReleaseGate, ReleaseMoveSheet, ReleasesPayload } from "./domain/releases";
 
 const g = globalThis as unknown as { __afkSignIns?: Map<string, unknown> };
 let iss = "";
@@ -132,5 +137,68 @@ describe("Releases as each reader reads whose approval (AFK-14586)", () => {
     read.groups[0].rows[0].moves[1].gates.shift();
     expect(releasesSeenBy(read, EVERYTHING, signedIn(false)).groups[0].rows[0]).toMatchObject({ waitsOnYou: false, onTheWay: true });
     expect(releasesSeenBy(read, EVERYTHING, signedIn(true)).groups[0].rows[0]).toMatchObject({ waitsOnYou: true, onTheWay: true });
+  });
+});
+
+// A step's `changes` gate as a judgement stores it now, and as one stored before AFK-14591 did.
+const KEPT_NOW: EvidenceItem = { key: "changes", label: "a Production approver's approval: Service/web in acme", met: false, overridable: false, informs: true, detail: ["Service/web in acme: needs a Production approver's approval (kind Service)"] };
+const KEPT_BEFORE: EvidenceItem = { key: "changes", label: "2 of 3 changes need your approval", met: false, overridable: false, informs: true, detail: ["Service/web in acme: needs your approval (kind Service)", "Service/api in acme: needs your approval (kind Service)"] };
+
+/** The kept reading's payload with one move's gates read from `evidence`. */
+function keptPayload(evidence: EvidenceItem[]): ReleasesPayload {
+  const read = payload();
+  read.groups[0].rows[0].moves[0].gates = evidenceGates(evidence);
+  return read;
+}
+
+/** A move's sheet as `readMove` puts it, a stored Delivery's gate copied from the move, and an evaluated rollback with a delivered one. */
+function sheet(): ReleaseMoveSheet {
+  const gates = [KEPT_NOW, KEPT_BEFORE].map((e) => ({ ...evidenceGates([e])[0], reading: evidenceGates([e])[0].detail ?? "", lines: [] as string[], overridable: false, override: null }));
+  // As readMove words a changes gate's reading and lines before any reader's cut.
+  gates[0] = { ...gates[0], reading: "your approval: Service/web in acme", lines: ["Service/web in acme: needs your approval (kind Service)"] };
+  gates[1] = { ...gates[1], reading: "2 of 3 changes need your approval", lines: ["Service/web in acme: needs your approval (kind Service)"] };
+  const card: ReleaseGate = { key: "card", label: "your approval", mark: "you", card: "questions:t1", approval: "stored" };
+  const at = (n: number) => `2026-12-20T1${n}:00:00.000Z`;
+  const d = (id: string, version: string, over: Partial<Delivery>) => ({ id, version, job: "ops_manager", sessionId: "s1", state: "delivered", evidence: [], what: null, finishedAt: at(0), createdAt: at(0), ...over }) as unknown as Delivery;
+  const rollbacks = placeRollbacks([d("d4", "v1", { job: "afk", sessionId: null, state: "evaluated", finishedAt: null, createdAt: at(3) }), d("d3", "v1", { finishedAt: at(2) }), d("d2", "v2", { finishedAt: at(1) }), d("d1", "v1", {})], new Date(at(4)));
+  return { row: "chain:c", index: 0, name: "shop", from: "stg", to: "prd", version: "v3", here: "v1", line: "", gates: [...gates, { ...card, reading: "your approval", lines: [], overridable: false, override: null }], recordedAt: null, deliveryId: "d9", waiting: [], links: [], carries: null, carriesWhy: null, rollbacks };
+}
+
+describe("a step's changes gate and a move's sheet as each reader reads whose approval (AFK-14591)", () => {
+  const signedIn = (approves: boolean): ReleasesReader => ({ id: "p-1", signOut: "/oauth2/logout", approves });
+  const changes = (read: ReleasesPayload) => read.groups[0].rows[0].moves[0].gates.filter((g) => g.key === "changes").map(({ label, detail }) => ({ label, detail }));
+
+  it("reads your approval to a Production approver, whether the judgement was stored naming no reader or before", () => {
+    const read = keptPayload([KEPT_NOW, KEPT_BEFORE]);
+    expect(changes(releasesSeenBy(read, EVERYTHING, signedIn(true)))).toEqual([
+      { label: "your approval: Service/web", detail: "your approval: Service/web in acme" },
+      { label: "2 of 3 changes need your approval", detail: null },
+    ]);
+  });
+
+  it("reads the Production approvers' approval to a Member, by the gate's key, for both", () => {
+    const read = keptPayload([KEPT_NOW, KEPT_BEFORE, { ...KEPT_NOW, label: "no change needs a Production approver's approval", met: true, detail: undefined }]);
+    expect(changes(releasesSeenBy(read, EVERYTHING, signedIn(false)))).toEqual([
+      { label: "the Production approvers' approval: Service/web", detail: "the Production approvers' approval: Service/web in acme" },
+      { label: "2 of 3 changes need the Production approvers' approval", detail: null },
+      { label: "no change needs the Production approvers' approval", detail: null },
+    ]);
+  });
+
+  it("leaves a move's sheet as it is to a Production approver and a Mac's one person", () => {
+    const read = sheet();
+    expect(moveSeenBy(read, signedIn(true))).toEqual(read);
+    expect(moveSeenBy(read, { id: null, signOut: null, approves: true })).toEqual(read);
+    expect(read.rollbacks.map((r) => r.state)).toEqual(["waits on the ops manager's call and your approval", "rolled back"]);
+  });
+
+  it("reads a move's sheet to a Member with the group's approval in each gate's label, reading and lines, and in an evaluated rollback", () => {
+    const seen = moveSeenBy(sheet(), signedIn(false));
+    expect(seen.gates.map(({ key, label, reading, lines, mark }) => ({ key, label, reading, lines, mark }))).toEqual([
+      { key: "changes", label: "the Production approvers' approval: Service/web", reading: "the Production approvers' approval: Service/web in acme", lines: ["Service/web in acme: needs the Production approvers' approval (kind Service)"], mark: "not-yet" },
+      { key: "changes", label: "2 of 3 changes need the Production approvers' approval", reading: "2 of 3 changes need the Production approvers' approval", lines: ["Service/web in acme: needs the Production approvers' approval (kind Service)"], mark: "not-yet" },
+      { key: "card", label: "the Production approvers' approval", reading: "the Production approvers' approval", lines: [], mark: "under-way" },
+    ]);
+    expect(seen.rollbacks.map((r) => r.state)).toEqual(["waits on the ops manager's call and the Production approvers' approval", "rolled back"]);
   });
 });

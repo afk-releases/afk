@@ -49,6 +49,7 @@ import { log } from "./log";
 import { moverWords } from "./mover-words";
 import { accepterShown, keptRoleWorld } from "./roles";
 import { APPROVAL_WORDS, approvalsSeenBy, YOUR, type ReleasesReader } from "./releases-reader";
+import { approvalWorded } from "./approval-words";
 import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------
@@ -1090,11 +1091,27 @@ export function evidenceGates(evidence: EvidenceItem[]): ReleaseGate[] {
 /** Checks run from what the step runs, and having come from the workshop is the path itself. */
 const shownEvidence = (e: EvidenceItem) => !(e.key === "checks" || (e.met && (e.key === "step" || e.key === "rollback")));
 
-function gateOf(e: EvidenceItem): ReleaseGate {
+function gateOf(read: EvidenceItem): ReleaseGate {
+  const e = yourWords(read);
   const detail = e.override ? `${e.label} (overridden by ${e.override.by}: ${e.override.reason})` : e.label;
   const label = `${shortLabel(e)}${e.override ? ` (overridden by ${e.override.by})` : ""}`;
   const mark = e.met ? "met" : underWay(e) ? "under-way" : "not-yet";
-  return { key: e.key, label, detail: detail === label ? null : detail, mark, ...(!e.met && e.overridable ? { overridable: true } : {}) };
+  return { key: e.key, label, detail: detail === label ? null : detail, mark, ...(!e.met && e.overridable ? { overridable: true } : {}), ...approvalMark(e) };
+}
+
+/** A step's `changes` gate marked as a Production approver's approval, so each reader's cut words it (AFK-14591); any other gate unmarked. */
+const approvalMark = (e: EvidenceItem): Pick<ReleaseGate, "approval"> => (e.key === "changes" ? { approval: "changes" } : {});
+
+/**
+ * A `changes` gate worded as the kept reading words a Production approver's
+ * approval, *your approval*, whether its judgement was stored naming no
+ * reader or, before AFK-14591, as *your approval*: marked by its key, never
+ * its words, so each reader's cut words it (`approvalsSeenBy`). Any other
+ * line as it is.
+ */
+function yourWords(e: EvidenceItem): EvidenceItem {
+  if (e.key !== "changes") return e;
+  return { ...e, label: approvalWorded(e.label, YOUR), ...(e.detail ? { detail: e.detail.map((l) => approvalWorded(l, YOUR)) } : {}) };
 }
 
 /** Whether an unmet line reads as under way: one of `UNDER_WAY`'s gates reading what it does while it moves. */
@@ -1282,7 +1299,7 @@ function shortLabel(e: EvidenceItem): string {
     // Staging's proof (AFK-9439), as row W1 of AFK-9415's plan labels it; its reading says how many changes.
     case e.key.startsWith("shown:"):
       return `shown on ${e.key.slice("shown:".length)}`;
-    // A step's `changes` gate (AFK-9593): the change it names for a person's approval, its place left to the line under it.
+    // A step's `changes` gate (AFK-9593), worded by `yourWords`: the change it names for a person's approval, its place left to the line under it.
     case e.key === "changes":
       return l.replace(/^(your approval: \S+) in .*$/, "$1");
     // The ops manager's reads before confirming (AFK-9442), labelled as row W1 of AFK-9415's plan labels a gate: the alert it names, whole.
@@ -1815,7 +1832,7 @@ export async function readMove(
     } else refreshing = { readAt: null };
   }
   const gates: ReleaseSheetGate[] = evidence
-    ? evidence.filter(shownEvidence).map((e) => ({
+    ? evidence.filter(shownEvidence).map(yourWords).map((e) => ({
         ...gateOf(e),
         reading: e.label,
         lines: e.detail ?? [],
@@ -1931,11 +1948,14 @@ function rollbackMaker(d: Delivery, shown: (d: Delivery) => boolean): string {
   return d.job ? jobWord(d.job) : "a person";
 }
 
+/** An evaluated rollback, marked as waiting on a Production approver's approval for each reader's cut (AFK-14591). */
+const onApprovalOf = (d: Delivery): Pick<ReleaseMoveSheet["rollbacks"][number], "onApproval"> => (d.state === "evaluated" ? { onApproval: true } : {});
+
 /** How a rollback stands, in the sheet's words. */
 const ROLLBACK_STATE: Partial<Record<Delivery["state"], string>> = {
   delivered: "rolled back",
   running: "rolling back",
-  evaluated: "waits on the ops manager's call and your approval",
+  evaluated: APPROVAL_WORDS.rollback(YOUR),
   refused: "refused",
   declined: "declined in the Inbox",
   failed: "failed",
@@ -1977,7 +1997,7 @@ export function placeRollbacks(history: Delivery[], at: Date, shown: (d: Deliver
     // A session's rollback: delivered to a version the place ran before what it left, or one its chain judged a rollback, never run there (AFK-6590).
     const back = d.job === AFK_ROLLBACK_JOB || (d.state === "delivered" && !!left && left !== d.version && (older.slice(1).some((e) => e.version === d.version) || d.evidence.some((e) => e.key === "rollback")));
     if (!back || !ROLLBACK_STATE[d.state]) continue;
-    out.push({ deliveryId: d.id, version: d.version, from: left, at: when, by: rollbackMaker(d, shown), state: ROLLBACK_STATE[d.state]!, why: d.state === "refused" ? d.judgement : d.what });
+    out.push({ deliveryId: d.id, version: d.version, from: left, at: when, by: rollbackMaker(d, shown), state: ROLLBACK_STATE[d.state]!, ...onApprovalOf(d), why: d.state === "refused" ? d.judgement : d.what });
   }
   return out;
 }

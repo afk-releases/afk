@@ -365,6 +365,7 @@ describe("a missing reading holds the watch and never passes it", () => {
 });
 
 describe("the place's rollbacks on Releases' move sheet", () => {
+  // An evaluated rollback is marked as waiting on a Production approver, so each reader's cut words whose (AFK-14591).
   it("lists afk's own and a session's, newest first, with who made each, how it stands and why", async () => {
     const { placeRollbacks } = await import("../releases-read");
     const history = [
@@ -374,7 +375,7 @@ describe("the place's rollbacks on Releases' move sheet", () => {
       delivery("d1", "v1"),
     ];
     expect(placeRollbacks(history, new Date("2026-11-08T13:00:00.000Z"))).toEqual([
-      { deliveryId: "d4", version: "v1", from: "v1", at: "2026-11-08T12:00:00.000Z", by: "afk", state: "waits on the ops manager's call and your approval", why: "afk's rollback: prd crossed its targets" },
+      { deliveryId: "d4", version: "v1", from: "v1", at: "2026-11-08T12:00:00.000Z", by: "afk", state: "waits on the ops manager's call and your approval", onApproval: true, why: "afk's rollback: prd crossed its targets" },
       { deliveryId: "d3", version: "v1", from: "v2", at: "2026-11-08T11:00:00.000Z", by: "the ops manager", state: "rolled back", why: "back to v1 by hand" },
     ]);
     // One its chain judged a rollback, to a version the place never ran, is listed too (AFK-6590).

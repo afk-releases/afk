@@ -23,6 +23,10 @@ import { Unblocks } from "./Unblocks";
 import RefText from "./RefText";
 import { cardKind } from "@/lib/stored-card";
 import { mergeWhen } from "@/lib/pull-requests/record";
+import { useDetail } from "@/lib/client-data";
+import { ROLE_OR_GROUP_LABEL } from "@/lib/domain/delivery-chains";
+import { approvalWorded } from "@/lib/approval-words";
+import { GATE_POLL_MS, gateUrl, type ApprovalGate } from "./ApprovalLines";
 
 /*
  * What a permission card shows of the call it asks about: its header, the
@@ -426,44 +430,83 @@ export function pinnedOf(v: unknown): string | null {
   return `The plan matches the ${p.lines === 1 ? "1 change" : `${p.lines} changes`} pinned in ${p.file}, and Yes applies that plan alone.`;
 }
 
+/** Whom a Delivery's reasons name (AFK-14591): "you" and "your" to a reader who may approve it, the group to anyone else. */
+export interface DeliveryWho {
+  whom: string;
+  whose: string;
+}
+
+/** A reader who may approve the Delivery, and a Mac's one person. */
+export const YOU_APPROVE: DeliveryWho = { whom: "you", whose: "your" };
+
+/** The group a Delivery is addressed to, by its Inbox label: "the Production approvers". */
+export const groupWho = (label: string): DeliveryWho => ({ whom: `the ${label}s`, whose: `the ${label}s'` });
+
+/** Whether the gate's reader may approve: a Mac's one person, or one whose approval it records, as `ApprovalLines` tells them apart. */
+const mayApprove = (gate: ApprovalGate) => !gate.hub || !!gate.you?.as;
+
+/**
+ * Whom the Delivery whose gate `gateKey` opens names, read as `ApprovalLines`
+ * tells its reader apart (AFK-14591): `YOU_APPROVE` on a Mac and to a reader
+ * whose approval it records, its group's words to anyone else, and while the
+ * gate is unread or its read failed, never *you*.
+ */
+function useDeliveryWho(gateKey: string): DeliveryWho {
+  const { data } = useDetail<ApprovalGate>(gateUrl(gateKey), { pollMs: GATE_POLL_MS });
+  if (data && mayApprove(data)) return YOU_APPROVE;
+  return groupWho(ROLE_OR_GROUP_LABEL[data?.group ?? "production"]);
+}
+
 /**
  * Why a delivery's card went up where no `ask` reserves its target (AFK-6372):
- * what an `ask-destructive` line reserves to the user destroys (AFK-8360),
- * then the Delivery dangers its production change set carries, then the
- * restarts of a data store an `ask-data` line's staging didn't show
- * (AFK-9439); or what makes
- * a rollback the user's. Each line as the gate words it; empty where the
- * policy reserves the target, whose card says so instead.
+ * what an `ask-destructive` line reserves destroys (AFK-8360), then the
+ * Delivery dangers its production change set carries, then the restarts of a
+ * data store an `ask-data` line's staging didn't show (AFK-9439); or what
+ * makes a rollback a person's. Each line as the gate words it, the kept
+ * changes' approval as `who` reads it, since they are stored for every
+ * reader (AFK-14591); empty where the policy reserves the target, whose card
+ * says so instead. Each reason names `who`: *you* only to a reader who may
+ * approve it.
  */
-export function deliveryWhy(i: Record<string, unknown>): { says: string; lines: string[] }[] {
+export function deliveryWhy(i: Record<string, unknown>, who: DeliveryWho = YOU_APPROVE): { says: string; lines: string[] }[] {
   const lines = (v: unknown) => (Array.isArray(v) ? v.filter((l): l is string => typeof l === "string" && l !== "") : []);
+  const { whom, whose } = who;
   const why: { says: string; lines: string[] }[] = [];
-  // Row W7 of AFK-9415's plan (AFK-9443): the one Delivery a production release still puts to you.
+  // Row W7 of AFK-9415's plan (AFK-9443): the one Delivery a production release still puts to a person.
   const deletes = lines(i.deletes);
-  if (deletes.length) why.push({ says: "The Ops policy keeps for you a delete of something that holds data, and this change set makes one:", lines: deletes });
-  // What the step's `changes` patterns keep for you (AFK-9593), worded as W7 words a delete.
-  const kept = lines(i.kept);
-  if (kept.length) why.push({ says: "The delivery chain keeps changes to these for your approval, and this change set makes one:", lines: kept });
+  if (deletes.length) why.push({ says: `The Ops policy keeps for ${whom} a delete of something that holds data, and this change set makes one:`, lines: deletes });
+  // What the step's `changes` patterns keep for a Production approver (AFK-9593), worded as W7 words a delete.
+  const kept = lines(i.kept).map((l) => approvalWorded(l, whose));
+  if (kept.length) why.push({ says: `The delivery chain keeps changes to these for ${whose} approval, and this change set makes one:`, lines: kept });
   const destructive = lines(i.destructive);
-  if (destructive.length) why.push({ says: "The Ops policy reserves to you a change set that destroys something, and this one does:", lines: destructive });
+  if (destructive.length) why.push({ says: `The Ops policy reserves to ${whom} a change set that destroys something, and this one does:`, lines: destructive });
   const dangers = lines(i.dangers);
   if (dangers.length) {
-    why.push({ says: `This change set carries ${dangers.length === 1 ? "a Delivery danger" : `${dangers.length} Delivery dangers`}, which the Security standard reserves to you:`, lines: dangers });
+    why.push({ says: `This change set carries ${dangers.length === 1 ? "a Delivery danger" : `${dangers.length} Delivery dangers`}, which the Security standard reserves to ${whom}:`, lines: dangers });
   }
   const restarts = lines(i.restarts);
-  if (restarts.length) why.push({ says: "The Ops policy reserves to you a restart of a data store that staging didn't show, and this change set makes one:", lines: restarts });
+  if (restarts.length) why.push({ says: `The Ops policy reserves to ${whom} a restart of a data store that staging didn't show, and this change set makes one:`, lines: restarts });
   const requests = lines(i.requests);
-  if (requests.length) why.push({ says: "A raised CPU or memory request needs your approval, since staging's room says nothing of production's, and this change set makes one:", lines: requests });
+  if (requests.length) why.push({ says: `A raised CPU or memory request needs ${whose} approval, since staging's room says nothing of production's, and this change set makes one:`, lines: requests });
   const rollback = lines(i.rollback);
-  if (!why.length && rollback.length) why.push({ says: "The Security standard reserves to you a rollback that destroys something or carries a Delivery danger, and this one does:", lines: rollback });
+  if (!why.length && rollback.length) why.push({ says: `The Security standard reserves to ${whom} a rollback that destroys something or carries a Delivery danger, and this one does:`, lines: rollback });
   return why;
 }
 
-function DeliveryCardBody({ input }: { input: unknown }) {
+/** A Delivery's body, its reasons read for the reader where its card has a gate (AFK-14591); as a Mac's one person reads it where it has none. */
+function DeliveryCardBody({ input, gateKey }: { input: unknown; gateKey?: string | null }) {
+  return gateKey ? <DeliveryCardRead input={input} gateKey={gateKey} /> : <DeliveryCardText input={input} who={YOU_APPROVE} />;
+}
+
+function DeliveryCardRead({ input, gateKey }: { input: unknown; gateKey: string }) {
+  return <DeliveryCardText input={input} who={useDeliveryWho(gateKey)} />;
+}
+
+function DeliveryCardText({ input, who }: { input: unknown; who: DeliveryWho }) {
   const i = asRecord(input);
   const block = "rounded border border-border bg-card px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words max-h-72 overflow-y-auto";
   if (i.kind === "delivery") {
-    const why = deliveryWhy(i);
+    const why = deliveryWhy(i, who);
     return (
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -489,7 +532,7 @@ function DeliveryCardBody({ input }: { input: unknown }) {
           </Fragment>
         ))}
         <p className="text-2xs text-muted-foreground">
-          {why.length ? "" : "The Ops policy reserves this target to you. "}Yes runs exactly this change set; if the target has moved by then, it is evaluated again instead, and nothing runs.
+          {why.length ? "" : `The Ops policy reserves this target to ${who.whom}. `}Yes runs exactly this change set; if the target has moved by then, it is evaluated again instead, and nothing runs.
         </p>
       </div>
     );
@@ -673,11 +716,12 @@ function RepoGuardsBody({ input }: { input: unknown }) {
   );
 }
 
-export function PermissionBody({ toolName, input }: { toolName: string; input: unknown }) {
+/** A card's body; `gateKey`, an approval card's gate, reads a Delivery's reasons for the reader (AFK-14591). */
+export function PermissionBody({ toolName, input, gateKey = null }: { toolName: string; input: unknown; gateKey?: string | null }) {
   const i = asRecord(input);
   if (toolName === OPS_POLICY_TOOL) return <PolicyProposalBody input={input} />;
   if (toolName === DECLARED_TOOL_CARD) return <DeclaredToolCardBody input={input} />;
-  if (toolName === DELIVERY_TOOL) return <DeliveryCardBody input={input} />;
+  if (toolName === DELIVERY_TOOL) return <DeliveryCardBody input={input} gateKey={gateKey} />;
   if (toolName === REPO_GUARDS_CARD) return <RepoGuardsBody input={input} />;
   if (toolName === DRAFTED_TODO_CARD) return <DraftedTodoBody input={input} />;
   if (toolName === UPSTREAM_ISSUE_CARD) return <UpstreamIssueBody input={input} />;

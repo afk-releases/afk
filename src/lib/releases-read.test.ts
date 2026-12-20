@@ -517,8 +517,17 @@ describe("a gate's short label", () => {
 
   it("names the change a step's changes gate keeps for a person's approval, with its place in the line under it (AFK-9593)", () => {
     const [gate] = evidenceGates([{ key: "changes", label: "your approval: fixture_lb.ingress in fixture/dev-2351-chain-prd", met: false, overridable: false, informs: true }]);
-    expect(gate).toMatchObject({ label: "your approval: fixture_lb.ingress", detail: "your approval: fixture_lb.ingress in fixture/dev-2351-chain-prd", mark: "not-yet" });
+    expect(gate).toMatchObject({ label: "your approval: fixture_lb.ingress", detail: "your approval: fixture_lb.ingress in fixture/dev-2351-chain-prd", mark: "not-yet", approval: "changes" });
     expect(evidenceGates([{ key: "changes", label: "2 of 3 changes need your approval", met: false, overridable: false, informs: true }])[0].label).toBe("2 of 3 changes need your approval");
+  });
+
+  it("reads a changes gate stored naming no reader as one stored before, marked by its key for each reader's cut (AFK-14591)", () => {
+    const g = (label: string, met = false) => evidenceGates([{ key: "changes", label, met, overridable: false, informs: true }])[0];
+    expect(g("a Production approver's approval: fixture_lb.ingress in fixture/dev-2351-chain-prd")).toMatchObject({ label: "your approval: fixture_lb.ingress", detail: "your approval: fixture_lb.ingress in fixture/dev-2351-chain-prd", approval: "changes" });
+    expect(g("2 of 3 changes need a Production approver's approval")).toMatchObject({ label: "2 of 3 changes need your approval", detail: null, approval: "changes" });
+    expect(g("no change needs a Production approver's approval", true)).toMatchObject({ label: "no change needs your approval", mark: "met", approval: "changes" });
+    // Any other gate carries no mark.
+    expect(evidenceGates([{ key: "soak", label: "soaked 17h of the policy's 24h: 7h to go", met: false, overridable: true }])[0].approval).toBeUndefined();
   });
   it("names the alert that holds a step, and counts down an eval in a fence's cell, as row W1 of AFK-9415's plan words a gate (AFK-9442)", () => {
     const g = (key: string, label: string, met: boolean, detail?: string[]) => evidenceGates([{ key, label, met, overridable: true, ...(detail ? { detail } : {}) }])[0];

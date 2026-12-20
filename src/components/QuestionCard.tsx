@@ -1136,7 +1136,7 @@ export function PermissionCard({
           )
         ) : (
           <>
-            <PermissionBody toolName={item.toolName} input={item.input} />
+            <PermissionBody toolName={item.toolName} input={item.input} gateKey={gateKey} />
             {gateKey && <ApprovalLines gateKey={gateKey} />}
           </>
         )}

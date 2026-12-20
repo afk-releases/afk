@@ -16,6 +16,10 @@ const fixture = vi.hoisted(() => ({ productId: "", builds: 1 }));
 /** A stored Delivery on public's step, as the kept reading words it before any reader's cut (AFK-14586). */
 const STORED = { key: "card", label: "your approval", mark: "you" as const, card: "questions:q1", approval: "stored" as const };
 
+/** The stored Delivery's gate as a move's sheet carries it, and a rollback waiting on the ops manager and a Production approver (AFK-14591). */
+const SHEET_CARD = { ...STORED, reading: "your approval", lines: [], overridable: false, override: null };
+const EVALUATED = { deliveryId: "d4", version: "v1", from: "v2", at: "2026-12-20T12:00:00.000Z", by: "afk", state: "waits on the ops manager's call and your approval", onApproval: true, why: null };
+
 const group = (key: string, places: string[]): ReleaseGroup => ({
   key,
   heading: key,
@@ -57,7 +61,7 @@ vi.mock("@/lib/releases-read", async (actual) => {
     readReleases: read,
     releasesNow: read,
     readMove: async (id: string, row: string) => (id === fixture.productId ? { row, gates: ["the train's proof"] } : null),
-    moveNow: async (id: string, row: string) => (id === fixture.productId ? { row, gates: ["the train's proof"] } : null),
+    moveNow: async (id: string, row: string) => (id === fixture.productId ? { row, gates: [SHEET_CARD], rollbacks: [EVALUATED] } : null),
   };
 });
 
@@ -249,5 +253,31 @@ describe("whose approval Releases names (AFK-14586)", () => {
       vi.unstubAllEnvs();
     }
     expect(card(await releases({}))).toEqual(STORED);
+  });
+
+  it("names them on a move's sheet to a Member, and your approval to a Production approver and on a Mac (AFK-14591)", async () => {
+    const sheet = async (headers: Record<string, string>) => {
+      const res = await MOVE(new Request(`http://afk.test/api/products/${afk.id}/releases/move?row=chain:public&index=0`, { headers }), ctx);
+      expect(res.status).toBe(200);
+      return (await res.json()) as { gates: (typeof SHEET_CARD)[]; rollbacks: (typeof EVALUATED)[] };
+    };
+    const { signInOnHub } = await import("@/lib/hub-sign-in");
+    const { grantRole } = await import("@/lib/store/bound/roles");
+    const iss = `https://idp-${Math.random().toString(36).slice(2)}.example`;
+    vi.stubEnv("AFK_HUB", "1");
+    vi.stubEnv("AFK_OIDC_ISSUER", iss);
+    try {
+      const [ada, sam, jo] = await Promise.all(["ada", "sam", "jo"].map((subject) => signInOnHub({ issuer: iss, subject, name: subject, email: null, groups: [] })));
+      await grantRole({ personId: sam.id, scope: { kind: "product", id: afk.id }, role: "production", by: { id: ada.id, name: ada.name } });
+      await grantRole({ personId: jo.id, scope: { kind: "product", id: afk.id }, role: "member", by: { id: ada.id, name: ada.name } });
+      const member = await sheet({ ...viewer, [PERSON_HEADER]: `person:${jo.id}` });
+      expect(member.gates).toEqual([{ ...SHEET_CARD, label: "the Production approvers' approval", reading: "the Production approvers' approval", mark: "under-way" }]);
+      expect(member.rollbacks).toEqual([{ ...EVALUATED, state: "waits on the ops manager's call and the Production approvers' approval" }]);
+      const approver = await sheet({ ...viewer, [PERSON_HEADER]: `person:${sam.id}` });
+      expect(approver).toMatchObject({ gates: [SHEET_CARD], rollbacks: [EVALUATED] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(await sheet({})).toMatchObject({ gates: [SHEET_CARD], rollbacks: [EVALUATED] });
   });
 });

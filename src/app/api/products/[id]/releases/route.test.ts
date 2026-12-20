@@ -13,6 +13,9 @@ import type { ReleaseGroup, ReleasesPayload, ReleaseTodos, VersionGroup, Version
  */
 const fixture = vi.hoisted(() => ({ productId: "", builds: 1 }));
 
+/** A stored Delivery on public's step, as the kept reading words it before any reader's cut (AFK-14586). */
+const STORED = { key: "card", label: "your approval", mark: "you" as const, card: "questions:q1", approval: "stored" as const };
+
 const group = (key: string, places: string[]): ReleaseGroup => ({
   key,
   heading: key,
@@ -27,8 +30,8 @@ const group = (key: string, places: string[]): ReleaseGroup => ({
       takes: [key],
       places: places.map((name) => ({ name, target: null, carries: { by: "none" as const } })),
       cells: places.map((label) => ({ version: `v-${label}`, commit: false, at: null, line: label === "cells" ? "a-hosted-cell" : null, empty: null, building: null })),
-      moves: places.slice(1).map(() => ({ version: "next", commit: false, gates: [{ key: "proof", label: key === "afk-release" ? "the train proving" : "a soak", mark: "under-way" as const }], quiet: null, reason: null, deliveryId: null })),
-      waitsOnYou: false,
+      moves: places.slice(1).map(() => ({ version: "next", commit: false, gates: [{ key: "proof", label: key === "afk-release" ? "the train proving" : "a soak", mark: "under-way" as const }, ...(key === "public" ? [STORED] : [])], quiet: null, reason: null, deliveryId: null })),
+      waitsOnYou: key === "public",
       onTheWay: true,
     },
   ],
@@ -228,5 +231,23 @@ describe("afk's release row on Releases", () => {
     expect((await move("afk", memberAll)).status).toBe(404);
     expect((await move("afk", adminAll)).status).toBe(200);
     expect((await move("chain:public", viewer)).status).toBe(200);
+  });
+});
+
+describe("whose approval Releases names (AFK-14586)", () => {
+  const card = (r: ReleasesPayload) => r.groups.find((g) => g.key === "public")!.rows[0].moves[0].gates.find((g) => g.key === "card");
+
+  it("names the Production approvers to anyone on a hub who isn't one, a machine included, and your approval on a Mac", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    try {
+      for (const headers of [viewer, { [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: {}, products: {} }), [PERSON_HEADER]: "driver:stg" }]) {
+        const r = await releases(headers);
+        expect(card(r)).toEqual({ ...STORED, label: "the Production approvers' approval", mark: "under-way" });
+        expect(r.groups.find((g) => g.key === "public")!.rows[0].waitsOnYou).toBe(false);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(card(await releases({}))).toEqual(STORED);
   });
 });

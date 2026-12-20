@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readRoute } from "@/lib/read-memo";
-import { releasesNow, releasesReaderOf, releasesSeenBy, waitingJson } from "@/lib/releases-read";
+import { releasesNow, releasesReadBy, releasesSeenBy, waitingJson } from "@/lib/releases-read";
 import { openedShown, releaseTodosNow, versionsNow, versionsOpenedNow, versionsSeenBy } from "@/lib/versions-read";
 import { adminAll, type Sight } from "@/lib/sight";
 import { isWaiting, versionsPage, versionsShowAsked, versionsShownAsked, type ReleasesPayload, type ReleasesWaiting, type ReleaseTodos, type VersionsPayload } from "@/lib/domain/releases";
@@ -44,12 +44,13 @@ export const GET = readRoute(async (req: Request, { params }: Params) => {
   if (q.get("versions")) return versionsAnswer(id, q);
   const payload = await releasesNow(id);
   if (!payload) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return waitingJson(payload, q);
+  // Whose approval, for every reader, a machine's included, which the sight's cut below never reads (AFK-14586).
+  return waitingJson(await releasesReadBy(payload, req), q);
 }, {
-  sight: async (body: Body, sight, req) => {
+  sight: (body: Body, sight) => {
     if ("error" in body || isWaiting(body)) return body;
     if ("view" in body) return versionsSight(body, sight);
-    return releasesSeenBy(body, sight, await releasesReaderOf(req, body.productId));
+    return releasesSeenBy(body, sight);
   },
 });
 

@@ -1520,6 +1520,12 @@ export async function releasesReaderOf(req: Request, productId: string, hub = on
   return { id, signOut: DOOR_LOGOUT, approves };
 }
 
+/** Releases' answer as the request's reader reads whose approval (AFK-14586); a reading still under way as it is. */
+export async function releasesReadBy(payload: ReleasesPayload | ReleasesWaiting, req: Request): Promise<ReleasesPayload | ReleasesWaiting> {
+  if (isWaiting(payload)) return payload;
+  return approvalsSeenBy(payload, await releasesReaderOf(req, payload.productId));
+}
+
 /**
  * The kept reading as one reader reads whose approval each line waits on
  * (AFK-14586): a Production approver reads *your approval*, as the reading

@@ -84,6 +84,9 @@ function possessive(name: string): string {
 /** Whom a Security standard amendment's Inbox item waits on (`addressOf` in `inbox-address.ts`): its Policy approvers. */
 export const POLICY_APPROVERS: Whom = { group: "the Policy approvers" };
 
+/** Whom a stored Delivery's Inbox item waits on (`addressOf` in `inbox-address.ts`): its Production approvers (AFK-14586). */
+export const PRODUCTION_APPROVERS: Extract<Whom, { group: string }> = { group: "the Production approvers" };
+
 /**
  * Whom a Do's wait on a person's act waits on (AFK-13961): a stored
  * question or a sitting `waitsOn`'s person, a Security standard

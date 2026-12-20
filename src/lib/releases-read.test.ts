@@ -30,7 +30,8 @@ const { confirmDelivery, evaluateDelivery } = await import("./delivery/deliver")
 const { AFK_PROMOTION } = await import("./delivery/gate");
 const { HELD } = await import("./afk-jobs");
 const { resetTfcStub } = await import("./delivery/tfc-stub");
-const { readReleases, evidenceGates } = await import("./releases-read");
+const { readReleases, evidenceGates, releasesSeenBy } = await import("./releases-read");
+const { EVERYTHING } = await import("./sight");
 const { forgetKept } = await import("./releases-kept");
 const { verifiedSummary } = await import("./delivery/chain");
 const { buildDeployments } = await import("./deployments-read");
@@ -120,7 +121,7 @@ describe("Releases' rows", () => {
     const p = await evaluateDelivery(product, "prd", v, DO, ops);
     // Before its card is stored, the gate says the approval is still to be asked for (AFK-9436).
     const [early] = (await readReleases(product.id, { world: world(), ops }))!.groups[0].rows;
-    expect(early.moves[1].gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval, once it is asked for", mark: "not-yet" });
+    expect(early.moves[1].gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval, once it is asked for", mark: "not-yet", approval: "asked" });
     forgetKept();
     const todo = await db.createTodo(product.id, "Carry the bucket to prd", { creator: "human" });
     await db.deferQuestion({
@@ -139,7 +140,7 @@ describe("Releases' rows", () => {
     expect(g.heading).toBe("infrastructure");
     expect(g.places.map((x) => x.label)).toEqual(["Workshop", "stg", "prd"]);
     expect(g.places[0].line).toBe("infra's main");
-    expect(g.places[2].line).toBe("moves on your approval");
+    expect(g.places[2]).toMatchObject({ line: "moves on your approval", onApproval: true });
     const [row] = g.rows;
     expect(row.name).toBe("infrastructure");
     // The workshop is main; stg runs what was delivered there; prd has had nothing.
@@ -150,8 +151,13 @@ describe("Releases' rows", () => {
     const gates = row.moves[1].gates;
     // The delivery records the soak unmet and overridable, so its line offers Override (AFK-1661).
     expect(gates.find((x) => x.key === "soak")).toMatchObject({ mark: "under-way", overridable: true });
-    expect(gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval", mark: "you", card: `questions:${todo.id}` });
+    expect(gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval", mark: "you", card: `questions:${todo.id}`, approval: "stored" });
     expect(row).toMatchObject({ waitsOnYou: true, onTheWay: true });
+    // Read by someone who isn't one of prd's Production approvers, the step and the gate are the group's (AFK-14586).
+    const seen = releasesSeenBy(r, EVERYTHING, { id: "p-viewer", signOut: "/oauth2/logout", approves: false }).groups[0];
+    const theirs = { key: "card", label: "the Production approvers' approval", mark: "under-way", card: `questions:${todo.id}`, approval: "stored" };
+    expect(seen).toMatchObject({ places: [{}, {}, { line: "moves on the Production approvers' approval" }], rows: [{ waitsOnYou: false, onTheWay: true, moves: [{}, { gates: expect.arrayContaining([theirs]) }] }] });
+    expect(releasesSeenBy(r, EVERYTHING, { id: "p-sam", signOut: "/oauth2/logout", approves: true })).toEqual(r);
   });
 
   it("name afk's promotion held for a person as waiting for the ops manager to ask, then on your approval once it is stored (AFK-9690)", async () => {
@@ -183,7 +189,7 @@ describe("Releases' rows", () => {
     });
     forgetKept();
     const [stored] = (await readReleases(product.id, { world: world(), ops }))!.groups[0].rows;
-    expect(stored.moves[1].gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval", mark: "you", card: `questions:${todo.id}` });
+    expect(stored.moves[1].gates.find((x) => x.key === "card")).toEqual({ key: "card", label: "your approval", mark: "you", card: `questions:${todo.id}`, approval: "stored" });
   });
 
   it("show the gates of a version nobody asked to deliver, without counting it on its way (AFK-1803)", async () => {

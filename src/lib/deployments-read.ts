@@ -21,7 +21,7 @@ import type { Product } from "./domain/products";
 import { shownVersion } from "./release-progress";
 import { AFK_ROLLBACK_JOB } from "./afk-jobs";
 import { moverWords } from "./mover-words";
-import { hubTargetOf, releasesNow, releasesSeenBy, AFK_RELEASE_GROUP } from "./releases-read";
+import { hubTargetOf, releasesNow, releasesSeenBy, AFK_RELEASE_GROUP, type ReleasesReader } from "./releases-read";
 import { adminAll, type Sight } from "./sight";
 import { accepterShown, keptRoleWorld, type RoleWorld } from "./roles";
 import { HISTORY_MOVES } from "./domain/deployments";
@@ -347,8 +347,9 @@ function seenTargets(product: Product, targets: DeliveryTarget[], sight: Sight |
  * Deployments at product scope, as one person sees it: null for a product
  * this board doesn't have, and still being read while Releases' first
  * reading after a boot is (AFK-5438), since what each place runs comes from it.
+ * `reader` words whose approval a place waits on for that person (AFK-14586).
  */
-export async function readDeployments(productId: string, sight: Sight | null, moves = HISTORY_MOVES): Promise<DeploymentsPayload | ReleasesWaiting | null> {
+export async function readDeployments(productId: string, sight: Sight | null, moves = HISTORY_MOVES, reader: ReleasesReader | null = null): Promise<DeploymentsPayload | ReleasesWaiting | null> {
   const product = (await listAllProducts()).find((p) => p.id === productId);
   if (!product) return null;
   const [releases, allTargets, allChains] = await Promise.all([releasesNow(productId), listAllDeliveryTargets(), listAllDeliveryChains()]);
@@ -362,7 +363,7 @@ export async function readDeployments(productId: string, sight: Sight | null, mo
   const read = moved.some((d) => d.acceptedBy) ? acceptersShown(moved, await keptRoleWorld()) : moved;
   const built = buildDeployments({
     product,
-    releases: releases && sight ? releasesSeenBy(releases, sight) : releases,
+    releases: releases && sight ? releasesSeenBy(releases, sight, reader) : releases,
     targets,
     chains,
     deliveries: read,

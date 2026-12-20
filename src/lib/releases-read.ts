@@ -47,7 +47,10 @@ import { roleHref } from "./scope";
 import { ago } from "./run-status";
 import { log } from "./log";
 import { moverWords } from "./mover-words";
-import { accepterShown, keptRoleWorld } from "./roles";
+import { accepterShown, groupsAt, keptRoleWorld } from "./roles";
+import { personFrom, personIdOf } from "./sign-in";
+import { DOOR_LOGOUT } from "./you";
+import { PRODUCTION_APPROVERS, whoseOf } from "./waiting-on";
 import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------
@@ -591,7 +594,7 @@ async function pathGroup(ctx: Ctx, key: string, members: Path[], isAfk: boolean)
     workshop,
     ...first.steps.map((s, i): ReleasePlace =>
       shared
-        ? { key: s.target.name, label: s.target.name, line: stepLine(ctx, s.target), health: null, url: null }
+        ? { key: s.target.name, label: s.target.name, ...stepLine(ctx, s.target), health: null, url: null }
         : { key: `step:${i}`, label: "Target", line: "one step each", health: null, url: null },
     ),
   ];
@@ -640,12 +643,16 @@ function listed(words: string[], and = "and"): string {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} ${and} ${words.at(-1)}`;
 }
 
-/** How a step moves, as its header says it: on whose hand, and at what. */
-function stepLine(ctx: Ctx, target: DeliveryTarget): string {
-  if (target.spec.kind === "app-store") return "what App Store Connect sells";
+/**
+ * How a step moves, as its header says it: on whose hand, and at what. One
+ * that moves on a Production approver's approval says so (`onApproval`), so
+ * each reader's cut words whose (AFK-14586).
+ */
+function stepLine(ctx: Ctx, target: DeliveryTarget): Pick<ReleasePlace, "line" | "onApproval"> {
+  if (target.spec.kind === "app-store") return { line: "what App Store Connect sells" };
   const rule = ctx.schedule?.deliveries.find((r) => r.target === target.name);
-  if (!rule) return "the Ops policy names no one who may deliver here";
-  return rule.ask ? "moves on your approval" : `moves when ${listed(rule.jobs.map(jobWord), "or")} delivers`;
+  if (!rule) return { line: "the Ops policy names no one who may deliver here" };
+  return rule.ask ? { line: APPROVAL_WORDS.step(YOUR), onApproval: true } : { line: `moves when ${listed(rule.jobs.map(jobWord), "or")} delivers` };
 }
 
 /** A job as a step's header and a rollback's mover say it: afk's own promotion and rollback as `afk` (AFK-9440). */
@@ -804,12 +811,12 @@ async function moveTo(ctx: Ctx, p: Path, step: Path["steps"][number], { last, si
   if (failed) gates.push(failedGate(failed));
   if (declined) gates.push({ key: "failed", label: declined.judgement!.replace(/ \([\s\S]*$/, ""), detail: declined.judgement, mark: "not-yet" });
   const card = ctx.cards.find((c) => c.target === target.name && same(c.version, version));
-  if (card) gates.push({ key: "card", label: "your approval", mark: "you", card: card.key });
+  if (card) gates.push({ key: "card", label: APPROVAL_WORDS.stored(YOUR), mark: "you", card: card.key, approval: "stored" });
   // afk's promotion held for a person, before the ops manager's confirming call stores the Delivery (AFK-9690): it
   // leads, as a verdict does, so the place line and a todo's journey name the wait.
   else if (pending && isHeldPromotion(pending)) gates.unshift({ key: "card", label: "the ops manager asks for approval", mark: "under-way" });
   else if (pending?.state !== "running" && ctx.schedule?.deliveries.find((r) => r.target === target.name)?.ask) {
-    gates.push({ key: "card", label: "your approval, once it is asked for", mark: "not-yet" });
+    gates.push({ key: "card", label: APPROVAL_WORDS.asked(YOUR), mark: "not-yet", approval: "asked" });
   }
   return { version, gates, quiet: null, deliveryId: pending?.id ?? record?.id ?? null, ...(!pending && !record ? { unasked: true as const } : {}), ...(refreshing ? { refreshing } : {}), ...(gatesUnread ? { gatesUnread } : {}) };
 }
@@ -1473,9 +1480,68 @@ export const AFK_RELEASE_ROW = "afk";
  * chart, and a hosted cell may serve other clients, so only an Admin at All
  * clients is sent it.
  */
-export function releasesSeenBy(payload: ReleasesPayload, sight: Sight): ReleasesPayload {
-  if (adminAll(sight)) return payload;
-  return { ...payload, groups: payload.groups.filter((g) => g.key !== AFK_RELEASE_GROUP) };
+export function releasesSeenBy(payload: ReleasesPayload, sight: Sight, reader: ReleasesReader | null = null): ReleasesPayload {
+  const worded = reader ? approvalsSeenBy(payload, reader) : payload;
+  if (adminAll(sight)) return worded;
+  return { ...worded, groups: worded.groups.filter((g) => g.key !== AFK_RELEASE_GROUP) };
+}
+
+/** "your", as the kept reading words a Production approver's approval before any reader's cut. */
+const YOUR = "your";
+
+/** The words of a Production approver's approval, `whose` being "your" or the group's (AFK-14586). */
+const APPROVAL_WORDS = {
+  stored: (whose: string) => `${whose} approval`,
+  asked: (whose: string) => `${whose} approval, once it is asked for`,
+  step: (whose: string) => `moves on ${whose} approval`,
+};
+
+/**
+ * Who reads Releases' cut (AFK-14586): the reader as `whoseOf` takes them,
+ * and whether they are one of the Production approvers at the product, the
+ * people a stored Delivery's Inbox item is addressed to (`addresseesOf`).
+ */
+export interface ReleasesReader {
+  id: string | null;
+  signOut: string | null;
+  approves: boolean;
+}
+
+/**
+ * The reader a request names, at a product (AFK-14586): on a hub, the person
+ * the proxy named, one of its Production approvers where a group they hold
+ * reaches it, read from the role world once; a machine, which names no
+ * person, is none. A Mac's one person approves everything there is.
+ */
+export async function releasesReaderOf(req: Request, productId: string, hub = onHub()): Promise<ReleasesReader> {
+  const id = personIdOf(personFrom(req));
+  if (!hub) return { id, signOut: null, approves: true };
+  const approves = !!id && groupsAt(await keptRoleWorld(), id, { kind: "product", id: productId }).some((g) => g.role === "production");
+  return { id, signOut: DOOR_LOGOUT, approves };
+}
+
+/**
+ * The kept reading as one reader reads whose approval each line waits on
+ * (AFK-14586): a Production approver reads *your approval*, as the reading
+ * has it, and anyone else the group's, *the Production approvers'
+ * approval*, under way rather than theirs, still opening its Inbox item. So
+ * a row waits on its reader only where some gate is still theirs.
+ */
+function approvalsSeenBy(payload: ReleasesPayload, reader: ReleasesReader): ReleasesPayload {
+  const whose = whoseOf(reader.approves ? { ...PRODUCTION_APPROVERS, you: true } : PRODUCTION_APPROVERS, reader);
+  if (whose === YOUR) return payload;
+  const gate = (g: ReleaseGate): ReleaseGate => (g.approval ? { ...g, label: APPROVAL_WORDS[g.approval](whose), ...(g.mark === "you" ? { mark: "under-way" as const } : {}) } : g);
+  return {
+    ...payload,
+    groups: payload.groups.map((g) => ({
+      ...g,
+      places: g.places.map((p) => (p.onApproval ? { ...p, line: APPROVAL_WORDS.step(whose) } : p)),
+      rows: g.rows.map((r) => {
+        const moves = r.moves.map((m) => ({ ...m, gates: m.gates.map(gate) }));
+        return { ...r, moves, waitsOnYou: moves.some((m) => m.gates.some((x) => x.mark === "you")) };
+      }),
+    })),
+  };
 }
 
 /** afk's own repo: the one its environments are declared in. */
@@ -1694,7 +1760,7 @@ async function copyPlace(ctx: Ctx, chain: DeliveryChain, hub: DeliveryTarget, st
   const before = await targetCell(ctx, hub, deliveries.get(hub.name)?.last ?? null);
   const move = await moveTo(ctx, path, step, mine, before, await targetCell(ctx, target, mine.last));
   return {
-    place: { key: target.name, label: target.name, line: stepLine(ctx, target), health: null, url: null },
+    place: { key: target.name, label: target.name, ...stepLine(ctx, target), health: null, url: null },
     cell: await copiedCell(ctx, target, mine.last),
     move: await copiedMove(ctx, target, move),
     host: target.spec.kind === "registry" ? target.spec.host : target.name,

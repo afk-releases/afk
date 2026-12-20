@@ -13,7 +13,7 @@ import type { PlanPayload } from "./plan-rows";
 import { rowPlace } from "./place-carries";
 import { carriedKept, carriesReady, releasesAsks, type CarriesAsk, type CarriesReady } from "./carries-kept";
 import { waitingGates } from "./release-progress";
-import { keptReleases, releasesSeenBy } from "./releases-read";
+import { keptReleases, releasesSeenBy, type ReleasesReader } from "./releases-read";
 import { EVERYTHING, type Sight } from "./sight";
 import { holdRefusal } from "./holds";
 import { keptOrders, keptPlan, keptPlanRead } from "./plan-kept";
@@ -199,7 +199,7 @@ export async function journeyLanding(todo: Todo, product: Product): Promise<Jour
  * Releases has no reading in yet, or what its places carry is still being
  * read, which the line paints as later.
  */
-export async function readJourneyReleased(todo: Todo, world: JourneyWorld = platformJourneyWorld, sight: Sight = EVERYTHING): Promise<JourneyThing[] | null> {
+export async function readJourneyReleased(todo: Todo, world: JourneyWorld = platformJourneyWorld, sight: Sight = EVERYTHING, reader: ReleasesReader | null = null): Promise<JourneyThing[] | null> {
   const product = await getProduct(todo.productId);
   if (!product) return [];
   // At once, so a look under load waits behind the board's other reads once rather than at each (AFK-2270).
@@ -208,7 +208,9 @@ export async function readJourneyReleased(todo: Todo, world: JourneyWorld = plat
   if (landings.length === 0) return [];
   if (read === undefined) return [];
   if (read === null) return null;
-  return releasedThings(product, landings, read, targets, world, sight).catch((e) => {
+  // Only the rows Releases itself shows this person: afk's release row is an Admin at All clients' (AFK-1723),
+  // and whose approval a move waits on is theirs only to a Production approver (AFK-14586).
+  return releasedThings(product, landings, releasesSeenBy(read, sight, reader), targets, world).catch((e) => {
     // What its places carry being unread is a null, as Releases' is; anything else is an answer the line can still paint.
     if (e instanceof Unread) return null;
     return [];
@@ -221,13 +223,10 @@ class Unread extends Error {}
 async function releasedThings(
   product: Product,
   landings: { repo: string; sha: string }[],
-  read: ReleasesPayload,
+  payload: ReleasesPayload,
   targets: DeliveryTarget[],
   world: JourneyWorld,
-  sight: Sight,
 ): Promise<JourneyThing[]> {
-  // Only the rows Releases itself shows this person: afk's release row is an Admin at All clients' (AFK-1723).
-  const payload = releasesSeenBy(read, sight);
   // Newest first, so the first per repo is the newest: main only moves forward, so it carries the rest.
   const newest = new Map<string, string>();
   for (const l of landings) if (!newest.has(l.repo)) newest.set(l.repo, l.sha);

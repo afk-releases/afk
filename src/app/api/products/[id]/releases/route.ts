@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readRoute } from "@/lib/read-memo";
-import { releasesNow, releasesSeenBy, waitingJson } from "@/lib/releases-read";
+import { releasesNow, releasesReaderOf, releasesSeenBy, waitingJson } from "@/lib/releases-read";
 import { openedShown, releaseTodosNow, versionsNow, versionsOpenedNow, versionsSeenBy } from "@/lib/versions-read";
 import { adminAll, type Sight } from "@/lib/sight";
 import { isWaiting, versionsPage, versionsShowAsked, versionsShownAsked, type ReleasesPayload, type ReleasesWaiting, type ReleaseTodos, type VersionsPayload } from "@/lib/domain/releases";
@@ -23,7 +23,9 @@ type Body = ReleasesPayload | VersionsPayload | ReleaseTodos | ReleasesWaiting |
  * one release's todos, or a next release's by `next:<group>`, from what the
  * kept list holds; with `&v=<commit>`, the list with the release the
  * commit resolves to opened (`opened`) and the page cut to hold it. It
- * writes nothing. afk's own release row,
+ * writes nothing. Whose approval a gate waits on is read for the person
+ * asking: theirs to one of the product's Production approvers, the group's
+ * to anyone else (AFK-14586). afk's own release row,
  * and the release train's group and its versions, go only to an Admin at
  * All clients (`releasesSeenBy`, `versionsSeenBy`, AFK-1723). While the
  * first reading after a boot is under way each answers that it is still
@@ -44,10 +46,10 @@ export const GET = readRoute(async (req: Request, { params }: Params) => {
   if (!payload) return NextResponse.json({ error: "not found" }, { status: 404 });
   return waitingJson(payload, q);
 }, {
-  sight: (body: Body, sight) => {
+  sight: async (body: Body, sight, req) => {
     if ("error" in body || isWaiting(body)) return body;
     if ("view" in body) return versionsSight(body, sight);
-    return releasesSeenBy(body, sight);
+    return releasesSeenBy(body, sight, await releasesReaderOf(req, body.productId));
   },
 });
 

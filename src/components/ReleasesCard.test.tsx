@@ -81,7 +81,7 @@ const payload: ReleasesPayload = {
       rows: [
         {
           ...quiet("fence", "Dev Squad's cell fence", "devsquad-cell-fence"),
-          moves: [{ version: "d317b20aaaa", commit: true, gates: [{ key: "card", label: "your approval", mark: "you", card: "questions:t1" }], quiet: null, reason: null, deliveryId: "d1" }],
+          moves: [{ version: "d317b20aaaa", commit: true, gates: [{ key: "card", label: "your approval", mark: "you", card: "questions:t1", approval: "stored" }], quiet: null, reason: null, deliveryId: "d1" }],
           waitsOnYou: true,
           onTheWay: true,
         },
@@ -139,6 +139,25 @@ describe("Overview's Releases card", () => {
     expect(screen.getByText("hub-bundle, hub-infra and Fixture's cell fence")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open Releases/ }).getAttribute("href")).toBe("/p/afk/releases");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("tells a reader who isn't a Production approver the Delivery waits on the group, in the on-its-way colour (AFK-14586)", () => {
+    // As the route's cut words it for them (`releasesSeenBy`): the gate the group's and under way, the row waiting on nobody here.
+    const fence = payload.groups[1].rows[0];
+    const theirs: ReleaseRow = {
+      ...fence,
+      moves: [{ ...fence.moves[0], gates: [{ key: "card", label: "the Production approvers' approval", mark: "under-way", card: "questions:t1", approval: "stored" }] }],
+      waitsOnYou: false,
+    };
+    page.payload = { ...payload, groups: [payload.groups[0], { ...payload.groups[1], rows: [theirs, ...payload.groups[1].rows.slice(1)] }] };
+    const { container } = render(<ReleasesCard scope={{ kind: "product", id: "afk", slug: "afk", name: "afk" } as never} productId="afk" />);
+    expect(screen.queryByText("waits on your approval")).toBeNull();
+    const toCard = screen.getByRole("link", { name: "waits on the Production approvers" });
+    expect(toCard.getAttribute("href")).toBe("/inbox?item=questions%3At1");
+    expect(toCard.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-info", "min-h-11", "-my-2", "lg:my-0", "lg:min-h-0"]));
+    // Its dot is on its way's, never the warning; the row still shows among those that move.
+    expect(container.querySelector(".bg-warning")).toBeNull();
+    expect(screen.getByText("devsquad-cell-fence at 9425fe5 · d317b20 on its way to devsquad-cell-fence")).toBeTruthy();
   });
 
   it("links a move to the release it runs where that is another repo's commit, else to its own version (AFK-12799)", () => {

@@ -10,6 +10,7 @@ import { inboxHref } from "./InboxProvider";
 import Loading from "./Loading";
 import ReadingWords, { useReadAgainAt } from "./ReadingWords";
 import { aheadWords } from "@/lib/moment-words";
+import { PRODUCTION_APPROVERS } from "@/lib/waiting-on";
 import { Card } from "./OverviewCard";
 
 /* ---------------------------------------------------------------------------
@@ -114,7 +115,6 @@ export function lineVersion(row: ReleaseRow): string | null {
 
 function RowLine({ row, places, releases }: { row: ReleaseRow; places: ReleasePlace[]; releases: string }) {
   const version = lineVersion(row);
-  const card = row.moves.flatMap((m) => m.gates).find((g) => g.mark === "you" && g.card)?.card ?? null;
   const tone = row.waitsOnYou ? "bg-warning" : row.onTheWay ? "bg-info" : row.cells.some((c) => c.version) ? "bg-success" : "border-[1.5px] border-border";
   // Where nothing moves, the health of the furthest place that holds a version and reads one.
   let health: ReleasePlace["health"] = null;
@@ -130,22 +130,41 @@ function RowLine({ row, places, releases }: { row: ReleaseRow; places: ReleasePl
         <span className="truncate">{row.name}</span>
       </Link>
       <span className="truncate text-xs text-muted-foreground">{rowWords(row)}</span>
-      {row.waitsOnYou ? (
-        card ? (
-          // Below lg its box holds 44pt on the row's baseline, claiming the row's own padding: none above the first row (AFK-2354).
-          <Link href={inboxHref(card)} className="-my-2 inline-flex min-h-11 items-center text-2xs text-warning group-first:mt-0 hover:underline lg:my-0 lg:min-h-0">
-            waits on your approval
-          </Link>
-        ) : (
-          <span className="text-2xs text-warning">waits on you</span>
-        )
-      ) : row.onTheWay ? (
-        <span className="text-2xs text-info">on its way</span>
-      ) : (
-        <span className={`text-2xs ${health === "down" ? "text-warning" : "text-muted-foreground"}`}>{health === "healthy" ? "Healthy" : health === "down" ? "Down" : "nothing waiting"}</span>
-      )}
+      <RowState row={row} health={health} />
     </>
   );
+}
+
+/** Below lg a link here holds 44pt on the row's baseline, claiming the row's own padding: none above the first row (AFK-2354). */
+const STATE_LINK = "-my-2 inline-flex min-h-11 items-center text-2xs group-first:mt-0 hover:underline lg:my-0 lg:min-h-0";
+
+/**
+ * What a row waits on, or how its furthest place stands: a stored Delivery
+ * waits on your approval only where the route's cut left it yours, and on
+ * the Production approvers, in the on-its-way colour, to anyone else
+ * (AFK-14586).
+ */
+function RowState({ row, health }: { row: ReleaseRow; health: ReleasePlace["health"] }) {
+  const gates = row.moves.flatMap((m) => m.gates);
+  if (row.waitsOnYou) {
+    const card = gates.find((g) => g.mark === "you" && g.card)?.card;
+    if (!card) return <span className="text-2xs text-warning">waits on you</span>;
+    return (
+      <Link href={inboxHref(card)} className={`${STATE_LINK} text-warning`}>
+        waits on your approval
+      </Link>
+    );
+  }
+  const theirs = gates.find((g) => g.approval === "stored" && g.card)?.card;
+  if (theirs) {
+    return (
+      <Link href={inboxHref(theirs)} className={`${STATE_LINK} text-info`}>
+        waits on {PRODUCTION_APPROVERS.group}
+      </Link>
+    );
+  }
+  if (row.onTheWay) return <span className="text-2xs text-info">on its way</span>;
+  return <span className={`text-2xs ${health === "down" ? "text-warning" : "text-muted-foreground"}`}>{health === "healthy" ? "Healthy" : health === "down" ? "Down" : "nothing waiting"}</span>;
 }
 
 function FoldedLine({ rows }: { rows: ReleaseRow[] }) {

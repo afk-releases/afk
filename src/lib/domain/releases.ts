@@ -19,6 +19,12 @@ export interface ReleaseGate {
   mark: ReleaseGateMark;
   /** A gate on a person's stored card: the Inbox item it opens (`questions:<id>`). */
   card?: string | null;
+  /**
+   * A Production approver's approval (AFK-14586): a stored Delivery's, or
+   * one once it is asked for. Each reader's cut words it as theirs or as the
+   * Production approvers' (`releasesSeenBy`).
+   */
+  approval?: "stored" | "asked";
   /** A gate waiting on a role's verdict (AFK-9443): the role's page it opens, never the Inbox, since it isn't the reader's. */
   href?: string | null;
   /** afk's own "a Production approver's Install now": the version panel's Install now press (AFK-5520). */
@@ -82,6 +88,8 @@ export interface ReleasePlace {
   label: string;
   /** "afk's main", "moves on your approval". */
   line: string;
+  /** A step that moves on a Production approver's approval (AFK-14586), which each reader's cut words as theirs or the group's. */
+  onApproval?: true;
   health: "healthy" | "starting" | "down" | "unknown" | null;
   /** Open ↗, where the place is reached on the web. */
   url: string | null;

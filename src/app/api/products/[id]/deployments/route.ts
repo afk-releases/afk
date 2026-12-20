@@ -3,7 +3,7 @@ import { sightFrom } from "@/lib/access";
 import { readDeployments } from "@/lib/deployments-read";
 import { historyMovesAsked } from "@/lib/domain/deployments";
 import { readRoute } from "@/lib/read-memo";
-import { waitingJson } from "@/lib/releases-read";
+import { releasesReaderOf, waitingJson } from "@/lib/releases-read";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,8 @@ type Params = { params: Promise<{ id: string }> };
  * and what waits to move onto it, read from Releases' kept reading, and its
  * moves from the product's deliveries (`deployments-read.ts`). It writes
  * nothing: a place's Install now, Override and environment controls act on
- * the routes Releases' own controls use. afk's hub and the cells that follow
+ * the routes Releases' own controls use. A place line names whose approval
+ * it waits on as the person asking reads it (AFK-14586). afk's hub and the cells that follow
  * it go only to an Admin at All clients, as afk's release row does (AFK-1723).
  *
  * Not behind `memo`: what each place runs and what waits to move onto it is
@@ -35,7 +36,7 @@ export const GET = readRoute(async (req: Request, { params }: Params) => {
   const { id } = await params;
   const q = new URL(req.url).searchParams;
   // `moves`: how many of its moves History asks for, a page of HISTORY_MOVES at a time (AFK-8984).
-  const payload = await readDeployments(id, sightFrom(req), historyMovesAsked(q.get("moves")));
+  const payload = await readDeployments(id, sightFrom(req), historyMovesAsked(q.get("moves")), await releasesReaderOf(req, id));
   if (!payload) return NextResponse.json({ error: "not found" }, { status: 404 });
   return waitingJson(payload, q);
 });

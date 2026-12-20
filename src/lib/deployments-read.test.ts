@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { acceptersShown, acrossRowOf, buildDeployments, moverWords, movesOf, runOrder } from "./deployments-read";
 import type { RoleWorld } from "./roles";
-import { AFK_RELEASE_GROUP } from "./releases-read";
+import { AFK_RELEASE_GROUP, releasesSeenBy } from "./releases-read";
+import { EVERYTHING } from "./sight";
 import type { Delivery, DeliveryMove } from "./domain/declared-tools";
 import type { DeliveryChain } from "./domain/delivery-chains";
 import type { DeliveryTarget, ReleaseGroup, ReleasesPayload, TargetPlace } from "./domain/releases";
@@ -62,7 +63,7 @@ const delivery = (t: string, version: string, at: string, over: Partial<Delivery
 });
 
 /** Releases' reading of one chain row: the workshop, then each step with its version and the move onto it. */
-function releases(steps: { target: string; version: string | null; next?: string; gate?: { key: string; label: string; mark: "met" | "under-way" | "not-yet" | "you" } }[]): ReleasesPayload {
+function releases(steps: { target: string; version: string | null; next?: string; gate?: { key: string; label: string; mark: "met" | "under-way" | "not-yet" | "you"; approval?: "stored" | "asked"; card?: string } }[]): ReleasesPayload {
   const group: ReleaseGroup = {
     key: "g",
     heading: "deploy",
@@ -207,6 +208,20 @@ describe("Deployments' history", () => {
       }).groups[0].rungs[0].boxes[0].places[0].line;
     expect(line({ key: "card", label: "your approval", mark: "you" })).toBe("bbbbbbb on its way: your approval");
     expect(line({ key: "check", label: "a check to run", mark: "you" })).toBe("bbbbbbb on its way: a check to run, on you");
+  });
+
+  it("says a stored Delivery waits on your approval only to a Production approver, and on the group's to anyone else (AFK-14586)", () => {
+    const read = releases([{ target: "prd", version: "c".repeat(40), next: "b".repeat(40), gate: { key: "card", label: "your approval", mark: "you", approval: "stored", card: "questions:t1" } }]);
+    const line = (approves: boolean) =>
+      buildDeployments({
+        product,
+        releases: releasesSeenBy(read, EVERYTHING, { id: "p-1", signOut: "/oauth2/logout", approves }),
+        targets: [target("prd", { installation: "Live", rung: "production", group: "shop" })],
+        chains: [chain("c", ["prd"])],
+        deliveries: [],
+      }).groups[0].rungs[0].boxes[0].places[0].line;
+    expect(line(true)).toBe("bbbbbbb on its way: your approval");
+    expect(line(false)).toBe("bbbbbbb on its way: the Production approvers' approval");
   });
 
   it("names the role a move waits on, and never says on you for it (rows W2 and W5, AFK-9443)", () => {

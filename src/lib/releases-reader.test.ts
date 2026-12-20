@@ -37,17 +37,19 @@ const asking = (who: string | null) => new Request("http://hub.invalid/api/produ
 describe("who reads Releases (AFK-14586)", () => {
   it("is a Production approver where a group they hold reaches the product, and nobody else is", async () => {
     const product = await createProduct(`Reader ${Math.random().toString(36).slice(2)}`);
-    const [ada, sam, jo, kim] = await Promise.all([person("ada", "Ada Okafor"), person("sam", "Sam Okafor"), person("jo", "Jo Bell"), person("kim", "Kim Ito")]);
+    const [ada, sam, jo, kim, pat] = await Promise.all([person("ada", "Ada Okafor"), person("sam", "Sam Okafor"), person("jo", "Jo Bell"), person("kim", "Kim Ito"), person("pat", "Pat Lee")]);
     const at = { kind: "product" as const, id: product.id };
     await grantRole({ personId: sam.id, scope: at, role: "production", by: ada });
     await grantRole({ personId: jo.id, scope: at, role: "member", by: ada });
+    await grantRole({ personId: pat.id, scope: at, role: "policy", by: ada });
     // A client's group reaches each of its products.
     await grantRole({ personId: kim.id, scope: { kind: "client", id: product.clientId }, role: "production", by: ada });
     const approves = async (who: string | null) => (await releasesReaderOf(asking(who), product.id, true)).approves;
     expect(await approves(`person:${sam.id}`)).toBe(true);
     expect(await approves(`person:${kim.id}`)).toBe(true);
-    // A Member who steers there, an Admin at All clients who holds no group, and a machine, which names no person.
+    // A Member who steers there, a Policy approver, an Admin at All clients who holds no group, and a machine, which names no person.
     expect(await approves(`person:${jo.id}`)).toBe(false);
+    expect(await approves(`person:${pat.id}`)).toBe(false);
     expect(await approves(`person:${ada.id}`)).toBe(false);
     expect(await approves("driver:stg")).toBe(false);
     expect(await releasesReaderOf(asking(`person:${jo.id}`), product.id, true)).toEqual({ id: jo.id, signOut: "/oauth2/logout", approves: false });

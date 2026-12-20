@@ -24,6 +24,7 @@ vi.mock("./shell-env", () => ({
 
 const db = { ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/todo-writes")) };
 const { journeyLanding, journeyThing, readJourney, readJourneyReleased, roadmapStart } = await import("./todo-journey");
+const { EVERYTHING } = await import("./sight");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -178,6 +179,29 @@ describe("readJourney", () => {
       { name: "web", repo: "app", places: [{ label: "Workshop", reached: true, at: "2026-10-20T08:00:00.000Z", next: null }] },
     ]);
     expect(asked).toEqual([["abc1234", "def5678"]]);
+  });
+
+  it("names whose approval its move onto a place waits on as its reader reads it (AFK-14586)", async () => {
+    const product = await db.createProduct(`journey approval ${Math.random().toString(36).slice(2)}`);
+    await db.createProductRepo(product.id, "app");
+    const todo = await db.createTodo(product.id, "Ship it", { creator: "human" });
+    const landing = await db.createLanding({ productId: product.id, repoName: "app", sessionId: null, ref: todo.ref, branch: "b", headSha: "a" });
+    await db.updateLanding(landing.id, { state: "landed", landedSha: "abc1234" });
+    const stored = { key: "card", label: "your approval", mark: "you" as const, card: "questions:q1", approval: "stored" as const };
+    const payload: ReleasesPayload = {
+      productId: product.id,
+      productName: product.name,
+      source: "product",
+      placed: true,
+      environmentError: null,
+      serves: [],
+      groups: [{ key: "product", heading: product.name, places: [place("Workshop"), place("prd")], rows: [row([cell("def5678"), cell(null)], [move({ version: "def5678", gates: [stored], quiet: null, deliveryId: "d1" })], "product", ["Workshop", "prd"])] }],
+    };
+    const world = { releases: async () => payload, ready: async () => ({ ready: true }) as const, carries: () => true, projectedStart: async () => null, standing: async () => ({ kind: "queued" }) as const };
+    const fresh = (await db.getTodo(todo.id))!;
+    const next = async (approves: boolean) => (await readJourneyReleased(fresh, world, EVERYTHING, { id: "p-1", signOut: "/oauth2/logout", approves }))![0].places[1].next;
+    expect(await next(true)).toEqual({ words: "your approval", you: true, underWay: false });
+    expect(await next(false)).toEqual({ words: "the Production approvers' approval", you: false, underWay: true });
   });
 
   it("reads the landing its Do sleeps on: its place in its repo's queue, the check running now, then landed (AFK-2292)", async () => {

@@ -7,6 +7,7 @@ import type { DeliveryRule } from "../ops-schedule-types";
 import { chainSpecSchema, type ChainJudgement } from "./chain";
 import { dangersOf, judgeDelivery, keptLine, patternMatches, personsReasons, provable, type DeliveryFacts } from "./gate";
 import { requestsItem, reuseItem } from "./helm";
+import { approvalWorded } from "../approval-words";
 
 /**
  * A chain step's `changes` patterns, a raised request and a fence
@@ -75,6 +76,18 @@ describe("a chain step's changes gate", () => {
     expect(keptLine(BASE, [GATEWAY])).toMatchObject({ key: "changes", label: "no change needs a Production approver's approval", met: true, informs: true });
     expect(keptLine(BASE, [LB, GATEWAY])).toMatchObject({ label: "a Production approver's approval: Service/afk-ingress in afk-cell-fixture", met: false, informs: true, detail: ["Service/afk-ingress in afk-cell-fixture: needs a Production approver's approval (kind Service, line LoadBalancer)"] });
     expect(keptLine(BASE, [LB, POOL, GATEWAY])).toMatchObject({ label: "2 of 3 changes need a Production approver's approval" });
+  });
+
+  // gate.ts holds the stored phrase apart from approval-words.ts, so each reader's wording is read against keptLine's own output (AFK-14591).
+  it("stores words each reader's cut rewords, in the label, the detail and each kept line", () => {
+    const gate = keptLine(BASE, [LB, GATEWAY])!;
+    const lines = [gate.label, ...(gate.detail ?? []), keptLine(BASE, [GATEWAY])!.label, ...personsReasons(rule("prd by ops_manager"), PRD, [LB], false, null, null, BASE).kept];
+    expect(lines.map((l) => approvalWorded(l, "your"))).toEqual([
+      "your approval: Service/afk-ingress in afk-cell-fixture",
+      "Service/afk-ingress in afk-cell-fixture: needs your approval (kind Service, line LoadBalancer)",
+      "no change needs your approval",
+      "prd would add Service/afk-ingress in afk-cell-fixture, which the chain keeps for your approval (kind Service, line LoadBalancer)",
+    ]);
   });
 });
 

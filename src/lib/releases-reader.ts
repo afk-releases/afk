@@ -1,4 +1,5 @@
 import { isWaiting, type ReleaseGate, type ReleaseMoveSheet, type ReleasesPayload, type ReleasesWaiting } from "./domain/releases";
+import type { Delivery, EvidenceItem } from "./domain/declared-tools";
 import { approvalWorded } from "./approval-words";
 import { onHub } from "./hub";
 import { groupsAt, keptRoleWorld } from "./roles";
@@ -120,3 +121,21 @@ export function moveSeenBy(sheet: ReleaseMoveSheet, reader: ReleasesReader): Rel
     rollbacks: sheet.rollbacks.map((r) => (r.onApproval ? { ...r, state: APPROVAL_WORDS.rollback(whose) } : r)),
   };
 }
+
+/**
+ * A `changes` gate worded as the kept reading words a Production approver's
+ * approval, *your approval*, whether its judgement was stored naming no
+ * reader or, before AFK-14591, as *your approval*: marked by its key, never
+ * its words, so each reader's cut words it (`approvalsSeenBy`). Any other
+ * line as it is.
+ */
+export function yourWords(e: EvidenceItem): EvidenceItem {
+  if (e.key !== "changes") return e;
+  return { ...e, label: approvalWorded(e.label, YOUR), ...(e.detail ? { detail: e.detail.map((l) => approvalWorded(l, YOUR)) } : {}) };
+}
+
+/** A step's `changes` gate marked as a Production approver's approval, so each reader's cut words it (AFK-14591); any other gate unmarked. */
+export const approvalMark = (e: EvidenceItem): Pick<ReleaseGate, "approval"> => (e.key === "changes" ? { approval: "changes" } : {});
+
+/** An evaluated rollback, marked as waiting on a Production approver's approval for each reader's cut (AFK-14591). */
+export const onApprovalOf = (d: Delivery): Pick<ReleaseMoveSheet["rollbacks"][number], "onApproval"> => (d.state === "evaluated" ? { onApproval: true } : {});

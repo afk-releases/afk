@@ -48,8 +48,7 @@ import { ago } from "./run-status";
 import { log } from "./log";
 import { moverWords } from "./mover-words";
 import { accepterShown, keptRoleWorld } from "./roles";
-import { APPROVAL_WORDS, approvalsSeenBy, YOUR, type ReleasesReader } from "./releases-reader";
-import { approvalWorded } from "./approval-words";
+import { APPROVAL_WORDS, approvalMark, approvalsSeenBy, onApprovalOf, YOUR, yourWords, type ReleasesReader } from "./releases-reader";
 import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------
@@ -1099,21 +1098,6 @@ function gateOf(read: EvidenceItem): ReleaseGate {
   return { key: e.key, label, detail: detail === label ? null : detail, mark, ...(!e.met && e.overridable ? { overridable: true } : {}), ...approvalMark(e) };
 }
 
-/** A step's `changes` gate marked as a Production approver's approval, so each reader's cut words it (AFK-14591); any other gate unmarked. */
-const approvalMark = (e: EvidenceItem): Pick<ReleaseGate, "approval"> => (e.key === "changes" ? { approval: "changes" } : {});
-
-/**
- * A `changes` gate worded as the kept reading words a Production approver's
- * approval, *your approval*, whether its judgement was stored naming no
- * reader or, before AFK-14591, as *your approval*: marked by its key, never
- * its words, so each reader's cut words it (`approvalsSeenBy`). Any other
- * line as it is.
- */
-function yourWords(e: EvidenceItem): EvidenceItem {
-  if (e.key !== "changes") return e;
-  return { ...e, label: approvalWorded(e.label, YOUR), ...(e.detail ? { detail: e.detail.map((l) => approvalWorded(l, YOUR)) } : {}) };
-}
-
 /** Whether an unmet line reads as under way: one of `UNDER_WAY`'s gates reading what it does while it moves. */
 function underWay(e: EvidenceItem): boolean {
   return UNDER_WAY.some(([of, reads]) => of(e.key) && reads(e.label));
@@ -1947,9 +1931,6 @@ function rollbackMaker(d: Delivery, shown: (d: Delivery) => boolean): string {
   if (d.madeOnItem) return moverWords({ job: d.job, madeOnItem: d.madeOnItem, accepter: shown(d) ? (d.acceptedBy?.name ?? null) : null });
   return d.job ? jobWord(d.job) : "a person";
 }
-
-/** An evaluated rollback, marked as waiting on a Production approver's approval for each reader's cut (AFK-14591). */
-const onApprovalOf = (d: Delivery): Pick<ReleaseMoveSheet["rollbacks"][number], "onApproval"> => (d.state === "evaluated" ? { onApproval: true } : {});
 
 /** How a rollback stands, in the sheet's words. */
 const ROLLBACK_STATE: Partial<Record<Delivery["state"], string>> = {

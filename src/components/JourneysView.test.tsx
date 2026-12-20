@@ -76,7 +76,7 @@ afterEach(() => {
   search = "";
 });
 
-const { default: JourneysView } = await import("./JourneysView");
+const { default: JourneysView, JOURNEYS_FLOOR } = await import("./JourneysView");
 const { RefPrefixProvider } = await import("./RefPrefixProvider");
 
 describe("the Journeys page", () => {
@@ -146,5 +146,70 @@ describe("the Journeys page", () => {
     expect(within(strip).getByRole("button", { name: "Server 1" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText("A guest orders and pays from their table")).toBeNull();
     expect(screen.getByText("Prices changed from a phone reach the till")).toBeTruthy();
+  });
+});
+
+describe("Journeys at a desk (AFK-14586)", () => {
+  async function cssOf(classes: string[]): Promise<string> {
+    const { compile } = await import("tailwindcss");
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const theme = fs.readFileSync(path.join(process.cwd(), "node_modules/tailwindcss/index.css"), "utf8");
+    return (await compile(theme.replace(/@import[^;]*;/g, ""), {})).build(classes);
+  }
+  const draw = () =>
+    render(
+      <RefPrefixProvider seed={["FIX"]}>
+        <JourneysView productId="p1" />
+      </RefPrefixProvider>,
+    );
+  /** A track's floor in px: a fixed width, or a `minmax`'s least, a rem at 16px. */
+  const floorOf = (track: string) => {
+    const least = /^minmax\(([^,]+),/.exec(track)?.[1] ?? track;
+    const n = parseFloat(least);
+    return least.endsWith("rem") ? n * 16 : n;
+  };
+
+  it("draws its grid only where the column keeps every track's floor, from the same tracks the grid uses", () => {
+    draw();
+    const head = screen.getByText("Runs on").parentElement!;
+    const cols = [...head.classList].find((c) => c.includes("grid-cols-["))!;
+    const tracks = /grid-cols-\[(.+)\]$/.exec(cols)![1].split("_");
+    expect(tracks[0]).toBe("minmax(10rem,1fr)");
+    // Three 16px gaps (`gap-x-4`) and 32px of padding (`px-4`).
+    expect(tracks.reduce((sum, t) => sum + floorOf(t), 0) + 3 * 16 + 32).toBe(JOURNEYS_FLOOR);
+    const at = `lg:@min-[${JOURNEYS_FLOOR}px]/journeys:`;
+    expect([...head.classList]).toEqual(expect.arrayContaining(["hidden", `${at}grid`, `${at}grid-cols-[${tracks.join("_")}]`]));
+    // Each row switches with the head: its desk cells drawn, and the standing under its title dropped, at that width alone.
+    const row = screen.getByRole("link", { name: list.journeys[1].title }).closest("li")!;
+    expect(row.className).toContain(`${at}grid-cols-[${tracks.join("_")}]`);
+    expect(row.className).not.toMatch(/(^|\s)lg:(grid|block|flex|hidden|grid-cols-)/);
+    const cells = [...row.children].filter((c) => c.tagName === "SPAN");
+    expect(cells.map((c) => [...c.classList].filter((k) => k.startsWith("lg:")))).toEqual([[], [`${at}block`], [`${at}block`], [`${at}flex`]]);
+    expect(cells[0].lastElementChild!.classList).toContain(`${at}hidden`);
+    // The container sits inside the scroller, so a scrollbar counts; narrower, the list stands at `max-w-3xl`, centred.
+    const box = head.parentElement!;
+    expect(box.className.split(" ")).toEqual([`lg:@max-[${JOURNEYS_FLOOR}px]/journeys:mx-auto`, `lg:@max-[${JOURNEYS_FLOOR}px]/journeys:max-w-3xl`]);
+    expect(box.parentElement!.className).toBe("@container/journeys");
+    expect(box.parentElement!.parentElement!.getAttribute("aria-label")).toBe("Journeys by role");
+  });
+
+  it("compiles the switch as a container query on the column's own width, inside the desk breakpoint", async () => {
+    const css = await cssOf(["@container/journeys", `lg:@min-[${JOURNEYS_FLOOR}px]/journeys:grid`, `lg:@max-[${JOURNEYS_FLOOR}px]/journeys:max-w-3xl`]);
+    expect(css).toMatch(/container-type: inline-size;\s*container-name: journeys;/);
+    expect(css).toMatch(/@media \(width >= 64rem\) \{[\s\S]*@container journeys \(width >= 830px\) \{[\s\S]*display: grid;/);
+    expect(css).toMatch(/@media \(width >= 64rem\) \{[\s\S]*@container journeys \(width < 830px\) \{[\s\S]*max-width: var\(--container-3xl\);/);
+  });
+
+  it("sets the state picker and the search in one box that wraps whole beside the strip, never squeezed", () => {
+    draw();
+    const strip = screen.getByRole("group", { name: "Show journeys that include" });
+    const row = strip.parentElement!;
+    expect(row.className.split(" ")).toEqual(expect.arrayContaining(["flex-col", "lg:flex-row", "lg:flex-wrap"]));
+    expect(strip.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "overflow-x-auto"]));
+    const controls = screen.getByRole("combobox", { name: "Where it stands" }).parentElement!;
+    expect(controls.parentElement).toBe(row);
+    expect(controls.className.split(" ")).toEqual(expect.arrayContaining(["lg:ml-auto", "lg:shrink-0"]));
+    expect(within(controls).getByRole("searchbox", { name: "Find a journey" })).toBeTruthy();
   });
 });

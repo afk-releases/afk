@@ -29,7 +29,21 @@ import { cn } from "@/lib/utils";
  *   Its title is a real link to its page, so ⌘-click opens a tab of its own.
  * - **On a phone** the list is full width, each row 44pt, its title over
  *   where it stands; what it runs on and its last change are the page's.
+ * - **At a desk** (AFK-14586) the filter row wraps, the state picker and the
+ *   search one box that wraps whole, and the list draws its grid only where
+ *   its column keeps every track's floor (`JOURNEYS_FLOOR`), read by a
+ *   container query inside the scroller; narrower, it draws the phone's
+ *   rows, centred at `max-w-3xl`.
  * ------------------------------------------------------------------------- */
+
+/**
+ * The narrowest column the desk grid fits (AFK-14586): each track's floor,
+ * the title's 10rem (*A row's title yields last*) and the 190, 250 and 150px
+ * of what it runs on, where it stands and its last change, then the three
+ * 16px gaps (`gap-x-4`) and the row's 32px padding (`px-4`). The container
+ * queries below spell it `830px`, which a test holds to this and the grid.
+ */
+export const JOURNEYS_FLOOR = 160 + 190 + 250 + 150 + 3 * 16 + 2 * 16;
 
 const ALL_STATES = "all";
 const STANDING_KINDS = Object.keys(STANDING_FILTER) as Standing["kind"][];
@@ -83,7 +97,9 @@ export default function JourneysView({ productId }: { productId: string }) {
         </div>
       ) : (
         <>
-          <div className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-2 lg:flex-row lg:items-center">
+          {/* At a desk the row wraps (AFK-14586): the strip scrolls only where it alone is wider than the column, and the
+              picker and the search, one box, take a line of their own wherever the strip leaves them no room. */}
+          <div className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-2 lg:flex-row lg:flex-wrap lg:items-center">
             <div
               role="group"
               aria-label="Show journeys that include"
@@ -94,7 +110,7 @@ export default function JourneysView({ productId }: { productId: string }) {
                 <RoleButton key={name} label={name} count={n} pressed={role === name} onPress={() => setRole(name)} />
               ))}
             </div>
-            <div className="flex items-center gap-2 lg:ml-auto">
+            <div className="flex items-center gap-2 lg:ml-auto lg:shrink-0">
               <Select
                 items={{ [ALL_STATES]: "All states", ...STANDING_FILTER }}
                 value={state}
@@ -122,35 +138,50 @@ export default function JourneysView({ productId }: { productId: string }) {
               />
             </div>
           </div>
-          <section aria-label="Journeys by role" className="min-h-0 flex-1 overflow-y-auto">
-            <div className="hidden h-8 items-center border-b border-border px-4 text-2xs font-medium tracking-wide text-muted-foreground uppercase lg:grid lg:grid-cols-[1fr_190px_250px_150px] lg:gap-x-4">
-              <span>Journey</span>
-              <span>Runs on</span>
-              <span>Where it stands</span>
-              <span>Last change</span>
-            </div>
-            {groups.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-muted-foreground">No journey matches.</p>
-            ) : (
-              <ul>
-                {groups.map(([first, rows]) => (
-                  <li key={first}>
-                    <h2 className="flex h-8 items-center gap-1.5 border-b border-border px-4 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-                      {first} <span className="font-mono">{rows.length}</span>
-                    </h2>
-                    <ul>
-                      {rows.map((j) => (
-                        <Row key={j.ref} journey={j} href={`${base}/${encodeURIComponent(j.ref)}`} />
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <JourneysTable groups={groups} base={base} />
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The list, its head and its groups: the desk's grid only where the column
+ * keeps every track's floor, read inside the scroller (AFK-14586).
+ */
+function JourneysTable({ groups, base }: { groups: [string, JourneyRow[]][]; base: string }) {
+  return (
+    <section aria-label="Journeys by role" className="min-h-0 flex-1 overflow-y-auto">
+      {/* The table's column, inside the scroller so a scrollbar counts as Plan's floor counts it (AFK-14586). */}
+      <div className="@container/journeys">
+        <div className="lg:@max-[830px]/journeys:mx-auto lg:@max-[830px]/journeys:max-w-3xl">
+          <div className="hidden h-8 items-center border-b border-border px-4 text-2xs font-medium tracking-wide text-muted-foreground uppercase lg:@min-[830px]/journeys:grid lg:@min-[830px]/journeys:grid-cols-[minmax(10rem,1fr)_190px_250px_150px] lg:@min-[830px]/journeys:gap-x-4">
+            <span>Journey</span>
+            <span>Runs on</span>
+            <span>Where it stands</span>
+            <span>Last change</span>
+          </div>
+          {groups.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted-foreground">No journey matches.</p>
+          ) : (
+            <ul>
+              {groups.map(([first, rows]) => (
+                <li key={first}>
+                  <h2 className="flex h-8 items-center gap-1.5 border-b border-border px-4 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+                    {first} <span className="font-mono">{rows.length}</span>
+                  </h2>
+                  <ul>
+                    {rows.map((j) => (
+                      <Row key={j.ref} journey={j} href={`${base}/${encodeURIComponent(j.ref)}`} />
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -190,7 +221,7 @@ function Row({ journey: j, href }: { journey: JourneyRow; href: string }) {
   return (
     <li
       className={cn(
-        "relative grid min-h-11 items-center gap-x-4 border-b border-border px-4 py-1.5 text-xs hover:bg-muted/40 lg:grid-cols-[1fr_190px_250px_150px]",
+        "relative grid min-h-11 items-center gap-x-4 border-b border-border px-4 py-1.5 text-xs hover:bg-muted/40 lg:@min-[830px]/journeys:grid-cols-[minmax(10rem,1fr)_190px_250px_150px]",
         j.standing.kind === "waiting" ? "bg-warning-wash" : j.inFlight > 0 && "bg-primary-wash",
       )}
     >
@@ -201,17 +232,17 @@ function Row({ journey: j, href }: { journey: JourneyRow; href: string }) {
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-sm">{j.title}</span>
         {sub && <span className="truncate text-muted-foreground">{sub}</span>}
-        <span className="mt-0.5 min-w-0 lg:hidden">
+        <span className="mt-0.5 min-w-0 lg:@min-[830px]/journeys:hidden">
           <JourneyStanding standing={j.standing} inFlight={j.inFlight} retried={j.retried} fix={j.fix} replayFailed={j.replayFailed} />
         </span>
       </span>
-      <span className="hidden truncate text-muted-foreground lg:block">
+      <span className="hidden truncate text-muted-foreground lg:@min-[830px]/journeys:block">
         {j.runsOn === null ? <Loading inline className="text-xs" /> : j.runsOn.join(" · ") || "—"}
       </span>
-      <span className="hidden min-w-0 lg:block">
+      <span className="hidden min-w-0 lg:@min-[830px]/journeys:block">
         <JourneyStanding standing={j.standing} inFlight={j.inFlight} retried={j.retried} replayFailed={j.replayFailed} />
       </span>
-      <span className="relative z-10 hidden min-w-0 items-center gap-1.5 whitespace-nowrap lg:flex">
+      <span className="relative z-10 hidden min-w-0 items-center gap-1.5 whitespace-nowrap lg:@min-[830px]/journeys:flex">
         {/* A flaky test's open fix todo stands here at a desk, as board 1
             draws it, unless a todo naming the journey is in flight (AFK-3504). */}
         {j.fix && !j.lastChange?.inFlight ? (

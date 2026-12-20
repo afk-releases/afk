@@ -244,17 +244,19 @@ export default function WherePicker({
               type="button"
               title={TRIGGER_NAME}
               // Unchosen it does not shrink: it is the sentence that says
-              // why Start is off, and half of it says nothing. Chosen, it
-              // gives way to the model dial beside it — a truncated product
-              // name still reads, because you picked it.
-              className={`flex h-11 items-center gap-1.5 rounded-[5px] border border-border px-2 text-xs font-medium hover:bg-card disabled:cursor-not-allowed disabled:opacity-50 lg:h-[26px] ${
+              // why Start is off, and half of it says nothing. Chosen, the
+              // place's name wraps at its spaces inside it, never cut, since
+              // two places can differ only in their last words (AFK-10156):
+              // the footer gives it a line of its own where it and the model
+              // dial can't share one, and it grows taller past that line.
+              className={`flex min-h-11 items-center gap-1.5 rounded-[5px] border border-border px-2 py-1 text-left text-xs font-medium hover:bg-card disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-[26px] ${
                 chosen
                   ? "min-w-0 bg-secondary text-foreground"
                   : "shrink-0 bg-transparent text-warning"
               }`}
             >
-              {chosen && <span className="font-normal text-muted-foreground">in</span>}
-              <span className="truncate">{label}</span>
+              {chosen && <span className="shrink-0 font-normal text-muted-foreground">in</span>}
+              <span className="min-w-0 wrap-anywhere">{label}</span>
               <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
             </button>
           )
@@ -309,10 +311,11 @@ function Option({ item }: { item: PlaceItem }) {
   return (
     <ComboboxItem
       value={item}
-      className="min-h-11 gap-2 rounded-[5px] px-2 py-0 text-left data-selected:bg-secondary data-highlighted:bg-accent lg:min-h-8"
+      className="min-h-11 gap-2 rounded-[5px] px-2 py-1 text-left data-selected:bg-secondary data-highlighted:bg-accent lg:min-h-8"
     >
       {item.altitude === "client" && <Briefcase className="size-3.5 shrink-0 text-muted-foreground" />}
-      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+      {/* Whole, wrapping at its spaces: a long client's name outgrows its row at every width (AFK-10156). */}
+      <span className="min-w-0 flex-1 wrap-anywhere">{item.name}</span>
       {item.meta && <span className="shrink-0 text-2xs text-muted-foreground">{item.meta}</span>}
       <ComboboxItemIndicator render={<Check className="size-3.5 shrink-0 text-primary" />} />
     </ComboboxItem>

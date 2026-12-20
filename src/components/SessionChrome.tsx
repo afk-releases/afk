@@ -1011,8 +1011,9 @@ export function ModelPicker({
             // `min-w-0` with the truncating label below: the composer's
             // footer is a 300px column carrying two dials since AFK-323, and
             // "Claude Code's default" is a long name. Squeezed, it ellipses
-            // rather than wrapping the row onto three lines, but never under
-            // 44pt wide below lg (AFK-2089).
+            // rather than wrapping inside itself, but never under 44pt wide
+            // below lg (AFK-2089); the footer wraps between its controls
+            // where a place picker leads it (AFK-10156).
             className={`flex min-w-11 items-center lg:min-w-0 gap-1 rounded-[5px] px-2 text-xs hover:bg-card hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${
               wrap ? "max-w-full min-h-11 py-1 text-left lg:min-h-[26px]" : "h-11 lg:h-[26px]"
             } ${filled ? "bg-secondary text-foreground" : "text-muted-foreground"} ${className}`}
@@ -1218,7 +1219,7 @@ export function SessionComposer({
           rows={1}
           className="block w-full resize-none bg-transparent px-3.5 py-2.5 text-sm leading-normal outline-none placeholder:text-muted-foreground disabled:opacity-40"
         />
-        <div className="flex items-center gap-1 border-t border-border px-1.5 py-1">
+        <div className={`flex items-center gap-1 border-t border-border px-1.5 py-1 ${where ? "flex-wrap" : ""}`}>
           {where}
           <ModelPicker
             models={models}
@@ -1250,30 +1251,66 @@ export function SessionComposer({
             </span>
           )}
           {!read && failure === null && <Loading inline className="px-1.5 text-2xs" />}
-          <div className="flex-1" />
-          <AttachMenu disabled={starting} onFiles={files.addFiles} />
-          <button
-            onClick={submit}
-            disabled={starting || blocked || !read || !value.trim()}
-            aria-label="Start session"
-            title="Start session (Enter)"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[5px] bg-primary text-primary-foreground hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 lg:h-[26px] lg:w-[26px]"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          </button>
+          <ComposerSend
+            starting={starting}
+            blocked={blocked}
+            read={read}
+            text={value}
+            onFiles={files.addFiles}
+            onSubmit={submit}
+          />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The composer's end: Attach and Start in one box held at the footer's end.
+ * With a place picker leading it, the footer takes a second line between its
+ * controls where the picked place and the model dial can't share one, and
+ * the two wrap together (AFK-10156). Start is off
+ * while a start is in flight, the host blocks it, the models are unread or
+ * nothing is typed.
+ */
+function ComposerSend({
+  starting,
+  blocked,
+  read,
+  text,
+  onFiles,
+  onSubmit,
+}: {
+  starting: boolean;
+  blocked: boolean;
+  read: boolean;
+  text: string;
+  onFiles: (files: FileList) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-1">
+      <AttachMenu disabled={starting} onFiles={onFiles} />
+      <button
+        onClick={onSubmit}
+        disabled={starting || blocked || !read || !text.trim()}
+        aria-label="Start session"
+        title="Start session (Enter)"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[5px] bg-primary text-primary-foreground hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 lg:h-[26px] lg:w-[26px]"
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 19V5M5 12l7-7 7 7" />
+        </svg>
+      </button>
     </div>
   );
 }

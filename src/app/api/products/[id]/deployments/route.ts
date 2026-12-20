@@ -3,7 +3,8 @@ import { sightFrom } from "@/lib/access";
 import { readDeployments } from "@/lib/deployments-read";
 import { historyMovesAsked } from "@/lib/domain/deployments";
 import { readRoute } from "@/lib/read-memo";
-import { releasesReaderOf, waitingJson } from "@/lib/releases-read";
+import { waitingJson } from "@/lib/releases-read";
+import { releasesReaderOf } from "@/lib/releases-reader";
 
 export const dynamic = "force-dynamic";
 

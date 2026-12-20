@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readRoute } from "@/lib/read-memo";
-import { releasesNow, releasesReadBy, releasesSeenBy, waitingJson } from "@/lib/releases-read";
+import { releasesNow, releasesSeenBy, waitingJson } from "@/lib/releases-read";
+import { releasesReadBy } from "@/lib/releases-reader";
 import { openedShown, releaseTodosNow, versionsNow, versionsOpenedNow, versionsSeenBy } from "@/lib/versions-read";
 import { adminAll, type Sight } from "@/lib/sight";
 import { isWaiting, versionsPage, versionsShowAsked, versionsShownAsked, type ReleasesPayload, type ReleasesWaiting, type ReleaseTodos, type VersionsPayload } from "@/lib/domain/releases";

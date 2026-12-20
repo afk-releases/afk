@@ -47,10 +47,8 @@ import { roleHref } from "./scope";
 import { ago } from "./run-status";
 import { log } from "./log";
 import { moverWords } from "./mover-words";
-import { accepterShown, groupsAt, keptRoleWorld } from "./roles";
-import { personFrom, personIdOf } from "./sign-in";
-import { DOOR_LOGOUT } from "./you";
-import { PRODUCTION_APPROVERS, whoseOf } from "./waiting-on";
+import { accepterShown, keptRoleWorld } from "./roles";
+import { APPROVAL_WORDS, approvalsSeenBy, YOUR, type ReleasesReader } from "./releases-reader";
 import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------
@@ -1484,70 +1482,6 @@ export function releasesSeenBy(payload: ReleasesPayload, sight: Sight, reader: R
   const worded = reader ? approvalsSeenBy(payload, reader) : payload;
   if (adminAll(sight)) return worded;
   return { ...worded, groups: worded.groups.filter((g) => g.key !== AFK_RELEASE_GROUP) };
-}
-
-/** "your", as the kept reading words a Production approver's approval before any reader's cut. */
-const YOUR = "your";
-
-/** The words of a Production approver's approval, `whose` being "your" or the group's (AFK-14586). */
-const APPROVAL_WORDS = {
-  stored: (whose: string) => `${whose} approval`,
-  asked: (whose: string) => `${whose} approval, once it is asked for`,
-  step: (whose: string) => `moves on ${whose} approval`,
-};
-
-/**
- * Who reads Releases' cut (AFK-14586): the reader as `whoseOf` takes them,
- * and whether they are one of the Production approvers at the product, the
- * people a stored Delivery's Inbox item is addressed to (`addresseesOf`).
- */
-export interface ReleasesReader {
-  id: string | null;
-  signOut: string | null;
-  approves: boolean;
-}
-
-/**
- * The reader a request names, at a product (AFK-14586): on a hub, the person
- * the proxy named, one of its Production approvers where a group they hold
- * reaches it, read from the role world once; a machine, which names no
- * person, is none. A Mac's one person approves everything there is.
- */
-export async function releasesReaderOf(req: Request, productId: string, hub = onHub()): Promise<ReleasesReader> {
-  const id = personIdOf(personFrom(req));
-  if (!hub) return { id, signOut: null, approves: true };
-  const approves = !!id && groupsAt(await keptRoleWorld(), id, { kind: "product", id: productId }).some((g) => g.role === "production");
-  return { id, signOut: DOOR_LOGOUT, approves };
-}
-
-/** Releases' answer as the request's reader reads whose approval (AFK-14586); a reading still under way as it is. */
-export async function releasesReadBy(payload: ReleasesPayload | ReleasesWaiting, req: Request): Promise<ReleasesPayload | ReleasesWaiting> {
-  if (isWaiting(payload)) return payload;
-  return approvalsSeenBy(payload, await releasesReaderOf(req, payload.productId));
-}
-
-/**
- * The kept reading as one reader reads whose approval each line waits on
- * (AFK-14586): a Production approver reads *your approval*, as the reading
- * has it, and anyone else the group's, *the Production approvers'
- * approval*, under way rather than theirs, still opening its Inbox item. So
- * a row waits on its reader only where some gate is still theirs.
- */
-function approvalsSeenBy(payload: ReleasesPayload, reader: ReleasesReader): ReleasesPayload {
-  const whose = whoseOf(reader.approves ? { ...PRODUCTION_APPROVERS, you: true } : PRODUCTION_APPROVERS, reader);
-  if (whose === YOUR) return payload;
-  const gate = (g: ReleaseGate): ReleaseGate => (g.approval ? { ...g, label: APPROVAL_WORDS[g.approval](whose), ...(g.mark === "you" ? { mark: "under-way" as const } : {}) } : g);
-  return {
-    ...payload,
-    groups: payload.groups.map((g) => ({
-      ...g,
-      places: g.places.map((p) => (p.onApproval ? { ...p, line: APPROVAL_WORDS.step(whose) } : p)),
-      rows: g.rows.map((r) => {
-        const moves = r.moves.map((m) => ({ ...m, gates: m.gates.map(gate) }));
-        return { ...r, moves, waitsOnYou: moves.some((m) => m.gates.some((x) => x.mark === "you")) };
-      }),
-    })),
-  };
 }
 
 /** afk's own repo: the one its environments are declared in. */

@@ -64,6 +64,12 @@ describe("a pod's checks in the file", () => {
     const c = podCheck("quick", m, { stopsAtFailure: true });
     expect(c).toMatchObject({ name: "pod quick", memoryBytes: 3 * 1024 ** 3, cpuMillis: 1000, timeoutMs: 5 * 60_000, report: ".afk-pod/quick/bundle", needs: [], keep: [], env: {} });
   });
+
+  it("start from warm what each of their checks declares, each path once, and from nothing where none does (AFK-13247)", () => {
+    const m = members(`  a: { run: "true", pod: quick }\n  b: { run: "true", pod: quick, warm: [x, /cache/y] }\n  c: { run: "true", pod: quick, warm: [x] }\n`);
+    expect(podCheck("quick", m, { stopsAtFailure: true }).warm).toEqual(["x", "/cache/y"]);
+    expect(podCheck("quick", m.slice(0, 1), { stopsAtFailure: true })).not.toHaveProperty("warm");
+  });
 });
 
 describe("a pod's command", () => {

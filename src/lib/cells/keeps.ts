@@ -5,7 +5,7 @@ import { log } from "../log";
 import { pathMatcher } from "../path-match";
 import { git } from "../run-command";
 import { askCell } from "./coordinator";
-import type { CheckKeep, CheckReuse } from "./types";
+import type { CheckKeep, CheckReuse, CheckWarm } from "./types";
 
 /**
  * What a cell keeps of a check's setup (AFK-4099), as the hub asks for it:
@@ -41,6 +41,38 @@ export async function checkKeep(opts: {
 export function keepInputs(i: { lockfiles: string[]; setup: string[]; env: Record<string, string>; image: string; paths: string[] }): string {
   const env = Object.fromEntries(Object.entries(i.env).sort(([a], [b]) => a.localeCompare(b)));
   return createHash("sha256").update(JSON.stringify({ lockfiles: i.lockfiles, setup: i.setup, env, image: i.image, paths: i.paths })).digest("hex");
+}
+
+/**
+ * What a landing's check starts from warm (AFK-13247), as the hub asks for
+ * it: `warm:`'s paths, under inputs read from the candidate's tree, so a
+ * copy is restored only where the same command, image and env, the same
+ * setup and the same lockfiles made it. A pod's copy is its members': each
+ * that declares `warm:`, by name, command and env, its paths in one copy.
+ * Only a landing's own run is named one, since what it sends back is kept
+ * only once that landing lands; every other run starts cold.
+ */
+export async function checkWarm(opts: {
+  gitDir: string;
+  sha: string;
+  file: ChecksFile;
+  /** The check its pod runs: a pod's own, for its members. */
+  check: Check;
+  /** The checks it runs: a pod's members, or the check alone. */
+  members: Check[];
+  image: string;
+  product: string;
+  repo: string;
+  landing: string | null;
+}): Promise<CheckWarm | undefined> {
+  const paths = opts.check.warm ?? [];
+  if (!opts.landing || paths.length === 0) return undefined;
+  const lockfiles = (await blobsOf(opts.gitDir, opts.sha)).filter((b) => isLockfile(b.path)).map((b) => `${b.path} ${b.blob}`);
+  const members = opts.members.filter((m) => (m.warm ?? []).length > 0).map((m) => ({ name: m.declared ?? m.name, run: m.run, env: sorted(m.env), warm: m.warm }));
+  const inputs = createHash("sha256")
+    .update(JSON.stringify({ check: opts.check.name, members, image: opts.image, env: sorted(opts.file.env), setup: opts.file.setup, setupImage: opts.file.image ?? opts.image, lockfiles, paths }))
+    .digest("hex");
+  return { product: opts.product, repo: opts.repo, check: opts.check.name, paths, inputs, landing: opts.landing };
 }
 
 /** Every file of a commit's tree, by path and blob, sorted by path. */

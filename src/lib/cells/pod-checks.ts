@@ -63,6 +63,8 @@ export function podCheck(pod: string, members: Check[], o: { stopsAtFailure: boo
     needs: [],
     keep: [],
     key: null,
+    // What its members start from warm, in one copy for the pod (AFK-13247).
+    ...warmOf(members),
     shards: null,
     shard: null,
     paths: null,
@@ -75,6 +77,12 @@ export function podCheck(pod: string, members: Check[], o: { stopsAtFailure: boo
     services: [],
     pod,
   };
+}
+
+/** The paths a pod's members start from warm (AFK-13247), each once, or nothing where none declares any. */
+function warmOf(members: Check[]): { warm?: string[] } {
+  const warm = [...new Set(members.flatMap((m) => m.warm ?? []))];
+  return warm.length > 0 ? { warm } : {};
 }
 
 /**

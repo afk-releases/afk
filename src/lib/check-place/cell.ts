@@ -14,7 +14,7 @@ import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWor
 import { carriedCheck, fromCarry } from "../check-readings";
 import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
-import { checkKeep, checkReuse, noteStaged, settleKeeps } from "../cells/keeps";
+import { checkKeep, checkReuse, checkWarm, noteStaged, settleKeeps } from "../cells/keeps";
 import { memberTimes, podCheck, podLive, podMembersOf, podPreamble, podResults } from "../cells/pod-checks";
 import { expectRecording, recordingOutcome } from "../cells/recording";
 import { agentWebhookDown, cellImages, checksWaitingIn, checkWaitsForRoom, waitsForRoomIn } from "../cells/sessions";
@@ -22,7 +22,7 @@ import type { RecordingResult, StillResult } from "../journey-blob";
 import { ptyScript, recordEnvOf, recordScript } from "../journey-surfaces";
 import type { ReadRun } from "../record-read";
 import { SERVICE_PREFIX } from "../pod-peaks";
-import { BUILDKIT_WAIT_MS, type CheckArgs, type CheckClamp, type CheckOutputs, type CheckPodPrep, type CheckPodRoom, type CheckPodEnd, type CheckResult, type CheckTimes, type CheckImagePod, type RunGateway } from "../cells/types";
+import { BUILDKIT_WAIT_MS, type CheckArgs, type CheckClamp, type CheckKeep, type CheckOutputs, type CheckPodPrep, type CheckPodRoom, type CheckPodEnd, type CheckResult, type CheckTimes, type CheckImagePod, type CheckWarm, type RunGateway } from "../cells/types";
 import { needSkipped, podNote, reusedNote, waitingNote } from "../landing-words";
 import { gatewayProductOf } from "../gateway/orders";
 import { bareRepoPath, prepareBare } from "../git-remote";
@@ -1170,6 +1170,38 @@ function handBackRefusedEnd(back: { error: string; tooLarge?: true }, output: st
  */
 const stageAs = (ctx: CheckContext, record: boolean): string | null => (ctx.trigger === "land" && ctx.landingId && !record && !ctx.floor ? ctx.landingId : (ctx.keepAs ?? null));
 
+/** The landing a check's run starts from warm for and sends back under (AFK-13247): a landing's own run alone, never a floor's or a record run's. */
+function warmAs(ctx: CheckContext, record: boolean): string | null {
+  if (ctx.trigger !== "land" || record) return null;
+  return ctx.floor ? null : ctx.landingId;
+}
+
+/**
+ * What the cell keeps of a check's setup (AFK-4099): a landing's own check
+ * may stage it, a record run only restores; and what a landing's own run
+ * starts from warm and sends back (AFK-13247), never a floor's or a record
+ * run's, noted as asked so its landing's end settles it.
+ */
+async function keepsFor(
+  ctx: CheckContext,
+  file: ChecksFile,
+  check: Check,
+  o: { image: string; record: boolean; notes: string[]; cellId: string; clientId: string },
+): Promise<{ keep: CheckKeep | undefined; warm: CheckWarm | undefined }> {
+  const at = { gitDir: ctx.clone, sha: ctx.tree?.sha ?? ctx.sha, file, product: ctx.product.slug, repo: ctx.repo.name };
+  const keep = await checkKeep({ ...at, setupImage: file.image ?? o.image, landing: stageAs(ctx, o.record) }).catch((e) => {
+    o.notes.push(`[afk] nothing is kept of setup: its lockfiles could not be read (${(e as Error).message})`);
+    return undefined;
+  });
+  const members = check.pod ? file.checks.filter((c) => c.pod === check.pod) : [check];
+  const warm = await checkWarm({ ...at, check, members, image: o.image, landing: warmAs(ctx, o.record) }).catch((e) => {
+    o.notes.push(`[afk] it starts cold: its lockfiles could not be read (${(e as Error).message})`);
+    return undefined;
+  });
+  if (warm) noteStaged(warm.landing, o.cellId, o.clientId);
+  return { keep, warm };
+}
+
 async function runPodCheck(
   ctx: CheckContext,
   file: ChecksFile,
@@ -1284,22 +1316,11 @@ async function runPodCheck(
       run = kinds.terminal ? ptyScript(RECORD_DIR) : script;
     }
     const compose = record && !reads ? { image: cellImages().runner, test: record.test, ...(record.attachment ? { attachment: record.attachment } : {}), ...(kinds ? { surfaces: kinds } : {}) } : undefined;
-    // What the cell keeps of setup (AFK-4099): a landing's own check may stage it; a record run only restores.
-    const keep = await checkKeep({
-      gitDir: ctx.clone,
-      sha: ctx.tree?.sha ?? ctx.sha,
-      file,
-      setupImage: file.image ?? built.image!,
-      product: ctx.product.slug,
-      repo: ctx.repo.name,
-      landing: stageAs(ctx, !!record),
-    }).catch((e) => {
-      notes.push(`[afk] nothing is kept of setup: its lockfiles could not be read (${(e as Error).message})`);
-      return undefined;
-    });
+    // What the cell keeps of setup (AFK-4099), and what a landing's own run starts from warm (AFK-13247).
+    const { keep, warm } = await keepsFor(ctx, file, check, { image: built.image!, record: !!record, notes, cellId, clientId });
     // The tree it checks (AFK-4042), which a rebase keeps, so a server that restarted joins this run only on the same tree.
     const candidate = await git(["rev-parse", `${ctx.tree?.sha ?? ctx.sha}^{tree}`], ctx.clone).catch(() => undefined);
-    const args = checkArgs({ clientId, runId, file, check: { ...built, run, ...(carry ? { timeoutMs: carry.timeoutMs } : {}) }, env, tree, repos, gateway, handsBack, report, kit, record: recording, compose, keep, outputs, candidate, changed, evictsNoDo: ctx.evictsNoDo });
+    const args = checkArgs({ clientId, runId, file, check: { ...built, run, ...(carry ? { timeoutMs: carry.timeoutMs } : {}) }, env, tree, repos, gateway, handsBack, report, kit, record: recording, compose, keep, outputs, warm, candidate, changed, evictsNoDo: ctx.evictsNoDo });
     const ownImage = branchImage(ctx, check, args);
     // Its pod's output so far, as the cell's agent reads it while it runs (AFK-2288), under what was offered and built for it.
     let latest = "";

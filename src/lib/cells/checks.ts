@@ -16,7 +16,7 @@ import { plainTar } from "./plain-tar";
 import { killedWords, sized } from "../memory-peak";
 import { BOUND_CLOCK_SH, CARRY_KILL_GRACE_S, pastBoundSh } from "../check-readings";
 import { shWord } from "./pod-checks";
-import type { CheckAdopted, CheckArchive, CheckArgs, CheckBeside, CheckClamp, CheckFetch, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, PodEndReason, RunGateway, ScaleWordReason } from "./types";
+import type { CheckAdopted, CheckArchive, CheckArgs, CheckBeside, CheckClamp, CheckFetch, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, CheckWarm, PodEndReason, RunGateway, ScaleWordReason } from "./types";
 export { runGateway, runGatewayLifeMs } from "../gateway/token";
 
 /**
@@ -481,6 +481,11 @@ function podServices(check: Check): CheckArgs["services"] {
   }));
 }
 
+/** What a landing's run starts from warm (AFK-13247), where it does. */
+function warmArg(warm: CheckWarm | undefined): Pick<CheckArgs, "warm"> {
+  return warm ? { warm } : {};
+}
+
 /** A Verify ask's own pod's mark (AFK-14079), where it is one. */
 function evictsNoDo(yes: boolean | undefined): Pick<CheckArgs, "evictsNoDo"> {
   return yes ? { evictsNoDo: true } : {};
@@ -510,6 +515,8 @@ export function checkArgs(opts: {
   keep?: CheckKeep;
   /** What it keeps for the checks that need it, and what its needs kept for it (AFK-4127). */
   outputs?: CheckOutputs;
+  /** What a landing's run of it starts from warm (AFK-13247). */
+  warm?: CheckWarm;
   /** The candidate's tree hash, which a hub that restarted joins the run by (AFK-4042). */
   candidate?: string;
   /** The paths its landing changes, a token from {@link offerChangedPaths} (AFK-3257). */
@@ -543,6 +550,7 @@ export function checkArgs(opts: {
     ...(opts.compose ? { compose: opts.compose } : {}),
     ...(opts.keep && check.setup !== false ? { keep: opts.keep } : {}),
     ...(opts.outputs && (opts.outputs.keep.length > 0 || opts.outputs.needs.length > 0) ? { outputs: opts.outputs } : {}),
+    ...warmArg(opts.warm),
     ...(opts.candidate ? { candidate: opts.candidate } : {}),
     ...(opts.changed ? { changed: opts.changed } : {}),
     ...(check.cellPool ? { cellPool: true } : {}),

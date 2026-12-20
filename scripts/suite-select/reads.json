@@ -101,6 +101,7 @@
   "cell-agent/tree-gzip.test.ts",
   "cell-agent/upstream-builds.test.ts",
   "cell-agent/vcluster-pull.test.ts",
+  "cell-agent/warm.test.ts",
   "cell-agent/way-out.test.ts",
   "cell-agent/webhook-path.test.ts",
   "cell-agent/wire.test.ts",
@@ -161,6 +162,7 @@
   "scripts/suite-select/run.test.ts",
   "scripts/suite-select/select.test.ts",
   "scripts/test-moved-clock.test.ts",
+  "scripts/typecheck-replay.test.ts",
   "scripts/typecheck.test.ts",
   "scripts/vitest-json-report.test.ts",
   "src/app/api/accounts/[id]/check/route.test.ts",
@@ -743,6 +745,7 @@
   "src/lib/check-place/cell-room.test.ts",
   "src/lib/check-place/cell-steps.test.ts",
   "src/lib/check-place/cell-train.test.ts",
+  "src/lib/check-place/cell-warm.test.ts",
   "src/lib/check-place/cell.test.ts",
   "src/lib/check-place/check-log-bound.test.ts",
   "src/lib/check-place/mac.test.ts",
@@ -2187,6 +2190,7 @@
   "cell-agent/upstream-builds.test.ts",
   "cell-agent/upstream-chart.test.ts",
   "cell-agent/vcluster-pull.test.ts",
+  "cell-agent/warm.test.ts",
   "cell-agent/way-out.test.ts",
   "cell-agent/webhook-path.kube.test.ts",
   "cell-agent/webhook-path.test.ts",
@@ -2274,6 +2278,7 @@
   "scripts/suite-select/run.test.ts",
   "scripts/suite-select/select.test.ts",
   "scripts/test-moved-clock.test.ts",
+  "scripts/typecheck-replay.test.ts",
   "scripts/typecheck.test.ts",
   "scripts/vitest-json-report.test.ts",
   "src/app/api/accounts/[id]/check/route.test.ts",
@@ -2308,6 +2313,8 @@
   "src/app/api/designs/[id]/stills/[version]/[...board]/route.test.ts",
   "src/app/api/designs/route.test.ts",
   "src/app/api/doc-purge/route.test.ts",
+  "src/app/api/docs/[id]/publish/route.test.ts",
+  "src/app/api/docs/[id]/reviews/route.test.ts",
   "src/app/api/docs/doc/route.test.ts",
   "src/app/api/docs/history/route.test.ts",
   "src/app/api/epics/[id]/route.test.ts",
@@ -2322,6 +2329,7 @@
   "src/app/api/moved-files/route.test.ts",
   "src/app/api/pools/route.test.ts",
   "src/app/api/products/[id]/amendments/[amendmentId]/route.test.ts",
+  "src/app/api/products/[id]/connections/route.publish.test.ts",
   "src/app/api/products/[id]/connections/route.test.ts",
   "src/app/api/products/[id]/credentials/[credentialId]/route.test.ts",
   "src/app/api/products/[id]/decks/route.test.ts",
@@ -2421,6 +2429,10 @@
   "src/components/AppsAndIntegrationsCard.test.tsx",
   "src/components/ArchitectCards.test.tsx",
   "src/components/ArchitectureViews.test.tsx",
+  "src/components/ArtefactFacts.test.tsx",
+  "src/components/ArtefactPublish.test.tsx",
+  "src/components/ArtefactReview.test.tsx",
+  "src/components/ArtefactReviewDialog.test.tsx",
   "src/components/AskPane.test.tsx",
   "src/components/AskReasonForm.test.tsx",
   "src/components/AskRowWhy.test.tsx",
@@ -2480,6 +2492,7 @@
   "src/components/DocHistory.test.tsx",
   "src/components/DocPurgeCard.test.tsx",
   "src/components/DocTree.test.tsx",
+  "src/components/DocsView.artefacts.test.tsx",
   "src/components/DocsView.gone.test.tsx",
   "src/components/DocsView.test.tsx",
   "src/components/EpicAlone.test.tsx",
@@ -2748,6 +2761,12 @@
   "src/lib/architect-proposals.test.ts",
   "src/lib/architect.test.ts",
   "src/lib/architecture.test.ts",
+  "src/lib/artefact-check.test.ts",
+  "src/lib/artefact-publish.test.ts",
+  "src/lib/artefact-review.test.ts",
+  "src/lib/artefact-secrets.global.test.ts",
+  "src/lib/artefact-secrets.test.ts",
+  "src/lib/artefacts-apart.test.ts",
   "src/lib/ask-answers.test.ts",
   "src/lib/ask-close.test.ts",
   "src/lib/ask-outputs.test.ts",
@@ -2890,6 +2909,7 @@
   "src/lib/check-place/cell-room.test.ts",
   "src/lib/check-place/cell-steps.test.ts",
   "src/lib/check-place/cell-train.test.ts",
+  "src/lib/check-place/cell-warm.test.ts",
   "src/lib/check-place/cell.test.ts",
   "src/lib/check-place/check-log-bound.test.ts",
   "src/lib/check-place/mac-record.test.ts",
@@ -2956,6 +2976,8 @@
   "src/lib/connections/app-move.global.test.ts",
   "src/lib/connections/atlassian.test.ts",
   "src/lib/connections/client-connections.test.ts",
+  "src/lib/connections/confluence-markdown.test.ts",
+  "src/lib/connections/confluence-publish.test.ts",
   "src/lib/connections/confluence-storage.test.ts",
   "src/lib/connections/confluence-url.test.ts",
   "src/lib/connections/connections.test.ts",
@@ -3158,6 +3180,7 @@
   "src/lib/design-cards.test.ts",
   "src/lib/design-import.test.ts",
   "src/lib/design-origin.browser.test.ts",
+  "src/lib/design-origin.review.test.ts",
   "src/lib/design-origin.safari.test.ts",
   "src/lib/design-origin.test.ts",
   "src/lib/design-pdf-backfill.test.ts",
@@ -3183,6 +3206,7 @@
   "src/lib/domain/criteria-journey.test.ts",
   "src/lib/domain/installation-role-doc.test.ts",
   "src/lib/domain/person-state.test.ts",
+  "src/lib/domain/policy-amendments.test.ts",
   "src/lib/door-idle.test.ts",
   "src/lib/door-log.test.ts",
   "src/lib/drafts.test.ts",
@@ -3793,6 +3817,7 @@
   "src/lib/releases-move-wait.test.ts",
   "src/lib/releases-move.test.ts",
   "src/lib/releases-read.test.ts",
+  "src/lib/releases-reader.test.ts",
   "src/lib/releases-shared.test.ts",
   "src/lib/releases-waiting.test.ts",
   "src/lib/releases-warm.global.test.ts",
@@ -4030,6 +4055,8 @@
   "src/lib/store/answers-heard.test.ts",
   "src/lib/store/answers-taken.test.ts",
   "src/lib/store/architect-with-lander.test.ts",
+  "src/lib/store/artefact-publishes.test.ts",
+  "src/lib/store/artefact-reviews.test.ts",
   "src/lib/store/aside.test.ts",
   "src/lib/store/ask-outputs.postgres.test.ts",
   "src/lib/store/assign-races.test.ts",
@@ -4116,6 +4143,7 @@
   "src/lib/store/pool.test.ts",
   "src/lib/store/press-marks.test.ts",
   "src/lib/store/proposals.test.ts",
+  "src/lib/store/publish-races.test.ts",
   "src/lib/store/question-slides-to-inbox.test.ts",
   "src/lib/store/recordings-carried-back.test.ts",
   "src/lib/store/reopen.test.ts",
@@ -4223,6 +4251,9 @@
   "src/lib/tools/doc-descriptions.test.ts",
   "src/lib/tools/doc-history.test.ts",
   "src/lib/tools/doc-lint.test.ts",
+  "src/lib/tools/docs-artefact-place.test.ts",
+  "src/lib/tools/docs-artefact-sources.test.ts",
+  "src/lib/tools/docs-artefacts.test.ts",
   "src/lib/tools/docs-evidence.test.ts",
   "src/lib/tools/docs.test.ts",
   "src/lib/tools/eval-room.test.ts",
@@ -4707,6 +4738,9 @@
   "cell-agent/__snapshots__/vcluster-pull.test.ts.snap": [
    "cell-agent/vcluster-pull.test.ts"
   ],
+  "cell-agent/__snapshots__/warm.test.ts.snap": [
+   "cell-agent/warm.test.ts"
+  ],
   "cell-agent/__snapshots__/way-out.test.ts.snap": [
    "cell-agent/way-out.test.ts"
   ],
@@ -4822,6 +4856,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -5136,6 +5171,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -5357,6 +5393,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -5633,6 +5670,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -5835,6 +5873,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -5983,6 +6022,7 @@
    "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
+   "cell-agent/warm.test.ts",
    "cell-agent/way-out.test.ts",
    "cell-agent/webhook-path.test.ts",
    "cell-agent/wire.test.ts",
@@ -9297,6 +9337,9 @@
   ],
   "scripts/__snapshots__/test-moved-clock.test.ts.snap": [
    "scripts/test-moved-clock.test.ts"
+  ],
+  "scripts/__snapshots__/typecheck-replay.test.ts.snap": [
+   "scripts/typecheck-replay.test.ts"
   ],
   "scripts/__snapshots__/typecheck.test.ts.snap": [
    "scripts/typecheck.test.ts"
@@ -14397,6 +14440,9 @@
   "src/lib/check-place/__snapshots__/cell-train.test.ts.snap": [
    "src/lib/check-place/cell-train.test.ts"
   ],
+  "src/lib/check-place/__snapshots__/cell-warm.test.ts.snap": [
+   "src/lib/check-place/cell-warm.test.ts"
+  ],
   "src/lib/check-place/__snapshots__/cell.test.ts.snap": [
    "src/lib/check-place/cell.test.ts"
   ],
@@ -17646,6 +17692,9 @@
   ],
   "cell-agent/upstream-builds.test.ts": [],
   "cell-agent/vcluster-pull.test.ts": [],
+  "cell-agent/warm.test.ts": [
+   ""
+  ],
   "cell-agent/way-out.test.ts": [],
   "cell-agent/zot-check.test.ts": [
    "",
@@ -17943,6 +17992,7 @@
   "src/lib/check-place/cell-room.test.ts": [],
   "src/lib/check-place/cell-steps.test.ts": [],
   "src/lib/check-place/cell-train.test.ts": [],
+  "src/lib/check-place/cell-warm.test.ts": [],
   "src/lib/check-place/cell.test.ts": [],
   "src/lib/check-readings.test.ts": [
    ""

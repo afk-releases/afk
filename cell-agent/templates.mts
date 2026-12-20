@@ -30,6 +30,7 @@ import type {
   CheckPodService,
   CheckPressure,
   CheckStep,
+  CheckWarm,
   ClickOpRunArgs,
   DeliveryBuildArgs,
   EnvironmentTrouble,
@@ -2218,18 +2219,51 @@ export function keepStageOf(clientId: string, landing: string): string {
  * where it was made. Where it doesn't arrive whole, what did arrive is
  * removed, so setup starts from nothing rather than from half.
  */
-export function keepFetchScript(url: string, archived: string[], root = "/"): string {
+export function keepFetchScript(url: string, archived: string[], root = "/", words: { restored: string; short: string } = KEEP_FETCH_WORDS): string {
   const remove = archived.map((p) => `"${root}${p}"`).join(" ");
   return [
     `rm -f ${root}scratch/keep.failed`,
     `{ wget -qO- "${url}" || echo 1 > ${root}scratch/keep.failed; } | tar -C ${root} -xf - || echo 1 > ${root}scratch/keep.failed`,
-    `if [ -e ${root}scratch/keep.failed ]; then rm -rf ${remove}; echo "[afk] the kept copy didn't arrive whole, so setup starts without it"; else echo "${KEEP_RESTORED}"; fi`,
+    `if [ -e ${root}scratch/keep.failed ]; then rm -rf ${remove}; echo "${words.short}"; else echo "${words.restored}"; fi`,
     `rm -f ${root}scratch/keep.failed`,
   ].join("\n");
 }
 
 /** What `keep-fetch` says once the copy is unpacked whole. */
 export const KEEP_RESTORED = "[afk] restored the kept copy";
+
+/** What `keep-fetch` says of setup's copy, whole or not. */
+const KEEP_FETCH_WORDS = { restored: KEEP_RESTORED, short: "[afk] the kept copy didn't arrive whole, so setup starts without it" };
+
+/** What `warm-in` says once a check's warm copy is unpacked whole (AFK-13247). */
+export const WARM_RESTORED = "[afk] the check starts warm, from what the last landed landing's run of it left";
+
+/** What `warm-in` says of the warm copy, whole or not. */
+const WARM_FETCH_WORDS = { restored: WARM_RESTORED, short: "[afk] the warm copy didn't arrive whole, so the check starts cold" };
+
+/**
+ * The name a check's warm copy is filed under (AFK-13247): the client the
+ * agent verified, the product, the repo, the check, its paths and the hub's
+ * reading of its inputs, hashed, so no other client, product, repo or check
+ * ever matches it. No pod names one; each is given a token.
+ */
+export function warmKey(clientId: string, warm: Pick<CheckWarm, "product" | "repo" | "check" | "paths" | "inputs">): string {
+  return createHash("sha256").update(JSON.stringify(["warm", clientId, warm.product, warm.repo, warm.check, warm.paths, warm.inputs])).digest("hex");
+}
+
+/** Whether a warm copy is one a pod can be made from: a landing, inputs, a check and paths as the hub's checks.ts makes them. */
+export function warmRefusal(w: CheckWarm): string | null {
+  return WARM_REFUSALS.find(([wrong]) => wrong(w))?.[1] ?? null;
+}
+
+/** What makes a warm copy one the hub couldn't have asked for, each with its words. */
+const WARM_REFUSALS: [(w: CheckWarm) => boolean, string][] = [
+  [(w) => !OUTPUT_LANDING.test(w.landing), "a warm copy's landing is not one the hub names"],
+  [(w) => !/^[0-9a-f]{64}$/.test(w.inputs), "a warm copy's inputs are not ones the hub reads"],
+  [(w) => !/^[^\n]{1,100}$/.test(String(w.check)), "a warm copy's check is not one a checks file names"],
+  [(w) => !Array.isArray(w.paths) || w.paths.length === 0, "a warm copy names no paths"],
+  [(w) => w.paths.some((p) => !isKeepPath(p)), "a warm path is not a path in the checkout or under /cache"],
+];
 
 /**
  * A kept copy as an image in the cell's Zot (AFK-5239): the cell's node
@@ -2438,31 +2472,31 @@ export function outputsInScript(needs: { check: string; url: string; archived: s
 }
 
 /**
- * Sending what the check keeps (AFK-4127), from a container beside it that
- * holds the token the check never sees: it waits for the check to say how
- * it ended, and only on 0 archives the paths whole and posts them with
- * their length. A path the check didn't make is left out, and none at all
- * sends nothing, which its needers then can't run without.
+ * The script of a container beside a check that sends paths it made once
+ * it ends 0 ({@link KEEP_OUT_SCRIPT}), saying each end in the words given:
+ * `keep-out`'s and, for what a check starts from warm, `warm-out`'s
+ * (AFK-13247).
  */
-export const KEEP_OUT_SCRIPT = `
+export function keepOutScript(words: KeepOutWords): string {
+  return `
 const fs = require("fs"), http = require("http"), { execFileSync } = require("child_process");
 const code = process.env.KEEP_CODE, paths = JSON.parse(process.env.KEEP_PATHS), tarFile = process.env.KEEP_FILE, root = process.env.KEEP_ROOT || "/";
 const wait = () => new Promise((r) => setTimeout(r, 1000));
 (async () => {
   while (!fs.existsSync(code)) await wait();
-  if (fs.readFileSync(code, "utf8").trim() !== "0") return console.log("[afk] the check failed, so nothing it keeps is sent");
+  if (fs.readFileSync(code, "utf8").trim() !== "0") return console.log(${JSON.stringify(words.failed)});
   const list = paths.filter((p) => fs.existsSync(root + p));
-  if (list.length === 0) return console.log("[afk] the check made none of the paths its keep: names, so nothing is sent");
+  if (list.length === 0) return console.log(${JSON.stringify(words.none)});
   try {
     execFileSync("tar", ["-C", root, "-cf", tarFile, ...list], { stdio: "inherit" });
   } catch {
-    return console.log("[afk] what the check keeps could not be archived, so nothing is sent");
+    return console.log(${JSON.stringify(words.unarchived)});
   }
   const size = fs.statSync(tarFile).size;
   await new Promise((resolve) => {
     let failed = false;
     const fail = (e) => {
-      if (!failed) console.log("[afk] nothing it keeps was sent: " + e.message);
+      if (!failed) console.log(${JSON.stringify(words.unsent)} + e.message);
       failed = true;
       resolve();
     };
@@ -2471,7 +2505,7 @@ const wait = () => new Promise((r) => setTimeout(r, 1000));
       res.on("error", fail);
       res.on("data", (c) => (t += c));
       res.on("end", () => {
-        console.log(res.statusCode === 200 ? ${JSON.stringify(OUTPUT_SENT)} : "[afk] nothing it keeps was taken: " + t.trim());
+        console.log(res.statusCode === 200 ? ${JSON.stringify(words.sent)} : ${JSON.stringify(words.untaken)} + t.trim());
         resolve();
       });
     });
@@ -2481,6 +2515,46 @@ const wait = () => new Promise((r) => setTimeout(r, 1000));
   fs.rmSync(tarFile, { force: true });
 })();
 `;
+}
+
+/** What `keep-out` says at each end: sent, or why not. */
+export interface KeepOutWords {
+  sent: string;
+  failed: string;
+  none: string;
+  unarchived: string;
+  unsent: string;
+  untaken: string;
+}
+
+/**
+ * Sending what the check keeps (AFK-4127), from a container beside it that
+ * holds the token the check never sees: it waits for the check to say how
+ * it ended, and only on 0 archives the paths whole and posts them with
+ * their length. A path the check didn't make is left out, and none at all
+ * sends nothing, which its needers then can't run without.
+ */
+export const KEEP_OUT_SCRIPT = keepOutScript({
+  sent: OUTPUT_SENT,
+  failed: "[afk] the check failed, so nothing it keeps is sent",
+  none: "[afk] the check made none of the paths its keep: names, so nothing is sent",
+  unarchived: "[afk] what the check keeps could not be archived, so nothing is sent",
+  unsent: "[afk] nothing it keeps was sent: ",
+  untaken: "[afk] nothing it keeps was taken: ",
+});
+
+/** What `warm-out` says once a check's warm paths reached the agent whole (AFK-13247). */
+export const WARM_SENT = "[afk] sent what the check starts from warm, to be kept once this landing lands";
+
+/** Sending a check's warm paths (AFK-13247): `keep-out`'s script, in its own words. */
+export const WARM_OUT_SCRIPT = keepOutScript({
+  sent: WARM_SENT,
+  failed: "[afk] the check failed, so nothing is sent to start from warm",
+  none: "[afk] the check made none of the paths its warm: names, so nothing is sent",
+  unarchived: "[afk] what the check starts from warm could not be archived, so nothing is sent",
+  unsent: "[afk] nothing was sent to start from warm: ",
+  untaken: "[afk] nothing was taken to start from warm: ",
+});
 
 /**
  * One check's pod, in the client's checks namespace:
@@ -2602,6 +2676,12 @@ export interface KeepTokens {
   layer?: string | null;
 }
 
+/** What a landing's check starts from warm and sends back, on tokens of the pod's own (AFK-13247). */
+export interface WarmTokens {
+  read: string | null;
+  stage: string | null;
+}
+
 /** What a check's needs kept, and what it keeps, each on tokens of the pod's own (AFK-4127). */
 export interface OutputTokens {
   stage: string | null;
@@ -2617,6 +2697,7 @@ export interface CheckPodOpts {
   handBack?: string | null;
   keep?: KeepTokens | null;
   outputs?: OutputTokens | null;
+  warm?: WarmTokens | null;
   /** The check pods' own pool, where the agent puts it there (AFK-4739). */
   onPool?: ChecksPool | null;
   /** The environments' pool, where the agent puts a check there for its architecture (AFK-12688). */
@@ -2661,6 +2742,7 @@ interface CheckParts {
   outReads: { check: string; url: string; archived: string[] }[];
   coded: boolean;
   kept: (KeepTokens & { archived: string[] }) | null;
+  warmed: (WarmTokens & { archived: string[] }) | null;
   report: string | null;
   recording: boolean;
   composer: string | null;
@@ -2755,13 +2837,15 @@ function tokenOrNull(token: string | null): boolean {
 /** What a check keeps and reads back, refused where a token isn't one or a kept copy's image isn't the agent's. */
 function keepRefusals(cfg: Config, opts: CheckPodOpts): void {
   const { keep, outputs } = opts;
-  if (keep && !keepTokensNamed(keep)) throw new Error("a keep's token is not a token");
+  if (!keepTokensNamed(keep)) throw new Error("a keep's token is not a token");
+  if (!keepTokensNamed(opts.warm)) throw new Error("a warm copy's token is not a token");
   if (keep?.layer && !isKeepLayer(cfg, keep.layer)) throw new Error("a kept copy's image is not one the agent made, by digest");
   if (outputs && !outputTokensNamed(outputs)) throw new Error("a kept output's token is not a token");
 }
 
-function keepTokensNamed(keep: KeepTokens): boolean {
-  return tokenOrNull(keep.read) && tokenOrNull(keep.stage);
+/** Whether a keep's tokens, or a warm copy's (AFK-13247), are tokens, where it has any. */
+function keepTokensNamed(keep?: KeepTokens | WarmTokens | null): boolean {
+  return !keep || (tokenOrNull(keep.read) && tokenOrNull(keep.stage));
 }
 
 function outputTokensNamed(outputs: OutputTokens): boolean {
@@ -2771,7 +2855,7 @@ function outputTokensNamed(outputs: OutputTokens): boolean {
 function checkParts(cfg: Config, client: CellClient, args: CheckArgs, opts: CheckPodOpts): CheckParts {
   const given = { net: opts.net ?? null, gatewayCa: opts.gatewayCa ?? null, handBack: opts.handBack ?? null, onPool: opts.onPool ?? null, toEnvironments: opts.toEnvironments === true };
   const kept = keptParts(cfg, args, opts);
-  const recorded = recordParts(cfg, args, given.handBack, kept.outStage);
+  const recorded = recordParts(cfg, args, given.handBack, kept);
   const fence = fenceParts(cfg, client, args, given.net);
   const env = envParts(cfg, args, { gatewayCa: given.gatewayCa, gateway: fence.way.gateway, evals: fence.evals !== null, webhooks: recorded.webhooks });
   return { cfg, args, ...given, cpuDefault: cpuDefaultOf(args, given.onPool), ...kept, ...recorded, ...fence, ...env };
@@ -2785,7 +2869,7 @@ function cpuDefaultOf(args: CheckArgs, onPool: ChecksPool | null): number | null
 }
 
 /** What its needs kept, and what it keeps, each on tokens of the pod's own (AFK-4127): only where the hub asked for them. */
-function keptParts(cfg: Config, args: CheckArgs, opts: CheckPodOpts): Pick<CheckParts, "outStage" | "outReads" | "kept" | "kit" | "changed"> {
+function keptParts(cfg: Config, args: CheckArgs, opts: CheckPodOpts): Pick<CheckParts, "outStage" | "outReads" | "kept" | "warmed" | "kit" | "changed"> {
   const { keep, outputs } = opts;
   const keepsOut = Boolean(outputs?.stage) && (args.outputs?.keep.length ?? 0) > 0;
   const outStage = keepsOut ? { token: outputs!.stage!, archived: keepArchivePaths(args.outputs!.keep) } : null;
@@ -2793,7 +2877,14 @@ function keptParts(cfg: Config, args: CheckArgs, opts: CheckPodOpts): Pick<Check
   // What setup made, restored on a read-only token of the pod's own and sent back on another (AFK-4099).
   const kept = keep && args.keep && args.setup ? { ...keep, archived: keepArchivePaths(args.keep.paths) } : null;
   // A landing's changed paths (AFK-3257), for the check's container alone.
-  return { outStage, outReads, kept, kit: args.kit !== undefined, changed: args.changed !== undefined };
+  return { outStage, outReads, kept, warmed: warmedOf(args, opts.warm), kit: args.kit !== undefined, changed: args.changed !== undefined };
+}
+
+/** What a landing's check starts from warm, and sends back once it passes (AFK-13247): only where the hub asked and the agent gave it a token. */
+function warmedOf(args: CheckArgs, warm?: WarmTokens | null): CheckParts["warmed"] {
+  const tokens = warm?.read || warm?.stage;
+  if (!args.warm || !tokens) return null;
+  return { ...warm!, archived: keepArchivePaths(args.warm.paths) };
 }
 
 /** What the check hands back: its files, its report and its recording, each where the hub asked for it. */
@@ -2801,14 +2892,14 @@ function recordParts(
   cfg: Config,
   args: CheckArgs,
   handBack: string | null,
-  outStage: CheckParts["outStage"],
+  sends: Pick<CheckParts, "outStage" | "warmed">,
 ): Pick<CheckParts, "coded" | "report" | "recording" | "composer" | "pty" | "webhooks" | "files"> {
   // The token is the pod's own: its files go back under it where the hub asked for them, its report where it declares one, and its recording where it records (AFK-3519).
   const report = handBack !== null && args.report !== undefined ? args.report : null;
   const recording = handBack !== null && args.record !== undefined;
   return {
-    // The check says how it ended where something beside it waits on that: a hand-back, or what it keeps.
-    coded: handBack !== null || outStage !== null,
+    // The check says how it ended where something beside it waits on that: a hand-back, what it keeps, or what it starts from warm.
+    coded: handBack !== null || sends.outStage !== null || !!sends.warmed?.stage,
     report,
     recording,
     ...surfaceParts(cfg, recording ? args.compose! : null),
@@ -2978,6 +3069,8 @@ function checkInitContainers(p: CheckParts): Record<string, any>[] {
     ...setupContainer(p),
     // Straight after setup, before the check's own command can touch what is sent.
     ...keepInit(p, "keep-stage", p.kept?.stage ? keepStageScript(keepUrl(p, p.kept.stage), p.kept.archived) : null),
+    // After keep-stage, so setup's own copy never carries it, and before the check, which writes over it in the pod's own volumes (AFK-13247).
+    ...keepInit(p, "warm-in", p.warmed?.read ? keepFetchScript(keepUrl(p, p.warmed.read), p.warmed.archived, "/", WARM_FETCH_WORDS) : null),
     // After setup, so setup's work can't overwrite it, and before the services and the check.
     ...keepInit(p, "keep-in", p.outReads.length > 0 ? outputsInScript(p.outReads) : null),
     ...p.args.services.map((svc) => serviceContainer(p, svc)),
@@ -3261,7 +3354,7 @@ function handBackMounts(p: CheckParts): Record<string, any>[] {
 
 /** The containers beside the check: its hand-back, what it keeps, and its recording's composer. */
 function checkHelpers(p: CheckParts): Record<string, any>[] {
-  return [...handBackContainer(p), ...keepOutContainer(p), ...composeContainer(p)];
+  return [...handBackContainer(p), ...keepOutContainer(p), ...warmOutContainer(p), ...composeContainer(p)];
 }
 
 function handBackContainer(p: CheckParts): Record<string, any>[] {
@@ -3310,27 +3403,36 @@ function handBackEnv(p: CheckParts, at: (kind: string) => string): Record<string
 /** What the check keeps, sent on a token only this container holds (AFK-4127). */
 function keepOutContainer(p: CheckParts): Record<string, any>[] {
   if (!p.outStage) return [];
-  return [
-    {
-      name: "keep-out",
-      image: mirrorImage(p.cfg, p.cfg.nodeImage),
-      command: ["node", "-e", KEEP_OUT_SCRIPT],
-      env: [
-        { name: "KEEP_CODE", value: `${HAND_BACK_STATE}/code` },
-        { name: "KEEP_PATHS", value: JSON.stringify(p.outStage.archived) },
-        { name: "KEEP_FILE", value: "/scratch/out.tar" },
-        { name: "KEEP_URL", value: keepUrl(p, p.outStage.token) },
-      ],
-      volumeMounts: [
-        { ...workMount(), readOnly: true },
-        { ...cacheMount(), readOnly: true },
-        scratchMount(),
-        { name: "hand-back-state", mountPath: HAND_BACK_STATE, readOnly: true },
-      ],
-      securityContext: p.hardened,
-      resources: keepResources(),
-    },
-  ];
+  return [sendingContainer(p, { name: "keep-out", script: KEEP_OUT_SCRIPT, archived: p.outStage.archived, file: "/scratch/out.tar", token: p.outStage.token })];
+}
+
+/** What a landing's check starts from warm, sent once it passes on a token only this container holds (AFK-13247). */
+function warmOutContainer(p: CheckParts): Record<string, any>[] {
+  if (!p.warmed?.stage) return [];
+  return [sendingContainer(p, { name: "warm-out", script: WARM_OUT_SCRIPT, archived: p.warmed.archived, file: "/scratch/warm.tar", token: p.warmed.stage })];
+}
+
+/** A container beside the check that sends its paths once it ends 0, on a token of its own. */
+function sendingContainer(p: CheckParts, o: { name: string; script: string; archived: string[]; file: string; token: string }): Record<string, any> {
+  return {
+    name: o.name,
+    image: mirrorImage(p.cfg, p.cfg.nodeImage),
+    command: ["node", "-e", o.script],
+    env: [
+      { name: "KEEP_CODE", value: `${HAND_BACK_STATE}/code` },
+      { name: "KEEP_PATHS", value: JSON.stringify(o.archived) },
+      { name: "KEEP_FILE", value: o.file },
+      { name: "KEEP_URL", value: keepUrl(p, o.token) },
+    ],
+    volumeMounts: [
+      { ...workMount(), readOnly: true },
+      { ...cacheMount(), readOnly: true },
+      scratchMount(),
+      { name: "hand-back-state", mountPath: HAND_BACK_STATE, readOnly: true },
+    ],
+    securityContext: p.hardened,
+    resources: keepResources(),
+  };
 }
 
 // A record run's files are read and its clip composed here, inside the

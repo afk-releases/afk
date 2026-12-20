@@ -361,6 +361,22 @@ checks:
     # action-budgets/, in tsconfig.tests.json): stricter than rule 6.1 asks
     # of src/lib's top layer.
     run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec next typegen && node scripts/typecheck.mjs app'
+    # The four programs' declarations and build info (AFK-13247): a
+    # landing's run starts from what the last landed landing's run left,
+    # under a key of this command, the image, setup and the lockfiles, and
+    # sends its own back, kept once its landing lands. Each program runs
+    # with -p, so a kept error is reported again. TypeScript 7.1.2 passed
+    # scripts/typecheck-replay.mjs over 277 cases on 20 Dec 2026, every
+    # program's verdict and errors the same warm as cold: the 197 landings
+    # whose `types` passed from 9 to 20 Dec, 27 of them changing a route,
+    # page, layout or .d.ts; 19 of them warm from 10 landings behind their
+    # base; 58 with their tests or source held at the base, AFK-11819's
+    # shape among them, 41 failing; a landing that changed tsconfig.json
+    # (fe60a935c) and 2 with an option added to it. The programs took 6.8 s
+    # warm at the median against 16.8 s cold. 7.0.2 failed it at AFK-11819's
+    # shape (AFK-13244). A release's whole run starts cold, at the chain
+    # gate. Run the replay again before raising the checker.
+    warm: [node_modules/.cache/tsc]
     pod: quick
     timeout: 10m
     memory: 5g

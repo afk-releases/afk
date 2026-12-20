@@ -1880,6 +1880,21 @@ export interface CheckArgs {
    */
   keep?: CheckKeep;
   /**
+   * What a landing's check starts from warm (AFK-13247): `warm:`'s paths,
+   * kept per client, product, repo, check and `inputs`, under a key the
+   * agent works out from the client it verified. The copy a landed
+   * landing's run left is restored after setup and `keep-stage`, so setup's
+   * own copy never carries it, on a read-only token of the pod's own, into
+   * the pod's own volumes, where the check may write over it. Once the
+   * check exits 0, a container beside it sends the paths back on a stage
+   * token the check never sees, filed under `landing`, and the agent keeps
+   * it, in place of the last, only once the hub asks `check-keep` to
+   * publish that landing. The hub names it on a landing's own run alone,
+   * never a floor's, a record run's or one with no landing. An agent from
+   * before ignores it, so the check starts cold, as it always did.
+   */
+  warm?: CheckWarm;
+  /**
    * What checks of one run keep for each other (AFK-4127): where the check
    * declares `keep:`, a container beside it sends those paths to the agent
    * once the check has exited 0, on a token the check never sees; where it
@@ -1982,6 +1997,24 @@ export interface CheckKeep {
   inputs: string;
   /** The landing whose check may stage a copy; absent where it only restores. */
   landing?: string;
+}
+
+/**
+ * What a landing's check starts from warm (AFK-13247), as {@link CheckArgs.warm} says.
+ */
+export interface CheckWarm {
+  /** The product's slug. */
+  product: string;
+  /** The repo's name. */
+  repo: string;
+  /** The check's name: a pod's, for its members' paths in one copy. */
+  check: string;
+  /** `warm:`'s paths: under /work where relative, else under /cache. */
+  paths: string[];
+  /** sha256 of the check's name, commands, env and image, setup's commands, env and image, the lockfiles and the paths, as the hub read them. */
+  inputs: string;
+  /** The landing whose run sends it back, kept only once that landing lands. */
+  landing: string;
 }
 
 /** How a check's keep went (AFK-4099): restored before setup, sent back after it, or neither, and why. */

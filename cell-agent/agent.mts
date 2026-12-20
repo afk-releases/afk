@@ -412,6 +412,8 @@ import {
   checkPod,
   keepKey,
   reuseKey,
+  warmKey,
+  warmRefusal,
   keepStageOf,
   outputKey,
   outputsRefusal,
@@ -506,6 +508,7 @@ import {
   checkClassName,
   checkPodClass,
   type CheckPodClass,
+  type WarmTokens,
   sharedPool,
   recordPool,
   toolchainPlatforms,
@@ -2079,6 +2082,8 @@ interface CheckRun extends CheckAsk, CheckPlace {
   shared: boolean;
   cls: CheckPodClass;
   keep: Awaited<ReturnType<Agent["keepFor"]>>;
+  /** What it starts from warm and sends back (AFK-13247), and why neither where it does neither. */
+  warm: { tokens: WarmTokens | null; note: string | null };
   pod: Record<string, any>;
   ns: string;
   path: string;
@@ -2345,9 +2350,20 @@ function recordingSent(wanted: boolean, state: null | "receiving" | CheckRecordi
 }
 
 /** Whether `keep-out` has sent what a check keeps or said why not: owed only by a check that keeps and ended 0. */
-function keptOutSent(outStage: string | null, exitCode: number, pod: Record<string, any>): boolean {
+function keptOutSent(outStage: string | null, exitCode: number, pod: Record<string, any>, container = "keep-out"): boolean {
   if (!outStage || exitCode !== 0) return true;
-  return !!statusOf(pod, "keep-out")?.state?.terminated;
+  return !!statusOf(pod, container)?.state?.terminated;
+}
+
+/** Whether a check started warm (AFK-13247), as `warm-in` said it, or why it started cold; and what `warm-out` said of sending it back. */
+async function warmSaid(warm: { tokens: WarmTokens | null; note: string | null }, logs: (container: string) => Promise<string>): Promise<{ warmed: string; warmOut: string }> {
+  const warmed = warm.tokens?.read ? await logs("warm-in") : (warm.note ?? "");
+  return { warmed, warmOut: warm.tokens?.stage ? await logs("warm-out") : "" };
+}
+
+/** Whether something beside a check's container sends after it ends: its hand-back, what it keeps, or what it starts from warm (AFK-13247). */
+function sendsAfterCheck(w: Pick<CheckRun, "handBack" | "outStage" | "warm">): boolean {
+  return !!(w.handBack || w.outStage || w.warm.tokens?.stage);
 }
 
 /** A check pod's containers' logs, each its last 2,000 lines, read again through a kubelet the API server can't reach (AFK-8597). */
@@ -3373,6 +3389,23 @@ export class Keeps {
     this.staging.add(key);
     this.stages.set(token, { file: path.join(this.dir, "staged", `${keepStageOf(clientId, landing)}-${key}.tar`), key, done: false });
     return token;
+  }
+
+  /**
+   * A landing's check's warm copy (AFK-13247), for one pod: a read token
+   * where a landed landing's run left one for the key, and a stage token
+   * under this landing, or null where a pod is staging it now. Unlike
+   * setup's, a kept copy doesn't hold the key: what this landing sends
+   * takes the last one's place once it lands.
+   */
+  mintWarm(clientId: string, landing: string, key: string): WarmTokens {
+    const read = existsSync(this.kept(key)) ? this.mintRead(key) : null;
+    const file = path.join(this.dir, "staged", `${keepStageOf(clientId, landing)}-${key}.tar`);
+    if (this.staging.has(file)) return { read, stage: null };
+    const stage = randomBytes(24).toString("base64url");
+    this.staging.add(file);
+    this.stages.set(stage, { file, key: file, done: false });
+    return { read, stage };
   }
 
   /** The pod's tokens are spent: neither reads nor writes again. */
@@ -6893,7 +6926,8 @@ const base=process.env.BAO;
     const shared = placed.onPool !== null && sharedPool(this.cfg);
     const cls = checkPodClass(args, { onPool: placed.onPool !== null, shared, checkClass: shared && (await this.checkClass()) });
     const keep = await this.keepFor(client, out.args, keepArch({ ...placed, args }));
-    const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, onPool: placed.onPool, toEnvironments: placed.toEnvironments, cls });
+    const warm = this.warmFor(client, args);
+    const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, warm: warm.tokens, onPool: placed.onPool, toEnvironments: placed.toEnvironments, cls });
     const ns = pod.metadata.namespace as string;
     const way = wayOut(this.cfg, "check", args, client);
     return {
@@ -6904,6 +6938,7 @@ const base=process.env.BAO;
       shared,
       cls,
       keep,
+      warm,
       pod,
       ns,
       path: `/api/v1/namespaces/${ns}/pods/${args.name}`,
@@ -6948,7 +6983,7 @@ const base=process.env.BAO;
     }
     this.checking.delete(w.key);
     this.heads.delete(w.key);
-    this.keeps?.forget(w.keep.tokens?.read ?? null, w.keep.tokens?.stage ?? null, w.outStage, ...(w.out.tokens?.reads.map((r) => r.token) ?? []));
+    this.keeps?.forget(w.keep.tokens?.read ?? null, w.keep.tokens?.stage ?? null, w.outStage, ...(w.out.tokens?.reads.map((r) => r.token) ?? []), w.warm.tokens?.read ?? null, w.warm.tokens?.stage ?? null);
     await this.kube.remove(w.path).catch(() => {});
     if (w.secret) await this.kube.remove(`/api/v1/namespaces/${w.ns}/secrets/${w.args.name}`).catch(() => {});
   }
@@ -7133,7 +7168,7 @@ const base=process.env.BAO;
 
   /** A check's pod made again from its keep as it now stands, with a deadline of its own. */
   private async remakeCheckPod(w: CheckRun, onPool: ChecksPool | null, cls?: CheckRun["cls"]): Promise<void> {
-    w.pod = checkPod(this.cfg, w.client, w.keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: w.handBack, keep: w.keep.tokens, outputs: w.out.tokens, onPool, toEnvironments: !onPool && w.toEnvironments, cls });
+    w.pod = checkPod(this.cfg, w.client, w.keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: w.handBack, keep: w.keep.tokens, outputs: w.out.tokens, warm: w.warm.tokens, onPool, toEnvironments: !onPool && w.toEnvironments, cls });
     await this.createCheckPod(w.ns, w.pod);
     w.until = checkPodUntil(w.pod);
   }
@@ -7146,7 +7181,7 @@ const base=process.env.BAO;
    * (AFK-4127).
    */
   private checkSentBack(w: CheckRun, last: Record<string, any>): boolean {
-    const ended = w.handBack || w.outStage ? statusOf(last, "check")?.state?.terminated : null;
+    const ended = sendsAfterCheck(w) ? statusOf(last, "check")?.state?.terminated : null;
     if (!ended) return false;
     w.checkEnded ??= Date.now();
     const sent = this.checkSends(w, last, ended.exitCode);
@@ -7166,7 +7201,7 @@ const base=process.env.BAO;
     // A recording on its way has longer to arrive: it is video, streamed to the hub (AFK-3519).
     const recordingState = w.handBack ? this.recordings.get(w.handBack)?.state : undefined;
     // A check that didn't end 0 keeps nothing, so keep-out isn't waited on: one OOM-killed never writes its code for it to read.
-    const outDone = keptOutSent(w.outStage, exitCode, last);
+    const outDone = keptOutSent(w.outStage, exitCode, last) && keptOutSent(w.warm.tokens?.stage ?? null, exitCode, last, "warm-out");
     const done = [filesSent(w.wants.files, exitCode, held, handBackExit(last)), !w.wants.report || !!this.reports.get(w.handBack!), recordingSent(w.wants.recording, recordingState), outDone];
     return { all: done.every(Boolean), waitMs: recordingState === "receiving" ? RECORDING_WAIT_MS : !outDone ? KEEP_OUT_WAIT_MS : HAND_BACK_WAIT_MS };
   }
@@ -7222,9 +7257,11 @@ const base=process.env.BAO;
     // keep-in's words go before the check's, keep-out's after, as they ran (AFK-4127).
     const unpacked = w.out.tokens && w.out.tokens.reads.length > 0 ? await logs("keep-in") : "";
     const sentOut = w.outStage ? await logs("keep-out") : "";
+    // Whether it started warm, and what it sent back to start from, with the check's own words (AFK-13247).
+    const { warmed, warmOut } = await warmSaid(w.warm, logs);
     // What its container said of the pressure ends its output (AFK-4595), read into its times and left out of what it said.
     const said = withPressure(timesOf(last), await logs("check"));
-    const check = stepOf(last, "check", saidLines([unpacked, said.output, sentOut]));
+    const check = stepOf(last, "check", saidLines([warmed, unpacked, said.output, sentOut, warmOut]));
     return { fetched, setup, unpacked, sentOut, times: said.times, check };
   }
 
@@ -7362,6 +7399,22 @@ const base=process.env.BAO;
     const events = uid ? await this.kube.list(`/api/v1/namespaces/${at.ns}/events?fieldSelector=${encodeURIComponent(`involvedObject.uid=${uid}`)}`).catch(() => []) : [];
     const tries = pullFailuresOf(events, at.image);
     return tries.failed < 2 && Date.now() - (tries.firstAt ?? seenAt) < KEEP_PULL_WAIT_MS;
+  }
+
+  /**
+   * What a landing's check starts from warm (AFK-13247): its key, from the
+   * client this agent verified and the hub's reading, and tokens for the
+   * copy a landed landing left and for what this one sends back; else why
+   * neither. One the hub named wrongly is refused here, so the check starts
+   * cold rather than failing.
+   */
+  warmFor(client: CellClient, args: CheckArgs): { tokens: WarmTokens | null; note: string | null } {
+    if (!args.warm) return { tokens: null, note: null };
+    if (!this.keeps) return { tokens: null, note: "[afk] the check starts cold: this cell's agent has no disk to keep its warm copy on" };
+    const refused = warmRefusal(args.warm);
+    if (refused) return { tokens: null, note: `[afk] the check starts cold: ${refused}` };
+    const tokens = this.keeps.mintWarm(client.id, args.warm.landing, warmKey(client.id, args.warm));
+    return { tokens, note: tokens.read ? null : "[afk] the check starts cold: no landed landing's run of it has left a warm copy for its inputs yet" };
   }
 
   /**

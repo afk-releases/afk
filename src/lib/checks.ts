@@ -209,6 +209,21 @@ export { checkLabel, type CheckShard } from "./check-column";
  * back, which a reused check never would, or one that reads another repo,
  * which its key can't name.
  *
+ * **Warm** (AFK-13247). A check whose command keeps its own incremental
+ * state, such as a typechecker's build info, may declare `warm:`, paths as
+ * `keep:` takes them. On a landing in a cell, its pod starts from the copy
+ * of those paths that the last landed landing's run of it left, copied in
+ * after setup and setup's own copy is sent, and once the check has passed
+ * it sends them back, to be kept only once its landing lands; a failed or
+ * abandoned landing's is discarded. The copy is matched on the client,
+ * product, repo and check, its command, image and env, setup's commands
+ * and image and the lockfiles, so a change to any of them starts cold. A
+ * run with no landing behind it (a release's, a schedule's, a scan's) and a
+ * floor's run start cold and send nothing. **The check's own output must be
+ * the same warm as cold**, since a warm start trusts what an earlier landing
+ * left: `scripts/typecheck-replay.mjs` is how `types` was judged so. A
+ * scheduled, sharded, keyed or Mac check takes none.
+ *
  * **The paths its landing changes** (AFK-3257). In a cell, a check's
  * container finds them at `AFK_CHANGED_PATHS` (`/afk-changed/paths`,
  * read-only): `pathsOf(change)`, the paths `paths:` is read against, both
@@ -403,6 +418,12 @@ export interface Check {
    * files and its inputs, it isn't run and that run's kept paths are used.
    */
   key: string[] | null;
+  /**
+   * In a cell, the paths a landing's run starts from as the last landed run
+   * of it left them, and sends back once it passes (AFK-13247), where it
+   * declares any.
+   */
+  warm?: string[];
   /** How many copies of it run side by side in a cell (AFK-4129), or null where it runs as one. */
   shards: number | null;
   /**
@@ -949,6 +970,7 @@ function checkOf(name: string, x: unknown, image: string | null, memory: number,
     keep: x.keep === undefined ? [] : keepOf(x.keep, `${at}.keep`),
     key: x.key === undefined ? null : globsOf(x.key, `${at}.key`),
     shards: x.shards === undefined ? null : (x.shards as number),
+    ...warmField(x, at, { on, where }),
     ...(x.setup === false ? { setup: false } : {}),
     ...(typeof x.pod === "string" ? { pod: x.pod } : {}),
     ...(x.arch !== undefined ? { arch: x.arch as CheckArch } : {}),
@@ -966,6 +988,22 @@ function checkOf(name: string, x: unknown, image: string | null, memory: number,
     ...testsField(x, at, where),
   };
 }
+
+/** A check's `warm:` (AFK-13247), where it declares one, or why it takes none, as an error naming the check. */
+function warmField(x: Record<string, unknown>, at: string, how: { on: CheckWhen; where: CheckWhere }): Pick<Check, "warm"> {
+  if (x.warm === undefined) return {};
+  const why = WARM_REFUSALS.find(([refuses]) => refuses(x, how))?.[1];
+  if (why) throw new Error(`${at} ${why}, so it takes no warm`);
+  return { warm: keepOf(x.warm, `${at}.warm`) };
+}
+
+/** What a check that takes no `warm:` is, each with the words that say why. */
+const WARM_REFUSALS: [(x: Record<string, unknown>, how: { on: CheckWhen; where: CheckWhere }) => boolean, string][] = [
+  [(_, how) => how.on === "schedule", "runs on a schedule, on main, with no landing to start from"],
+  [(_, how) => how.where === "mac", "runs on the Mac, which keeps nothing between runs"],
+  [(x) => x.shards !== undefined, "is sharded, and its shards would send back the same paths"],
+  [(x) => x.key !== undefined, "declares a key, and a reused run makes nothing to start from"],
+];
 
 /** Why a check's `tests:` map is refused, in words that follow the check's name, or null where it is sound. */
 function testsRefusal(x: Record<string, unknown>, t: Record<string, unknown>, where: CheckWhere): string | null {

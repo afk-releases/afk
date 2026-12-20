@@ -43,7 +43,7 @@ Switching the role on (`PATCH /api/products/<id>/roles`) calls `kickOffArchitect
 
 **Until a baseline is accepted the role gates nothing** (`architectGates`):
 - a `kind: architecture` question falls past it as though it were off, to the product manager where one is on: `rolesTakingQuestions` in `architecture-accepted.ts`, which `architect.ts` re-exports, is the one decider of which roles take questions, read by the route's seat (`routeHooks`), `resolveAcross`, and the reach of `routeToRole`, `routeFromRole` and `routeAcross`;
-- its `edit_doc` and `create_doc` outside its own document refuse (`requireArchitectSigned` in `tools/docs.ts`);
+- its `edit_doc` and `create_doc` outside its own document refuse (`architectGate` in `tools/docs.ts`);
 - `file_trust` refuses, having no accepted document to amend (`applyAmendment`), and `draft_amendment` redraws only the first draft, with `content`;
 - the weekly check doesn't run.
 

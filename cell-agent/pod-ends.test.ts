@@ -437,6 +437,7 @@ describe("what preempted a session's pod (AFK-14624)", () => {
     expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.builds, name: "build-1" }, pod({}))).toEqual({ kind: "build", class: "none" });
     expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.delivery, name: "d-1" }, null)).toEqual({ kind: "delivery", class: null });
     expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "fixture-shop-stg", name: "web-1" }, pod({}, "afk-cell-fixture-standing"))).toEqual({ kind: "environment", class: "standing" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.workloads, name: "postgres-1" }, null)).toEqual({ kind: "environment", class: null });
   });
 
   it("is other, never a guess, outside what afk's labels and namespaces say, with Kubernetes' own class kept and any other class unnamed", () => {

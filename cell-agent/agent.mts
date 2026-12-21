@@ -11124,25 +11124,28 @@ const base=process.env.BAO;
    * without one or looks again, and sent once the look ends, however it ends.
    */
   notePodEnd(end: CellPodEnd, now = Date.now(), seen?: { ns: string; pod: Record<string, any> }): void {
-    if (this.podEndsTaken.has(end.key) || this.podEndsPending.has(end.key) || this.podEndsLooking.has(end.key)) return;
-    if (end.reason === "preempted" && seen && end.preemptor === undefined) {
-      this.podEndsLooking.set(end.key, end);
-      void this.preemptorFor(seen.ns, seen.pod)
-        .catch((e) => {
-          log(`session ${end.session}: its preemptor wasn't read: ${(e as Error).message}`, "warn");
-          return null;
-        })
-        .then((preemptor) => {
-          this.podEndsLooking.delete(end.key);
-          this.notePodEnd({ ...end, preemptor });
-        });
-      return;
-    }
+    if ([this.podEndsTaken, this.podEndsPending, this.podEndsLooking].some((held) => held.has(end.key))) return;
+    if (seen && this.looksForPreemptor(end, seen)) return;
     this.podEndsPending.set(end.key, end);
-    const by = end.preemptor === undefined ? "" : end.preemptor ? `, by ${end.preemptor.kind}${end.preemptor.class ? ` in ${end.preemptor.class}` : ""}` : ", by nothing an event still names";
-    log(`session ${end.session}: its pod ended, ${end.reason}${by}`);
+    log(`session ${end.session}: its pod ended, ${end.reason}${preemptorWords(end.preemptor)}`);
     for (const [key, at] of this.podEndsTaken) if (now - at > 24 * 60 * 60_000) this.podEndsTaken.delete(key);
     void this.sendPodEnds();
+  }
+
+  /** A preempted end held apart while its preemptor is looked for (AFK-14624), then noted with it, however the look ends; false for any other end. */
+  looksForPreemptor(end: CellPodEnd, seen: { ns: string; pod: Record<string, any> }): boolean {
+    if (end.reason !== "preempted" || end.preemptor !== undefined) return false;
+    this.podEndsLooking.set(end.key, end);
+    void this.preemptorFor(seen.ns, seen.pod)
+      .catch((e) => {
+        log(`session ${end.session}: its preemptor wasn't read: ${(e as Error).message}`, "warn");
+        return null;
+      })
+      .then((preemptor) => {
+        this.podEndsLooking.delete(end.key);
+        this.notePodEnd({ ...end, preemptor });
+      });
+    return true;
   }
 
   /**
@@ -11154,25 +11157,34 @@ const base=process.env.BAO;
    */
   async preemptorFor(ns: string, pod: Record<string, any>): Promise<CellPreemptor | null> {
     const uid = pod.metadata?.uid;
-    if (typeof uid !== "string" || !uid) return null;
-    const selector = encodeURIComponent(`involvedObject.uid=${uid},reason=Preempted`);
-    let by: { namespace?: string; name?: string } | null = null;
-    for (const wait of this.preemptorWaitsMs) {
-      if (wait > 0) await sleep(wait);
-      const events = await this.kube.list(`/api/v1/namespaces/${ns}/events?fieldSelector=${selector}`).catch(() => []);
-      by = events.map(preemptedBy).find((b) => b !== null) ?? null;
-      if (by) break;
-    }
+    const by = typeof uid === "string" && uid ? await this.preemptedByEvent(ns, uid) : null;
     if (!by) return null;
-    let named = by.namespace && by.name ? { ns: by.namespace, name: by.name } : null;
-    // The agent reads pods only in the namespaces it serves: a preemptor elsewhere is read by its name alone.
-    let there = named ? await this.kube.get(`/api/v1/namespaces/${named.ns}/pods/${named.name}`).catch(() => null) : null;
-    if (!named && by.uid) {
-      // Named by its uid alone: the pod of that uid in a namespace it serves, else none.
-      there = await this.podOfUid(by.uid);
-      named = there ? { ns: String(there.metadata?.namespace ?? ""), name: String(there.metadata?.name ?? "") } : null;
+    const there = await this.preemptorPod(by);
+    const named = there ? { namespace: String(there.metadata?.namespace ?? by.namespace ?? ""), name: String(there.metadata?.name ?? by.name ?? "") } : by;
+    const sessionOfPod = named.namespace && named.name ? this.sessionsByPod.get(named.namespace)?.get(named.name) : undefined;
+    return preemptorOf(this.cfg, this.served.values(), ns, named, there, sessionOfPod);
+  }
+
+  /** What the scheduler's `Preempted` event on the pod of this uid names, looked for after each of {@link preemptorWaitsMs}; null where none shows. */
+  async preemptedByEvent(ns: string, uid: string): Promise<{ namespace?: string; name?: string; uid?: string } | null> {
+    const selector = encodeURIComponent(`involvedObject.uid=${uid},reason=Preempted`);
+    for (const wait of this.preemptorWaitsMs) {
+      await sleep(wait);
+      const events = await this.kube.list(`/api/v1/namespaces/${ns}/events?fieldSelector=${selector}`).catch(() => []);
+      const by = events.map(preemptedBy).find((b) => b !== null);
+      if (by) return by;
     }
-    return preemptorOf(this.cfg, this.served.values(), ns, named ? { namespace: named.ns, name: named.name } : {}, there, named ? this.sessionsByPod.get(named.ns)?.get(named.name) : undefined);
+    return null;
+  }
+
+  /**
+   * The preemptor's pod, where the agent can read it: by its name, else by
+   * its uid among the pods of the namespaces it serves. The agent reads pods
+   * only there, so a preemptor elsewhere is read by its name alone.
+   */
+  async preemptorPod(by: { namespace?: string; name?: string; uid?: string }): Promise<Record<string, any> | null> {
+    if (by.namespace && by.name) return this.kube.get(`/api/v1/namespaces/${by.namespace}/pods/${by.name}`).catch(() => null);
+    return by.uid ? this.podOfUid(by.uid) : null;
   }
 
   /** The pod of this uid in a namespace of the clients it serves (AFK-14624), its sessions' and checks' first; null where none holds it. */
@@ -12722,13 +12734,25 @@ const KUBE_POD = /^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/;
  */
 export function preemptedBy(event: Record<string, any>): { namespace?: string; name?: string; uid?: string } | null {
   const r = event?.related;
-  if (KUBE_NAMESPACE.test(String(r?.namespace ?? "")) && KUBE_POD.test(String(r?.name ?? ""))) return { namespace: r.namespace, name: r.name };
+  if (isPodRef(r?.namespace, r?.name)) return { namespace: r.namespace, name: r.name };
   const message = String(event?.message ?? "");
   const named = /^Preempted by (?:pod )?([^/\s]+)\/(\S+) on node /.exec(message);
-  if (named && KUBE_NAMESPACE.test(named[1]) && KUBE_POD.test(named[2])) return { namespace: named[1], name: named[2] };
+  if (named && isPodRef(named[1], named[2])) return { namespace: named[1], name: named[2] };
   const uid = /^Preempted by pod ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) on node /.exec(message)?.[1];
   if (uid) return { uid };
   return /^Preempted by /.test(message) || r ? {} : null;
+}
+
+/** How a pod end's log line names its preemptor (AFK-14624): its kind and class, never its namespace, session or run. */
+function preemptorWords(p: CellPreemptor | null | undefined): string {
+  if (p === undefined) return "";
+  if (!p) return ", by nothing an event still names";
+  return `, by ${p.kind}${p.class ? ` in ${p.class}` : ""}`;
+}
+
+/** Whether these name a pod as Kubernetes names one: a namespace and a pod's name. */
+function isPodRef(namespace: unknown, name: unknown): boolean {
+  return KUBE_NAMESPACE.test(String(namespace ?? "")) && KUBE_POD.test(String(name ?? ""));
 }
 
 /**
@@ -12748,30 +12772,51 @@ export function preemptorOf(
   pod: Record<string, any> | null,
   sessionOfPod?: string,
 ): CellPreemptor {
-  const name = pod?.spec?.priorityClassName;
-  const ours = `afk-cell-${cfg.cell}-`;
-  const cls = !pod ? null : typeof name !== "string" || !name ? "none" : name.startsWith(ours) ? name.slice(ours.length) : name.startsWith("system-") ? name : "other";
+  const cls = preemptorClass(cfg, pod);
   const labels: Record<string, string> = pod?.metadata?.labels ?? {};
-  let purpose: Purpose | undefined;
-  let same = false;
+  const at = servedAt(cfg, clients, by.namespace, victimNs);
+  const session = labels[SESSION_LABEL] ?? sessionOfPod;
+  const kind = preemptorKind(labels, session, at.purpose, cls);
+  const id = session && /^[0-9a-f-]{36}$/.test(session) ? session : undefined;
+  const run = at.same ? CHECK_POD_RUN.exec(by.name ?? "")?.[1] : undefined;
+  return { kind, class: cls, ...(kind === "session" && id ? { session: id } : {}), ...(kind === "check" && run ? { run } : {}) };
+}
+
+/** A check pod's name, `afk-check-<run>` with the first 8 of its run's id, and `-retry` on its second try. */
+const CHECK_POD_RUN = /^afk-check-([0-9a-f]{8})(?:-retry)?$/;
+
+/** What a preemptor's task label says it ran (AFK-14624); a task not here is told by its namespace. */
+const TASK_KINDS: Record<string, CellPreemptor["kind"]> = { eval: "eval", check: "check", build: "build", "delivery-build": "delivery", "click-op-run": "other", "toolchain-files": "other" };
+
+/** What a pod in each of a client's namespaces ran, where its labels don't say; a session's pod is told by its own. */
+const PURPOSE_KINDS: Partial<Record<Purpose, CellPreemptor["kind"]>> = { checks: "check", builds: "build", delivery: "delivery", workloads: "environment" };
+
+/** A preemptor's kind (AFK-14624): a session by its label or Sandbox, else its task, else its namespace, else an environment by its standing class, else other. */
+function preemptorKind(labels: Record<string, string>, session: string | undefined, purpose: Purpose | undefined, cls: string | null): CellPreemptor["kind"] {
+  if (session || labels.app === "afk-session") return "session";
+  const told = TASK_KINDS[labels[TASK_LABEL] ?? ""] ?? (purpose ? PURPOSE_KINDS[purpose] : undefined);
+  if (told) return told;
+  return cls === "standing" ? "environment" : "other";
+}
+
+/** A preemptor's class (AFK-14624): afk's class word, Kubernetes' `system-` name, `other`, `none` for a pod in no class, null for no pod read. */
+function preemptorClass(cfg: Pick<Config, "cell">, pod: Record<string, any> | null): string | null {
+  if (!pod) return null;
+  const name = pod.spec?.priorityClassName;
+  if (typeof name !== "string" || !name) return "none";
+  const ours = `afk-cell-${cfg.cell}-`;
+  if (name.startsWith(ours)) return name.slice(ours.length);
+  return name.startsWith("system-") ? name : "other";
+}
+
+/** Which of a served client's namespaces this is, and whether the preempted pod's namespace is that client's too. */
+function servedAt(cfg: Pick<Config, "cell">, clients: Iterable<CellClient>, ns: string | undefined, victimNs: string): { purpose?: Purpose; same: boolean } {
   for (const c of clients) {
     const spaces = namespacesOf(cfg, c);
-    const found = (Object.keys(spaces) as Purpose[]).find((k) => spaces[k] === by.namespace);
-    if (!found) continue;
-    purpose = found;
-    same = Object.values(spaces).includes(victimNs);
+    const purpose = PURPOSES.find((k) => spaces[k] === ns);
+    if (purpose) return { purpose, same: Object.values(spaces).includes(victimNs) };
   }
-  const of = (kind: CellPreemptor["kind"], extra: Partial<CellPreemptor> = {}): CellPreemptor => ({ kind, class: cls, ...extra });
-  const task = labels[TASK_LABEL];
-  const session = labels[SESSION_LABEL] ?? sessionOfPod;
-  if (task === "eval") return of("eval");
-  if (session || (purpose === "sessions" && labels.app === "afk-session")) return of("session", session && /^[0-9a-f-]{36}$/.test(session) ? { session } : {});
-  const run = /^afk-check-([0-9a-f]{8})(?:-retry)?$/.exec(by.name ?? "")?.[1];
-  if (task === "check" || (purpose === "checks" && run)) return of("check", run && same ? { run } : {});
-  if (task === "build" || purpose === "builds") return of("build");
-  if (task === "delivery-build" || purpose === "delivery") return of("delivery");
-  if (purpose === "workloads" || cls === "standing") return of("environment");
-  return of("other");
+  return { same: false };
 }
 
 /** What a check pod's query asks of its tree (AFK-13362): the gzip on exactly `packed=gzip`, and a plain tar on anything else. */

@@ -33,7 +33,7 @@ When something is wrong (a leaked key, a hijacked session, a bad release), an in
       - The step is waited on beside the next one, not before it *(AFK-1710)*, so a cell that can't confirm never holds back the sessions' stop.
       - While engaged, `sandboxVerdicts` (from the `hub` delivery that carried AFK-5322's change at 08:12 UTC on 30 Nov 2026, `judgeSandboxes`, which the poll's answer calls) turns any `Running` verdict into `Suspended`, or `Delete` for a research pod.
    2. **Sessions.**
-      - A Do on a todo that has run is rested there, due now, `for: blocked`, with the switch's line. The ready sweep revives it at the first tick after release *(AFK-1033)*.
+      - A Do on a todo that has run is rested there, due now, `for: blocked`, with the switch's line. The ready sweep revives it at the first tick after release *(AFK-1033)*. From the `hub` delivery that carries AFK-14619's change, the release rewrites that line, in both its forms, to "The kill switch is released. It's revived when there's room." while the Do waits for room, keeping the rest's time (`recordKillSwitch`, so the command's release does it too).
       - Everything else is ended, its history kept: explorations, roles (the ops manager included *(AFK-1033)*) and conversations. Each comes back on its next message or wake.
       - The end is `endByHand({ killSwitch: true })`. That reaps a session that ignores the stop, and is recorded as `session_ended` `by: "kill_switch"`. Nothing it asked is withdrawn.
       - No research starts (`killSwitchRefusal` in `research.ts`). Research runs only in a cell since AFK-2282, which removed its local turn.

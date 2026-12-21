@@ -2,7 +2,7 @@ import { ANSWER_LIMITS, CONVERSATION_HOWS, HOW_WORDS, RAISE_BATCH_MAX, RAISE_HOW
 import type { Actor } from "../domain/jobs";
 import { byPersonIf } from "../domain/todos";
 import { getTodo } from "../store/bound/products";
-import { getTeam, lockRequest, openRequestsOfTeam, recordEvents, requestEvents, lastConversations, setRequestClosed, setStalls, teamStalls } from "../store/bound/teams";
+import { getTeam, lockRequest, lockTeam, openRequestsOfTeam, recordEvents, requestEvents, lastConversations, setRequestClosed, setStalls, teamStalls } from "../store/bound/teams";
 import { setTodoState } from "../store/bound/todo-writes";
 import type { StoredRequest } from "../store/requests";
 import type { NewEvent } from "../store/team-item";
@@ -64,9 +64,12 @@ async function teamOf(teamId: string): Promise<NonNullable<Awaited<ReturnType<ty
  * The requests a press names, read and locked inside its transaction, each
  * refused, and the press with it, unless it is one of this team's: a batch
  * naming one request of another team is refused whole (the go-ahead check's
- * term 1).
+ * term 1). The team is held first (`lockTeam`), so a removal either waits
+ * for the press and is then refused by the request it reopened, or leaves
+ * the press finding no team and writing nothing (AFK-14665).
  */
 async function lockedRequests(team: { id: string; name: string }, ids: readonly string[]): Promise<StoredRequest[]> {
+  if (!(await lockTeam(team.id))) refuse("That team isn't there.", 404);
   const requests: StoredRequest[] = [];
   for (const id of ids) {
     const r = await lockRequest(id);

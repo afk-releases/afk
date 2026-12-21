@@ -381,9 +381,10 @@ export function makeTeams(db: PgDb) {
    * on it (AFK-14504), either commits first and refuses this, or finds no
    * team (AFK-14415). So does every other write naming the team
    * (AFK-14467): a note, a conversation's filing and what its recording
-   * learns, and a Guest named or linked. Once one has committed first, this
-   * removes the people, notes, Guest links and pending Guests it wrote; a
-   * filed conversation stays, as any filed before a removal does.
+   * learns, a Guest named or linked, and a raise or an answer (AFK-14665).
+   * Once one has committed first, this removes the people, notes, Guest
+   * links and pending Guests it wrote; a filed conversation stays, as any
+   * filed before a removal does.
    */
   async function removeTeam(id: string): Promise<boolean> {
     return db.transaction(async () => {

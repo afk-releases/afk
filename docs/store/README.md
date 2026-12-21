@@ -201,6 +201,7 @@ installation, are left out.
 - [Providers](architecture/providers.md)
 - [Push notifications](architecture/push-notifications.md)
 - [Q5's browser reading](architecture/q5s-browser-reading.md)
+- [read_queue: why a product's work waits, for a session](architecture/read-queue-why-a-products-work-waits-for-a-session.md)
 - [read_sweep: what a document sweep works through](architecture/read-sweep-what-a-document-sweep-works-through.md)
 - [Reading afk's uptime (Q13)](architecture/reading-afks-uptime-q13.md)
 - [Releasing afk](architecture/releasing-afk.md)

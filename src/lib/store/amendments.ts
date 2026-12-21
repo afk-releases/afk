@@ -813,6 +813,11 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
       WHERE id = ? AND undone_at IS NULL`,
   );
   const noticeOpenedStmt = db.prepare(`UPDATE policy_amendments SET notice_opened_at = ${NOW} WHERE id = ? AND notice_at IS NOT NULL AND notice_opened_at IS NULL`);
+  // A waiting amendment's first open by a person who may answer it (AFK-14600): once, never overwritten.
+  const openedStmt = db.prepare(
+    `UPDATE policy_amendments SET opened_at = ${NOW}, opened_by_person_id = ?
+      WHERE id IN (SELECT value FROM json_array_elements_text(?::json) AS value) AND outcome IS NULL AND opened_at IS NULL`,
+  );
   const unreadNoticesStmt = db.prepare(
     "SELECT id, product_id FROM policy_amendments WHERE notice_at IS NOT NULL AND notice_opened_at IS NULL ORDER BY notice_at, rowid",
   );
@@ -903,6 +908,15 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     return (await noticeOpenedStmt.run(id)).changes > 0;
   }
 
+  /**
+   * Stamp these waiting amendments opened by this person (AFK-14600): each
+   * one nobody opened yet, and none answered. How many it stamped.
+   */
+  async function markAmendmentsOpened(ids: readonly string[], personId: string | null): Promise<number> {
+    if (ids.length === 0) return 0;
+    return (await openedStmt.run(personId, JSON.stringify([...new Set(ids)]))).changes;
+  }
+
   /** Every notice nobody has opened, oldest first (AFK-7227): what History's "N new" counts. */
   async function listUnreadNotices(): Promise<{ id: string; productId: string }[]> {
     return ((await unreadNoticesStmt.all()) as { id: string; product_id: string }[]).map((r) => ({ id: r.id, productId: r.product_id }));
@@ -966,6 +980,7 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     writeNotice,
     undoNotice,
     markNoticeOpened,
+    markAmendmentsOpened,
     listUnreadNotices,
     amendmentsByIds,
     replacedSince,

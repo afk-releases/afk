@@ -35,6 +35,7 @@ export const {
   writeNotice,
   undoNotice,
   markNoticeOpened,
+  markAmendmentsOpened,
   listUnreadNotices,
   amendmentsByIds,
   replacedSince,

@@ -1,4 +1,4 @@
-import { acceptAmendmentSet, listPendingAmendments, settleAmendmentSet } from "./store/bound/amendments";
+import { acceptAmendmentSet, getAmendment, listPendingAmendments, markAmendmentsOpened, settleAmendmentSet } from "./store/bound/amendments";
 import { getProduct, todosByIds } from "./store/bound/products";
 import { openProposalsCarrying } from "./store/bound/proposals";
 import { agreementCheckFor } from "./working-agreement-places";
@@ -6,6 +6,8 @@ import { staleEditCheck, writeOf, type AmendmentAnswer } from "./amendments";
 import { amendmentSets, SET_REFUSED, type PolicyAmendment } from "./domain/policy-amendments";
 import { type Actor } from "./domain/jobs";
 import { type Todo } from "./domain/todos";
+import { may, type Sight } from "./sight";
+import { onHub } from "./hub";
 
 /**
  * A set of amendments answered once (AFK-13045): the set a waiting amendment
@@ -59,4 +61,20 @@ export async function settlePendingSet(set: readonly PolicyAmendment[], outcome:
     { note, by, stale: (document) => stales.get(document) ?? null },
     (member, refused, why) => (member.id === refused.id ? why : `${SET_REFUSED} ${trusts.get(refused.trustTodoId)?.ref ?? "another member"} could not be, as ${why}`),
   );
+}
+
+/**
+ * A person opened a waiting amendment's Inbox item (AFK-14600): every
+ * waiting member of the set it is answered in is stamped opened by them,
+ * once. Only one who may answer it stamps, an Admin of its product, and on
+ * a hub only a person, so nobody else's open stands in for theirs. How many
+ * it stamped.
+ */
+export async function markAmendmentItemOpened(id: string, sight: Sight, personId: string | null): Promise<number> {
+  const amendment = await getAmendment(id);
+  if (!amendment) return 0;
+  if (!may(sight, "admin", { kind: "product", id: amendment.productId })) return 0;
+  if (personId === null && onHub()) return 0;
+  const set = await waitingSetOf(amendment);
+  return await markAmendmentsOpened(set.map((m) => m.id), personId);
 }

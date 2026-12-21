@@ -37,6 +37,7 @@ const { connectClient, useForPublishing } = await import("@/lib/connections/conn
 const { playWikiEdit, publishedPage, resetTestConnections } = await import("@/lib/connections/test-adapter");
 const { reviewFences } = await import("@/lib/artefact-review");
 const { PAGE_READ_MAX } = await import("@/lib/artefact-edit");
+const { lineRuns } = await import("@/lib/doc-delta");
 const { forgetScans } = await import("@/lib/artefact-secrets");
 const { PERSON_HEADER } = await import("@/lib/sign-in");
 const { SIGHT_HEADER } = await import("@/lib/access");
@@ -152,6 +153,14 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
     expect({ ...holds(page.body), diagram: true, page: await artefactPageOf(doc.id) }).toMatchObject({ edit: true, newest: true, page: { documentVersion: 3, pageVersion: 3 } });
     // Published since the edit, the row no longer shows it.
     expect((await row(doc.id)).edit).toBeNull();
+  });
+
+  it("writes the take as the newest version's own markdown, but for the line the person edited (AFK-14651)", async () => {
+    const second = `${BODY}\nSee [the runbook](./runbook.md) for _who_ is paged.\n\n* Order service\n* Notifier\n`;
+    const { product, doc } = await anEditedWorld({ second });
+    expect((await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id))).status).toBe(201);
+    const runs = lineRuns((await getDocVersion(doc.id, 2))!.content, (await getDocVersion(doc.id, 3))!.content);
+    expect(runs.filter((r) => r.kind === "change")).toEqual([{ kind: "change", removed: ["Plain words.\n"], added: ["Plain words, and a reviewer's sentence.\n"] }]);
   });
 
   it("turned down, lets the version sent for review publish over the page, and the dialog's view names who decided", async () => {

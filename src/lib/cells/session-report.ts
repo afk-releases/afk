@@ -1,7 +1,7 @@
 import { objectOf, readFields, type Fields } from "@/lib/wire-read";
 import { readResized } from "./cluster";
-import { LEARNED_PERCENTILE, SESSION_PODS_MAX } from "./types";
-import type { CellOomKill, CellPodEnd, CellPodEnds, CellPoolReport, CellPoolsReport, CellSessionReport, GatewayPending, GatewayRejected, GatewayReplicaMemory, GatewayServed, PodEndReason } from "./types";
+import { LEARNED_PERCENTILE, PREEMPTOR_KINDS, SESSION_PODS_MAX } from "./types";
+import type { CellOomKill, CellPodEnd, CellPodEnds, CellPoolReport, CellPreemptor, CellPoolsReport, CellSessionReport, GatewayPending, GatewayRejected, GatewayReplicaMemory, GatewayServed, PodEndReason } from "./types";
 
 type Budget = CellSessionReport["budget"];
 type Sandbox = CellSessionReport["sandboxes"][number];
@@ -242,7 +242,25 @@ const POD_END = {
   at: (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : ""),
   limitBytes: (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : null),
   message: podEndMessage,
+  preemptor: podEndPreemptor,
 } satisfies Fields<CellPodEnd>;
+
+/** A preemptor's PriorityClass (AFK-14624): afk's class word, or Kubernetes' own name, never more than a short name. */
+const PREEMPTOR_CLASS = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** A preemptor as the hub reads one (AFK-14624): absent where the agent sent none, null where it read none, and only its known fields. */
+const PREEMPTOR = {
+  kind: (v) => (PREEMPTOR_KINDS.includes(v as CellPreemptor["kind"]) ? (v as CellPreemptor["kind"]) : "other"),
+  class: (v) => (typeof v === "string" && PREEMPTOR_CLASS.test(v) ? v : null),
+  session: (v) => (typeof v === "string" && /^[0-9a-f-]{36}$/.test(v) ? v : undefined),
+  job: () => undefined,
+  run: (v) => (typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : undefined),
+} satisfies Fields<CellPreemptor>;
+
+function podEndPreemptor(v: unknown, body: Record<string, unknown>): CellPreemptor | null | undefined {
+  if (!("preemptor" in body)) return undefined;
+  return objectOf(v) ? readFields(PREEMPTOR, v) : null;
+}
 
 /** The longest kubelet message a pod's end carries (AFK-4213): its words are a line, never a log. */
 export const POD_END_MESSAGE_MAX = 300;

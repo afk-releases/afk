@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { podEnds } from "../src/lib/cells/session-report";
-import { Agent, clientManifests, podEndOf, podsOf, podsScalingUp, poolPodsOf, podWait, queueDepthOf, learnedPercentileOf, quotaPodsOf, readConfig, sessionSandbox, SESSION_GRACE_S, SESSION_PID1, type Kube, type SandboxArgs } from "./agent.mts";
+import { Agent, clientManifests, namespacesOf, podEndOf, preemptedBy, preemptorOf, podsOf, podsScalingUp, poolPodsOf, podWait, queueDepthOf, learnedPercentileOf, quotaPodsOf, readConfig, sessionSandbox, SESSION_GRACE_S, SESSION_PID1, type Kube, type SandboxArgs } from "./agent.mts";
 
 // A session that stops cleanly and comes back after its pod goes (AFK-2624).
 
@@ -126,18 +126,31 @@ describe("why a session's pod ended", () => {
 });
 
 describe("the agent's watch of its session pods", () => {
-  function cell(sandboxMode: "Running" | "Suspended") {
+  /** What the API holds beside the Sandbox (AFK-14624): the namespace's events by the path asked, and pods by their path; `fails` throws on any read of them. */
+  type World = { events?: Record<string, any>[]; pods?: Record<string, Record<string, any>>; fails?: boolean; podsFail?: boolean; asked?: string[] };
+  function cell(sandboxMode: "Running" | "Suspended", world: World = {}) {
     const sb = sessionSandbox(cfg, client, args);
     sb.spec.operatingMode = sandboxMode;
     const events: [string, Record<string, any>][] = [];
     let emit: ((type: string, o: Record<string, any>) => void) | null = null;
     const kube: Kube = {
-      get: async () => sb,
+      get: async (p) => {
+        if (!p.includes("/pods/")) return sb;
+        if (world.fails || world.podsFail) throw new Error("forbidden");
+        return world.pods?.[p] ?? null;
+      },
       apply: async (_p, b) => b,
       create: async (_p, b) => b,
       patch: async (_p, b) => b,
       remove: async () => {},
-      list: async (p) => (p.includes("/sandboxes") ? [sb] : []),
+      list: async (p) => {
+        if (p.includes("/sandboxes")) return [sb];
+        if (!p.includes("/events")) return [];
+        if (!p.includes("Preempted")) return [];
+        world.asked?.push(p);
+        if (world.fails) throw new Error("forbidden");
+        return world.events ?? [];
+      },
       text: async () => "",
       watch: (_p, onEvent) => {
         emit = onEvent;
@@ -147,6 +160,8 @@ describe("the agent's watch of its session pods", () => {
     };
     const agent = new Agent(cfg, kube);
     agent.served.set("c1", client);
+    // Its looks for a preemptor's event, a moment apart rather than seconds.
+    agent.preemptorWaitsMs = [0, 1, 1];
     const sent: unknown[] = [];
     agent.call = (async (_o: string, route: string, body: { ends: { key: string }[] }) => {
       sent.push({ route, body });
@@ -156,16 +171,79 @@ describe("the agent's watch of its session pods", () => {
   }
   const gone = (reason: string) => ({ metadata: { name: args.name, uid: "u9", deletionTimestamp: "2026-10-28T05:00:00Z" }, spec: { restartPolicy: "Never", containers: [] }, status: { conditions: [{ type: "DisruptionTarget", status: "True", reason, lastTransitionTime: "2026-10-28T05:00:00Z" }] } });
 
-  it("sends a preemption to the hub at once, and not again once it was taken", async () => {
+  // Once its looks for the scheduler's event end (AFK-14624), not at once: with no event, its preemptor is null.
+  it("sends a preemption to the hub once its preemptor is looked for, and not again once it was taken", async () => {
     const { agent, sent, fire } = cell("Running");
     const report = await agent.sessionReport();
     expect(report!.placement).toBe("kubernetes");
     fire("MODIFIED", gone("PreemptionByScheduler"));
     fire("DELETED", gone("PreemptionByScheduler"));
-    await new Promise((r) => setTimeout(r, 10));
-    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [{ key: "u9/preempted", session, reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null, message: null }] } }]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [{ key: "u9/preempted", session, reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null, message: null, preemptor: null }] } }]);
     expect(agent.podEndsPending.size).toBe(0);
     expect(agent.podEndsTaken.has("u9/preempted")).toBe(true);
+  });
+
+  const spaces = namespacesOf(cfg, client);
+  const preempted = (related: Record<string, any> | null, message = "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1") => ({
+    reason: "Preempted",
+    message,
+    involvedObject: { kind: "Pod", uid: "u9" },
+    ...(related ? { related } : {}),
+  });
+  const landing = { metadata: { name: "afk-check-0a1b2c3d", namespace: spaces.checks, labels: { "afk.dev-squad.com/task": "check" } }, spec: { priorityClassName: "afk-cell-fixture-landing" } };
+
+  it("sends a preemption once, with its preemptor, though the watch sees it twice and a poll sees it too (AFK-14624)", async () => {
+    const asked: string[] = [];
+    const { agent, sent, fire } = cell("Running", {
+      asked,
+      events: [preempted({ kind: "Pod", namespace: spaces.checks, name: "afk-check-0a1b2c3d", uid: "6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10" })],
+      pods: { [`/api/v1/namespaces/${spaces.checks}/pods/afk-check-0a1b2c3d`]: landing },
+    });
+    await agent.sessionReport();
+    fire("MODIFIED", gone("PreemptionByScheduler"));
+    fire("DELETED", gone("PreemptionByScheduler"));
+    await agent.lookForOomKills(spaces.sessions, new Map([[args.name, session]]), Date.now(), [gone("PreemptionByScheduler")]);
+    await agent.sendPodEnds();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(asked).toEqual([`/api/v1/namespaces/${spaces.sessions}/events?fieldSelector=${encodeURIComponent("involvedObject.uid=u9,reason=Preempted")}`]);
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [expect.objectContaining({ key: "u9/preempted", preemptor: { kind: "check", class: "landing", run: "0a1b2c3d" } })] } }]);
+    // Across the wire, the hub's reader keeps it whole.
+    const heard = podEnds(JSON.parse(JSON.stringify((sent[0] as { body: unknown }).body))).ends;
+    expect(heard[0].preemptor).toEqual({ kind: "check", class: "landing", run: "0a1b2c3d" });
+  });
+
+  it("looks again while the scheduler's event is not yet recorded, and sends what it read once it shows (AFK-14624)", async () => {
+    const asked: string[] = [];
+    const world: World = { asked, events: [] };
+    const { agent, sent, fire } = cell("Running", world);
+    await agent.sessionReport();
+    agent.preemptorWaitsMs = [0, 20, 1];
+    fire("DELETED", gone("PreemptionByScheduler"));
+    await new Promise((r) => setTimeout(r, 5));
+    world.events = [preempted({ kind: "Pod", namespace: spaces.sessions, name: "s-other" })];
+    await new Promise((r) => setTimeout(r, 40));
+    expect(asked).toHaveLength(2);
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [expect.objectContaining({ preemptor: { kind: "other", class: null } })] } }]);
+  });
+
+  it("sends a preemption with a null preemptor where reading the events fails, and with what it read where reading the pod fails (AFK-14624)", async () => {
+    const { agent, sent, fire } = cell("Running", { fails: true });
+    await agent.sessionReport();
+    fire("DELETED", gone("PreemptionByScheduler"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [expect.objectContaining({ key: "u9/preempted", preemptor: null })] } }]);
+    expect(agent.podEndsLooking.size).toBe(0);
+    // Its events read and its preemptor's pod refused, as a pod outside the namespaces it serves is: its kind by its namespace, no class.
+    const { agent: refused } = cell("Running", { podsFail: true, events: [preempted({ kind: "Pod", namespace: spaces.checks, name: "afk-check-0a1b2c3d" })] });
+    expect(await refused.preemptorFor(spaces.sessions, gone("PreemptionByScheduler"))).toEqual({ kind: "check", class: null, run: "0a1b2c3d" });
+  });
+
+  it("sends a preemption at once, with no preemptor, where nothing names the pod it was seen on", async () => {
+    const { agent, sent } = cell("Running");
+    agent.notePodEnd({ key: "u5/preempted", session, reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null, message: null });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [{ key: "u5/preempted", session, reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null, message: null }] } }]);
   });
 
   it("sends an OOM kill at once, though a pod from before restarted its container in place (AFK-3978)", async () => {
@@ -295,5 +373,43 @@ describe("a session pod's wait (AFK-2627)", () => {
     expect(quotaPodsOf(null, pods)).toBe(2);
     expect(quotaPodsOf({ status: {} }, pods)).toBe(2);
     expect(quotaPodsOf(null, null)).toBeNull();
+  });
+});
+
+describe("what preempted a session's pod (AFK-14624)", () => {
+  const spaces = namespacesOf(cfg, client);
+  const other = { id: "c2", slug: "globex", name: "Globex" };
+  const theirs = namespacesOf(cfg, other);
+  const clients = [client, other];
+  const pod = (labels: Record<string, string>, cls?: string) => ({ metadata: { labels }, spec: cls ? { priorityClassName: cls } : {} });
+
+  it("is the event's related pod, else the pod its message names, else a uid alone, else none", () => {
+    expect(preemptedBy({ related: { kind: "Pod", namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d", uid: "x" }, message: "Preempted by pod x on node n" })).toEqual({ namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d" });
+    expect(preemptedBy({ message: "Preempted by fixture-acme-sessions/s-0b9183c8 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-sessions", name: "s-0b9183c8" });
+    expect(preemptedBy({ message: "Preempted by pod fixture-acme-builds/build-1 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-builds", name: "build-1" });
+    expect(preemptedBy({ message: "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1" })).toEqual({});
+    expect(preemptedBy({ related: { namespace: "Not/A Namespace", name: "../x" }, message: "something else" })).toEqual({});
+    expect(preemptedBy({ message: "Scheduled" })).toBeNull();
+  });
+
+  it("is a session, with its id for the hub to name its job, and its class's own word", () => {
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "s-x" }, pod({ "afk.dev-squad.com/session": session, app: "afk-session" }, "afk-cell-fixture-conversation"))).toEqual({ kind: "session", class: "conversation", session });
+    // Its pod gone, the Sandbox it was in still names its session.
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "s-x" }, null, session)).toEqual({ kind: "session", class: null, session });
+  });
+
+  it("is a check with its run only where it is the preempted session's client's, and an eval, a build, a delivery or an environment by its labels or namespace", () => {
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.checks, name: "afk-check-0a1b2c3d-retry" }, null)).toEqual({ kind: "check", class: null, run: "0a1b2c3d" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: theirs.checks, name: "afk-check-0a1b2c3d" }, pod({ "afk.dev-squad.com/task": "check" }, "afk-cell-fixture-check"))).toEqual({ kind: "check", class: "check" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "afk-eval-1" }, pod({ "afk.dev-squad.com/task": "eval" }, "afk-cell-fixture-do"))).toEqual({ kind: "eval", class: "do" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.builds, name: "build-1" }, pod({}))).toEqual({ kind: "build", class: "none" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.delivery, name: "d-1" }, null)).toEqual({ kind: "delivery", class: null });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "fixture-shop-stg", name: "web-1" }, pod({}, "afk-cell-fixture-standing"))).toEqual({ kind: "environment", class: "standing" });
+  });
+
+  it("is other, never a guess, outside what afk's labels and namespaces say, with Kubernetes' own class kept and any other class unnamed", () => {
+    expect(preemptorOf(cfg, clients, spaces.sessions, {}, null)).toEqual({ kind: "other", class: null });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "kube-system", name: "coredns-1" }, pod({}, "system-cluster-critical"))).toEqual({ kind: "other", class: "system-cluster-critical" });
+    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "acme-tools", name: "x" }, pod({}, "acme-high"))).toEqual({ kind: "other", class: "other" });
   });
 });

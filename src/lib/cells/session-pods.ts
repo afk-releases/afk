@@ -286,7 +286,7 @@ export async function recordPodEnds(cellId: string, ends: CellPodEnd[], now = Da
   if (ends.length === 0) return taken;
   for (const [key, at] of podEndsSeen) if (now - at > 24 * 60 * 60_000) podEndsSeen.delete(key);
   const served = new Set((await clientsOfCell(cellId)).map((c) => c.id));
-  for (const end of ends) {
+  for (let end of ends) {
     if (podEndsSeen.has(end.key)) {
       taken.push(end.key);
       continue;
@@ -299,6 +299,7 @@ export async function recordPodEnds(cellId: string, ends: CellPodEnd[], now = Da
     }
     podEndsSeen.set(end.key, now);
     taken.push(end.key);
+    end = await withPreemptorJob(end);
     // Its pod gone, no OOM poll may see the kill (AFK-6483): the end's own is
     // its session container's, at its limit, on the life it ended.
     if (end.reason === "oom_killed") {
@@ -319,6 +320,22 @@ export async function recordPodEnds(cellId: string, ends: CellPodEnd[], now = Da
       );
   }
   return taken;
+}
+
+/**
+ * A preempted end's preemptor with its session's job in place of its id
+ * (AFK-14624): what pod_ended records, and never a session of another
+ * client's by name. A session no longer stored is a session still.
+ */
+async function withPreemptorJob(end: CellPodEnd): Promise<CellPodEnd> {
+  const p = end.preemptor;
+  if (!p?.session) return end;
+  const { session, ...rest } = p;
+  const job = await getSession(session).then(
+    (r) => r?.job,
+    () => undefined,
+  );
+  return { ...end, preemptor: { ...rest, ...(job ? { job } : {}) } };
 }
 
 /**

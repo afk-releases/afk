@@ -1677,6 +1677,8 @@ export type MoveReason = PodEndReason | "pressure" | "disk_full";
  * A session pod's end (AFK-2624): `key` names it once, `limitBytes` is its
  * session container's memory limit, `message` the kubelet's own words for an
  * eviction (AFK-4213), null where it gave none or the agent predates them.
+ * A preemption's `preemptor` is what took its room (AFK-14624), null where the
+ * scheduler's event was gone, and absent from an agent that predates it.
  */
 export interface CellPodEnd {
   key: string;
@@ -1685,6 +1687,27 @@ export interface CellPodEnd {
   at: string;
   limitBytes: number | null;
   message: string | null;
+  preemptor?: CellPreemptor | null;
+}
+
+/** What a preemptor ran (AFK-14624), as the cell agent tells it from its pod, its labels or its namespace. */
+export type PreemptorKind = "session" | "check" | "eval" | "build" | "delivery" | "environment" | "other";
+export const PREEMPTOR_KINDS: readonly PreemptorKind[] = ["session", "check", "eval", "build", "delivery", "environment", "other"];
+
+/**
+ * The pod that preempted a session's (AFK-14624): its kind, and its
+ * PriorityClass, afk's by the class's own word (`do`, `landing`, `check`,
+ * `conversation`), else Kubernetes' `system-` name, else `other`, `none`
+ * for a pod in no class, and null where its pod couldn't be read. A session's id comes from the agent and the hub records
+ * its job in its place; a check's run, by the first 8 of its id, only where
+ * the check is the preempted session's own client's.
+ */
+export interface CellPreemptor {
+  kind: PreemptorKind;
+  class: string | null;
+  session?: string;
+  job?: string;
+  run?: string;
 }
 
 /** A cell agent's session pods' ends (AFK-2624), sent the moment it sees them; the hub answers the keys it took. */

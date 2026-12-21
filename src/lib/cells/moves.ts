@@ -6,7 +6,7 @@
  * words say so, or where none came (AFK-4728). What a move costs is the command that was running;
  * the disk and the transcript carry on.
  */
-import type { CellPodEnd, MoveReason } from "./types";
+import type { CellPodEnd, CellPreemptor, MoveReason } from "./types";
 
 const MiB = 1024 * 1024;
 
@@ -126,7 +126,18 @@ export function isPodLossLine(message: string): boolean {
 
 /** A pod end as its session's `pod_ended` event records it: the one writer, wherever it is recorded (AFK-4213). */
 export function podEndPayload(end: CellPodEnd): Record<string, unknown> {
-  return { reason: end.reason, at: end.at, ...(end.limitBytes ? { limitBytes: end.limitBytes } : {}), ...(end.message ? { message: end.message } : {}) };
+  return {
+    reason: end.reason,
+    at: end.at,
+    ...(end.limitBytes ? { limitBytes: end.limitBytes } : {}),
+    ...(end.message ? { message: end.message } : {}),
+    // What took a preempted pod's room (AFK-14624): its kind, job, run and class, never a session's id; null where the agent read no event.
+    ...(end.preemptor !== undefined ? { preemptor: end.preemptor && recordedPreemptor(end.preemptor) } : {}),
+  };
+}
+
+function recordedPreemptor(p: CellPreemptor): Record<string, unknown> {
+  return { kind: p.kind, ...(p.job ? { job: p.job } : {}), ...(p.run ? { run: p.run } : {}), class: p.class };
 }
 
 /** A session whose pod went while nothing was in hand (AFK-6664), ended rather than errored: its transcript's line. */

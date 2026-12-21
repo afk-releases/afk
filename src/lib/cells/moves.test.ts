@@ -72,6 +72,7 @@ const { evictionCause, forMemory, moveReason, movedLine, podEndPayload, raisedBy
 const { largestHeld, moveDiskFull, movePressured, noteCellCluster, onPodEnd, recordCellOomKills, recordPodEnds, reportSessions, SESSION_SIZES } = await import("./sessions");
 const { sidecarsFor } = await import("./toolchains");
 type PodMove = import("./sessions").PodMove;
+type CellPodEnd = import("./types").CellPodEnd;
 const { podEnds, sessionReport } = await import("./session-report");
 const { liveSessions } = await import("../live-sessions");
 type LiveSessionFace = import("../live-session-face").LiveSessionFace;
@@ -100,7 +101,7 @@ describe("what a moved session asks for", () => {
   it("is said on the transcript's moved line, or why no node holds it", () => {
     expect(movedLine("evicted", "The node was low on resource: memory. …", 3.2 * GiB)).toBe("moved: evicted for memory · back asking 3.2 GiB · the command that was running was lost");
     expect(movedLine("oom_killed", null, 10 * GiB, "more than local's whole budget")).toBe("moved: OOM-killed at its limit · asks 10.0 GiB, and more than local's whole budget");
-    // Whatever preempted it, a conversation, a Verify or a landing's checks, the cell can't tell (AFK-6498).
+    // Whatever preempted it, a conversation, a Verify or a landing's checks, the line names none (AFK-6498): pod_ended records it (AFK-14624).
     expect(movedLine("preempted", null, 2.3 * GiB)).toBe("moved: preempted for higher-priority work · back asking 2.3 GiB · the command that was running was lost");
   });
 
@@ -149,6 +150,17 @@ describe("a cell's report", () => {
     expect(moveReason("evicted", disk)).toBe(`evicted: ${disk}`);
   });
 
+  it("reads a pod end's preemptor field by field: absent from an agent before it, null where none was read (AFK-14624)", () => {
+    const end = { key: "u1/preempted", session: "0b9183c8-a8e0-4fcf-9f8e-f561d5eebb99", reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null };
+    const read = (preemptor: unknown) => podEnds({ ends: [{ ...end, preemptor }] }).ends[0];
+    expect(podEnds({ ends: [end] }).ends[0]).not.toHaveProperty("preemptor");
+    expect(read(null).preemptor).toBeNull();
+    expect(read("a check").preemptor).toBeNull();
+    expect(read({ kind: "session", session: end.session, class: "conversation", job: "do", namespace: "fixture-acme-sessions" }).preemptor).toEqual({ kind: "session", session: end.session, class: "conversation" });
+    expect(read({ kind: "check", run: "0a1b2c3d", class: "landing" }).preemptor).toEqual({ kind: "check", run: "0a1b2c3d", class: "landing" });
+    expect(read({ kind: "rocket", run: "acme-run", session: "acme", class: "Not A Class" }).preemptor).toEqual({ kind: "other", class: null });
+  });
+
   it("reads an end's kubelet words as one line of at most 300 characters, and as unknown where absent (AFK-4213)", () => {
     const end = { key: "u1/evicted", session: "0b9183c8-a8e0-4fcf-9f8e-f561d5eebb99", reason: "evicted", at: "2026-10-28T05:00:00Z", limitBytes: null };
     const read = (message: unknown) => podEnds({ ends: [{ ...end, message }] }).ends[0].message;
@@ -167,8 +179,10 @@ describe("a cell's report", () => {
 
 describe("a pod's end, heard by the hub", () => {
   const heard: [string, PodMove | null][] = [];
+  const heardEnds: CellPodEnd[] = [];
   onPodEnd(async (end, move) => {
     heard.push([end.reason, move]);
+    heardEnds.push(end);
   });
   const end = (session: string, reason: "evicted" | "preempted" | "oom_killed", key = `${session}/${reason}`) => ({ key, session, reason, at: new Date().toISOString(), limitBytes: 2 * GiB, message: null });
   const reported = () => reportSessions("c1", { budget: { memoryBytes: 8 * GiB, reserveBytes: 1.5 * GiB }, server: "http://x", sandboxes: [] });
@@ -205,6 +219,21 @@ describe("a pod's end, heard by the hub", () => {
     await reported();
     await recordPodEnds("c1", [{ ...end("s-post", "oom_killed"), limitBytes: 2 * GiB }]);
     expect(db.moved.get("s-post")).toBe(2.5 * GiB);
+  });
+
+  it("records a preemptor's kind, job, run and class on pod_ended, its session's job in place of its id (AFK-14624)", async () => {
+    heardEnds.length = 0;
+    await reported();
+    const at = (session: string) => ({ ...end(session, "preempted"), key: `${session}/p` });
+    await recordPodEnds("c1", [
+      { ...at("s-p1"), preemptor: { kind: "session", session: "do-preemptor", class: "conversation" } },
+      { ...at("s-p2"), preemptor: { kind: "check", run: "0a1b2c3d", class: "landing" } },
+      { ...at("s-p3"), preemptor: null },
+      at("s-p4"),
+    ]);
+    expect(heardEnds.map((e) => podEndPayload(e).preemptor)).toEqual([{ kind: "session", job: "do", class: "conversation" }, { kind: "check", run: "0a1b2c3d", class: "landing" }, null, undefined]);
+    // An agent from before sends no preemptor, which pod_ended records as no key rather than as no event.
+    expect(podEndPayload(heardEnds[3])).not.toHaveProperty("preemptor");
   });
 
   it("records an OOM kill on its life from the end alone, as the OOM poll's kills are (AFK-6483)", async () => {

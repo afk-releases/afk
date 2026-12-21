@@ -44,7 +44,12 @@ one `ready-sweep` line naming the ref. `clearIncidentWaits` clears the three
 once the incident is on Activity, unmarked or closed. `read_todo` shows the
 stamp on an open incident as `waits` (line and since), and on any open todo
 a person's stop as `stopped` (at, by) and a failed start's backoff as
-`startBackoff` (why, failures, nextTryAt).
+`startBackoff` (why, failures, nextTryAt). From the `hub` delivery that
+carries AFK-14634's change, the stamp stays whole in the store, and each
+reader of a `needs` stamp, `read_todo`'s `waits` and Plan's Incidents band,
+says a need on a product the reader can't see as "a todo on a product you
+can't see" (`incidentWaitFor` in `ref-sight.ts`), as it says one that no
+need row it holds names.
 
 ### The milestone mark on a todo
 

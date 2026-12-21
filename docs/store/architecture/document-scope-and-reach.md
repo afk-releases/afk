@@ -160,7 +160,12 @@ afk never reads an artefact as what is true of the product.
   tree read of `list_docs` leave artefacts out without a filter of their own.
   `{ productId, artefact: true }` lists them alone. A version copies the flag
   with the owner, so the documents-ahead gate (`ofTheTree`) and park-ahead's
-  `exported` leave an artefact's versions out too.
+  `exported` leave an artefact's versions out too. From the `hub` delivery
+  that carries AFK-14638's change, the reads keyed on a policy's title
+  (`policyDocsFor`, `codeHealthPolicyReadings`) and the sweep's
+  `sweepDocs` match `artefact = 0` too, so an artefact titled as a policy
+  is never the product's policy, its Code health limits, or documentation
+  a sweep reconciles with the code.
 - **Written with `artefact: true` and `product_id` alone.** `create_doc` refuses
   it beside `draft`, `record`, `wiki`, `folder` or another owner, so an
   artefact sits in no folder. `edit_doc` and `update_doc` edit it as any

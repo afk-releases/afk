@@ -11163,10 +11163,28 @@ const base=process.env.BAO;
       if (by) break;
     }
     if (!by) return null;
-    const named = by.namespace && by.name ? { ns: by.namespace, name: by.name } : null;
+    let named = by.namespace && by.name ? { ns: by.namespace, name: by.name } : null;
     // The agent reads pods only in the namespaces it serves: a preemptor elsewhere is read by its name alone.
-    const there = named ? await this.kube.get(`/api/v1/namespaces/${named.ns}/pods/${named.name}`).catch(() => null) : null;
-    return preemptorOf(this.cfg, this.served.values(), ns, by, there, named ? this.sessionsByPod.get(named.ns)?.get(named.name) : undefined);
+    let there = named ? await this.kube.get(`/api/v1/namespaces/${named.ns}/pods/${named.name}`).catch(() => null) : null;
+    if (!named && by.uid) {
+      // Named by its uid alone: the pod of that uid in a namespace it serves, else none.
+      there = await this.podOfUid(by.uid);
+      named = there ? { ns: String(there.metadata?.namespace ?? ""), name: String(there.metadata?.name ?? "") } : null;
+    }
+    return preemptorOf(this.cfg, this.served.values(), ns, named ? { namespace: named.ns, name: named.name } : {}, there, named ? this.sessionsByPod.get(named.ns)?.get(named.name) : undefined);
+  }
+
+  /** The pod of this uid in a namespace of the clients it serves (AFK-14624), its sessions' and checks' first; null where none holds it. */
+  async podOfUid(uid: string): Promise<Record<string, any> | null> {
+    const order: Purpose[] = ["sessions", "checks", "builds", "delivery", "workloads"];
+    for (const purpose of order) {
+      for (const c of this.served.values()) {
+        const pods = await this.kube.list(`/api/v1/namespaces/${namespacesOf(this.cfg, c)[purpose]}/pods`).catch(() => []);
+        const found = pods.find((p) => p.metadata?.uid === uid);
+        if (found) return found;
+      }
+    }
+    return null;
   }
 
   /** Its pods' ends the hub hasn't taken, sent to it; again at each poll while any is left. */
@@ -12696,16 +12714,19 @@ const KUBE_POD = /^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$/;
 /**
  * The pod a scheduler's `Preempted` event on its victim names (AFK-14624):
  * the event's `related` object, else its message's `by <namespace>/<pod>`,
- * as schedulers before the uid wrote it. `{}` where only a uid names it,
- * which current schedulers' messages do, so no pod can be read; null where
- * it names none.
+ * as schedulers before the uid wrote it, else its `by pod <uid>`, which
+ * current schedulers write with no `related` (Kubernetes 1.36, read on a
+ * full copy). `{}` where it names a preemptor in no form it can read; null
+ * where it names none.
  */
-export function preemptedBy(event: Record<string, any>): { namespace?: string; name?: string } | null {
+export function preemptedBy(event: Record<string, any>): { namespace?: string; name?: string; uid?: string } | null {
   const r = event?.related;
   if (KUBE_NAMESPACE.test(String(r?.namespace ?? "")) && KUBE_POD.test(String(r?.name ?? ""))) return { namespace: r.namespace, name: r.name };
   const message = String(event?.message ?? "");
   const named = /^Preempted by (?:pod )?([^/\s]+)\/(\S+) on node /.exec(message);
   if (named && KUBE_NAMESPACE.test(named[1]) && KUBE_POD.test(named[2])) return { namespace: named[1], name: named[2] };
+  const uid = /^Preempted by pod ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) on node /.exec(message)?.[1];
+  if (uid) return { uid };
   return /^Preempted by /.test(message) || r ? {} : null;
 }
 

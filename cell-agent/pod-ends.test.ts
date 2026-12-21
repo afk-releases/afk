@@ -127,7 +127,7 @@ describe("why a session's pod ended", () => {
 
 describe("the agent's watch of its session pods", () => {
   /** What the API holds beside the Sandbox (AFK-14624): the namespace's events by the path asked, and pods by their path; `fails` throws on any read of them. */
-  type World = { events?: Record<string, any>[]; pods?: Record<string, Record<string, any>>; fails?: boolean; podsFail?: boolean; asked?: string[] };
+  type World = { events?: Record<string, any>[]; pods?: Record<string, Record<string, any>>; listed?: Record<string, any>[]; fails?: boolean; podsFail?: boolean; asked?: string[] };
   function cell(sandboxMode: "Running" | "Suspended", world: World = {}) {
     const sb = sessionSandbox(cfg, client, args);
     sb.spec.operatingMode = sandboxMode;
@@ -145,6 +145,9 @@ describe("the agent's watch of its session pods", () => {
       remove: async () => {},
       list: async (p) => {
         if (p.includes("/sandboxes")) return [sb];
+        // A namespace's whole list of pods, as a preemptor named by its uid alone is looked for.
+        const all = /^\/api\/v1\/namespaces\/([^/]+)\/pods$/.exec(p);
+        if (all) return (world.listed ?? []).filter((x) => x.metadata?.namespace === all[1]);
         if (!p.includes("/events")) return [];
         if (!p.includes("Preempted")) return [];
         world.asked?.push(p);
@@ -237,6 +240,26 @@ describe("the agent's watch of its session pods", () => {
     // Its events read and its preemptor's pod refused, as a pod outside the namespaces it serves is: its kind by its namespace, no class.
     const { agent: refused } = cell("Running", { podsFail: true, events: [preempted({ kind: "Pod", namespace: spaces.checks, name: "afk-check-0a1b2c3d" })] });
     expect(await refused.preemptorFor(spaces.sessions, gone("PreemptionByScheduler"))).toEqual({ kind: "check", class: null, run: "0a1b2c3d" });
+  });
+
+  it("finds a preemptor named by its uid alone among the pods of the namespaces it serves, and reads one it can't find as other (AFK-14624)", async () => {
+    const uid = "6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10";
+    const asked: string[] = [];
+    const { agent, sent, fire } = cell("Running", {
+      asked,
+      events: [preempted(null)],
+      listed: [
+        { metadata: { name: "s-other", namespace: spaces.sessions, uid: "11111111-2222-4333-8444-555555555555", labels: { app: "afk-session" } }, spec: {} },
+        { ...landing, metadata: { ...landing.metadata, uid } },
+      ],
+    });
+    await agent.sessionReport();
+    fire("DELETED", gone("PreemptionByScheduler"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [expect.objectContaining({ key: "u9/preempted", preemptor: { kind: "check", class: "landing", run: "0a1b2c3d" } })] } }]);
+    // A uid in no namespace it serves, such as a pod of the cluster's own, is other with no class.
+    const { agent: elsewhere } = cell("Running", { events: [preempted(null)], listed: [] });
+    expect(await elsewhere.preemptorFor(spaces.sessions, gone("PreemptionByScheduler"))).toEqual({ kind: "other", class: null });
   });
 
   it("sends a preemption at once, with no preemptor, where nothing names the pod it was seen on", async () => {
@@ -387,7 +410,9 @@ describe("what preempted a session's pod (AFK-14624)", () => {
     expect(preemptedBy({ related: { kind: "Pod", namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d", uid: "x" }, message: "Preempted by pod x on node n" })).toEqual({ namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d" });
     expect(preemptedBy({ message: "Preempted by fixture-acme-sessions/s-0b9183c8 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-sessions", name: "s-0b9183c8" });
     expect(preemptedBy({ message: "Preempted by pod fixture-acme-builds/build-1 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-builds", name: "build-1" });
-    expect(preemptedBy({ message: "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1" })).toEqual({});
+    // Kubernetes 1.36's scheduler writes no `related`, and names the preemptor by its uid alone.
+    expect(preemptedBy({ related: null, message: "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1" })).toEqual({ uid: "6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10" });
+    expect(preemptedBy({ message: "Preempted by pod not-a-uid on node aks-burst-1" })).toEqual({});
     expect(preemptedBy({ related: { namespace: "Not/A Namespace", name: "../x" }, message: "something else" })).toEqual({});
     expect(preemptedBy({ message: "Scheduled" })).toBeNull();
   });

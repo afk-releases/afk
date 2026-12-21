@@ -126,6 +126,8 @@ function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFail
   const r = spawnSync("bash", [path.join(deploy, "cell/install.sh"), cellDir], {
     cwd: root,
     encoding: "utf8",
+    // A loop that never ends fails its case rather than the run.
+    timeout: 20_000,
     env: {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
@@ -282,6 +284,20 @@ describe("a rerun's direct install lands the cell's values after the agent's own
     expect(cellUpgrades(r.calls)).toBe(0);
     expect(r.stderr).toContain("the cell's release afk-cell still reads revision 4 pending-upgrade after 0 s");
     expect(r.stderr).toContain("helm --kube-context kind rollback afk-cell --namespace afk-cell-fixture");
+  });
+
+  it("installs once even where waiting spent the bound, and stops in words where afk-cell keeps changing after it", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 deployed afk-cell-9.9.8", `6 deployed ${AT}`], upgrade: ["5"], bound: 0 });
+    expect(r.status).toBe(2);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stderr).toContain("afk-cell kept changing under this run for 0 s (the agent's upgrade landing after this run's install, or Helm saying another operation was in progress)");
+  });
+
+  it("stops in the same words where Helm still says another operation is in progress at the bound", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 deployed afk-cell-9.9.8"], upgrade: ["busy"], bound: 0 });
+    expect(r.status).toBe(2);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stderr).toContain("afk-cell kept changing under this run for 0 s");
   });
 
   it("stops on any other helm failure without trying again", () => {

@@ -626,7 +626,7 @@ agents_revision() {
     | python3 -I -c 'import json,sys; d=json.load(sys.stdin) or {}; print("y" if isinstance(d.get("chart"), dict) and d["chart"].get("version") else "")' 2>/dev/null || true
 }
 cell_release() {
-  local bound=${AFK_CELL_SETTLE_BOUND:-600} poll=${AFK_CELL_SETTLE_POLL:-5} start=$SECONDS rev status chart ours="" waited=""
+  local bound=${AFK_CELL_SETTLE_BOUND:-600} poll=${AFK_CELL_SETTLE_POLL:-5} start=$SECONDS rev status chart ours="" waited="" tried=""
   while :; do
     read -r rev status chart <<< "$(newest_cell)"
     case "$status" in
@@ -650,10 +650,13 @@ cell_release() {
     elif [ -n "$rev" ]; then
       echo "afk-cell reads revision $rev ($chart, $status), and its agent hasn't upgraded it to $VERSION: installing $VERSION first"
     fi
-    if (( SECONDS - start >= bound )); then
-      echo "afk-cell's revisions kept moving for ${bound} s, so this run's values may not be the newest: run this again" >&2
+    # Only a retry spends the bound: once nothing is pending, a run always
+    # makes its first install.
+    if [ -n "$tried" ] && (( SECONDS - start >= bound )); then
+      echo "afk-cell kept changing under this run for ${bound} s (the agent's upgrade landing after this run's install, or Helm saying another operation was in progress), so $CELL_VALUES may not be the newest revision's: run this again" >&2
       exit 2
     fi
+    tried=1
     if h upgrade --install afk-cell "$TGZ" \
       --namespace "$NS" -f "$CELL/$CELL_VALUES" -f "$WORK/join.yaml" ${KEY[@]+"${KEY[@]}"} --set part=cell --server-side=false \
       > "$WORK/upgrade.out" 2> "$WORK/upgrade.err"; then

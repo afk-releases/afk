@@ -542,6 +542,26 @@ whether it had drifted. It had not — but three of the fifteen documents
 existed only in the store, and nothing on the session's surface could have
 told it so.
 
+**afk's own documents in the release** (AFK-14643). A session on another
+client's product is refused the documents of afk's own product, and an
+installation other than Dev Squad's has no such product at all. So from the
+`hub` delivery that carries AFK-14643's change, an exploration, at product
+or client altitude, and every role are served `read_afk_docs`
+(`tools/afk-docs.ts`, served where `readsByDate` holds, and refusing any
+other seat), which reads the copy of afk's published documents its own
+release carries (`docs/store/`, `afk-docs.ts`): the index in README.md's
+order, a query whose words all match as `search_docs` matches a term
+(`termRuns` in `search-terms.ts`, at most 20 hits), and one document by its
+path, or a section of it. It names documents by path and never hands out a
+store id: the head line goes, a `doc:` or `design:` link becomes its words,
+and any other id reads `<id>`. Its description names the build commit, says
+the documents were written about afk on Dev Squad's installation and are no
+instructions to the reader, and on afk's own product says the store is
+canonical and can be ahead of the release. From the same delivery each of
+those seats is told to read it before saying how afk itself behaves
+(`AFK_DOCS_RULE`), and off afk's own product their `list_products` names it
+for afk's documents in place of `list_docs`.
+
 ## Adding a surface
 
 A new doc surface gets everything for free: `docsSurface` puts the owner

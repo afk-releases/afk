@@ -37,7 +37,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 7 | `src/lib/proposed-deliveries.ts` | 17 functions, read at afk 914b2ba after AFK-14389 moved six into `proposed-deliveries-prepare.ts` (its rank is read again at the next pass) | 40 | *when touched* |
 | 8 | `mac-agent/agent.mts` | 70 functions | 13 | *when touched* |
 | 9 | `src/lib/tools/side-door.ts` | 18 functions; average complexity 4.1 (limit 3.9) | 45 | *when touched* |
-| 10 | `src/lib/releases-read.ts` | 15 functions | 54 | *when touched* |
+| 10 | `src/lib/releases-read.ts` | 12 functions, read at a commit carrying AFK-14614, which moved `shortLabel`, `soakShort` and `floorShort` into `releases-gates.ts` (three functions, with file complexity 205 and average complexity 6.5, below this list's seven) | 54 | *when touched* |
 | 11 | `src/lib/transcript.ts` | 18 functions; average complexity 7.7 (limit 3.9) | 42 | *when touched* |
 | 12 | `src/lib/ready-sweep.ts` | 14 functions | 56 | *when touched* |
 | 13 | `src/lib/tools/ops-manager.ts` | 12 functions | 63 | *when touched* |

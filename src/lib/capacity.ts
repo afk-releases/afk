@@ -103,7 +103,7 @@ export async function cellOfTodo(todoId: string): Promise<Cell | null> {
 }
 
 /** The clients a cell serves: every client for the local cell, its assigned ones for a hosted cell. */
-export async function clientsServedBy(cell: Cell): Promise<CellClient[]> {
+export async function clientsServedBy(cell: Pick<Cell, "id" | "kind">): Promise<CellClient[]> {
   return cell.kind === "local" ? await allClients() : await clientsOfCell(cell.id);
 }
 

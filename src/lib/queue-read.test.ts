@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Hold } from "./admission";
 import type { CellSessionReport } from "./cells/types";
 import type { DueRest } from "./domain/activity";
-import type { QueueCell, QueueProduct, QueueStatus } from "./domain/chrome-status";
+import type { QueueProduct, QueueStatus } from "./domain/chrome-status";
 import type { ListedTodo } from "./domain/todos";
 import type { ProductOrder } from "./order";
 import type { PoolWorld } from "./pool-read";
 import { forTodo, readQueue, type QueueReader, type QueueWorld } from "./queue-read";
+import type { HeldCell } from "./queue-words";
 import type { QueuedStand } from "./queued-stand";
 
 /**
@@ -39,7 +40,10 @@ function pools(at: "product" | "client" | "all"): PoolWorld {
   } as unknown as PoolWorld;
 }
 
-const SHARED: QueueCell = { id: "cell-1", name: "Shared cell", kind: "hosted", ceiling: null, live: 3, pause: null };
+const SHARED: HeldCell = { id: "cell-1", name: "Shared cell", kind: "hosted", pause: null };
+
+/** The local cell off a hub, as capacity's decider gives it to every product, whose clients' cell_id is null. */
+const LOCAL: HeldCell = { id: "local", name: "Local cell", kind: "local", pause: null };
 
 function product(over: Partial<QueueProduct> = {}): QueueProduct {
   return { productId: ACME.id, queued: 3, stalled: 1, live: 1, liveSince: null, next: { ref: "AFK-1", at: 0 }, runOutAt: "2026-12-30T00:00:00.000Z", accountAtLimit: false, accountStop: null, accountHeld: 0, overCeiling: false, paceHold: null, meterHold: null, ...over };
@@ -61,9 +65,9 @@ const REPORT: CellSessionReport = {
 
 interface Built {
   qp?: QueueProduct | null;
-  cell?: QueueCell;
+  cell?: HeldCell;
   pool?: "product" | "client" | "all";
-  /** Whether globex's client also names the cell. */
+  /** Whether the cell serves globex's client too, as clientsServedBy decides it. */
   shared?: boolean;
   kill?: boolean;
   row?: { hold: string; at: string } | null;
@@ -91,7 +95,7 @@ const rowOf = (row: Built["row"]) => async () => (row ? ({ productId: ACME.id, a
 function world(given: Built = {}): QueueWorld {
   const b = { inOrder: [], others: [], incidents: [], unchecked: [], needs: {}, stamps: {}, parked: [], heldParked: [], stands: {}, ...given };
   const order = { productId: ACME.id, inOrder: new Set(b.inOrder.map((t) => t.id)), unchecked: new Set(b.unchecked), incidents: b.incidents } as unknown as ProductOrder;
-  const status = { products: b.qp === null ? [] : [b.qp ?? product()], cells: [b.cell ?? SHARED] } as unknown as QueueStatus;
+  const status = { products: b.qp === null ? [] : [b.qp ?? product()], cells: [] } as unknown as QueueStatus;
   const all = [...b.inOrder, ...b.others, ...b.incidents];
   return {
     status: async () => status,
@@ -99,7 +103,8 @@ function world(given: Built = {}): QueueWorld {
     killSwitch: async () => (b.kill ? ({ act: "engage", at: "2026-12-21T11:00:00.000Z" } as never) : null),
     sweepHold: rowOf(b.row),
     orders: async () => ({ byProduct: new Map([[ACME.id, order]]), needs: new Map(Object.entries(b.needs)), todos: new Map(all.map((t) => [t.id, t])) }),
-    clients: async () => [{ id: "c-acme", cellId: "cell-1" }, { id: "c-globex", cellId: b.shared === false ? "cell-2" : "cell-1" }],
+    cell: async () => b.cell ?? SHARED,
+    served: async () => (b.shared === false ? ["c-acme"] : ["c-acme", "c-globex"]),
     rests: async () => ({ held: new Map(b.heldParked.map((id) => [id, ["GLX-9"]])), rows: b.parked }),
     stand: async (t) => (b.stands as Record<string, QueuedStand>)[t.id] ?? { kind: "hold", hold: null },
     incidentWaits: async () => new Map(Object.entries(b.stamps)),
@@ -142,9 +147,9 @@ describe("read_queue's fields, each from its structured source (AFK-14642)", () 
   });
 
   it("names the next todo and the first hold it meets, in admission's order", async () => {
-    const holds: [Partial<QueueProduct>, QueueCell | undefined, string, string][] = [
+    const holds: [Partial<QueueProduct>, HeldCell | undefined, string, string][] = [
       [{ overCeiling: true, paceHold: "x" }, undefined, "spend-ceiling", "the spend ceiling on this product holds new work"],
-      [{ paceHold: "the last 7 days spent $840, a week at $120 a day" }, { ...SHARED, pause: { strength: "todos", at: "t", by: null } }, "paused", "Shared cell is paused (todos)"],
+      [{ paceHold: "the last 7 days spent $840, a week at $120 a day" }, { ...SHARED, pause: { strength: "todos", at: "t", by: null, sinceJoin: false } }, "paused", "Shared cell is paused (todos)"],
       [{ paceHold: "the last 7 days spent $840, a week at $120 a day", accountAtLimit: true }, undefined, "pace", "the product's pace holds it: the last 7 days spent $840, a week at $120 a day"],
       [{ accountAtLimit: true, meterHold: "m" }, undefined, "account", "an account in the product's pool is stopped, back at 2026-12-21T15:00:00.000Z"],
       [{ meterHold: "Acme's subscription is 12 points ahead", roomKept: { level: "All clients", line: "r" } }, undefined, "meter", "the meter guard holds new starts for the client"],
@@ -309,6 +314,15 @@ describe("read_queue's cut, field by field (AFK-14631's ruling)", () => {
   it("room: a cell no other client names gives its own figures, from its own report", async () => {
     const a = await read({ shared: false });
     expect(a.room!.figures).toEqual({ memoryBytes: 8e9, reserveBytes: 1e9, askedBytes: 14e9, sessions: 6, waiting: 2 });
+  });
+
+  it("off a hub, reads the local cell capacity gives every product: its pause holds the next start, and its other clients keep its figures out", async () => {
+    const paused = { ...LOCAL, pause: { strength: "now" as const, at: "2026-12-21T09:00:00.000Z", by: "Sam", sinceJoin: false } };
+    const a = await read({ cell: paused, qp: product({ roomHold: null }) });
+    expect(a.next).toEqual({ ref: "AFK-1", hold: { kind: "paused", line: "Local cell is paused (now)" } });
+    expect(a.room).toMatchObject({ cell: "Local cell" });
+    expect(a.room!.figures).toBeUndefined();
+    expect((await read({ cell: LOCAL, shared: false })).room!.figures).toBeDefined();
   });
 
   it("gives the same cell's queue count where it serves acme alone", async () => {

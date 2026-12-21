@@ -1,13 +1,13 @@
 import type { CellSessionReport } from "./cells/types";
 import type { DueRest } from "./domain/activity";
-import type { QueueCell, QueueProduct, QueueStatus } from "./domain/chrome-status";
+import type { QueueProduct, QueueStatus } from "./domain/chrome-status";
 import type { KillSwitchAct } from "./domain/delivery-chains";
 import type { SweepHold } from "./domain/sweep-holds";
 import type { ListedTodo } from "./domain/todos";
 import type { ProductOrder } from "./order";
 import type { PoolWorld } from "./pool-read";
 import type { QueuedStand } from "./queued-stand";
-import { accountLine, holdWords, KIND_WORDS, nextHold, outsideWhy, refsSeen, sees, standWords, type HoldCut, type OutsideContext, type QueueHold, type QueueReader } from "./queue-words";
+import { accountLine, holdWords, KIND_WORDS, nextHold, outsideWhy, refsSeen, sees, standWords, type HeldCell, type HoldCut, type OutsideContext, type QueueHold, type QueueReader } from "./queue-words";
 
 export type { QueueHold, QueueReader } from "./queue-words";
 
@@ -25,8 +25,9 @@ export type { QueueHold, QueueReader } from "./queue-words";
  *    reader's client alone;
  * 4. a ref on a product the reader can't see is only counted (AFK-1131),
  *    taken from the todos' needs, never from a stored line;
- * 5. a cell serves the reader's client alone where no other client's
- *    `cell_id` names it, read at each call; only then are its own figures
+ * 5. a cell serves the reader's client alone where the clients it serves,
+ *    as `clientsServedBy` decides them at each call (every client for the
+ *    local cell), are that client alone; only then are its own figures
  *    given, from its own report;
  * 6. no other product's queue, and no reading of the whole queue's holds.
  *
@@ -46,8 +47,10 @@ export interface QueueWorld {
   sweepHold(productId: string): Promise<SweepHold | null>;
   /** Every product's order, as `sharedOrders` keeps it per nudge. */
   orders(): Promise<Orders>;
-  /** Every client's cell, for the single-client test (rule 5). */
-  clients(): Promise<{ id: string; cellId: string | null }[]>;
+  /** The cell that serves the product, as capacity's `cellsOfProducts` decides it: the local cell off a hub. */
+  cell(product: { id: string; clientId: string }): Promise<HeldCell | null>;
+  /** The clients a cell serves, as `clientsServedBy` decides them: every client for the local cell (rule 5). */
+  served(cell: HeldCell): Promise<string[]>;
   /** Activity's parked Dos whose wait is over, and those an open need holds (`restsOver`). */
   rests(): Promise<{ held: ReadonlyMap<string, string[]>; rows: DueRest[] }>;
   /** Where a parked Do stands, from one admission over `pools` (`queuedStands`). */
@@ -106,8 +109,7 @@ interface Read {
   reader: QueueReader;
   now: number;
   qp: QueueProduct | null;
-  cell: QueueCell | null;
-  cellId: string | null;
+  cell: HeldCell | null;
   cut: HoldCut;
   order: ProductOrder | undefined;
   orders: Orders;
@@ -193,8 +195,8 @@ async function placedOf(r: Read, x: Sandbox, beside: Set<string>, name: string):
 }
 
 /** The room picture: the reader's client's sessions on the cell, placed and waiting for room. */
-async function roomOf(r: Read, cellId: string): Promise<QueueRoom> {
-  const name = r.cell?.name ?? cellId;
+async function roomOf(r: Read, cell: HeldCell): Promise<QueueRoom> {
+  const { id: cellId, name } = cell;
   const report = r.world.report(cellId);
   if (!report) return { cell: name, reported: false, placed: [], waiting: [] };
   const sessions = await r.world.sessions(report.sandboxes.map((x) => x.session));
@@ -209,10 +211,11 @@ async function roomOf(r: Read, cellId: string): Promise<QueueRoom> {
   return { cell: name, reported: true, placed, waiting, ...(r.cut.cellAlone ? { figures: figuresOf(report) } : {}) };
 }
 
-/** Whether no client but the reader's has its `cell_id` naming this cell (rule 5), read at each call. */
-function servesAlone(clients: { id: string; cellId: string | null }[], cellId: string | null, reader: QueueReader): boolean {
+/** Whether the cell serves the reader's client alone (rule 5): the clients `clientsServedBy` gives it, read at each call, are that one. */
+async function servesAlone(world: QueueWorld, cell: HeldCell | null, reader: QueueReader): Promise<boolean> {
   if (reader.platform) return true;
-  return cellId !== null && !clients.some((c) => c.cellId === cellId && c.id !== reader.clientId);
+  const served = cell ? await world.served(cell) : [];
+  return served.length > 0 && served.every((id) => id === reader.clientId);
 }
 
 /** The cut's rules as they hold for this reader on this product (rules 2 and 5). */
@@ -236,23 +239,21 @@ function countsOf(qp: QueueProduct | null): Pick<QueueAnswer, "queued" | "live" 
 }
 
 /** What a call has read, gathered with the cut it reads through. */
-function readOf(world: QueueWorld, product: { id: string; clientId: string }, reader: QueueReader, got: { now: number; status: QueueStatus; pools: PoolWorld; orders: Orders; clients: { id: string; cellId: string | null }[] }): Read {
-  const { now } = got;
-  const cellId = got.clients.find((c) => c.id === product.clientId)?.cellId ?? null;
+function readOf(world: QueueWorld, product: { id: string; clientId: string }, reader: QueueReader, got: { now: number; status: QueueStatus; pools: PoolWorld; orders: Orders; cell: HeldCell | null; alone: boolean }): Read {
+  const { now, cell } = got;
   const order = got.orders.byProduct.get(product.id);
   return {
-    world, productId: product.id, reader, now, order, orders: got.orders, cellId,
-    cut: cutOf(got.pools, product.id, servesAlone(got.clients, cellId, reader), reader),
+    world, productId: product.id, reader, now, order, orders: got.orders, cell,
+    cut: cutOf(got.pools, product.id, got.alone, reader),
     qp: got.status.products.find((p) => p.productId === product.id) ?? null,
-    cell: got.status.cells.find((c) => c.id === cellId) ?? null,
     outside: { reader, carrierSeen: carrierSight(got.orders, reader), unchecked: order?.unchecked ?? new Set(), now },
   };
 }
 
 /** Read one product's queue for a reader, each field through the cut. `product` is the product the reader may read. */
 export async function readQueue(world: QueueWorld, product: { id: string; name: string; clientId: string }, reader: QueueReader, now = Date.now()): Promise<QueueAnswer> {
-  const [status, pools, kill, row, orders, clients, rests] = await Promise.all([world.status(), world.pools, world.killSwitch(), world.sweepHold(product.id), world.orders(), world.clients(), world.rests()]);
-  const r = readOf(world, product, reader, { now, status, pools, orders, clients });
+  const [status, pools, kill, row, orders, cell, rests] = await Promise.all([world.status(), world.pools, world.killSwitch(), world.sweepHold(product.id), world.orders(), world.cell(product), world.rests()]);
+  const r = readOf(world, product, reader, { now, status, pools, orders, cell, alone: await servesAlone(world, cell, reader) });
   return {
     product: product.name,
     sweep: sweepOf(kill, row),
@@ -262,7 +263,7 @@ export async function readQueue(world: QueueWorld, product: { id: string; name: 
     outside: outsideOf(r),
     parked: await parkedOf(r, rests),
     incidents: await incidentsOf(r),
-    room: r.cellId ? await roomOf(r, r.cellId) : null,
+    room: r.cell ? await roomOf(r, r.cell) : null,
   };
 }
 

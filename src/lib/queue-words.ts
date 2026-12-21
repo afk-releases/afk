@@ -1,6 +1,7 @@
 import type { Hold } from "./admission";
 import { ACCOUNT_HOLD, SESSION_STILL_LIVE, VERIFY_READING } from "./answers-queued";
-import type { QueueCell, QueueProduct } from "./domain/chrome-status";
+import type { Cell } from "./cells/types";
+import type { QueueProduct } from "./domain/chrome-status";
 import type { ListedTodo, TodoAwait } from "./domain/todos";
 import { hiddenLine } from "./hidden-line";
 import { aheadWords, fullWords, noRoomWords, pausedWords, possessive, roomKeptLine } from "./hold-words";
@@ -125,8 +126,11 @@ export function holdWords(hold: Hold, cut: HoldCut): string {
   return (HOLD_LINES[hold.kind] as Worded<Hold["kind"]>)(hold as never, cut);
 }
 
+/** The cell that serves a product, as capacity's decider (`cellsOfProducts`) gives it: its name, and its pause where it is paused. */
+export type HeldCell = Pick<Cell, "id" | "name" | "kind" | "pause">;
+
 /** The next start's holds, in admission's order, each from what its `QueueProduct` already carries. */
-const NEXT_HOLDS: ((p: QueueProduct, cell: QueueCell | null) => Hold | null)[] = [
+const NEXT_HOLDS: ((p: QueueProduct, cell: HeldCell | null) => Hold | null)[] = [
   (p) => (p.overCeiling ? { kind: "spend-ceiling", product: "" } : null),
   (_p, cell) => (cell?.pause ? { kind: "paused", cell: cell.name, strength: cell.pause.strength } : null),
   (p) => (p.paceHold ? { kind: "pace", line: p.paceHold } : null),
@@ -142,7 +146,7 @@ const NEXT_HOLDS: ((p: QueueProduct, cell: QueueCell | null) => Hold | null)[] =
  * the kill switch, its spend ceiling, its cell's pause, its pace, its
  * pool's stop, the meter guard, room on its accounts, room in its cell.
  */
-export function nextHold(p: QueueProduct, cell: QueueCell | null, killSwitch: boolean): Hold | null {
+export function nextHold(p: QueueProduct, cell: HeldCell | null, killSwitch: boolean): Hold | null {
   if (killSwitch) return { kind: "kill-switch" };
   for (const held of NEXT_HOLDS) {
     const hold = held(p, cell);

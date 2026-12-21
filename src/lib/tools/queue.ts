@@ -11,7 +11,7 @@ import { forTodo, readQueue, type QueueReader, type QueueWorld } from "../queue-
 import { callerFor, requireRead, type Caller } from "../reach";
 import { currentQueueStatus, queuedStands } from "../ready-sweep";
 import { callerSight } from "../ref-sight";
-import { listClients } from "../store/bound/clients";
+import { cellsOfProducts, clientsServedBy } from "../capacity";
 import { getProduct, getTodo, incidentWaitsOf, todosByIds } from "../store/bound/products";
 import { getSession, sessionsByIds } from "../store/bound/sessions";
 import { latestSweepHoldOf } from "../store/bound/sweep-holds";
@@ -59,7 +59,8 @@ function realWorld(now: number): QueueWorld {
     killSwitch: killSwitchEngaged,
     sweepHold: latestSweepHoldOf,
     orders: sharedOrders,
-    clients: listClients,
+    cell: async (product) => (await cellsOfProducts([product])).get(product.id) ?? null,
+    served: async (cell) => (await clientsServedBy(cell)).map((c) => c.id),
     rests: () => restsOver(now),
     stand: queuedStands(pools, undefined, now),
     incidentWaits: incidentWaitsOf,

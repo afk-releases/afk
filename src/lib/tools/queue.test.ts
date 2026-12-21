@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct, listDueRests, setTodoOnActivity, setTodoRest } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import type { TextTool } from "@/lib/harness-tool";
+import { LOCAL_CELL_ID, localCell, pauseCell, resumeCell } from "@/lib/capacity";
 import { readPools } from "@/lib/pool-read";
 import { currentQueueStatus, queueStatus } from "@/lib/ready-sweep";
 import { latestSweepHoldOf, latestSweepHolds } from "@/lib/store/bound/sweep-holds";
@@ -61,6 +62,21 @@ describe("read_queue's call (AFK-14642)", () => {
     const tools = clientDocsTools(client.id, explorer.id);
     await expect(run(tools, {})).rejects.toThrow(/name the product with product_id/);
     expect(JSON.parse((await run(tools, { product_id: product.id })) as string)).toMatchObject({ product: product.name });
+  });
+
+  it("reads the local cell off a hub, as capacity decides it: its pause holds the next start", async () => {
+    const client = await createClient(`Queue client ${++n}`);
+    const product = await createProduct(`Queue product ${n}`, { clientId: client.id });
+    const explorer = await createSession("product", product.id, "Explores");
+    const qp = { productId: product.id, queued: 1, stalled: 0, live: 0, liveSince: null, next: { ref: "QUE-1", at: 0 }, runOutAt: null, accountAtLimit: false, accountStop: null, accountHeld: 0, overCeiling: false };
+    vi.mocked(currentQueueStatus).mockResolvedValueOnce({ cells: [], live: 0, queued: 1, heldForAccount: [], stalledOn: [], products: [qp], held: [] });
+    await pauseCell(LOCAL_CELL_ID, "now", null);
+    onTestFinished(async () => void (await resumeCell(LOCAL_CELL_ID)));
+    const answer = JSON.parse((await run(queueTools({ productId: product.id, sessionId: explorer.id }), {})) as string);
+    const local = (await localCell())!;
+    expect(answer.next).toEqual({ ref: "QUE-1", hold: { kind: "paused", line: `${local.name} is paused (now)` } });
+    expect(answer.room).toMatchObject({ cell: local.name });
+    expect(answer.room.figures).toBeUndefined();
   });
 
   it("refuses a session on globex the product of acme", async () => {

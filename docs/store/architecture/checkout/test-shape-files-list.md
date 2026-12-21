@@ -25,7 +25,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/lander-cell.test.ts` | 0.229 | edge (store, git) | *when touched* |
 | `src/lib/delivery/staging-rounds.test.ts` | 0.210 | edge (store, git) | *when touched* |
 | `src/lib/delivery/cell-release-key.test.ts` | 0.209 | edge (process); clock (two cases wait out a 2 s bound, and at a commit carrying AFK-14500 one more waits out a forward 2 s late that forces that bound, kept) | *when touched* |
-| `src/lib/verify-before-round.test.ts` | 0.199 | edge (store, git) | *when touched* |
+| `src/lib/verify-before-round.test.ts` | 0.306 | edge (store, git): each case clones a world of its own; 20.5 s to 26.3 s at the median over the 7 days to 02:00 UTC on 21 Dec 2026 (79 of 113 landings ran it), as AFK-14079, AFK-14100 and AFK-14153 added cases, 59 tests at a median of 0.36 s, AFK-14153's two public-repo cases 1.8 and 3.0 s in a Do's pod (tech lead AFK-14606) | *when touched* |
 | `src/lib/delivery/cross-repo.test.ts` | 0.192 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/delivery/registry-copy.test.ts` | 0.185 | edge (store, git); calls (2) | *when touched* |
 | `src/lib/lander-pulls-queue.test.ts` | 0.176 | edge (store, git) | *when touched* |
@@ -215,7 +215,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/eval-suite/code-health-cases.test.ts` | 0.021 | edge (git) | *when touched* |
 | `src/lib/route-budgets-hub.test.ts` | 0.021 | edge (store); loads (ready-sweep) | *when touched* |
 | `src/components/SessionPanel.test.tsx` | 0.021 | calls (8) | *when touched* |
-| `src/lib/runner-channel.test.ts` | 0.021 | calls (2) | *when touched* |
+| `src/lib/runner-channel.test.ts` | 0.107 | calls (2); clock (since AFK-13779's 53d491d9c the two "an events batch refused as too large (AFK-8117)" cases each wait out the 5 s unwatched gather window on the real clock, 5.0 s each in a Do's pod, where the file's other describes fake it: 2.5 s to a flat 12.4 to 12.8 s over the cell's suite runs since, 58 of 113 landings in the 7 days to 02:00 UTC on 21 Dec 2026, read by tech lead AFK-14606) | *when touched* |
 | `src/lib/own-branch.test.ts` | 0.020 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/tools/landing-decision.test.ts` | 0.020 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/app/api/todos/[id]/approve/route.test.ts` | 0.020 | loads (ready-sweep) | *when touched* |

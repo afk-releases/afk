@@ -14,7 +14,7 @@ import { recordLimitReading } from "@/lib/store/bound/limit-readings";
 import { addTodoNeed } from "@/lib/store/bound/needs";
 import { answerDeferredQuestion, deferQuestion } from "@/lib/store/bound/deferred-questions";
 import { setPool } from "@/lib/store/bound/pools";
-import { createProduct, setTodoAccount, getTodo, listIncidentTodos, setTodoIced, setTodoIncident, setProductRole, setTodoOnActivity, setTodoRest, setTodoWait, markWaitMet, markAnswersDue, recordStartFailure, listStartFailedTodos, setTodoSurfacesOn, updateProduct, incidentWaitOf, stampIncidentWait } from "@/lib/store/bound/products";
+import { createProduct, setTodoAccount, getTodo, listIncidentTodos, setTodoIced, setTodoIncident, setProductRole, setTodoOnActivity, setTodoRest, setTodoWait, markWaitMet, markAnswersDue, recordStartFailure, listStartFailedTodos, setTodoSurfacesOn, updateProduct, incidentWaitOf, stampIncidentWait, setProductStatus } from "@/lib/store/bound/products";
 import { setUpkeepShare } from "@/lib/store/bound/roadmap";
 import { createSession, markSessionLimited, clearSessionLimited, listLimitedSessions, recordSessionStatus } from "@/lib/store/bound/sessions";
 import { SessionAccount } from "./session-accounts";
@@ -3395,6 +3395,26 @@ describe("incident work first, and why an incident waits (AFK-3995)", () => {
     const backoff = (await line(backingOff.id))!;
     expect(backoff).toMatch(/^didn't start · the account's token can't be read; next try at \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
     expect(await line(capped.id)).toBe(`${other.name}'s spend ceiling is holding new work`);
+  });
+
+  // A need on another client's product reaches the line by its own read where that product is outside the orders (AFK-14654).
+  it.each([
+    ["active", false],
+    ["archived", true],
+  ])("names every unmet need in an incident's needs line, one on another client's %s product too", async (_, archived) => {
+    const [need, needing] = await incidentsOf(2, { mark: false });
+    const elsewhere = await createClient(`Elsewhere ${Math.random()}`);
+    const theirProduct = await createProduct(`Elsewhere work ${Math.random()}`, { clientId: elsewhere.id });
+    const theirs = await createTodo(theirProduct.id, "theirs", BY_HUMAN);
+    if (archived) await setProductStatus(theirProduct.id, "archived");
+    await addTodoNeed(BY_PLATFORM, needing.id, need.id);
+    await addTodoNeed(BY_PLATFORM, needing.id, theirs.id);
+    await setTodoIncident(BY_PLATFORM, needing.id, "broken");
+    const { w, started } = world();
+
+    await sweep(w);
+    expect(started).toEqual([]);
+    expect(await incidentWaitOf(needing.id)).toMatchObject({ kind: "needs", line: `it needs ${need.ref}, ${theirs.ref} done first` });
   });
 
   it("clears the line once the incident loses its mark or closes", async () => {

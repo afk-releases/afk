@@ -4,7 +4,21 @@ import { clientReach } from "./client-reach";
 import { addedLines } from "./doc-hub-ahead";
 import { exportedSelection } from "./docs-export";
 import { exported } from "./park-ahead";
-import { createDoc, docPageFor, docsMatchingAny, getDoc, getProductWithDocs, listDocsFor, listDocsForProduct, listProductsWithDocs, treeDocsWithContent, updateDoc } from "./store/bound/docs";
+import {
+  codeHealthPolicyReadings,
+  createDoc,
+  docPageFor,
+  docsMatchingAny,
+  getDoc,
+  getProductWithDocs,
+  listDocsFor,
+  listDocsForProduct,
+  listProductsWithDocs,
+  policyDocsFor,
+  treeDocsWithContent,
+  updateDoc,
+} from "./store/bound/docs";
+import { sweepDocs } from "./store/bound/sweep-reads";
 import { listDocVersions } from "./store/bound/doc-versions";
 import { createProduct } from "./store/bound/products";
 import { createSession } from "./store/bound/sessions";
@@ -53,6 +67,22 @@ describe("the store's tree reads", () => {
     expect(ids((await listProductsWithDocs()).find((p) => p.id === product.id)!.docs)).toEqual([tree.id]);
     expect(ids(await treeDocsWithContent(product.id))).toEqual([tree.id]);
     expect(ids(await docsMatchingAny(["orders?"], { productId: product.id, clientId: product.clientId }))).toEqual([tree.id]);
+  });
+
+  it("read no artefact as a policy, though it is older than the tree's copy (AFK-14638)", async () => {
+    const { product } = await aProduct();
+    expect(await policyDocsFor(product.id)).toEqual([]);
+    await createDoc({ productId: product.id, artefact: true }, "Verification standard", "## Code health\n\nA client's own standard.");
+    expect(await policyDocsFor(product.id)).toEqual([]);
+    expect((await codeHealthPolicyReadings((c) => c.includes("Code health"), (c) => c.length))[product.id]).toBeUndefined();
+    const policy = await createDoc({ productId: product.id }, "Verification standard", "## Proof\n\nThe product's own.");
+    expect((await policyDocsFor(product.id)).map((p) => p.id)).toEqual([policy.id]);
+    expect((await codeHealthPolicyReadings((c) => c.includes("Code health"), (c) => c.length))[product.id]).toEqual({ standard: false, register: null });
+  });
+
+  it("hand the sweep no artefact as the product's documentation (AFK-14638)", async () => {
+    const { product, tree } = await aProduct();
+    expect(ids(await sweepDocs(product.id))).toEqual([tree.id]);
   });
 
   it("keep the flag through an edit, which versions it as the document has it", async () => {

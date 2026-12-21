@@ -109,10 +109,10 @@ export function makeSweepReads(db: PgDb) {
       return rows.map((r) => ({ ref: r.ref, title: r.title, outcome: r.outcome, closedAt: iso(r.closed_at) }));
     },
 
-    /** Every document the product owns, its tree and its roles' documents alike, oldest first. */
+    /** Every document the product owns, its tree and its roles' documents alike, oldest first: never an artefact, which says nothing true of the product (AFK-14638). */
     async sweepDocs(productId: string): Promise<SweepDocRow[]> {
       const rows = (await db
-        .prepare(`SELECT id, title, version, content FROM documents WHERE product_id = ? ORDER BY created_at, id`)
+        .prepare(`SELECT id, title, version, content FROM documents WHERE product_id = ? AND artefact = 0 ORDER BY created_at, id`)
         .all(productId)) as { id: string; title: string; version: number | string; content: string }[];
       return rows.map((r) => ({ id: r.id, title: r.title, version: Number(r.version), content: r.content }));
     },

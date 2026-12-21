@@ -701,7 +701,8 @@ export function makeDocs(
    * each parsed by its own function (AFK-11279): what Metrics' Code health
    * section reads whether each product has adopted Code health, and its
    * target, from. Read as `opsPolicyReadings` reads, the text only where it
-   * moved since its last parse; give the same functions every time.
+   * moved since its last parse; give the same functions every time. An
+   * artefact titled as either is never read as it (AFK-14638).
    */
   async function codeHealthPolicyReadings<S, R>(
     standard: (content: string) => S,
@@ -711,7 +712,8 @@ export function makeDocs(
       const metas = ((await db
         .prepare(
           `SELECT DISTINCT ON (product_id, lower(title)) ${DOC_META_COLUMNS} FROM documents
-            WHERE product_id IS NOT NULL AND (lower(title) = 'verification standard' OR (role_job = 'tech_lead' AND title = ?))
+            WHERE product_id IS NOT NULL AND artefact = 0
+              AND (lower(title) = 'verification standard' OR (role_job = 'tech_lead' AND title = ?))
             ORDER BY product_id, lower(title), role_job IS NULL, created_at`,
         )
         .all(QUALITY_REGISTER_TITLE)) as DocRow[]).map(toDocMeta);
@@ -761,7 +763,8 @@ export function makeDocs(
    * role-owned or in the tree, in that order, one per title — a role's own
    * ahead of a tree copy, then the oldest. Each comes with its content, from
    * which the briefing reads its shape or its headings, and a Verify the
-   * rules it quotes (AFK-3345): still one statement.
+   * rules it quotes (AFK-3345): still one statement. An artefact is never
+   * one, whatever its title (AFK-14638).
    */
   async function policyDocsFor(productId: string): Promise<PolicyDoc[]> {
     // A role's reference rides in the same statement, its content left out (AFK-7225).
@@ -770,7 +773,7 @@ export function makeDocs(
       .prepare(
         `SELECT id, title, role_job, CASE WHEN lower(title) IN (SELECT value FROM json_array_elements_text(?::json) AS value) THEN content ELSE '' END AS content
            FROM documents
-          WHERE product_id = ? AND lower(title) IN (SELECT value FROM json_array_elements_text(?::json) AS value)
+          WHERE product_id = ? AND artefact = 0 AND lower(title) IN (SELECT value FROM json_array_elements_text(?::json) AS value)
           ORDER BY role_job IS NULL, created_at`,
       )
       .all(JSON.stringify(POLICY_TITLE_KEYS), productId, JSON.stringify([...POLICY_TITLE_KEYS, ...references]))) as {

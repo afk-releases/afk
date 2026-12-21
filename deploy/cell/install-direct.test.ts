@@ -31,9 +31,34 @@ def has(name):
 if tool == "curl":
     print(200, end="")
     sys.exit(0)
+# A queue a test writes, one answer a call: the last one answers every call after it.
+def pop(name):
+    q = os.path.join(work, name)
+    if not os.path.exists(q):
+        return ""
+    lines = [l for l in open(q).read().split("\n") if l]
+    if len(lines) > 1:
+        open(q, "w").write("\n".join(lines[1:]) + "\n")
+    return lines[0] if lines else ""
 if tool == "helm":
     if args[:2] == ["show", "values"]:
         print('agentImage: "' + open(os.path.join(work, "stamped")).read() + '"')
+    elif args[:2] == ["history", "afk-cell"]:
+        line = pop("history")
+        if line in ("", "none"):
+            sys.exit("Error: release: not found")
+        rev, status, chart = line.split()
+        print(json.dumps([{"revision": int(rev), "status": status, "chart": chart}]))
+    elif args[:3] == ["get", "values", "afk-cell"]:
+        print(json.dumps({"chart": {"version": "9.9.9"}} if has("agent-values") else {"part": "cell"}))
+    elif args[:3] == ["upgrade", "--install", "afk-cell"]:
+        line = pop("upgrade")
+        if line == "busy":
+            sys.exit("Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress")
+        if line == "fail":
+            sys.exit("Error: UPGRADE FAILED: the API server refused it")
+        if line:
+            print("STATUS: deployed\nREVISION: " + line)
     sys.exit(0)
 ns = None
 if args[:1] == ["-n"]:
@@ -60,7 +85,7 @@ elif args[:1] == ["exec"]:
     print("join-token")
 `;
 
-function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFails?: boolean; image?: string; hubImage?: string; held?: string[]; copies?: boolean }) {
+function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFails?: boolean; image?: string; hubImage?: string; held?: string[]; copies?: boolean; history?: string[]; upgrade?: string[]; agentValues?: boolean; bound?: number }) {
   const root = mkdtempSync(path.join(tmpdir(), "afk-direct-"));
   dirs.push(root);
   const deploy = path.join(root, "deploy");
@@ -93,6 +118,9 @@ function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFail
   if (o.runs) writeFileSync(path.join(root, "cell-runs"), "");
   if (o.secret) writeFileSync(path.join(root, "builder-secret"), "");
   if (o.applyFails) writeFileSync(path.join(root, "apply-fails"), "");
+  if (o.history) writeFileSync(path.join(root, "history"), o.history.join("\n") + "\n");
+  if (o.upgrade) writeFileSync(path.join(root, "upgrade"), o.upgrade.join("\n") + "\n");
+  if (o.agentValues) writeFileSync(path.join(root, "agent-values"), "");
   const builder = path.join(root, "state/zot-builder");
   mkdirSync(path.dirname(builder));
   const r = spawnSync("bash", [path.join(deploy, "cell/install.sh"), cellDir], {
@@ -106,6 +134,8 @@ function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFail
       AFK_DELIVERY_MODE: "apply",
       AFK_AGENT_IMAGE: o.image ?? "",
       AFK_CELL_ZOT_BUILDER_FILE: o.file ? builder : "",
+      AFK_CELL_SETTLE_POLL: "0.05",
+      AFK_CELL_SETTLE_BOUND: String(o.bound ?? 30),
     },
   });
   const read = (f: string) => (existsSync(path.join(root, f)) ? readFileSync(path.join(root, f), "utf8") : "");
@@ -193,3 +223,71 @@ describe("a cell's direct install runs the agent from its own image (AFK-7337)",
   });
 });
 
+
+describe("a rerun's direct install lands the cell's values after the agent's own upgrade (AFK-14622)", () => {
+  const AT = "afk-cell-9.9.9";
+  const cellUpgrades = (calls: string) => upgrades(calls).filter((r) => r === "afk-cell").length;
+
+  it("installs a cell's first release at once, where afk-cell has none yet", () => {
+    const r = direct({ image: IMAGE, file: true, history: ["none", `1 deployed ${AT}`], upgrade: ["1"], held: ["missing", ""] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stdout).toContain("afk-cell revision 1, this run's, is the newest");
+  });
+
+  it("says where the agent upgraded itself first, and installs over it once", () => {
+    const r = direct({ image: IMAGE, runs: true, agentValues: true, history: [`5 deployed ${AT}`, `6 deployed ${AT}`], upgrade: ["6"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stdout).toContain("the cell's agent upgraded afk-cell to 9.9.9 itself before this run's install (revision 5)");
+  });
+
+  it("says where its own last install is all there is, and installs again", () => {
+    const r = direct({ image: IMAGE, runs: true, history: [`5 deployed ${AT}`, `6 deployed ${AT}`], upgrade: ["6"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("afk-cell already runs 9.9.9 (revision 5, this script's last install)");
+    expect(r.stdout).not.toContain("upgraded afk-cell to 9.9.9 itself");
+  });
+
+  it("waits while the agent's upgrade is still writing the release, then installs once", () => {
+    const pending = `5 pending-upgrade ${AT}`;
+    const r = direct({ image: IMAGE, runs: true, agentValues: true, history: [pending, pending, `5 deployed ${AT}`, `6 deployed ${AT}`], upgrade: ["6"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stdout.match(/is upgrading afk-cell itself \(revision 5, pending-upgrade\): waiting for it to settle/g)).toHaveLength(1);
+    const calls = r.calls.split("\n");
+    // Only once the third read finds revision 5 deployed.
+    const reads = calls.flatMap((c, i) => (c.startsWith("helm history afk-cell") ? [i] : []));
+    expect(calls.findIndex((c) => c.startsWith("helm upgrade --install afk-cell "))).toBeGreaterThan(reads[2]);
+  });
+
+  it("tries again where Helm says another operation is in progress", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 deployed afk-cell-9.9.8", "4 deployed afk-cell-9.9.8", `6 deployed ${AT}`], upgrade: ["busy", "6"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(cellUpgrades(r.calls)).toBe(2);
+    expect(r.stdout).toContain("helm says another operation on afk-cell is in progress, the cell's agent's own upgrade: waiting to try again");
+  });
+
+  it("installs again where the agent's upgrade lands after this run's", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 deployed afk-cell-9.9.8", `6 deployed ${AT}`, `7 deployed ${AT}`], upgrade: ["5", "7"] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(cellUpgrades(r.calls)).toBe(2);
+    expect(r.stdout).toContain("the cell's agent upgraded afk-cell itself after this run's install (revision 6, over 5): installing again");
+    expect(r.stdout).toContain("afk-cell revision 7, this run's, is the newest");
+  });
+
+  it("stops in words, installing nothing, where a revision stays pending past the bound", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 pending-upgrade afk-cell-9.9.8"], bound: 1 });
+    expect(r.status).toBe(2);
+    expect(cellUpgrades(r.calls)).toBe(0);
+    expect(r.stderr).toContain("the cell's release afk-cell still reads revision 4 pending-upgrade after 1 s");
+    expect(r.stderr).toContain("helm --kube-context kind rollback afk-cell --namespace afk-cell-fixture");
+  });
+
+  it("stops on any other helm failure without trying again", () => {
+    const r = direct({ image: IMAGE, runs: true, history: ["4 deployed afk-cell-9.9.8"], upgrade: ["fail"] });
+    expect(r.status).toBe(1);
+    expect(cellUpgrades(r.calls)).toBe(1);
+    expect(r.stderr).toContain("the API server refused it");
+  });
+});

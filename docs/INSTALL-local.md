@@ -147,6 +147,11 @@ AFK_LOCAL_LEARNED_PERCENTILE=75 deploy/local/up.sh
 `up.sh` reads it at every run, as it does `AFK_LOCAL_MEMORY_GIB`, so set it
 for every run or not at all: a run without it goes back to the median.
 `up.sh --start` changes nothing, so a restart keeps the last run's.
+What a run sets for the cell holds once it ends, even where the cell's
+agent upgrades itself during the run to the chart the run publishes: the
+cell's install waits for that upgrade to settle, and installs again where
+the upgrade lands after it, so the cell's newest release carries the run's
+values, and the run says which happened (AFK-14622).
 
 ### What six replayed Dos showed
 
@@ -238,7 +243,9 @@ product's learned size; it counts no Dos itself. It prints what it chose
 sizes, keeping 4.0 GiB for roles, Verifies and checks`), and
 refuses a VM that leaves the sessions less than one conversation's
 1.5 GiB. `AFK_LOCAL_MEMORY_GIB` and `AFK_LOCAL_CPUS` give it
-other figures to count by, so set them for every run or not at all. Where
+other figures to count by, so set them for every run or not at all. As
+with the percentile, the cell's sizing holds over the agent's own upgrade
+during the run. Where
 `AFK_LOCAL_MEMORY_GIB` is less than Docker reports, as where Docker runs in
 a container with a lower limit than its machine's, the kubelet also holds
 back the difference when the cluster is made, raising each eviction

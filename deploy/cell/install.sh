@@ -596,6 +596,85 @@ if ! k -n "$NS" get secret afk-cell-identity >/dev/null 2>&1; then
   unset TOKEN
 fi
 
+# The cell's release, installed so this run's values land last (AFK-14622).
+# Once the hub names a newer chart, as up.sh's publish does before its cell
+# step, the cell's agent upgrades afk-cell itself, reusing the values of the
+# revision before (cell-agent/agent.mts, upgradeTo). So: while the newest
+# revision reads pending-*, the agent's upgrade is still writing it, and this
+# waits; where Helm still says another operation is in progress, it waits and
+# tries again; and where a revision newer than this run's appears once
+# everything has settled, the agent's upgrade landed after this one, and this
+# installs again. Any other helm failure stops the run, as before. It says
+# which of those happened. The bound, AFK_CELL_SETTLE_BOUND seconds (600),
+# is the longest it waits in all: an agent's upgrade of afk-cell writes its
+# revision within a minute or two, so a revision still pending after 10
+# minutes is one a helm run that ended unfinished left (an agent pod
+# replaced mid-upgrade), which nothing will settle, and the run stops naming
+# it rather than wait forever. AFK_CELL_SETTLE_POLL (5 s) is how often it
+# looks, which a test sets shorter.
+newest_cell() {
+  # Nothing where afk-cell has no release yet (a cell's first install), or
+  # helm can't read it, when the install below says why.
+  h history afk-cell --namespace "$NS" --max 1 --output json 2>/dev/null \
+    | python3 -I -c 'import json,sys; r=(json.load(sys.stdin) or [{}])[-1]; print(r.get("revision", ""), r.get("status", ""), r.get("chart", ""))' 2>/dev/null || true
+}
+# agents_revision REVISION: y where the agent's own upgrade wrote it, which
+# alone sets chart.version on the cell's release here (a delivery does too,
+# but never runs where this does). Only that key is read and printed.
+agents_revision() {
+  h get values afk-cell --namespace "$NS" --revision "$1" --output json 2>/dev/null \
+    | python3 -I -c 'import json,sys; d=json.load(sys.stdin) or {}; print("y" if isinstance(d.get("chart"), dict) and d["chart"].get("version") else "")' 2>/dev/null || true
+}
+cell_release() {
+  local bound=${AFK_CELL_SETTLE_BOUND:-600} poll=${AFK_CELL_SETTLE_POLL:-5} start=$SECONDS rev status chart ours="" waited=""
+  while :; do
+    read -r rev status chart <<< "$(newest_cell)"
+    case "$status" in
+      pending-*)
+        if (( SECONDS - start >= bound )); then
+          echo "the cell's release afk-cell still reads revision $rev $status after ${bound} s, longer than any upgrade of it takes: a helm run that ended unfinished left it, and nothing will settle it. Once nothing is upgrading the cell, \`helm --kube-context $CELL_KUBE_CONTEXT rollback afk-cell --namespace $NS\` clears it; then run this again" >&2
+          exit 2
+        fi
+        [ -n "$waited" ] || echo "the cell's agent is upgrading afk-cell itself (revision $rev, $status): waiting for it to settle"
+        waited=1
+        sleep "$poll"
+        continue ;;
+    esac
+    if [ -n "$ours" ]; then
+      [ "$rev" != "$ours" ] || { echo "✓ afk-cell revision $ours, this run's, is the newest and carries $CELL_VALUES"; return 0; }
+      echo "the cell's agent upgraded afk-cell itself after this run's install (revision $rev, over $ours): installing again, so $CELL_VALUES lands last"
+    elif [ "$chart" = "afk-cell-$VERSION" ] && [ -n "$(agents_revision "$rev")" ]; then
+      echo "the cell's agent upgraded afk-cell to $VERSION itself before this run's install (revision $rev): installing over it, so $CELL_VALUES lands last"
+    elif [ "$chart" = "afk-cell-$VERSION" ]; then
+      echo "afk-cell already runs $VERSION (revision $rev, this script's last install): installing again with $CELL_VALUES"
+    elif [ -n "$rev" ]; then
+      echo "afk-cell reads revision $rev ($chart, $status), and its agent hasn't upgraded it to $VERSION: installing $VERSION first"
+    fi
+    if (( SECONDS - start >= bound )); then
+      echo "afk-cell's revisions kept moving for ${bound} s, so this run's values may not be the newest: run this again" >&2
+      exit 2
+    fi
+    if h upgrade --install afk-cell "$TGZ" \
+      --namespace "$NS" -f "$CELL/$CELL_VALUES" -f "$WORK/join.yaml" ${KEY[@]+"${KEY[@]}"} --set part=cell --server-side=false \
+      > "$WORK/upgrade.out" 2> "$WORK/upgrade.err"; then
+      cat "$WORK/upgrade.out"; cat "$WORK/upgrade.err" >&2
+      ours=$(sed -n 's/^REVISION: *//p' "$WORK/upgrade.out"); ours=${ours%%$'\n'*}
+      [ -n "$ours" ] || read -r ours _ <<< "$(newest_cell)"
+      # A helm that names no revision, and has none to read, leaves nothing to compare.
+      [ -n "$ours" ] || return 0
+      continue
+    fi
+    cat "$WORK/upgrade.out"
+    if grep -q 'another operation (install/upgrade/rollback) is in progress' "$WORK/upgrade.err"; then
+      echo "helm says another operation on afk-cell is in progress, the cell's agent's own upgrade: waiting to try again"
+      sleep "$poll"
+      continue
+    fi
+    cat "$WORK/upgrade.err" >&2
+    exit 1
+  done
+}
+
 # Two releases of the one chart: the fence (the agent's cluster-scoped RBAC
 # and the admission policy that holds it), which only this installs, and the
 # cell itself, which the agent upgrades from then on. Client-side (Helm 4
@@ -603,8 +682,7 @@ fi
 state_read "$TGZ"
 h upgrade --install afk-cell-fence "$TGZ" \
   --namespace "$NS" -f "$CELL/$CELL_VALUES" ${KEY[@]+"${KEY[@]}"} --set part=fence --server-side=false
-h upgrade --install afk-cell "$TGZ" \
-  --namespace "$NS" -f "$CELL/$CELL_VALUES" -f "$WORK/join.yaml" ${KEY[@]+"${KEY[@]}"} --set part=cell --server-side=false
+cell_release
 # A new cell's Zot, up beside an agent that waits for its image: copied in
 # from the hub's Zot with the password minted above, where the hub shares
 # the cell's cluster, as zot-copy.py reaches both through one context, and

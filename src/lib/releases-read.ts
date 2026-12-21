@@ -21,7 +21,7 @@ import { readChainReads, readOnce, storeChainReads, type ChainReads } from "./de
 import { targetRepo } from "./delivery/target-repo";
 import { AFK_PROMOTION_JOB, AFK_ROLLBACK_JOB, isHeldPromotion, namesAfk } from "./afk-jobs";
 import { platformSoakWorld } from "./delivery/soak-world";
-import { LOST_ONCE } from "./delivery/journeys-gates";
+import { LOST_ONCE } from "./delivery/replay-lost";
 import { checkShort, checkUnderWay } from "./delivery/release-check-lines";
 import { span } from "./delivery/span";
 import { onSaleBuild } from "./delivery/app-store-api";

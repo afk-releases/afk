@@ -354,13 +354,6 @@ export function overTarget(steps: readonly ReplayStep[] | null, targetMs: number
     .sort((a, b) => b.ms - a.ms || a.n - b.n);
 }
 
-/**
- * A `journeys-replayed` label whose first line is a replay lost once and
- * running again (AFK-6522), with when: `utcWords`' whole moment (AFK-12231),
- * or the bare "13:00 UTC" a line stored before it names.
- */
-export const LOST_ONCE = /^journeys replayed: \S+'s replay on .+? was lost, and runs again at ((?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC)/;
-
 /** When a replay its cell lost once runs again (AFK-6522), or null where it isn't one: a second loss, or anything else, runs nothing more. */
 export function retryAt(r: Pick<ReplayAt, "state" | "lost" | "tries" | "endedAt">): number | null {
   return r.state === "failed" && r.lost && r.tries === 1 ? (r.endedAt ? Date.parse(r.endedAt) : 0) + LOST_RETRY_MS : null;

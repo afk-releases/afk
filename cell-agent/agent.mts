@@ -11139,7 +11139,8 @@ const base=process.env.BAO;
       return;
     }
     this.podEndsPending.set(end.key, end);
-    log(`session ${end.session}: its pod ended, ${end.reason}`);
+    const by = end.preemptor === undefined ? "" : end.preemptor ? `, by ${end.preemptor.kind}${end.preemptor.class ? ` in ${end.preemptor.class}` : ""}` : ", by nothing an event still names";
+    log(`session ${end.session}: its pod ended, ${end.reason}${by}`);
     for (const [key, at] of this.podEndsTaken) if (now - at > 24 * 60 * 60_000) this.podEndsTaken.delete(key);
     void this.sendPodEnds();
   }

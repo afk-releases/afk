@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { podEnds } from "../src/lib/cells/session-report";
 import { Agent, clientManifests, namespacesOf, podEndOf, preemptedBy, preemptorOf, podsOf, podsScalingUp, poolPodsOf, podWait, queueDepthOf, learnedPercentileOf, quotaPodsOf, readConfig, sessionSandbox, SESSION_GRACE_S, SESSION_PID1, type Kube, type SandboxArgs } from "./agent.mts";
 
@@ -254,8 +254,15 @@ describe("the agent's watch of its session pods", () => {
       ],
     });
     await agent.sessionReport();
-    fire("DELETED", gone("PreemptionByScheduler"));
-    await new Promise((r) => setTimeout(r, 30));
+    const said = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      fire("DELETED", gone("PreemptionByScheduler"));
+      await new Promise((r) => setTimeout(r, 30));
+      // Its log names the preemptor's kind and class, never its namespace or run.
+      expect(said.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("its pod ended"))).toEqual([expect.stringContaining(`session ${session}: its pod ended, preempted, by check in landing`)]);
+    } finally {
+      said.mockRestore();
+    }
     expect(sent).toEqual([{ route: "/api/cells/agent/pod-ends", body: { ends: [expect.objectContaining({ key: "u9/preempted", preemptor: { kind: "check", class: "landing", run: "0a1b2c3d" } })] } }]);
     // A uid in no namespace it serves, such as a pod of the cluster's own, is other with no class.
     const { agent: elsewhere } = cell("Running", { events: [preempted(null)], listed: [] });

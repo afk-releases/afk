@@ -11,9 +11,9 @@ helm-includes.baseline.json says why it decides nothing.
 {{/*
 "true" where the cell's sessions and checks share one pool (AFK-5532): where
 `checks.pool` names the taint `pool` does. Its
-fence then makes the check class, lets a checks namespace name it, and holds
-every pod's tolerations to the pools its kind is placed on. Empty anywhere
-else, which renders as before.
+fence then makes the check class and lets a checks namespace name it
+(`afk-cell.checkClass`), and holds every pod's tolerations to the pools its
+kind is placed on. Empty anywhere else, which renders as before.
 */}}
 {{- define "afk-cell.sharedPool" -}}
 {{- $c := (.Values.checks | default dict).pool -}}
@@ -21,6 +21,29 @@ else, which renders as before.
 {{- if and $c $t (eq (toString $c.key) (toString $t.key)) (eq (toString $c.value) (toString $t.value)) -}}
 true
 {{- end -}}
+{{- end -}}
+
+{{/*
+"true" where the cell's sessions have a fixed room (AFK-14623): `sessions.memory`
+with a `sessions.reserve` above nothing, and no `pool.node`, so its pool adds
+no node, as the local sample's one node and a VM's. The agent reads it the
+same way (`fixedRoom` in cell-agent/templates.mts). Empty anywhere else.
+*/}}
+{{- define "afk-cell.fixedRoom" -}}
+{{- $s := .Values.sessions | default dict -}}
+{{- $node := (.Values.pool | default dict).node | default dict -}}
+{{- if and $s.memory (not $node.memory) $s.reserve (not (regexMatch "^[0.]*[A-Za-z]*$" (toString $s.reserve))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+"true" where the fence makes the check class, which ranks as a landing but
+evicts nobody, and lets a checks namespace name it: on a pool the cell's
+sessions and checks share (AFK-5532), and on a cell whose sessions have a
+fixed room (AFK-14623), where a lander's check waits for a Do to free room
+rather than evict one. Empty anywhere else, which renders as before.
+*/}}
+{{- define "afk-cell.checkClass" -}}
+{{- if or (include "afk-cell.sharedPool" .) (include "afk-cell.fixedRoom" .) -}}true{{- end -}}
 {{- end -}}
 
 {{/* A label of the namespace a session identity's request targets (AFK-1933), as CEL: the namespace it is in, or the one it changes. */}}

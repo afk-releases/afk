@@ -109,12 +109,12 @@ rules:
   # this grant, leaves those sessions conversations rather than refused.
   - apiGroups: [scheduling.k8s.io]
     resources: [priorityclasses]
-    {{- /* And its check class on a pool shared with sessions (AFK-5532), read the same way: until it reads it, a check's pod takes the landing class. */}}
+    {{- /* And its check class on a pool shared with sessions (AFK-5532), or where its sessions have a fixed room (AFK-14623), read the same way: until it reads it, a check's pod takes the landing class. */}}
     {{- /* And its verdict class (AFK-6072): until it reads it, a Do back for its verdict takes the Do class. */}}
     {{- /* And its incident class (AFK-3999): until it reads it, an incident's Do takes the verdict class. */}}
     {{- /* And its standing class (AFK-6952): until it reads it, environments' pods and its BuildKit run with no class. */}}
     {{- /* And its do-back classes (AFK-7449): until it reads one, a Do preempted that often takes the Do class. */}}
-    resourceNames: [afk-cell-{{ include "afk-cell.name" . }}-person, afk-cell-{{ include "afk-cell.name" . }}-verdict, afk-cell-{{ include "afk-cell.name" . }}-incident, afk-cell-{{ include "afk-cell.name" . }}-standing{{ if include "afk-cell.sharedPool" . }}, afk-cell-{{ include "afk-cell.name" . }}-check{{ end }}, afk-cell-{{ include "afk-cell.name" . }}-do-back-1, afk-cell-{{ include "afk-cell.name" . }}-do-back-2, afk-cell-{{ include "afk-cell.name" . }}-do-back-3]
+    resourceNames: [afk-cell-{{ include "afk-cell.name" . }}-person, afk-cell-{{ include "afk-cell.name" . }}-verdict, afk-cell-{{ include "afk-cell.name" . }}-incident, afk-cell-{{ include "afk-cell.name" . }}-standing{{ if include "afk-cell.checkClass" . }}, afk-cell-{{ include "afk-cell.name" . }}-check{{ end }}, afk-cell-{{ include "afk-cell.name" . }}-do-back-1, afk-cell-{{ include "afk-cell.name" . }}-do-back-2, afk-cell-{{ include "afk-cell.name" . }}-do-back-3]
     verbs: [get]
   # What each node's DaemonSets request (AFK-6479), which no session's pod is
   # given beside them: their templates, reduced in the agent to a byte figure

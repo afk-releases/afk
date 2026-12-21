@@ -876,8 +876,8 @@ spec:
         (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-do")
         {{- /* An environment's pod its standing class (AFK-6952), which preempts nothing. */}} ||
         (variables.purpose == "environment" && variables.class == "afk-cell-{{ $cell }}-standing")
-        {{- /* On a pool shared with sessions (AFK-5532), a check's its check class too, in a checks namespace alone. */}}
-        {{- if include "afk-cell.sharedPool" . }} ||
+        {{- /* On a pool shared with sessions (AFK-5532), or where the sessions have a fixed room (AFK-14623), a check's its check class too, in a checks namespace alone. */}}
+        {{- if include "afk-cell.checkClass" . }} ||
         (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-check")
         {{- end }}
       messageExpression: >-

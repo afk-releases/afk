@@ -88,11 +88,13 @@ metadata:
   labels: {{- include "afk-cell.labels" . | nindent 4 }}
 value: 5000
 description: "afk's cell {{ $cell }}: lander checks, Verify and builds"
-{{- if include "afk-cell.sharedPool" . }}
+{{- if include "afk-cell.checkClass" . }}
 ---
 # A check's pod on a pool shared with sessions (AFK-5532): ranked as a
 # landing, so it goes before a Do once room frees, but evicting nobody,
-# until the agent makes it again in the landing class after its wait.
+# until the agent makes it again in the landing class after its wait. And
+# a check's pod beside Dos where their room is fixed (AFK-14623), which
+# waits in it until a Do ends or rests, and is never made again.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
@@ -100,7 +102,7 @@ metadata:
   labels: {{- include "afk-cell.labels" . | nindent 4 }}
 value: 5000
 preemptionPolicy: Never
-description: "afk's cell {{ $cell }}: lander checks waiting for room on the pool they share with sessions"
+description: "afk's cell {{ $cell }}: lander checks waiting for room beside sessions"
 {{- end }}
 {{- range $tier := list 1 2 3 }}
 ---

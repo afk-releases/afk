@@ -69,6 +69,7 @@
     "releaseVerify.mode": "auto",
     "sandbox.runtimeClassName": "",
     "sessions.memory": "",
+    "sessions.reserve": "1536Mi",
     "sessionsKube.access": "narrow",
     "sessionsKube.alsoClosed": [],
     "sessionsKube.closed": [

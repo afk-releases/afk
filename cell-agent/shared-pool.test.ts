@@ -22,7 +22,7 @@ import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 vi.stubEnv("CELL_CHECK_POLL_MS", "10");
 vi.stubEnv("CELL_CHECKS_POOL_WAIT_MS", "1500");
 vi.stubEnv("CELL_CHECK_ROOM_GRACE_MS", "0");
-const { Agent, BUILD_RESULT_MARK, buildPod, checkPod, poolArchitectures, readConfig, recordPool, sessionSandbox, sharedPool, toolchainPlatforms } = await import("./agent.mts");
+const { Agent, BUILD_RESULT_MARK, buildPod, checkPod, fixedRoom, poolArchitectures, readConfig, recordPool, sessionSandbox, sharedPool, toolchainPlatforms } = await import("./agent.mts");
 const { checkResultOf } = await import("../src/lib/cells/checks.ts");
 type Kube = import("./agent.mts").Kube;
 
@@ -43,7 +43,13 @@ const onShared = { CELL_NODE_SELECTOR: JSON.stringify({ [CHECKS.key]: CHECKS.val
 const onOwn = { CELL_NODE_SELECTOR: JSON.stringify({ "afk.dev-squad.com/cell": "ws" }), CELL_TOLERATION: JSON.stringify({ key: "afk.dev-squad.com/cell", value: "ws" }) };
 const shared = readConfig({ ...base, ...onShared, CELL_SESSIONS: JSON.stringify(sessions) });
 const sharedNext = readConfig({ ...base, ...onShared, CELL_SESSIONS: JSON.stringify(sessions), CELL_POOL_NEXT: JSON.stringify({ arch: "amd64" }) });
-const apart = readConfig({ ...base, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+// A pool sized by node (AFK-1292), which can add one: a cell whose sessions' room isn't fixed (AFK-14623).
+const growing = { CELL_POOL_NODE: JSON.stringify({ memory: "57Gi", most: 4 }) };
+const apart = readConfig({ ...base, ...onOwn, ...growing, CELL_SESSIONS: JSON.stringify(sessions) });
+// One node, sized by `sessions.memory` with a reserve and no pool, as the local sample: its sessions' room is fixed (AFK-14623).
+const { CELL_CHECKS_POOL: _checksPool, ...noChecksPool } = base;
+const oneNode = readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+const oneNodeWithChecksPool = readConfig({ ...base, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
 const sessionless = readConfig({ ...base, ...onShared });
 const client = { id: "c1", slug: "acme", name: "A client" };
 
@@ -316,8 +322,7 @@ describe("a Verify ask's own check pod, which evicts no Do (AFK-14079)", () => {
   });
 
   it("runs in the Do class on the pool of a cell that names no checks pool, as a landing's check runs in the landing class", async () => {
-    const { CELL_CHECKS_POOL: _, ...noChecksPool } = base;
-    const own = readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+    const own = readConfig({ ...noChecksPool, ...onOwn, ...growing, CELL_SESSIONS: JSON.stringify(sessions) });
     const ofAsk = agentWith(own, []);
     ofAsk.place();
     await ofAsk.agent.check(asked);
@@ -328,8 +333,7 @@ describe("a Verify ask's own check pod, which evicts no Do (AFK-14079)", () => {
   });
 
   it("runs in no class where the cell's fence doesn't yet let a checks namespace name the Do class, never in the landing class", async () => {
-    const { CELL_CHECKS_POOL: _, ...noChecksPool } = base;
-    const own = readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+    const own = readConfig({ ...noChecksPool, ...onOwn, ...growing, CELL_SESSIONS: JSON.stringify(sessions) });
     const { agent, made, place } = agentWith(own, []);
     const create = agent["kube"].create;
     const tried: (string | undefined)[] = [];
@@ -345,6 +349,55 @@ describe("a Verify ask's own check pod, which evicts no Do (AFK-14079)", () => {
     expect(tried).toEqual(["afk-cell-ws-do", undefined]);
     expect(made).toHaveLength(1);
     expect(r.error).toBeNull();
+  });
+});
+
+describe("a check beside Dos whose room is fixed (AFK-14623)", () => {
+  it("is a cell running sessions with a reserve and no pool sized, never one whose pool can add a node or that keeps no reserve", () => {
+    expect([fixedRoom(oneNode), fixedRoom(oneNodeWithChecksPool)]).toEqual([true, true]);
+    expect([fixedRoom(apart), fixedRoom(sessionless)]).toEqual([false, false]);
+    expect(fixedRoom(readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify({ ...sessions, reserve: "0Mi" }) }))).toBe(false);
+  });
+
+  it("waits in the check class, and is never made again in the landing class, however full the node", async () => {
+    const { agent, made, place } = agentWith(oneNode, [FULL]);
+    const ran = agent.check(args);
+    await settle(2_000);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-check"]);
+    expect(made[0].spec.nodeSelector).toEqual({ "afk.dev-squad.com/cell": "ws" });
+    place();
+    const r = await ran;
+    expect(made).toHaveLength(1);
+    expect(r.error).toBeNull();
+    expect(r.times?.fellBackAt).toBeUndefined();
+  });
+
+  it("puts a Verify ask's own pod in the check class too", async () => {
+    const { agent, made, place } = agentWith(oneNode, []);
+    place();
+    await agent.check({ ...args, evictsNoDo: true });
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-check"]);
+  });
+
+  it("runs in the landing class, as before, where the cluster lacks the check class, as before the fence delivery that makes it", async () => {
+    const { agent, made, place } = agentWith(oneNode, [], false);
+    place();
+    await agent.check(args);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing"]);
+  });
+
+  it("keeps the landing class on a checks pool of its own, and falls back to the cell's pool in the check class", async () => {
+    const { agent, made } = agentWith(oneNodeWithChecksPool, [REFUSED]);
+    const r = await agent.check(args);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing", "afk-cell-ws-check"]);
+    expect(made[1].spec.nodeSelector).toEqual({ "afk.dev-squad.com/cell": "ws" });
+    expect(r.times).toMatchObject({ pool: "cell", fellBackOn: "word" });
+  });
+
+  it("falls back to the cell's pool in the landing class where that pool can add a node, as before", async () => {
+    const { agent, made } = agentWith(apart, [REFUSED]);
+    await agent.check(args);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing", "afk-cell-ws-landing"]);
   });
 });
 
@@ -428,8 +481,8 @@ checks: { pool: { key: afk.dev-squad.com/checks, value: ws, arch: amd64 } }
   const sharedValues = `${common}sessions: { memory: 9Gi }
 pool: { nodeSelector: { afk.dev-squad.com/checks: ws }, toleration: { key: afk.dev-squad.com/checks, value: ws }, next: { arch: amd64 } }
 `;
-  const apartValues = `${common}sessions: { memory: 9Gi }
-pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, toleration: { key: afk.dev-squad.com/cell, value: ws } }
+  const apartValues = `${common}sessions: { memory: "" }
+pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, toleration: { key: afk.dev-squad.com/cell, value: ws }, node: { memory: 57Gi, most: 4 } }
 `;
   const named = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);
 
@@ -484,5 +537,34 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, toleration: { key: afk.dev
     expect(named(fence, "PriorityClass", "afk-cell-ws-check")).toBeUndefined();
     expect(named(fence, "ValidatingAdmissionPolicy", "afk-cell-ws-tolerations")).toBeUndefined();
     expect(JSON.stringify(fence)).not.toContain("afk-cell-ws-check");
+  });
+
+  // The chart and the agent each decide where the check class is (AFK-14623): both read the same values.
+  it("makes the check class, lets the agent read it and a checks namespace name it, exactly where the agent reads its sessions' room as fixed or its pool as shared", () => {
+    const oneNode = `name: ws
+hub: { machines: https://m.example.test, join: https://j.example.test }
+zot: { hostname: zot.ws.example.test }
+pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }
+`;
+    const cases: [string, string, boolean][] = [
+      ["one node with a reserve", `${oneNode}sessions: { memory: 6144Mi, reserve: 1536Mi }\n`, true],
+      ["one node with the chart's own reserve", `${oneNode}sessions: { memory: 6144Mi }\n`, true],
+      ["one node with no reserve", `${oneNode}sessions: { memory: 6144Mi, reserve: "0" }\n`, false],
+      ["a pool that can add a node", apartValues, false],
+      ["a pool that can add a node, beside a `sessions.memory` it gives way to", `${oneNode.replace("pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }", "pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, node: { memory: 57Gi, most: 4 } }")}sessions: { memory: 6144Mi, reserve: 1536Mi }\n`, false],
+      ["a pool shared with checks", sharedValues, true],
+    ];
+    for (const [what, values, made] of cases) {
+      const fence = render(values, "fence");
+      const env = render(values, "cell").find((d) => d.kind === "Deployment" && d.metadata.name === "afk-cell-agent").spec.template.spec.containers[0].env as { name: string; value?: string }[];
+      const cfg = readConfig({ ...Object.fromEntries(env.filter((e) => typeof e.value === "string").map((e) => [e.name, e.value!])), CELL_NAMESPACE: "afk-cell-ws" });
+      const rbac = fence.flatMap((d) => (d.kind === "ClusterRole" ? d.rules : [])).find((r: any) => r.resources.includes("priorityclasses"));
+      const rule = named(fence, "ValidatingAdmissionPolicy", "afk-cell-ws-priority").spec.validations[0].expression as string;
+      const check = named(fence, "PriorityClass", "afk-cell-ws-check");
+      expect({ what, agent: fixedRoom(cfg) || sharedPool(cfg) }).toEqual({ what, agent: made });
+      expect({ what, cls: check ? [check.value, check.preemptionPolicy] : null }).toEqual({ what, cls: made ? [5000, "Never"] : null });
+      expect({ what, read: rbac.resourceNames.includes("afk-cell-ws-check") }).toEqual({ what, read: made });
+      expect({ what, named: rule.includes('(variables.purpose == "checks" && variables.class == "afk-cell-ws-check")') }).toEqual({ what, named: made });
+    }
   });
 });

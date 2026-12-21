@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { Agent, checkPod, clientManifests, deliveryBuildPod, placementReview, priorityClass, readConfig, sessionClass, sessionSandbox, standingPatch, warmPool, STANDING_PRIORITY, type CheckArgs, type ClientClass, type DeliveryBuildArgs, type Kube, type SandboxArgs } from "./agent.mts";
 import { sandboxStore } from "./sandbox-kube.fixture.ts";
-import { checkPodClass, CLIENT_LIMITS, NODE_PODS, quotaOf, sharedPool } from "./templates.mts";
+import { checkPodClass, CLIENT_LIMITS, fixedRoom, NODE_PODS, quotaOf, sharedPool } from "./templates.mts";
 import { stampStandIn } from "./chart-image.fixture";
 import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
@@ -445,7 +445,7 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
     expect(quotaOf(cfg, "checks")).toEqual(envOf("CELL_CLIENT_QUOTA"));
   });
 
-  it("makes eleven classes in the fence of a cell with both on, environments' and BuildKit's above every session's and preempting nothing, a person's above every other session's, an incident's above a verdict's, a verdict's above a landing's, a Do's preempting nothing", () => {
+  it("makes twelve classes in the fence of a cell with both on, environments' and BuildKit's above every session's and preempting nothing, a person's above every other session's, an incident's above a verdict's, a verdict's above a landing's, a check's ranked as a landing's and a Do's preempting nothing", () => {
     const classes = render(local, "fence").filter((d) => d.kind === "PriorityClass");
     expect(classes.map((c) => [c.metadata.name, c.value, c.preemptionPolicy ?? "PreemptLowerPriority"])).toEqual([
       ["afk-cell-local-platform", 1000000, "PreemptLowerPriority"],
@@ -458,6 +458,8 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
       // A Do back for its verdict (AFK-6072): ahead of every landing for the room that frees, evicting nobody.
       ["afk-cell-local-verdict", 6000, "Never"],
       ["afk-cell-local-landing", 5000, "PreemptLowerPriority"],
+      // A check beside Dos whose room is fixed, as the sample's one node (AFK-14623): ranked as a landing, evicting nobody.
+      ["afk-cell-local-check", 5000, "Never"],
       // A Do back after its preemptions (AFK-7449): above a fresh Do, under a landing, evicting nobody.
       ["afk-cell-local-do-back-1", CLASS_VALUE["do-back-1"], "Never"],
       ["afk-cell-local-do-back-2", CLASS_VALUE["do-back-2"], "Never"],
@@ -488,11 +490,12 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
     expect(clientRole(example).rules.filter((r: any) => r.resources.includes("pods/resize"))).toEqual([{ apiGroups: [""], resources: ["pods/resize"], verbs: ["patch"] }]);
   });
 
-  it("lets the agent read its person, verdict, incident, standing and do-back classes by name, and no other (AFK-4497, AFK-6072, AFK-3999, AFK-6952, AFK-7449)", () => {
+  it("lets the agent read its person, verdict, incident, standing and do-back classes by name, and its check class where its sessions' room is fixed, and no other (AFK-4497, AFK-6072, AFK-3999, AFK-6952, AFK-7449, AFK-14623)", () => {
     const agentRole = (values: string) => render(values, "fence").find((d) => d.kind === "ClusterRole" && d.rules.some((r: any) => r.resources.includes("csinodes")));
     const classRules = (role: any) => role.rules.filter((r: any) => r.resources.includes("priorityclasses"));
+    // Each sizes its sessions by `sessions.memory`, with the chart's reserve and no pool: a fixed room.
     for (const [values, cell] of [[local, "local"], [example, "example"]]) {
-      const names = ["person", "verdict", "incident", "standing", "do-back-1", "do-back-2", "do-back-3"].map((c) => `afk-cell-${cell}-${c}`);
+      const names = ["person", "verdict", "incident", "standing", "check", "do-back-1", "do-back-2", "do-back-3"].map((c) => `afk-cell-${cell}-${c}`);
       expect(classRules(agentRole(values))).toEqual([{ apiGroups: ["scheduling.k8s.io"], resources: ["priorityclasses"], resourceNames: names, verbs: ["get"] }]);
     }
   });
@@ -549,32 +552,35 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
     for (const tier of [1, 2, 3]) expect(rule.match(new RegExp(`afk-cell-example-do-back-${tier}"`, "g"))).toHaveLength(1);
   });
 
-  // A Verify ask's own pod waits beside the Do that asked (AFK-14079), so a checks namespace may name the Do class.
-  it("lets a checks namespace name the landing and Do classes, and no class above a landing, off a shared pool", () => {
+  // A Verify ask's own pod waits beside the Do that asked (AFK-14079), so a checks namespace may name the Do class;
+  // and the sample's sessions have a fixed room (AFK-14623), so it may name the check class too.
+  it("lets a checks namespace name the landing, check and Do classes, and no class above a landing, on the sample's one node", () => {
     const fence = render(local, "fence");
     const rule = fence.find((d) => d.kind === "ValidatingAdmissionPolicy" && d.metadata.name === "afk-cell-local-priority").spec.validations[0].expression as string;
     const named = (list: string) => list.split(",").map((c) => c.trim().replace(/^\[|\]$/g, "").trim().replace(/^"|"$/g, ""));
     const checks = [...rule.matchAll(/variables\.purpose (?:==|in) ("[^"]+"|\[[^\]]+\]) && variables\.class (?:==|in) ("[^"]+"|\[[^\]]+\])/g)]
       .filter((m) => named(m[1]).includes("checks"))
       .flatMap((m) => named(m[2]));
-    expect(checks.sort()).toEqual(["afk-cell-local-do", "afk-cell-local-landing"]);
+    expect(checks.sort()).toEqual(["afk-cell-local-check", "afk-cell-local-do", "afk-cell-local-landing"]);
     const valueOf = (name: string) => fence.find((d) => d.kind === "PriorityClass" && d.metadata.name === name).value as number;
     for (const c of checks) expect(valueOf(c)).toBeLessThanOrEqual(valueOf("afk-cell-local-landing"));
-    // The Do class a Verify ask's pod waits in preempts nobody, under a landing.
+    // The Do class a Verify ask's pod waits in preempts nobody, under a landing; the check class ranks as one and preempts nobody either.
     expect(fence.find((d) => d.kind === "PriorityClass" && d.metadata.name === "afk-cell-local-do")).toMatchObject({ value: 1000, preemptionPolicy: "Never" });
+    expect(fence.find((d) => d.kind === "PriorityClass" && d.metadata.name === "afk-cell-local-check")).toMatchObject({ value: valueOf("afk-cell-local-landing"), preemptionPolicy: "Never" });
   });
 
-  it("renders a Verify ask's own check pod in the Do class for the local sample's values, and a landing's check in the landing class (AFK-14079)", () => {
+  it("renders every check pod in the check class for the local sample's values once its fence makes it, and before that a Verify ask's in the Do class and a landing's in the landing class (AFK-14079, AFK-14623)", () => {
     const agentEnv = render(local, "cell").find((d) => d.kind === "Deployment" && d.metadata.name === "afk-cell-agent").spec.template.spec.containers[0].env as { name: string; value?: string }[];
     const cfg = readConfig({ ...Object.fromEntries(agentEnv.filter((e) => typeof e.value === "string").map((e) => [e.name, e.value!])), CELL_NAMESPACE: "afk-cell-local" });
-    // No checks pool, and no pool shared with one: every check pod runs on the cell's pool beside its Dos.
-    expect([cfg.checksPool, sharedPool(cfg)]).toEqual([null, false]);
+    // No checks pool, and no pool shared with one: every check pod runs on the cell's pool beside its Dos, whose room is fixed.
+    expect([cfg.checksPool, sharedPool(cfg), fixedRoom(cfg)]).toEqual([null, false, true]);
     const gateway = { id: "0b9183c8-a8e0-4fcf-9f8e-f561d5eebb99", token: ["afkgw2", "r1", "c1", "p1", "check", "acct", "1", "2", "ab"].join(".") };
-    const podOf = (a: CheckArgs) =>
-      checkPod(cfg, client, a, { net: { resolver: "10.96.250.53", zot: "10.96.250.12" }, gatewayCa: null, handBack: null, keep: null, outputs: null, onPool: null, cls: checkPodClass(a, { onPool: false, shared: false, checkClass: false }) });
-    const asked = podOf({ ...check, gateway, evictsNoDo: true });
+    const podOf = (a: CheckArgs, checkClass: boolean) =>
+      checkPod(cfg, client, a, { net: { resolver: "10.96.250.53", zot: "10.96.250.12" }, gatewayCa: null, handBack: null, keep: null, outputs: null, onPool: null, cls: checkPodClass(a, { onPool: false, shared: false, fixed: fixedRoom(cfg), checkClass }) });
+    const asked = podOf({ ...check, gateway, evictsNoDo: true }, false);
     expect([asked.metadata.namespace, asked.spec.priorityClassName]).toEqual(["local-personal-checks", "afk-cell-local-do"]);
-    expect(podOf({ ...check, gateway }).spec.priorityClassName).toBe("afk-cell-local-landing");
+    expect(podOf({ ...check, gateway }, false).spec.priorityClassName).toBe("afk-cell-local-landing");
+    expect([podOf({ ...check, gateway, evictsNoDo: true }, true), podOf({ ...check, gateway }, true)].map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-local-check", "afk-cell-local-check"]);
   });
 
   // A client's environments and the cell's BuildKit above every session (AFK-6952).
@@ -675,5 +681,39 @@ describe("a client's environments and the cell's BuildKit above every session (A
     await new Agent(sessionless, kube).standBuildkit(BUILDKIT);
     expect(patches).toEqual([]);
     expect(reads).toEqual([]);
+  });
+});
+
+describe("the class a check's pod is made in (AFK-14623)", () => {
+  const landing = {};
+  const asked = { evictsNoDo: true };
+  const cell = { onPool: false, shared: false };
+  const ownPool = { onPool: true, shared: false };
+
+  it("is the check class for a lander's check among Dos on a cell whose sessions have a fixed room, once the fence makes it", () => {
+    expect(checkPodClass(landing, { ...cell, fixed: true, checkClass: true })).toBe("check");
+    expect(checkPodClass(asked, { ...cell, fixed: true, checkClass: true })).toBe("check");
+  });
+
+  it("is the landing class on a cell that can grow, on a checks pool of its own, and on a fixed room whose fence doesn't make the check class yet", () => {
+    expect(checkPodClass(landing, { ...cell, fixed: false, checkClass: false })).toBe("landing");
+    expect(checkPodClass(landing, { ...ownPool, fixed: true, checkClass: true })).toBe("landing");
+    expect(checkPodClass(landing, { ...ownPool, fixed: false, checkClass: false })).toBe("landing");
+    expect(checkPodClass(landing, { ...cell, fixed: true, checkClass: false })).toBe("landing");
+    // A Verify ask's own pod keeps the Do class among Dos, and the landing class on a checks pool of its own (AFK-14079).
+    expect(checkPodClass(asked, { ...cell, fixed: false, checkClass: false })).toBe("do");
+    expect(checkPodClass(asked, { ...ownPool, fixed: true, checkClass: true })).toBe("landing");
+  });
+
+  it("is the check class on a pool shared with sessions, as before (AFK-5532)", () => {
+    expect(checkPodClass(landing, { onPool: true, shared: true, fixed: false, checkClass: true })).toBe("check");
+  });
+
+  it("reads a fixed room as the chart does: sessions with a reserve, and no pool sized", () => {
+    const one = readConfig({ ...env, CELL_SESSIONS: JSON.stringify(sessions) });
+    expect(fixedRoom(one)).toBe(true);
+    expect(fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, reserve: "0" }) }))).toBe(false);
+    expect(fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, memory: "" }), CELL_POOL_NODE: JSON.stringify({ memory: "57Gi", most: 4 }) }))).toBe(false);
+    expect(fixedRoom(sessionless)).toBe(false);
   });
 });

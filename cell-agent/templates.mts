@@ -123,6 +123,18 @@ export function sharedPool(cfg: Pick<Config, "toleration" | "checksPool" | "sess
   return !!cfg.sessions && !!t && !!c && t.key === c.key && t.value === c.value;
 }
 
+/**
+ * Whether the cell's sessions have a fixed room (AFK-14623): it runs
+ * sessions, keeps a reserve beside them, and sizes no pool, so its pool adds
+ * no node, as the local sample's one node and a VM's. The fence makes the
+ * check class there too, as the chart's `afk-cell.fixedRoom` reads the same
+ * values, so a lander's check beside its Dos waits for one to free room
+ * rather than evict it.
+ */
+export function fixedRoom(cfg: Pick<Config, "sessions" | "pools">): boolean {
+  return !!cfg.sessions && !cfg.pools && cfg.sessions.reserveBytes > 0;
+}
+
 /** A pod spec's nodeSelector and tolerations for a pool, to spread into it. */
 export function placementSpec(p: Placement): { nodeSelector?: Record<string, string>; tolerations?: Record<string, string>[] } {
   return {
@@ -2704,8 +2716,10 @@ export interface CheckPodOpts {
   toEnvironments?: boolean;
   /**
    * On a pool shared with sessions (AFK-5532), `check` until its wait for a
-   * node is over, then `landing`; a Verify ask's own pod `do` where it runs
-   * among Dos with no check class (AFK-14079), as {@link checkPodClass} says.
+   * node is over, then `landing`; beside Dos whose room is fixed
+   * (AFK-14623), `check` throughout; a Verify ask's own pod `do` where it
+   * runs among Dos with no check class (AFK-14079), as {@link checkPodClass}
+   * says.
    */
   cls?: CheckPodClass;
 }
@@ -2715,16 +2729,17 @@ export type CheckPodClass = "landing" | "check" | "do";
 
 /**
  * The class a check's pod is made in, at first and once it falls back:
- * `check`, which evicts nobody, on a pool shared with sessions where the
- * fence makes it (AFK-5532); a Verify ask's own pod (`evictsNoDo`) in `do`,
- * which preempts nobody either, wherever else it runs among Dos, on the
- * cell's pool or a shared one, never in `landing` (AFK-14079); and
- * `landing` otherwise, on a checks pool of its own included.
+ * `check`, which evicts nobody, where the fence makes it and the pod runs
+ * among Dos, on a pool shared with sessions (AFK-5532) or on the pool of a
+ * cell whose sessions have a fixed room ({@link fixedRoom}, AFK-14623); a
+ * Verify ask's own pod (`evictsNoDo`) in `do`, which preempts nobody
+ * either, wherever else it runs among Dos, never in `landing` (AFK-14079);
+ * and `landing` otherwise, on a checks pool of its own included.
  */
-export function checkPodClass(args: Pick<CheckArgs, "evictsNoDo">, at: { onPool: boolean; shared: boolean; checkClass: boolean }): CheckPodClass {
-  if (at.shared && at.checkClass) return "check";
+export function checkPodClass(args: Pick<CheckArgs, "evictsNoDo">, at: { onPool: boolean; shared: boolean; fixed: boolean; checkClass: boolean }): CheckPodClass {
   // Among Dos: on the cell's pool, or on a pool its sessions share.
   const amongDos = !at.onPool || at.shared;
+  if (amongDos && at.checkClass && (at.shared || at.fixed)) return "check";
   return args.evictsNoDo && amongDos ? "do" : "landing";
 }
 

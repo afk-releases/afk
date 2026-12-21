@@ -412,37 +412,66 @@ describe("what preempted a session's pod (AFK-14624)", () => {
   const theirs = namespacesOf(cfg, other);
   const clients = [client, other];
   const pod = (labels: Record<string, string>, cls?: string) => ({ metadata: { labels }, spec: cls ? { priorityClassName: cls } : {} });
+  const of = (by: { namespace?: string; name?: string }, seen: Record<string, any> | null, sessionOf?: string) => preemptorOf(cfg, clients, { victimNs: spaces.sessions, by, pod: seen, sessionOf });
 
   it("is the event's related pod, else the pod its message names, else a uid alone, else none", () => {
-    expect(preemptedBy({ related: { kind: "Pod", namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d", uid: "x" }, message: "Preempted by pod x on node n" })).toEqual({ namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d" });
-    expect(preemptedBy({ message: "Preempted by fixture-acme-sessions/s-0b9183c8 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-sessions", name: "s-0b9183c8" });
-    expect(preemptedBy({ message: "Preempted by pod fixture-acme-builds/build-1 on node aks-burst-1" })).toEqual({ namespace: "fixture-acme-builds", name: "build-1" });
-    // Kubernetes 1.36's scheduler writes no `related`, and names the preemptor by its uid alone.
-    expect(preemptedBy({ related: null, message: "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1" })).toEqual({ uid: "6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10" });
-    expect(preemptedBy({ message: "Preempted by pod not-a-uid on node aks-burst-1" })).toEqual({});
-    expect(preemptedBy({ related: { namespace: "Not/A Namespace", name: "../x" }, message: "something else" })).toEqual({});
-    expect(preemptedBy({ message: "Scheduled" })).toBeNull();
+    const events = [
+      { related: { kind: "Pod", namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d", uid: "x" }, message: "Preempted by pod x on node n" },
+      { message: "Preempted by fixture-acme-sessions/s-0b9183c8 on node aks-burst-1" },
+      { message: "Preempted by pod fixture-acme-builds/build-1 on node aks-burst-1" },
+      // Kubernetes 1.36's scheduler writes no `related`, and names the preemptor by its uid alone.
+      { related: null, message: "Preempted by pod 6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10 on node aks-burst-1" },
+      { message: "Preempted by pod not-a-uid on node aks-burst-1" },
+      { related: { namespace: "Not/A Namespace", name: "../x" }, message: "something else" },
+      { message: "Scheduled" },
+    ];
+    expect(events.map(preemptedBy)).toEqual([
+      { namespace: "fixture-acme-checks", name: "afk-check-0a1b2c3d" },
+      { namespace: "fixture-acme-sessions", name: "s-0b9183c8" },
+      { namespace: "fixture-acme-builds", name: "build-1" },
+      { uid: "6f1c2a54-0b8e-4d0e-9a51-3f3c1e2b7d10" },
+      {},
+      {},
+      null,
+    ]);
   });
 
   it("is a session, with its id for the hub to name its job, and its class's own word", () => {
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "s-x" }, pod({ "afk.dev-squad.com/session": session, app: "afk-session" }, "afk-cell-fixture-conversation"))).toEqual({ kind: "session", class: "conversation", session });
-    // Its pod gone, the Sandbox it was in still names its session.
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "s-x" }, null, session)).toEqual({ kind: "session", class: null, session });
+    expect([
+      of({ namespace: spaces.sessions, name: "s-x" }, pod({ "afk.dev-squad.com/session": session, app: "afk-session" }, "afk-cell-fixture-conversation")),
+      // Its pod gone, the Sandbox it was in still names its session.
+      of({ namespace: spaces.sessions, name: "s-x" }, null, session),
+    ]).toEqual([
+      { kind: "session", class: "conversation", session },
+      { kind: "session", class: null, session },
+    ]);
   });
 
   it("is a check with its run only where it is the preempted session's client's, and an eval, a build, a delivery or an environment by its labels or namespace", () => {
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.checks, name: "afk-check-0a1b2c3d-retry" }, null)).toEqual({ kind: "check", class: null, run: "0a1b2c3d" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: theirs.checks, name: "afk-check-0a1b2c3d" }, pod({ "afk.dev-squad.com/task": "check" }, "afk-cell-fixture-check"))).toEqual({ kind: "check", class: "check" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.sessions, name: "afk-eval-1" }, pod({ "afk.dev-squad.com/task": "eval" }, "afk-cell-fixture-do"))).toEqual({ kind: "eval", class: "do" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.builds, name: "build-1" }, pod({}))).toEqual({ kind: "build", class: "none" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.delivery, name: "d-1" }, null)).toEqual({ kind: "delivery", class: null });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "fixture-shop-stg", name: "web-1" }, pod({}, "afk-cell-fixture-standing"))).toEqual({ kind: "environment", class: "standing" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: spaces.workloads, name: "postgres-1" }, null)).toEqual({ kind: "environment", class: null });
+    expect([
+      of({ namespace: spaces.checks, name: "afk-check-0a1b2c3d-retry" }, null),
+      of({ namespace: theirs.checks, name: "afk-check-0a1b2c3d" }, pod({ "afk.dev-squad.com/task": "check" }, "afk-cell-fixture-check")),
+      of({ namespace: spaces.sessions, name: "afk-eval-1" }, pod({ "afk.dev-squad.com/task": "eval" }, "afk-cell-fixture-do")),
+      of({ namespace: spaces.builds, name: "build-1" }, pod({})),
+      of({ namespace: spaces.delivery, name: "d-1" }, null),
+      of({ namespace: "fixture-shop-stg", name: "web-1" }, pod({}, "afk-cell-fixture-standing")),
+      of({ namespace: spaces.workloads, name: "postgres-1" }, null),
+    ]).toEqual([
+      { kind: "check", class: null, run: "0a1b2c3d" },
+      { kind: "check", class: "check" },
+      { kind: "eval", class: "do" },
+      { kind: "build", class: "none" },
+      { kind: "delivery", class: null },
+      { kind: "environment", class: "standing" },
+      { kind: "environment", class: null },
+    ]);
   });
 
   it("is other, never a guess, outside what afk's labels and namespaces say, with Kubernetes' own class kept and any other class unnamed", () => {
-    expect(preemptorOf(cfg, clients, spaces.sessions, {}, null)).toEqual({ kind: "other", class: null });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "kube-system", name: "coredns-1" }, pod({}, "system-cluster-critical"))).toEqual({ kind: "other", class: "system-cluster-critical" });
-    expect(preemptorOf(cfg, clients, spaces.sessions, { namespace: "acme-tools", name: "x" }, pod({}, "acme-high"))).toEqual({ kind: "other", class: "other" });
+    expect([of({}, null), of({ namespace: "kube-system", name: "coredns-1" }, pod({}, "system-cluster-critical")), of({ namespace: "acme-tools", name: "x" }, pod({}, "acme-high"))]).toEqual([
+      { kind: "other", class: null },
+      { kind: "other", class: "system-cluster-critical" },
+      { kind: "other", class: "other" },
+    ]);
   });
 });

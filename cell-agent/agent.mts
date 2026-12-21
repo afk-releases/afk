@@ -11156,17 +11156,21 @@ const base=process.env.BAO;
    * have aged out.
    */
   async preemptorFor(ns: string, pod: Record<string, any>): Promise<CellPreemptor | null> {
-    const uid = pod.metadata?.uid;
-    const by = typeof uid === "string" && uid ? await this.preemptedByEvent(ns, uid) : null;
+    const by = await this.preemptedByEvent(ns, String(pod.metadata?.uid ?? ""));
     if (!by) return null;
     const there = await this.preemptorPod(by);
-    const named = there ? { namespace: String(there.metadata?.namespace ?? by.namespace ?? ""), name: String(there.metadata?.name ?? by.name ?? "") } : by;
-    const sessionOfPod = named.namespace && named.name ? this.sessionsByPod.get(named.namespace)?.get(named.name) : undefined;
-    return preemptorOf(this.cfg, this.served.values(), ns, named, there, sessionOfPod);
+    const ref = there ? { namespace: String(there.metadata?.namespace ?? ""), name: String(there.metadata?.name ?? "") } : by;
+    return preemptorOf(this.cfg, this.served.values(), { victimNs: ns, by: ref, pod: there, sessionOf: this.sessionOfPod(ref) });
+  }
+
+  /** The session a pod of a Sandbox it reported runs, by its namespace and name. */
+  sessionOfPod(ref: { namespace?: string; name?: string }): string | undefined {
+    return this.sessionsByPod.get(ref.namespace ?? "")?.get(ref.name ?? "");
   }
 
   /** What the scheduler's `Preempted` event on the pod of this uid names, looked for after each of {@link preemptorWaitsMs}; null where none shows. */
   async preemptedByEvent(ns: string, uid: string): Promise<{ namespace?: string; name?: string; uid?: string } | null> {
+    if (!uid) return null;
     const selector = encodeURIComponent(`involvedObject.uid=${uid},reason=Preempted`);
     for (const wait of this.preemptorWaitsMs) {
       await sleep(wait);
@@ -12764,22 +12768,32 @@ function isPodRef(namespace: unknown, name: unknown): boolean {
  * `system-` name, `other` for any other, `none` for a pod with no class,
  * and null where no pod was read. Never a namespace or a client's name.
  */
-export function preemptorOf(
-  cfg: Pick<Config, "cell">,
-  clients: Iterable<CellClient>,
-  victimNs: string,
-  by: { namespace?: string; name?: string },
-  pod: Record<string, any> | null,
-  sessionOfPod?: string,
-): CellPreemptor {
-  const cls = preemptorClass(cfg, pod);
-  const labels: Record<string, string> = pod?.metadata?.labels ?? {};
-  const at = servedAt(cfg, clients, by.namespace, victimNs);
-  const session = labels[SESSION_LABEL] ?? sessionOfPod;
+export function preemptorOf(cfg: Pick<Config, "cell">, clients: Iterable<CellClient>, seen: PreemptorSeen): CellPreemptor {
+  const cls = preemptorClass(cfg, seen.pod);
+  const labels: Record<string, string> = seen.pod?.metadata?.labels ?? {};
+  const at = servedAt(cfg, clients, seen.by.namespace, seen.victimNs);
+  const session = labels[SESSION_LABEL] ?? seen.sessionOf;
   const kind = preemptorKind(labels, session, at.purpose, cls);
-  const id = session && /^[0-9a-f-]{36}$/.test(session) ? session : undefined;
-  const run = at.same ? CHECK_POD_RUN.exec(by.name ?? "")?.[1] : undefined;
-  return { kind, class: cls, ...(kind === "session" && id ? { session: id } : {}), ...(kind === "check" && run ? { run } : {}) };
+  return { kind, class: cls, ...preemptorRef(kind, session, at.same ? seen.by.name : undefined) };
+}
+
+/**
+ * What the agent saw of a preemption (AFK-14624): the preempted pod's
+ * namespace, the preemptor's namespace and name where it read them, its pod
+ * where it could read it, and the session its Sandbox runs.
+ */
+export interface PreemptorSeen {
+  victimNs: string;
+  by: { namespace?: string; name?: string };
+  pod: Record<string, any> | null;
+  sessionOf?: string;
+}
+
+/** A session preemptor's id, or a check's run where `name` is the pod of the preempted session's own client's (else undefined), and nothing else. */
+function preemptorRef(kind: CellPreemptor["kind"], session: string | undefined, name: string | undefined): { session?: string; run?: string } {
+  if (kind === "session") return session && /^[0-9a-f-]{36}$/.test(session) ? { session } : {};
+  const run = kind === "check" ? CHECK_POD_RUN.exec(name ?? "")?.[1] : undefined;
+  return run ? { run } : {};
 }
 
 /** A check pod's name, `afk-check-<run>` with the first 8 of its run's id, and `-retry` on its second try. */

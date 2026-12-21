@@ -152,13 +152,15 @@ describe("a cell's report", () => {
 
   it("reads a pod end's preemptor field by field: absent from an agent before it, null where none was read (AFK-14624)", () => {
     const end = { key: "u1/preempted", session: "0b9183c8-a8e0-4fcf-9f8e-f561d5eebb99", reason: "preempted", at: "2026-10-28T05:00:00Z", limitBytes: null };
-    const read = (preemptor: unknown) => podEnds({ ends: [{ ...end, preemptor }] }).ends[0];
+    const read = (preemptor: unknown) => podEnds({ ends: [{ ...end, preemptor }] }).ends[0].preemptor;
     expect(podEnds({ ends: [end] }).ends[0]).not.toHaveProperty("preemptor");
-    expect(read(null).preemptor).toBeNull();
-    expect(read("a check").preemptor).toBeNull();
-    expect(read({ kind: "session", session: end.session, class: "conversation", job: "do", namespace: "fixture-acme-sessions" }).preemptor).toEqual({ kind: "session", session: end.session, class: "conversation" });
-    expect(read({ kind: "check", run: "0a1b2c3d", class: "landing" }).preemptor).toEqual({ kind: "check", run: "0a1b2c3d", class: "landing" });
-    expect(read({ kind: "rocket", run: "acme-run", session: "acme", class: "Not A Class" }).preemptor).toEqual({ kind: "other", class: null });
+    expect([
+      null,
+      "a check",
+      { kind: "session", session: end.session, class: "conversation", job: "do", namespace: "fixture-acme-sessions" },
+      { kind: "check", run: "0a1b2c3d", class: "landing" },
+      { kind: "rocket", run: "acme-run", session: "acme", class: "Not A Class" },
+    ].map(read)).toEqual([null, null, { kind: "session", session: end.session, class: "conversation" }, { kind: "check", run: "0a1b2c3d", class: "landing" }, { kind: "other", class: null }]);
   });
 
   it("reads an end's kubelet words as one line of at most 300 characters, and as unknown where absent (AFK-4213)", () => {

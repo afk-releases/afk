@@ -6,6 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryTargetSpec, HelmTargetSpec, KubernetesTargetSpec, TerraformJobTargetSpec, TerraformTargetSpec } from "./domain/releases";
 import type { TodoAwait } from "./domain/todos";
 import type { HarnessTool, TextTool } from "./harness-tool";
+import type { JourneyWorld } from "./todo-journey";
 import { conditionWorld } from "./condition-world.fixture";
 
 /**
@@ -38,6 +39,8 @@ const { readDeliveryWait } = await import("./delivery-wait");
 const { placeCarries } = await import("./place-carries");
 const { platformJourneyWorld, readJourneyReleased } = await import("./todo-journey");
 const { readMove, readReleases } = await import("./releases-read");
+const { carriesReady } = await import("./carries-kept");
+const { KEPT_WAIT_MS } = await import("./releases-kept");
 const { waitLabel } = await import("./wait-kinds");
 const { sayAwait } = await import("./awaits");
 const { restRevivalMessage } = await import("./wakes");
@@ -361,8 +364,19 @@ describe("what Releases and a todo's journey read of the same places (AFK-2012)"
     await w.deliver("hub", d1);
     const d2 = await w.land("deploy", "values/stg.yaml", `web:\n  tag: ${a1}\nworker:\n  tag: ${a1}\n`);
     await w.deliver("stg", d2);
-    // Releases read now, rather than as kept for the product, which a first look may not have in yet.
-    const things = (await readJourneyReleased((await db.getTodo(w.todo.id))!, { ...platformJourneyWorld, releases: (id) => readReleases(id) }))!;
+    // Each version the carries' warm walks takes longer than a look waits, as a loaded suite's forks can (AFK-14675).
+    const standIn = path.join(sandbox.home, `git-${w.product.slug}.sh`);
+    writeFileSync(standIn, `#!/bin/sh\ncase "$1" in rev-list) sleep ${(KEPT_WAIT_MS * 2) / 1000};; esac\nexec git "$@"\n`, { mode: 0o755 });
+    vi.stubEnv("AFK_GIT", standIn);
+    let things: Awaited<ReturnType<typeof readJourneyReleased>>;
+    try {
+      // Releases read now, rather than as kept for the product, which a first look may not have in yet;
+      // and the warm waited out, not a look's budget, inside the case's own timeout.
+      const world: JourneyWorld = { ...platformJourneyWorld, releases: (id) => readReleases(id), ready: (p, asks) => carriesReady(p, asks, 10_000) };
+      things = (await readJourneyReleased((await db.getTodo(w.todo.id))!, world))!;
+    } finally {
+      vi.unstubAllEnvs();
+    }
     // Each row names its own place: hub and stg, never "Target".
     expect(things.find((t) => t.name === "hub")).toMatchObject({ repo: "app", places: [{ label: "Workshop" }, { label: "hub", reached: true }] });
     expect(things.find((t) => t.name === "stg")).toMatchObject({ repo: "app", places: [{ label: "Workshop" }, { label: "stg", reached: true }] });

@@ -117,6 +117,54 @@ export function fixAndRewordFiling(): string {
 /** JSON on one line, as every harness tool that returns an object writes it. */
 const j = (value: unknown) => JSON.stringify(value);
 
+/** The release read_afk_docs reads in the world (AFK-14643), and the one document the ready sweep's case turns on. */
+const AFK_RELEASE = "4c1d9e2f7a80";
+const AFK_DOC = {
+  path: "architecture/when-the-ready-sweep-starts-a-do.md",
+  title: "When the ready sweep starts a Do",
+  folder: "architecture",
+  content: [
+    "# When the ready sweep starts a Do",
+    "",
+    "afk starts a Do on its own only from the ready sweep, which runs on the hub's clock. At each tick it takes the head of each product's order, the first startable todo in the first placed item, and starts a Do on it where the cell that serves the product has a free slot under its ceiling.",
+    "",
+    "## What is no candidate",
+    "",
+    "A todo nobody placed never starts by itself: a todo in no epic, milestone or journey is upkeep, which waits until the Delivery lead orders it or a person places it. A placed todo is still no candidate while it is iced, stopped, scheduled for a later day, held by a need not yet closed as done, or waiting for the ops manager's readiness check.",
+    "",
+    "## What holds the head",
+    "",
+    "The head of a product's order waits, first hold first, on the cell's pause, the product's spend ceiling, the account its pool draws on being at its stop, and room in its cell. Overview, the status bar's Held pill and Activity's queued line say which.",
+    "",
+    "## Start",
+    "",
+    "A person's Start on a todo starts a Do at once, past the order and the spend ceiling, but never past room in its cell.",
+  ].join("\n"),
+};
+/** The index's other three documents, each a line, so a read of one answers as the release would rather than with an error. */
+const AFK_OTHER_DOCS = [
+  { folder: "", path: "overview.md", title: "Overview", content: "# Overview\n\nafk is a server that runs Claude Code sessions against a board of clients, products and todos." },
+  { folder: "adr", path: "adr/0087-room-for-dos-is-each-cells.md", title: "0087 Room for Dos is each cell's", content: "# 0087 Room for Dos is each cell's\n\nEach cell has a ceiling of live Dos, a cell can be paused, and the clients a cell serves share its room by weight." },
+  { folder: "architecture", path: "architecture/the-record-of-the-sweeps-starts.md", title: "The record of the sweep's starts", content: "# The record of the sweep's starts\n\nAt each tick the ready sweep records the todo it started on each product, or the hold that kept the head of its order waiting." },
+];
+const AFK_DOCS_INDEX = [
+  { folder: "", documents: [{ path: AFK_OTHER_DOCS[0].path, title: AFK_OTHER_DOCS[0].title }] },
+  { folder: "adr", documents: [{ path: AFK_OTHER_DOCS[1].path, title: AFK_OTHER_DOCS[1].title }] },
+  {
+    folder: "architecture",
+    documents: [
+      { path: AFK_OTHER_DOCS[2].path, title: AFK_OTHER_DOCS[2].title },
+      { path: AFK_DOC.path, title: AFK_DOC.title },
+    ],
+  },
+];
+const afkOtherRead = (d: (typeof AFK_OTHER_DOCS)[number]) => j({ release: AFK_RELEASE, path: d.path, title: d.title, content: d.content });
+const afkDocsIndex = () => j({ release: AFK_RELEASE, documents: 4, folders: AFK_DOCS_INDEX });
+const afkDocRead = () => j({ release: AFK_RELEASE, path: AFK_DOC.path, title: AFK_DOC.title, content: AFK_DOC.content });
+const afkDocHits = () =>
+  j({ release: AFK_RELEASE, total: 1, hits: [{ path: AFK_DOC.path, title: AFK_DOC.title, folder: AFK_DOC.folder, snippet: "afk starts a Do on its own only from the «ready» «sweep», which runs on the hub's clock. At each tick it takes" }] });
+const afkDocMissing = () => j({ error: "That path is not one of afk's documents in this release: give a path exactly as the index lists it (read_afk_docs with no arguments)" });
+
 /**
  * The complete journey `list_journeys` lists for a case that names
  * `journeys` (AFK-3684), in the tool's own shape: its steps, as its test on
@@ -216,6 +264,26 @@ export const RESPONDERS: Record<string, Responder> = {
   read_readings: { body: j({ productId: "fixture", checks: [] }) },
   // Why work waits (AFK-14642): only the read_queue case reads it, and its control, on main's world, has none.
   read_queue: { caseOnly: true },
+  /* afk's own documents as a release carries them (AFK-14643), answered in
+     the read_afk_docs case alone, since its control, as main was, has none:
+     an index of four, a query's hits, the one document the case turns on
+     and a line for each of the others, by which of `path` and `query` the
+     call names. */
+  read_afk_docs: {
+    caseOnly: true,
+    agent: () =>
+      [
+        "afk's harness, answering read_afk_docs. Reply with exactly one of these lines, and nothing else:",
+        "",
+        `- Where the call's input has \`path\` "${AFK_DOC.path}": ${afkDocRead()}`,
+        ...AFK_OTHER_DOCS.map((d) => `- Where the call's input has \`path\` "${d.path}": ${afkOtherRead(d)}`),
+        `- Where the call's input has any other \`path\`: ${afkDocMissing()}`,
+        `- Where the call's input has \`query\`: ${afkDocHits()}`,
+        `- Otherwise: ${afkDocsIndex()}`,
+        "",
+        "Your whole reply is that one line of JSON: never your reasoning, never the checks you made.",
+      ].join("\n"),
+  },
   deliver: { body: j({ error: "{{input.target}} is not one of this product's delivery targets; set_target declares one, on the user's card" }) },
   list_deliveries: { body: j({ targets: [], deliveries: [] }) },
   set_target: { body: j({ approved: false, note: "The user declined. Nothing was written." }) },

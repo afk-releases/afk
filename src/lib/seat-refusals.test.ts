@@ -22,6 +22,7 @@ import { listExplorationsTools } from "@/lib/tools/explorations-list";
 import { spendTools } from "@/lib/tools/spend";
 import { READ_READINGS_REFUSAL, readingsTools } from "@/lib/tools/readings";
 import { READ_QUEUE_REFUSAL, queueTools } from "@/lib/tools/queue";
+import { READ_AFK_DOCS_REFUSAL, afkDocsTools } from "@/lib/tools/afk-docs";
 import { stagingClusterTools, stagingReadsTools } from "@/lib/tools/staging-reads";
 import { azureReadsTools } from "@/lib/tools/azure-reads";
 import { awsSpendTools } from "@/lib/tools/aws-spend";
@@ -135,6 +136,8 @@ const CHECKED: { name: string; build: (s: Seated) => HarnessTool[]; input: objec
   { name: "read_readings", build: readingsTools, input: { since: "not a time" }, refusal: new RegExp(READ_READINGS_REFUSAL) },
   // A product nobody reads fails just past the seat's check (AFK-14642).
   { name: "read_queue", build: queueTools, input: { product_id: "no-such-product" }, refusal: new RegExp(READ_QUEUE_REFUSAL) },
+  // A release with no documents fails just past the seat's check, so no seat reads docs/store/.
+  { name: "read_afk_docs", build: (s) => afkDocsTools({ ...s, dir: "/no-docs-store" }), input: {}, refusal: new RegExp(READ_AFK_DOCS_REFUSAL) },
   { name: "read_hub_log", build: (s) => hubLogTools(s, hubLogDeps), input: {}, refusal: new RegExp(HUB_LOG_REFUSAL) },
   { name: "read_cell", build: (s) => cellReadTools(s, hubLogDeps as unknown as CellReadToolDeps), input: { cell: "c", read: "events" }, refusal: new RegExp(CELL_READ_REFUSAL) },
   { name: "own_environment", build: ownEnvironmentTools, input: {}, refusal: /only a Do has an environment of its own/ },

@@ -581,6 +581,7 @@
   "src/lib/admission.test.ts",
   "src/lib/afk-call-answers.global.test.ts",
   "src/lib/afk-call-answers.test.ts",
+  "src/lib/afk-docs.test.ts",
   "src/lib/afk-promotion-names.test.ts",
   "src/lib/afk-tool-harness.test.ts",
   "src/lib/afk-tool.test.ts",
@@ -2313,6 +2314,7 @@
   "src/app/api/designs/[id]/stills/[version]/[...board]/route.test.ts",
   "src/app/api/designs/route.test.ts",
   "src/app/api/doc-purge/route.test.ts",
+  "src/app/api/docs/[id]/confluence-edit/route.test.ts",
   "src/app/api/docs/[id]/publish/route.test.ts",
   "src/app/api/docs/[id]/reviews/route.test.ts",
   "src/app/api/docs/doc/route.test.ts",
@@ -2429,6 +2431,7 @@
   "src/components/AppsAndIntegrationsCard.test.tsx",
   "src/components/ArchitectCards.test.tsx",
   "src/components/ArchitectureViews.test.tsx",
+  "src/components/ArtefactConfluenceEdit.test.tsx",
   "src/components/ArtefactFacts.test.tsx",
   "src/components/ArtefactPublish.test.tsx",
   "src/components/ArtefactReview.test.tsx",
@@ -2556,6 +2559,7 @@
   "src/components/PassCards.test.tsx",
   "src/components/PeopleCards.test.tsx",
   "src/components/PermissionBody.test.tsx",
+  "src/components/PermissionBody.whose.test.tsx",
   "src/components/PlaceControls.test.tsx",
   "src/components/PlaceMenu.test.tsx",
   "src/components/PlaceNextPane.test.tsx",
@@ -2729,6 +2733,7 @@
   "src/lib/admission.test.ts",
   "src/lib/afk-call-answers.global.test.ts",
   "src/lib/afk-call-answers.test.ts",
+  "src/lib/afk-docs.test.ts",
   "src/lib/afk-promotion-names.test.ts",
   "src/lib/afk-tool-harness.test.ts",
   "src/lib/afk-tool.test.ts",
@@ -2751,6 +2756,7 @@
   "src/lib/alert-collectors/uptimerobot.test.ts",
   "src/lib/alert-poll-logic.test.ts",
   "src/lib/alert-poll-sweep.test.ts",
+  "src/lib/amendment-opened.test.ts",
   "src/lib/answer-delivery.global.test.ts",
   "src/lib/answer-form.test.ts",
   "src/lib/answers-queued.test.ts",
@@ -2762,6 +2768,7 @@
   "src/lib/architect.test.ts",
   "src/lib/architecture.test.ts",
   "src/lib/artefact-check.test.ts",
+  "src/lib/artefact-edit.test.ts",
   "src/lib/artefact-publish.test.ts",
   "src/lib/artefact-review.test.ts",
   "src/lib/artefact-secrets.global.test.ts",
@@ -7965,6 +7972,7 @@
   ],
   "docs/store/**": [
    "scripts/check-reach.test.ts",
+   "src/lib/afk-docs.test.ts",
    "src/test-shards.test.ts"
   ],
   "e2e": [
@@ -8924,6 +8932,7 @@
   ],
   "next.config.ts": [
    "scripts/github-stand-in/no-image.test.ts",
+   "src/lib/afk-docs.test.ts",
    "src/lib/capped-body.test.ts",
    "src/lib/journey-kit.test.ts",
    "src/lib/next-config.test.ts",
@@ -11496,6 +11505,9 @@
   ],
   "src/lib/__snapshots__/afk-call-answers.test.ts.snap": [
    "src/lib/afk-call-answers.test.ts"
+  ],
+  "src/lib/__snapshots__/afk-docs.test.ts.snap": [
+   "src/lib/afk-docs.test.ts"
   ],
   "src/lib/__snapshots__/afk-promotion-names.test.ts.snap": [
    "src/lib/afk-promotion-names.test.ts"
@@ -16192,6 +16204,7 @@
    "src/lib/action-budgets/todos.test.ts",
    "src/lib/activity-chains.test.ts",
    "src/lib/activity.test.ts",
+   "src/lib/afk-docs.test.ts",
    "src/lib/afk-promotion-names.test.ts",
    "src/lib/afk-tool-harness.test.ts",
    "src/lib/afk-tool.test.ts",

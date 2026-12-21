@@ -304,6 +304,9 @@ const nextConfig: NextConfig = {
       // afk's starter texts (AFK-3326), read from
       // process.cwd()/src/lib/starter-texts by starter-texts.ts.
       "./src/lib/starter-texts/**",
+      // afk's own documents as the lander exports them (AFK-14643), read from
+      // process.cwd()/docs/store by afk-docs.ts, which read_afk_docs serves.
+      "./docs/store/**",
       // The Terraform job's entrypoint (AFK-2016), which the terraform-job
       // target packs from process.cwd()/deploy/terraform/job at each run.
       "./deploy/terraform/job/entrypoint.sh",

@@ -35,6 +35,7 @@ import { historySetUp } from "./history/pools";
 import { isPlatformProduct, readsByDate, readsHistory, readsRoundExploration } from "./history/reach";
 import { readingsTools } from "./tools/readings";
 import { queueTools } from "./tools/queue";
+import { afkDocsTools } from "./tools/afk-docs";
 import { hubLogTools } from "./tools/hub-log";
 import { cellReadTools } from "./tools/cell-read";
 import { listExplorationsTools } from "./tools/explorations-list";
@@ -290,6 +291,12 @@ const GRANTS = [
     tools: ({ productId, sessionId }) => queueTools({ productId, sessionId }),
   },
   {
+    // afk's own documents as the release carries them (AFK-14643): explorations and roles alone, on afk too, never a Do.
+    key: "afk-docs",
+    servedWhen: (seat) => readsByDate(seat.job),
+    tools: ({ sessionId, platform }) => afkDocsTools({ sessionId, platform: !!platform }),
+  },
+  {
     // A plan Verify off afk reads its running round's exploration alone, by read_session, never query_history (AFK-6285).
     key: "round-exploration",
     servedWhen: (seat) => readsRoundExploration(seat.job, !!seat.platform, seat.verifyKind),
@@ -363,7 +370,7 @@ const GRANTS = [
   {
     key: "todos",
     servedWhen: always,
-    tools: ({ productId, sessionId, todoId }, { hooks, inFlight, approveUpstream }) => [
+    tools: ({ productId, sessionId, todoId, job, platform }, { hooks, inFlight, approveUpstream }) => [
       /* The side door, defaulted to this session's product: add_todo, the
          product ids it takes, the three reads that reach every list (AFK-143),
          and the three writes that name one todo and reach it wherever it was
@@ -396,6 +403,8 @@ const GRANTS = [
         hooks?.rollUpSince,
         // An issue for a public tracker waits on the work's owner's card (AFK-2655).
         approveUpstream,
+        // Off afk, where list_docs can't read afk's documents, a seat holding read_afk_docs is pointed at it (AFK-14643).
+        readsByDate(job) && !platform,
       ),
     ],
   },

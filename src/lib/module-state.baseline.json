@@ -5,6 +5,7 @@
   "src/lib/account-checks.ts __afkAccountChecks": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/action-budgets/sessions.ts __harnessLiveSessions": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/action-budgets/settings.ts __afkRepacking": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
+  "src/lib/afk-docs.ts indexes": "the release's docs/store/ index, read once from README.md and never written after: a bundle with its own copy reads the same file once more, and every copy holds the same index (AFK-14643)",
   "src/lib/afk-tools/dns-stub.ts __afkDnsStub": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/afk-tools/graph-stub.ts __afkGraphStubApps": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/afk-tools/tokens.ts fetchImpl": "a seam only tests set (setTokenFetchForTests); every bundle's copy otherwise calls the global fetch",

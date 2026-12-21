@@ -13,6 +13,7 @@ import type { Identity } from "./identity";
 import type { Clients } from "./clients";
 import type { Products } from "./products";
 import { versionedCreate, versionedDelete, versionedUpdate, type VersionBy, type VersionKind } from "./doc-versions";
+import { termRuns } from "../domain/search-terms";
 
 interface DocRow {
   id: string;
@@ -55,8 +56,7 @@ const D_DOC_META_COLUMNS = DOC_META_COLUMNS.split(", ").map((c) => `d.${c}`).joi
  * a term matches as its phrase alone.
  */
 export function termWords(term: string): string | null {
-  if (/(?![\x00-\x7f])[\p{L}\p{N}]/u.test(term)) return null;
-  const runs = term.match(/[A-Za-z0-9]+/g);
+  const runs = termRuns(term);
   return runs ? `\\m${runs.join("[^[:alnum:]]+")}\\M` : null;
 }
 

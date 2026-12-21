@@ -39,6 +39,7 @@ import { repoRelocationTools } from "./repos";
 import { agendaTools } from "./agenda";
 import { askQuestionsTool } from "./questions";
 import { withdrawQuestionsTools } from "./withdraw-questions";
+import { afkDocsTools } from "./afk-docs";
 import type { AskQuestions } from "../question-types";
 
 /**
@@ -172,6 +173,16 @@ export function frontDoorTools(inFlight?: TodosInFlight): HarnessTool[] {
 export const docsTools: HarnessTool[] = frontDoorTools();
 
 /**
+ * The reads a client surface serves only with a session behind it: the open
+ * web, through a research session that holds no data (AFK-1007), and afk's
+ * own documents as the release carries them (AFK-14643), an exploration's
+ * here, which its call checks again.
+ */
+function sessionReads(sessionId: string): HarnessTool[] {
+  return [...researchTools(sessionId), ...afkDocsTools({ sessionId })];
+}
+
+/**
  * The surface an in-app client session gets: the client's own docs tree
  * (independent of its products' docs), plus a listing of the products the
  * client owns.
@@ -227,7 +238,7 @@ export function clientDocsTools(
       // The readout matters most here: this is the surface that can rotate a
       // client's prefix, and it is the one that cannot otherwise see which of
       // that client's products would sit still through it.
-      `List this client's products, each with the owning client (clientId, clientName) and the documents (id, title, folder, updatedAt), and afk's own, where you may file a defect you find in afk, without its documents. The id source for add_todo, and for the product_id that create_doc / move_doc take to place a document in a product's tree. ${PREFIX_READOUT} Read it before update_client changes a prefix: a product with its own override does not move.`,
+      `List this client's products, each with the owning client (clientId, clientName) and the documents (id, title, folder, updatedAt), and afk's own, where you may file a defect you find in afk, without its documents.${sessionId ? " Read afk's documents with read_afk_docs, as this installation's release carries them." : ""} The id source for add_todo, and for the product_id that create_doc / move_doc take to place a document in a product's tree. ${PREFIX_READOUT} Read it before update_client changes a prefix: a product with its own override does not move.`,
       {},
       // Cut to what the session may name, and a product's documents to what it reads (AFK-3831).
       async () => {
@@ -240,8 +251,7 @@ export function clientDocsTools(
     listClientsTool(sessionId),
     createClientTool(),
     updateClientTool(clientId),
-    // The open web, through a research session that holds no data (AFK-1007).
-    ...(sessionId ? researchTools(sessionId) : []),
+    ...(sessionId ? sessionReads(sessionId) : []),
     createProductTool(clientId, sessionId),
     defTool(
       "assign_product",

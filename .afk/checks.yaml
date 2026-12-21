@@ -739,6 +739,7 @@ checks:
       - src/lib/domain/journeys.ts
       - src/lib/domain/peer-outcomes.ts
       - src/lib/domain/proof-session.ts
+      - src/lib/domain/search-terms.ts
       - src/lib/domain/session-events.ts
       - src/lib/domain/sessions.ts
       - src/lib/domain/todos.ts

@@ -395,7 +395,7 @@ describe("the eval suite is in step with the code", () => {
     };
     expect(catalogue.tools.length).toBeGreaterThan(30);
     const shared = sharedStandIns(catalogue.tools, generated);
-    expect(catalogue.tools.filter((t) => !shared.includes(t)).map((t) => t.name)).toEqual(["read_queue"]);
+    expect(catalogue.tools.filter((t) => !shared.includes(t)).map((t) => t.name)).toEqual(["read_queue", "read_afk_docs"]);
     for (const tool of shared) {
       expect(generated.has(`mocks/harness/${tool.name}.md`), tool.name).toBe(true);
       expect(tool.description.length, tool.name).toBeGreaterThan(40);

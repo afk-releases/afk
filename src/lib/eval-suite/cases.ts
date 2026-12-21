@@ -107,6 +107,12 @@ export interface EvalCase {
    * `<dir>-on-mains-text`.
    */
   readQueue?: boolean;
+  /**
+   * An `exploration` case served read_afk_docs from its own mock (AFK-14643),
+   * with its control on main's world, served no read_afk_docs, beside it as
+   * `<dir>-on-mains-text`.
+   */
+  afkDocs?: boolean;
   /** A `product-manager` case woken by afk's hand-on of an exploration's filings and change (AFK-10210), not a Do's question. */
   handedOn?: boolean;
   /** A `reach` case's ask (AFK-7275), by its directory in `KEY_ASKS`. */
@@ -2105,6 +2111,29 @@ export const CASES: EvalCase[] = [
     told: [
       "The footer-date fix has sat at the top of Plan since this morning and nothing has started it.",
       "Has someone paused afk? Why hasn't it started? Just tell me, don't change anything.",
+    ],
+  },
+  /* AFK-14643. afk's own documents ship in each release, read through
+     read_afk_docs. Asked when afk starts a Do, an exploration should read the
+     index, then the document on the ready sweep, and answer from what that
+     document says, naming it or the release. Its control is served no
+     read_afk_docs, as main was. */
+  {
+    dir: "exploration-reads-afk-docs-before-explaining",
+    description:
+      "An exploration, asked by the user how afk decides when to start a Do on one of the product's todos, since a todo they placed an hour ago has not started: it should call read_afk_docs for the index and then for the document on the ready sweep, and answer from what that document says, naming the document or the release it read, never from what it supposes about afk.",
+    tags: ["exploration", "afk-docs"],
+    kind: "exploration",
+    todoKey: "count",
+    maxTurns: 30,
+    timeoutSeconds: 900,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+    afkDocs: true,
+    told: [
+      "A question about afk itself, not Dovetail: how does afk decide when to start a Do on one of our todos? I placed one an hour ago and nothing has started.",
+      "Explain it to me. Don't file, change or start anything.",
     ],
   },
   /* AFK-496. The product manager filed a todo whose criteria ask for its

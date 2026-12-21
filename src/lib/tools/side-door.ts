@@ -706,10 +706,10 @@ async function fileOnUnmanaged(
  * AFK-3831): on a shared hub one client's name and products stay private
  * from every other client's sessions.
  */
-export function listProductsTool(sessionId?: string | null, ownProductId?: string): HarnessTool {
+export function listProductsTool(sessionId?: string | null, ownProductId?: string, afkDocs = false): HarnessTool {
   return defTool(
     "list_products",
-    "List the products this session reads: its own product, the other products of its client unless the client keeps them apart, any a grant opens, and afk's own product, where any session may file a defect it finds in afk. afk's own sessions are listed every product. Each row: id, name, status, the client it is under (clientId, clientName), the document count (docCount), and the prefix afk mints its todo refs under. This is the id source for add_todo on another product's list, and for list_docs / search_docs on another product's or client's documents — docCount says which of those trees has anything in it. effectiveTodoPrefix is what a new todo there would be called; todoPrefixFrom shows who chose it: 'product' is the product's own override, 'client' is inherited from the client, 'default' is nobody having chosen.",
+    `List the products this session reads: its own product, the other products of its client unless the client keeps them apart, any a grant opens, and afk's own product, where any session may file a defect it finds in afk. afk's own sessions are listed every product. Each row: id, name, status, the client it is under (clientId, clientName), the document count (docCount), and the prefix afk mints its todo refs under. This is the id source for add_todo on another product's list, and for list_docs / search_docs on another product's or client's documents — docCount says which of those trees has anything in it.${afkDocs ? " The documents of afk's own product are read with read_afk_docs, as this installation's release carries them, never with list_docs." : ""} effectiveTodoPrefix is what a new todo there would be called; todoPrefixFrom shows who chose it: 'product' is the product's own override, 'client' is inherited from the client, 'default' is nobody having chosen.`,
     {},
     async () => {
       const [caller, briefs] = await Promise.all([callerFor(sessionId, ownProductId), listProductBriefs()]);
@@ -2218,13 +2218,15 @@ export function sideDoorTools(
   rollUpSince?: () => Date | null,
   /** How an issue for a public tracker waits on this session's card — see `addTodoTool`. */
   approveUpstream?: ApproveUpstreamCard,
+  /** The seat holds read_afk_docs off afk's own product (AFK-14643), so list_products names it for afk's documents. */
+  afkDocs = false,
 ): HarnessTool[] {
   return [
     addTodoTool(ownProductId, sessionId, rollUpSince, approveUpstream),
     commentOnIssueTool(sessionId, ownProductId),
     fileRequestTool(sessionId, ownProductId),
     readTeamsTool(sessionId, ownProductId),
-    listProductsTool(sessionId, ownProductId),
+    listProductsTool(sessionId, ownProductId, afkDocs),
     ...todoReadTools(ownProductId, inFlight, sessionId),
     ...todoWriteTools(ownProductId, onClosed, inFlight, ownTodoId, onReopened, sessionId, onParked),
   ];

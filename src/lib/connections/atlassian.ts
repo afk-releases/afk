@@ -36,17 +36,48 @@ export function setAtlassianFetchForTests(f: Fetch | null, boundMs: number | nul
 }
 
 /** One fetch and its body, bounded together, a timeout said in words naming who didn't answer. */
-async function atlFetch(url: string, init: RequestInit, who: string): Promise<{ status: number; text: string }> {
+async function atlFetch(url: string, init: RequestInit, who: string, cap?: ReadCap): Promise<{ status: number; text: string }> {
   const bound = g.__afkAtlassianBoundMs ?? ATLASSIAN_BOUND_MS;
   try {
     const res = await (g.__afkAtlassianFetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(bound) });
-    return { status: res.status, text: await res.text() };
+    return { status: res.status, text: cap ? await cappedText(res, cap) : await res.text() };
   } catch (e) {
     const name = (e as Error).name;
     // A write may have been made all the same: its outcome is unknown (AFK-2655).
     if (name === "TimeoutError" || name === "AbortError") throw new OutcomeUnknown(`${who} didn't answer within ${bound / 1000} s, so afk stopped waiting.`);
     throw e;
   }
+}
+
+/** The most of an answer's body afk holds, and the words it refuses one past it in. */
+export interface ReadCap {
+  maxBytes: number;
+  tooBig: (bytes: number) => string;
+}
+
+/** An answer's body as text, refused in `cap.tooBig`'s words as soon as it says or runs past `cap.maxBytes`, holding no more of it (AFK-14492). */
+async function cappedText(res: Response, cap: ReadCap): Promise<string> {
+  const stated = Number(res.headers.get("content-length") ?? NaN);
+  if (stated > cap.maxBytes) {
+    await res.body?.cancel();
+    throw new ConnectionRefused(cap.tooBig(stated));
+  }
+  return res.body ? await readUnder(res.body.getReader(), cap) : "";
+}
+
+/** A body's text read as it arrives, abandoned once past `cap.maxBytes`. */
+async function readUnder(reader: ReadableStreamDefaultReader<Uint8Array>, cap: ReadCap): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    total += next.value.byteLength;
+    if (total > cap.maxBytes) {
+      await reader.cancel();
+      throw new ConnectionRefused(cap.tooBig(total));
+    }
+    chunks.push(next.value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /** A place's site and key: `harbour-foods.atlassian.net/PAY`, as `readPlace` tidied it. */
@@ -92,6 +123,15 @@ async function reach(ctx: ConnectionContext, tool: AtlassianTool): Promise<{ aut
 
 /** One call to Jira or Confluence: its status and its parsed body. */
 export async function atl<T>(ctx: ConnectionContext, tool: AtlassianTool, method: string, path: string, body?: unknown): Promise<{ status: number; data: T }> {
+  return await atlCall<T>(ctx, tool, { method, path, body });
+}
+
+/** A GET whose answer is held to `cap`, refused in its words past it (AFK-14492): a page's body read back. */
+export async function atlRead<T>(ctx: ConnectionContext, tool: AtlassianTool, path: string, cap: ReadCap): Promise<{ status: number; data: T }> {
+  return await atlCall<T>(ctx, tool, { method: "GET", path, cap });
+}
+
+async function atlCall<T>(ctx: ConnectionContext, tool: AtlassianTool, { method, path, body, cap }: { method: string; path: string; body?: unknown; cap?: ReadCap }): Promise<{ status: number; data: T }> {
   const { authorization, base } = await reach(ctx, tool);
   const res = await atlFetch(`${base}${path}`, {
     method,
@@ -106,7 +146,7 @@ export async function atl<T>(ctx: ConnectionContext, tool: AtlassianTool, method
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  }, tool === "jira" ? "Jira" : "Confluence");
+  }, tool === "jira" ? "Jira" : "Confluence", cap);
   const text = res.text;
   let data: unknown = null;
   try {

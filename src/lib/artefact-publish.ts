@@ -5,9 +5,12 @@ import { adapterFor } from "./connections/check";
 import { readConnectionCredential } from "./connections/credential";
 import { ConnectionRefused, type ConnectionContext, type PublishedPage, type PublishPort } from "./connections/types";
 import { markdownStorage } from "./connections/confluence-markdown";
+import { storageMarkdown } from "./connections/confluence-storage";
+import { PAGE_READ_MAX } from "./artefact-edit";
+import type { EditRead } from "./store/artefact-publishes";
 import { reviewFences } from "./artefact-review";
 import { getArtefactDiagram } from "./store/bound/artefact-reviews";
-import { artefactPageOf, endPublish, putArtefactPage } from "./store/bound/artefact-publishes";
+import { artefactPageOf, decidedEditAt, endPublish, putArtefactPage } from "./store/bound/artefact-publishes";
 import { log } from "./log";
 
 /**
@@ -109,14 +112,24 @@ export async function runPublish(run: PublishRun): Promise<ArtefactPublish | nul
   } catch (e) {
     const words = (e as Error).message;
     if (!(e instanceof ConnectionRefused)) log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version}: ${words}`);
-    return await endRefused(run, words);
+    return await endRefused(run, words, e instanceof EditedRefusal ? e.edit : undefined);
   }
 }
 
-/** Ends the claim refused in `words`; where the store fails that write too, says so in the log, and the claim stands until it lapses. */
-async function endRefused(run: PublishRun, words: string): Promise<ArtefactPublish | null> {
+/** A refusal for an edit someone made in Confluence, carrying what afk read of it (AFK-14492). */
+class EditedRefusal extends ConnectionRefused {
+  constructor(
+    words: string,
+    readonly edit: EditRead,
+  ) {
+    super(words);
+  }
+}
+
+/** Ends the claim refused in `words`, with the edit that refused it; where the store fails that write too, says so in the log, and the claim stands until it lapses. */
+async function endRefused(run: PublishRun, words: string, edit?: EditRead): Promise<ArtefactPublish | null> {
   try {
-    return await endPublish(run.claim.id, { state: "refused", words });
+    return await endPublish(run.claim.id, { state: "refused", words, edit });
   } catch (e) {
     log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version} was refused (${words}), and ending its claim failed: ${(e as Error).message}`);
     return null;
@@ -162,7 +175,7 @@ async function createPage(run: PublishRun, w: Writing): Promise<{ id: string; ve
 async function updatePage(run: PublishRun, w: Writing, made: ArtefactPage): Promise<{ id: string; version: number }> {
   const stands = await w.port.page(w.ctx, made.pageId);
   if (!stands) throw new ConnectionRefused(`The page afk published this artefact as, page ${made.pageId}, is gone from Confluence, and afk makes no page in its place`);
-  if (made.pageVersion !== null && stands.version !== made.pageVersion) throw new ConnectionRefused(editedWords(stands, made));
+  if (made.pageVersion !== null && stands.version !== made.pageVersion) await overEdit(run, w, made, stands);
   const written = await w.port.update(w.ctx, { id: made.pageId, ...run.place, title: run.version.title, body: w.body, version: stands.version + 1 });
   await w.record(made.pageId, written.url, written.version, null);
   return await filed(run, w, made.pageId, written);
@@ -174,6 +187,39 @@ async function filed(run: PublishRun, w: Writing, pageId: string, wrote: { versi
   const now = (await w.port.page(w.ctx, pageId)) ?? wrote;
   await w.record(pageId, now.url, now.version, run.version.version);
   return { id: pageId, version: now.version };
+}
+
+/**
+ * A page edited since afk wrote it is written over only once a person has
+ * decided that edit, at the version it stands at now (AFK-14492): turned
+ * down, or taken in at the version being published or before it, so a
+ * version older than the one holding the edit never writes it away. Else
+ * refused; an undecided edit is read back as the refusal's.
+ */
+async function overEdit(run: PublishRun, w: Writing, made: ArtefactPage, stands: PublishedPage): Promise<void> {
+  const decided = await decidedEditAt(run.doc.id, stands.version);
+  if (decided && covers(decided, run.version.version)) return;
+  if (decided?.kind === "taken") throw new ConnectionRefused(`${stands.by ?? "Someone"}'s edit of the page was taken in as version ${decided.version}, and version ${run.version.version} doesn't hold it, so afk left the page as it is. Send version ${decided.version} or later for review, then publish`);
+  throw new EditedRefusal(editedWords(stands, made), await readBack(w, made, stands));
+}
+
+/** Whether a decision lets `version` write over the edit: turned down, or taken in at that version or before it. */
+const covers = (decided: { kind: "turned_down" } | { kind: "taken"; version: number }, version: number) => decided.kind === "turned_down" || decided.version <= version;
+
+/**
+ * The edited page as afk reads it back (AFK-14492): its body as markdown,
+ * through the reader `read_wiki_page` uses, under `PAGE_READ_MAX`. A body
+ * afk can't read is kept as null, and the refusal stands all the same.
+ */
+async function readBack(w: Writing, made: ArtefactPage, stands: PublishedPage): Promise<EditRead> {
+  let body: string | null = null;
+  try {
+    const storage = await w.port.body(w.ctx, made.pageId, PAGE_READ_MAX);
+    body = storage === null ? null : storageMarkdown(storage, { space: spaceOfPage(made) });
+  } catch (e) {
+    log.warn("artefacts", `reading page ${made.pageId} back: ${(e as Error).message}`);
+  }
+  return { pageVersion: stands.version, by: stands.by, at: stands.at, base: made.documentVersion, body };
 }
 
 /** Who edited the page in Confluence and when, after which version of afk's. */

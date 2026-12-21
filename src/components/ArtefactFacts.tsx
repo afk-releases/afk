@@ -5,13 +5,16 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
 import { ReviewFact } from "./ArtefactReview";
-import { ConfluenceFact, PublishRefusal } from "./ArtefactPublish";
+import { ConfluenceFact, PublishRefusal, publishOf, type ArtefactPublishView } from "./ArtefactPublish";
+import { ConfluenceEditFact } from "./ArtefactConfluenceEdit";
+import { useDetail } from "@/lib/client-data";
 
 /**
  * An artefact's facts under its byline ([the design](design:7e6981a1-530a-4296-b9fc-05faf21c1ff9@3)):
  * its Review row (AFK-14486), which version was sent for review; its
  * Confluence row (AFK-14487), where it goes or was published, under the
- * refusal of its newest publish where there is one; and its
+ * refusal of its newest publish where there is one; its Confluence edit
+ * row (AFK-14492), an edit someone made there that a refusal read; and its
  * Drawn from row (AFK-14485, `artefact-source-changed.html`), the tree
  * documents its newest version drew on, one to a line. A source that has
  * moved on since is marked in the warning colour with a triangle, so it
@@ -22,6 +25,11 @@ import { ConfluenceFact, PublishRefusal } from "./ArtefactPublish";
  */
 export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id: string) => void }) {
   if (!doc.artefact) return null;
+  return <Facts doc={doc} onNavigateDoc={onNavigateDoc} />;
+}
+
+function Facts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id: string) => void }) {
+  const edit = useDetail<ArtefactPublishView>(publishOf(doc.id), { pollMs: null }).data?.edit;
   const sources = doc.sources ?? [];
   return (
     <>
@@ -33,6 +41,11 @@ export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWrit
         <Fact label="Confluence">
           <ConfluenceFact docId={doc.id} />
         </Fact>
+        {edit && doc.productId && (
+          <Fact label="Confluence edit">
+            <ConfluenceEditFact docId={doc.id} productId={doc.productId} edit={edit} />
+          </Fact>
+        )}
         {sources.length > 0 && (
           <Fact label="Drawn from">
             <ul className="flex flex-col gap-1">

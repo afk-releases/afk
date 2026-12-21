@@ -7,9 +7,11 @@ import { createDesignShare, publishDesign } from "../store/bound/designs";
 import { signInPerson } from "../store/bound/people";
 import { createProduct, getProduct } from "../store/bound/products";
 import { createTeam, fileConversation } from "../store/bound/teams";
-import { createDoc } from "../store/bound/docs";
+import { createDoc, updateDoc } from "../store/bound/docs";
 import { getDocVersion } from "../store/bound/doc-versions";
 import { sendForReview } from "../store/bound/artefact-reviews";
+import { claimPublish, endPublish } from "../store/bound/artefact-publishes";
+import { asSent, takeIn } from "../artefact-edit";
 import { reviewFences, scanKey, scannedFiles } from "../artefact-review";
 import { secretsVerdict } from "../artefact-secrets";
 import { frameSend } from "../review-send";
@@ -230,6 +232,24 @@ const ACTIONS: Record<string, ActionBudget> = {
       await passedScan(doc);
       await sendForReview({ documentId: doc, version: 1, how: "link", lastsMs: 86_400_000, diagrams: reviewFences(REVIEWED).map((f) => ({ hash: f.hash, bytes: aPng() })), by: null });
       return { params: { id: doc }, body: { version: 1, ...PUBLISHED_AT }, headers: you(b) };
+    },
+  },
+  // A person's Take it in of an edit made in Confluence (AFK-14492), on a new artefact each call: version 1 published, version 2 written, and the refused press that read the page back, with gitleaks' verdict on the version the take writes in hand.
+  "POST /api/docs/[id]/confluence-edit": {
+    status: 201,
+    arrange: async (b) => {
+      const p = b.products[0];
+      const doc = (await createDoc({ productId: p.id, artefact: true }, `Edited design ${b.step}`, REVIEWED, "", null, { confluence: JSON.stringify(PUBLISHED_AT) })).id;
+      const newest = `${REVIEWED}\nA later line.\n`;
+      await updateDoc(doc, { content: newest });
+      const page = asSent(REVIEWED).replace("# Flow", "# Flow, as edited");
+      const claim = (await claimPublish({ documentId: doc, version: 2, place: PUBLISHED_AT, by: null }))!;
+      await endPublish(claim.id, { state: "refused", words: "edited", edit: { pageVersion: 2, by: "Someone", at: new Date().toISOString(), base: 1, body: page } });
+      const merged = takeIn(REVIEWED, page, newest);
+      if (!("text" in merged)) throw new Error("the budget's edit clashes");
+      secretsVerdict(scanKey(doc, 3, scannedFiles({ title: `Edited design ${b.step}`, description: "", content: merged.text })), async () => ({ state: "passed", output: "" }) as CheckOutcome);
+      await new Promise((done) => setImmediate(done));
+      return { params: { id: doc }, body: { pageVersion: 2, decision: "take" }, headers: you(b) };
     },
   },
   "DELETE /api/docs/[id]/reviews/[share]": {

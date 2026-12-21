@@ -26,6 +26,31 @@ export interface ArtefactPublish {
   by: Actor | null;
   at: string;
   endedAt: string | null;
+  /** The edit someone made in Confluence that refused it, where one did (AFK-14492). */
+  edit: ConfluenceEdit | null;
+}
+
+/** How a person decided an edit made in Confluence: taken into a version of the artefact, or turned down. */
+export type EditDecision = { kind: "taken"; version: number; by: Actor; at: string } | { kind: "turned_down"; by: Actor; at: string };
+
+/**
+ * An edit someone made in Confluence to the page afk published (AFK-14492),
+ * as a refused publish read it: the page's Confluence version then, who made
+ * it and when, the artefact's version afk had published there, and the page
+ * read back as markdown, null where it couldn't be. It is the client's
+ * words, to read as data. Once a person decides it, a later publish may
+ * write over the page while it stands at that version.
+ */
+export interface ConfluenceEdit {
+  /** The press that read it, which a decision names. */
+  publishId: string;
+  pageVersion: number;
+  by: string | null;
+  at: string | null;
+  /** The artefact's version afk had published to the page, which the edit is read against. */
+  base: number | null;
+  body: string | null;
+  decision: EditDecision | null;
 }
 
 /** The page afk made in Confluence for an artefact: found by the artefact, never by its title. */

@@ -1,4 +1,4 @@
-import { atl, atlDownload, atlError, atlUpload, siteAlone, siteOf, whoIs, type AtlassianUser } from "./atlassian";
+import { atl, atlDownload, atlRead, atlError, atlUpload, siteAlone, siteOf, whoIs, type AtlassianUser } from "./atlassian";
 import { sizeWords } from "../wiki-attachments/limits";
 import { storageMarkdown, storagePlain } from "./confluence-storage";
 import { ConnectionRefused, type ConnectionAdapter, type ConnectionContext, type WikiAttachment, type WikiAttachmentFile, type WikiFilters, type WikiHit, type PublishPort, type WikiPage, type WikiPort, type WikiReadPort } from "./types";
@@ -381,6 +381,14 @@ const publish: PublishPort = {
     if (r.status === 404) return null;
     if (r.status !== 200) throw atlError(API, `Reading page ${id} failed`, r);
     return { ...versionOf(r.data), space: r.data.space?.key ?? "", url: urlOf(ctx, r.data) };
+  },
+  async body(ctx, id, maxBytes) {
+    if (!PAGE_ID.test(id)) throw new ConnectionRefused(`${id} is not a Confluence page's id.`);
+    const tooBig = (n: number) => `Page ${id} answered with ${n} bytes, past the ${maxBytes} afk reads back, so afk didn't read it.`;
+    const r = await atlRead<Content>(ctx, API, `/content/${id}?expand=body.storage`, { maxBytes, tooBig });
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw atlError(API, `Reading page ${id} failed`, r);
+    return r.data.body?.storage?.value ?? "";
   },
   async create(ctx, page) {
     const r = await atl<Versioned>(ctx, API, "POST", "/content", {

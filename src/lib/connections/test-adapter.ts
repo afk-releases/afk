@@ -162,12 +162,15 @@ export function publishedPage(tool: ConnectionTool, site: string, id: string): R
 /**
  * For tests: a person's edit of a page afk published (AFK-14487), made in
  * Confluence's own editor, so the page moves to its next version under
- * their name, stamped `at`.
+ * their name, stamped `at`. `body` is the page's storage as their edit
+ * leaves it, or `(before) => after` of the storage it stood at (AFK-14492);
+ * left out, the edit changes nothing afk reads but the version.
  */
-export function playWikiEdit(tool: ConnectionTool, site: string, id: string, edit: { by: string; at?: string }): void {
+export function playWikiEdit(tool: ConnectionTool, site: string, id: string, edit: { by: string; at?: string; body?: string | ((before: string) => string) }): void {
   const page = publishedPage(tool, site, id) as PlayedPage | undefined;
   if (!page) throw new Error(`no page ${id} afk published at ${tool} ${site}`);
-  Object.assign(page, { version: page.version + 1, by: edit.by, at: edit.at ?? new Date().toISOString() });
+  const body = typeof edit.body === "function" ? edit.body(page.body) : (edit.body ?? page.body);
+  Object.assign(page, { version: page.version + 1, by: edit.by, at: edit.at ?? new Date().toISOString(), body });
 }
 
 /** What the team does to one of afk's issues, as `playTeam` plays it. */
@@ -438,6 +441,12 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
       async page(ctx, id) {
         const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id);
         return page ? { version: page.version, space: page.space, by: page.by, at: page.at, url: publishedAddress(ctx, page) } : null;
+      },
+      async body(ctx, id, maxBytes) {
+        const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id);
+        if (!page) return null;
+        if (Buffer.byteLength(page.body) > maxBytes) throw new ConnectionRefused(`Page ${id} is past ${maxBytes} bytes, so afk didn't read it back.`);
+        return page.body;
       },
       async create(ctx, page) {
         const site = siteAlone(ctx.place);

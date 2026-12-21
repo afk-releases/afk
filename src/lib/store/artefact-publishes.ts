@@ -2,7 +2,7 @@ import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import type { Actor } from "../domain/jobs";
 import type { ArtefactPlace } from "../domain/documents";
-import type { ArtefactPage, ArtefactPublish, PublishState } from "../domain/artefact-publishes";
+import type { ArtefactPage, ArtefactPublish, ConfluenceEdit, EditDecision, PublishState } from "../domain/artefact-publishes";
 
 interface PublishRow {
   id: string;
@@ -18,6 +18,16 @@ interface PublishRow {
   person_name: string | null;
   at: string | Date;
   ended_at: string | Date | null;
+  edit_page_version: number | null;
+  edit_by: string | null;
+  edit_at: string | Date | null;
+  edit_base: number | null;
+  edit_body: string | null;
+  decision: "taken" | "turned_down" | null;
+  decided_by_id: string | null;
+  decided_by_name: string | null;
+  decided_at: string | Date | null;
+  taken_version: number | null;
 }
 
 interface PageRow {
@@ -46,7 +56,30 @@ function toPublish(r: PublishRow): ArtefactPublish {
     by: r.person_id ? { id: r.person_id, name: r.person_name ?? "" } : null,
     at: iso(r.at),
     endedAt: r.ended_at ? iso(r.ended_at) : null,
+    edit: editOf(r),
   };
+}
+
+/** The edit in Confluence a refused press read, with how a person decided it. */
+function editOf(r: PublishRow): ConfluenceEdit | null {
+  if (r.edit_page_version === null) return null;
+  return {
+    publishId: r.id,
+    pageVersion: r.edit_page_version,
+    by: r.edit_by,
+    at: r.edit_at ? iso(r.edit_at) : null,
+    base: r.edit_base,
+    body: r.edit_body,
+    decision: decisionOf(r),
+  };
+}
+
+function decisionOf(r: PublishRow): EditDecision | null {
+  if (!r.decision || !r.decided_at) return null;
+  const by = { id: r.decided_by_id ?? "", name: r.decided_by_name ?? "" };
+  // A take whose version isn't written yet is still being taken in: it reads as undecided, and holds the row against a second press.
+  if (r.decision === "taken") return r.taken_version === null ? null : { kind: "taken", version: r.taken_version, by, at: iso(r.decided_at) };
+  return { kind: "turned_down", by, at: iso(r.decided_at) };
 }
 
 /**
@@ -69,6 +102,20 @@ export interface PublishClaim {
   version: number;
   place: ArtefactPlace;
   by: Actor | null;
+}
+
+/** What a refused press read of an edit made in Confluence (AFK-14492). */
+export interface EditRead {
+  pageVersion: number;
+  by: string | null;
+  at: string | null;
+  base: number | null;
+  body: string | null;
+}
+
+/** An edit read as its columns are written, in order: all null where the press read none. */
+function editColumns(e: EditRead | undefined): (string | number | null)[] {
+  return e ? [e.pageVersion, e.by, e.at, e.base, e.body] : [null, null, null, null, null];
 }
 
 /** The page afk made for an artefact, as a publish records it. */
@@ -116,15 +163,82 @@ export function makeArtefactPublishes(db: PgDb) {
     })();
   }
 
-  /** Ends a claim, published or refused, with the page it wrote and the words of a refusal. */
-  async function endPublish(id: string, end: { state: "published" | "refused"; pageId?: string | null; pageVersion?: number | null; words?: string | null }): Promise<ArtefactPublish | null> {
+  /** Ends a claim, published or refused, with the page it wrote, the words of a refusal, and an edit in Confluence that refused it (AFK-14492). */
+  async function endPublish(
+    id: string,
+    end: { state: "published" | "refused"; pageId?: string | null; pageVersion?: number | null; words?: string | null; edit?: EditRead },
+  ): Promise<ArtefactPublish | null> {
     const row = (await db
       .prepare(
-        `UPDATE artefact_publishes SET state = ?, page_id = COALESCE(?, page_id), page_version = COALESCE(?, page_version), words = ?, ended_at = ?
+        `UPDATE artefact_publishes SET state = ?, page_id = COALESCE(?, page_id), page_version = COALESCE(?, page_version), words = ?, ended_at = ?,
+                edit_page_version = ?, edit_by = ?, edit_at = ?, edit_base = ?, edit_body = ?
           WHERE id = ? AND state = 'publishing' RETURNING *`,
       )
-      .get(end.state, end.pageId ?? null, end.pageVersion ?? null, end.words ?? null, new Date().toISOString(), id)) as PublishRow | undefined;
+      .get(end.state, end.pageId ?? null, end.pageVersion ?? null, end.words ?? null, new Date().toISOString(), ...editColumns(end.edit), id)) as PublishRow | undefined;
     return row ? toPublish(row) : null;
+  }
+
+  /**
+   * The newest edit in Confluence a refused press of the artefact read,
+   * decided or not, while no publish has written the page since (AFK-14492):
+   * once one has, the edit is history.
+   */
+  async function confluenceEditOf(documentId: string): Promise<ConfluenceEdit | null> {
+    const row = (await db
+      .prepare(
+        `SELECT * FROM artefact_publishes e WHERE e.document_id = ? AND e.edit_page_version IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM artefact_publishes p WHERE p.document_id = e.document_id AND p.state = 'published' AND (p.at, p.seq) > (e.at, e.seq))
+          ORDER BY e.at DESC, e.seq DESC LIMIT 1`,
+      )
+      .get(documentId)) as PublishRow | undefined;
+    return row ? editOf(row) : null;
+  }
+
+  /**
+   * How a person decided an edit that stands at the page's Confluence
+   * version `pageVersion` (AFK-14492): turned down, or taken in as a version
+   * of the artefact; null where nobody has, or a take is still writing its
+   * version. Only once decided may a publish write over a page that moved
+   * on from afk's version, and only while it stands there.
+   */
+  async function decidedEditAt(documentId: string, pageVersion: number): Promise<{ kind: "turned_down" } | { kind: "taken"; version: number } | null> {
+    const row = (await db
+      .prepare(
+        `SELECT decision, taken_version FROM artefact_publishes WHERE document_id = ? AND edit_page_version = ?
+            AND (decision = 'turned_down' OR (decision = 'taken' AND taken_version IS NOT NULL))
+          ORDER BY at DESC, seq DESC LIMIT 1`,
+      )
+      .get(documentId, pageVersion)) as { decision: "taken" | "turned_down"; taken_version: number | null } | undefined;
+    if (!row) return null;
+    return row.decision === "taken" ? { kind: "taken", version: row.taken_version! } : { kind: "turned_down" };
+  }
+
+  /**
+   * Records a person's decision on the edit a press read, while nobody has
+   * decided it: false where somebody has, or a take is under way. A take is
+   * recorded first with no version, holding the row while the version is
+   * written; `tookEdit` ends it with the version, `untakeEdit` puts it back.
+   */
+  async function decideEdit(publishId: string, kind: "taken" | "turned_down", by: Actor): Promise<boolean> {
+    const done = await db
+      .prepare(
+        `UPDATE artefact_publishes SET decision = ?, decided_by_id = ?, decided_by_name = ?, decided_at = ?
+          WHERE id = ? AND edit_page_version IS NOT NULL AND decision IS NULL`,
+      )
+      .run(kind, by.id, by.name, new Date().toISOString(), publishId);
+    return done.changes > 0;
+  }
+
+  /** Ends a take with the artefact's version that took the edit in. */
+  async function tookEdit(publishId: string, version: number): Promise<void> {
+    await db.prepare("UPDATE artefact_publishes SET taken_version = ? WHERE id = ? AND decision = 'taken' AND taken_version IS NULL").run(version, publishId);
+  }
+
+  /** Puts back a take that wrote no version, so the edit stands undecided. */
+  async function untakeEdit(publishId: string): Promise<void> {
+    await db
+      .prepare("UPDATE artefact_publishes SET decision = NULL, decided_by_id = NULL, decided_by_name = NULL, decided_at = NULL WHERE id = ? AND decision = 'taken' AND taken_version IS NULL")
+      .run(publishId);
   }
 
   /** An artefact's newest press, and its newest that published: what its Confluence row and its refusal read. */
@@ -180,7 +294,7 @@ export function makeArtefactPublishes(db: PgDb) {
     return row?.version ?? null;
   }
 
-  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, newestSentVersion };
+  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, newestSentVersion, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit };
 }
 
 export type ArtefactPublishes = ReturnType<typeof makeArtefactPublishes>;

@@ -292,6 +292,8 @@ export interface PublishPort {
   parent(ctx: ConnectionContext, space: string, parent: string): Promise<{ title: string }>;
   /** A page by its id, as it stands: its version, and who changed it last and when; null where it is gone. */
   page(ctx: ConnectionContext, id: string): Promise<PublishedPage | null>;
+  /** A page's body as Confluence's storage format, read under `maxBytes` and refused past it (AFK-14492); null where the page is gone. */
+  body(ctx: ConnectionContext, id: string, maxBytes: number): Promise<string | null>;
   /** A new page under `parent`, at version 1. */
   create(ctx: ConnectionContext, page: { space: string; parent: string; title: string; body: string }): Promise<{ id: string; version: number; url: string }>;
   /** The page `id` written at `version`, the one after the version it stands at. */

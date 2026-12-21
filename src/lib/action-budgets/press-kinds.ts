@@ -115,6 +115,7 @@ export const SAYS: readonly string[] = [
   "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog DELETE /api/docs/[id]/reviews/[share]",
   "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog POST /api/docs/[id]/reviews",
   "src/components/ArtefactPublish.tsx PublishDialog POST /api/docs/[id]/publish",
+  "src/components/ArtefactConfluenceEdit.tsx useDecide POST /api/docs/[id]/confluence-edit",
   "src/components/DocPurgeCard.tsx DocPurgeCard POST /api/doc-purge",
   "src/components/EpicPane.tsx EpicPane POST /api/products/[id]/place",
   "src/components/EpicPill.tsx EpicLabelEditor PATCH /api/epics/[id]",

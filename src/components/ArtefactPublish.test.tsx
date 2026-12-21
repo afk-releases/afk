@@ -56,6 +56,7 @@ const inReview = (over: Partial<ArtefactPublishView> = {}): ArtefactPublishView 
   refusal: null,
   publishing: false,
   use: true,
+  edit: null,
   ...over,
 });
 const published = { version: 4, at: "2026-12-19T10:00:00.000Z", by: "Laurence Hartgill", words: null, place: ARCH, parentTitle: null, url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001" };
@@ -108,6 +109,26 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     await expectAccessible(dialog, "ArtefactPublish dialog");
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(sent).toEqual([{ version: 4, space: "ARCH", parent: "123456" }]));
+  });
+
+  it("says it writes over an edit made in Confluence that a person decided, naming whose and who decided it (AFK-14492)", async () => {
+    const decision = { kind: "turned_down" as const, by: "Sam Hill", at: "2026-12-21T09:00:00.000Z", version: null };
+    view = inReview({ published, edit: { pageVersion: 5, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", read: true, decision } });
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("This writes over Priya Shah’s edit of 20 Dec 2026 in Confluence, which Sam Hill turned down.");
+    cleanup();
+    view = inReview({ published, edit: { pageVersion: 5, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", read: true, decision: { ...decision, kind: "taken", version: 5 } } });
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "Version 4 doesn’t hold Priya Shah’s edit of 20 Dec 2026 in Confluence, which Sam Hill took in as version 5, so afk refuses to write over it. Send version 5 for review first.",
+    );    cleanup();
+    view = inReview({ published, edit: { pageVersion: 5, by: "Priya Shah", at: null, read: true, decision: null } });
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    expect((await screen.findByRole("dialog")).textContent).not.toContain("This writes over");
   });
 
   it("shows a refusal in its words as an alert, and holds the press where the version names no place", async () => {

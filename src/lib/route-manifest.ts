@@ -269,6 +269,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/docs/[id]/reviews/[share]": { DELETE: r("steer", { at: "doc", param: "id" }) },
   // An artefact's publishing to its client's Confluence (AFK-14487): its Confluence row read as the artefact is, and Publish an Admin of the product's press alone.
   "/api/docs/[id]/publish": { GET: r("read", { at: "doc", param: "id" }, "scope"), POST: r("admin", { at: "doc", param: "id" }) },
+  // An edit made in Confluence to an artefact's page (AFK-14492): read as the artefact is, and taken in or turned down by a person who steers.
+  "/api/docs/[id]/confluence-edit": { GET: r("read", { at: "doc", param: "id" }, "scope"), POST: r("steer", { at: "doc", param: "id" }) },
   // A document's History (AFK-1974): gated at the document, each version cut to where it was written.
   "/api/docs/history": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
   "/api/docs/version": { GET: r("read", { at: "byQuery", thing: "doc", query: "id" }, "cut") },
@@ -636,6 +638,8 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   "/api/docs/[id]/reviews/[share]",
   // Publishing an artefact's version to its client's Confluence (AFK-14487, the same section).
   "/api/docs/[id]/publish",
+  // Taking in or turning down an edit made in Confluence to an artefact's page (AFK-14492, the same section).
+  "/api/docs/[id]/confluence-edit",
 ];
 
 export const PAGES: Record<string, Rule> = {

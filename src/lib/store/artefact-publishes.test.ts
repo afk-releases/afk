@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { connection } from "./bound/connection";
 import { createDoc } from "./bound/docs";
 import { createProduct } from "./bound/products";
-import { artefactPageOf, artefactPublishes, claimPublish, endPublish, putArtefactPage } from "./bound/artefact-publishes";
+import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf, decideEdit, decidedEditAt, endPublish, putArtefactPage, tookEdit, untakeEdit } from "./bound/artefact-publishes";
 import { CLAIM_LAPSE_MS, LAPSED_WORDS } from "./artefact-publishes";
 
 /**
@@ -60,5 +60,41 @@ describe("an artefact's publish claim (AFK-14487)", () => {
     await connection.db.prepare("UPDATE artefact_publishes SET at = ? WHERE document_id = ?").run("2026-12-18T12:00:00.000Z", doc.id);
     const read = await artefactPublishes(doc.id);
     expect({ latest: read.latest?.id, published: read.published?.id }).toEqual({ latest: ids[4], published: ids[3] });
+  });
+});
+
+describe("an edit made in Confluence, decided (AFK-14492)", () => {
+  const SAM = { id: "sam", name: "Sam Hill" };
+  /** A refused press that read an edit at the page's Confluence version 2. */
+  async function anEdit() {
+    const { doc } = await anArtefact();
+    const claim = (await claimPublish({ documentId: doc.id, version: 2, place: ARCH, by: null }))!;
+    await endPublish(claim.id, { state: "refused", words: "edited", edit: { pageVersion: 2, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", base: 1, body: "Edited." } });
+    return { doc, publishId: claim.id };
+  }
+
+  it("records one decision, refusing a second however it comes", async () => {
+    const { doc, publishId } = await anEdit();
+    expect(await decideEdit(publishId, "turned_down", SAM)).toBe(true);
+    expect(await decideEdit(publishId, "taken", SAM)).toBe(false);
+    expect(await decideEdit(publishId, "turned_down", SAM)).toBe(false);
+    expect(await decidedEditAt(doc.id, 2)).toEqual({ kind: "turned_down" });
+    expect(await decidedEditAt(doc.id, 3)).toBeNull();
+  });
+
+  it("counts a take only once its version is written, holds the edit while it writes, and gives it back where it wrote none", async () => {
+    const { doc, publishId } = await anEdit();
+    expect(await decideEdit(publishId, "taken", SAM)).toBe(true);
+    expect(await decidedEditAt(doc.id, 2)).toBeNull();
+    expect((await confluenceEditOf(doc.id))!.decision).toBeNull();
+    expect(await decideEdit(publishId, "turned_down", SAM)).toBe(false);
+    await untakeEdit(publishId);
+    expect(await decideEdit(publishId, "taken", SAM)).toBe(true);
+    await tookEdit(publishId, 3);
+    expect(await decidedEditAt(doc.id, 2)).toEqual({ kind: "taken", version: 3 });
+    expect((await confluenceEditOf(doc.id))!.decision).toMatchObject({ kind: "taken", version: 3, by: SAM });
+    // A finished take is put back by nothing.
+    await untakeEdit(publishId);
+    expect(await decidedEditAt(doc.id, 2)).toEqual({ kind: "taken", version: 3 });
   });
 });

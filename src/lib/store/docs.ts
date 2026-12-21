@@ -12,7 +12,7 @@ import { likeContains } from "./connection";
 import type { Identity } from "./identity";
 import type { Clients } from "./clients";
 import type { Products } from "./products";
-import { versionedCreate, versionedDelete, versionedUpdate, type VersionKind } from "./doc-versions";
+import { versionedCreate, versionedDelete, versionedUpdate, type VersionBy, type VersionKind } from "./doc-versions";
 
 interface DocRow {
   id: string;
@@ -324,8 +324,9 @@ export function makeDocs(
    * (AFK-727, AFK-1969): `versionedUpdate` builds it, and the version and the
    * edit row are written only for the row it changed, so a write that lands
    * nowhere — a deleted document, a compare that failed — records nothing.
-   * A human's write (no `writer`) records no edit row, as `recordDocEdit`
-   * says, but still leaves its version.
+   * A human's write (no `by.writer`) records no edit row, as `recordDocEdit`
+   * says, but still leaves its version, naming `by.person` where a person's
+   * press wrote it.
    */
   async function writeDoc(
     id: string,
@@ -333,10 +334,10 @@ export function makeDocs(
     set: string,
     params: Record<string, unknown>,
     text: { base: string; next: string } | null,
-    writer: string | null,
+    by: VersionBy,
     edit: DocEditKind | null,
   ): Promise<Doc | null> {
-    const write = versionedUpdate(id, kind, set, params, text, { writer }, { edit });
+    const write = versionedUpdate(id, kind, set, params, text, by, { edit });
     const row = (await db.prepare(write.sql).get(write.params)) as DocRow | undefined;
     return row ? { ...toDocMeta(row), content: row.content } : null;
   }
@@ -561,7 +562,7 @@ export function makeDocs(
     id: string,
     patch: { title?: string; content?: string; folder?: string; description?: string; sources?: string; confluence?: string },
     writer: string | null = null,
-    { ifContent, read }: { ifContent?: string; read?: string } = {},
+    { ifContent, read, person = null }: { ifContent?: string; read?: string; person?: Actor | null } = {},
   ): Promise<Doc | null> {
     // One statement (AFK-727), versioned (AFK-1969). The write always lands
     // only while the content is the text it is versioned against, so its
@@ -571,7 +572,9 @@ export function makeDocs(
     // read earlier and written back whole would otherwise undo an edit landed
     // in between. `read` is only the text the caller last read: where it has
     // moved on, the write reads it again and lands anyway, as a rewrite
-    // always did. Given neither, the write reads it first.
+    // always did. Given neither, the write reads it first. `person` names a
+    // person whose press wrote it, as taking an edit made in Confluence into
+    // an artefact does (AFK-14492).
     let base = ifContent ?? read;
     for (let tries = 0; tries < 5; tries++) {
       if (base === undefined) {
@@ -589,7 +592,7 @@ export function makeDocs(
          updated_at = statement_timestamp()`,
         patchParams(patch),
         { base, next: patch.content ?? base },
-        writer,
+        { writer, person },
         "edit",
       );
       if (written || ifContent !== undefined) return written;
@@ -840,7 +843,7 @@ export function makeDocs(
         folder: folder !== undefined ? normalizeFolder(folder) : null,
       },
       null,
-      writer,
+      { writer },
       "move",
     );
   }

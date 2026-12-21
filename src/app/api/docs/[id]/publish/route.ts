@@ -4,7 +4,7 @@ import { getDoc } from "@/lib/store/bound/docs";
 import { artefactPlaceOf, getDocVersion } from "@/lib/store/bound/doc-versions";
 import { getProduct } from "@/lib/store/bound/products";
 import { publishUseOf } from "@/lib/store/bound/connections";
-import { artefactPageOf, artefactPublishes, claimPublish, newestSentVersion } from "@/lib/store/bound/artefact-publishes";
+import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf, newestSentVersion } from "@/lib/store/bound/artefact-publishes";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
 import { readCappedJson } from "@/lib/capped-body";
@@ -15,7 +15,7 @@ import { movedRefusal, parentTitleOf, runPublish, spaceOfPage, type PublishRun }
 import { outsideRequest } from "@/lib/request-note";
 import { log } from "@/lib/log";
 import type { ArtefactPlace, DocMeta } from "@/lib/domain/documents";
-import type { ArtefactPage, ArtefactPublish } from "@/lib/domain/artefact-publishes";
+import type { ArtefactPage, ArtefactPublish, ConfluenceEdit } from "@/lib/domain/artefact-publishes";
 
 export const dynamic = "force-dynamic";
 
@@ -66,12 +66,30 @@ async function targetOf(id: string, published: number | null) {
 const pressView = (p: ArtefactPublish) => ({ version: p.version, at: p.endedAt ?? p.at, by: p.by?.name ?? null, words: p.words });
 
 /**
+ * The edit someone made in Confluence that the newest refused press read
+ * (AFK-14492), while nothing has been published since it: who and when, the
+ * page's version, whether afk read it back, and how a person decided it.
+ */
+function editView(edit: ConfluenceEdit | null) {
+  if (!edit) return null;
+  const d = edit.decision;
+  return {
+    pageVersion: edit.pageVersion,
+    by: edit.by,
+    at: edit.at,
+    read: edit.body !== null,
+    decision: d ? { kind: d.kind, by: d.by.name, at: d.at, version: d.kind === "taken" ? d.version : null } : null,
+  };
+}
+
+/**
  * An artefact's Confluence row and its Publish dialog (AFK-14487): where its
  * newest version goes, what Publish would publish, the version published
- * with when, by whom and its page, a refusal since, and whether a publish is
- * under way. Read by anyone who reads the artefact, a machine included: it
- * holds no key and no host but the page's own address, and names a
- * published page's parent by the title its publish read.
+ * with when, by whom and its page, a refusal since, whether a publish is
+ * under way, and an edit made in Confluence a refusal read (AFK-14492).
+ * Read by anyone who reads the artefact, a machine included: it holds no
+ * key and no host but the page's own address, and names a published page's
+ * parent by the title its publish read.
  *
  * With `?parent=1`, as the Publish dialog asks when it opens, and for an
  * Admin of the product alone, it also reads in Confluence the title of the
@@ -83,7 +101,7 @@ const pressView = (p: ArtefactPublish) => ({ version: p.version, at: p.endedAt ?
 export const GET = answering(async (req: Request, { params }: Params) => {
   const { id } = await params;
   const doc = await artefactOf(id);
-  const [page, presses, newest, use] = await Promise.all([artefactPageOf(id), artefactPublishes(id), artefactPlaceOf(id), publishUseOf(doc.productId)]);
+  const [page, presses, newest, use, edit] = await Promise.all([artefactPageOf(id), artefactPublishes(id), artefactPlaceOf(id), publishUseOf(doc.productId), confluenceEditOf(id)]);
   const target = await targetOf(id, page?.documentVersion ?? null);
   const latest = presses.latest;
   return NextResponse.json(
@@ -94,6 +112,7 @@ export const GET = answering(async (req: Request, { params }: Params) => {
       refusal: latest?.state === "refused" ? pressView(latest) : null,
       publishing: latest?.state === "publishing",
       use: !!use,
+      edit: editView(edit),
       ...(await parentRead(req, doc.productId, target, use)),
     },
     { headers: { "cache-control": "no-store" } },

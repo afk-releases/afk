@@ -94,3 +94,22 @@ describe("Confluence's publishing port (AFK-14487)", () => {
     await expect(port.attach(ctx, "90001", { name: "abc.png", bytes: new Uint8Array(1) })).rejects.toThrow(/Confluence said 403 .*permission to add attachments/);
   });
 });
+
+describe("reading a published page's body back (AFK-14492)", () => {
+  it("reads the page's storage, gives null where the page is gone, and refuses an id that isn't one", async () => {
+    answer = (c) => (c.url === "/content/90001?expand=body.storage" ? { status: 200, body: { ...PAGE, body: { storage: { value: "<p>Edited.</p>" } } } } : { status: 404, body: {} });
+    expect(await port.body(ctx, "90001", 1024)).toBe("<p>Edited.</p>");
+    expect(await port.body(ctx, "90002", 1024)).toBeNull();
+    await expect(port.body(ctx, "../x", 1024)).rejects.toThrow("../x is not a Confluence page's id.");
+  });
+
+  it("refuses an answer past the cap, as Confluence states it or as it arrives, holding no more of it", async () => {
+    answer = () => ({ status: 200, body: { ...PAGE, body: { storage: { value: `<p>${"x".repeat(2000)}</p>` } } } });
+    await expect(port.body(ctx, "90001", 1024)).rejects.toThrow(/^Page 90001 answered with \d+ bytes, past the 1024 afk reads back, so afk didn't read it\.$/);
+    setAtlassianFetchForTests((async (input: RequestInfo | URL) => {
+      if (String(input).endsWith("/_edge/tenant_info")) return new Response(JSON.stringify({ cloudId: CLOUD }));
+      return new Response("{}", { status: 200, headers: { "content-length": "999999" } });
+    }) as typeof fetch);
+    await expect(port.body(ctx, "90001", 1024)).rejects.toThrow("Page 90001 answered with 999999 bytes, past the 1024 afk reads back, so afk didn't read it.");
+  });
+});

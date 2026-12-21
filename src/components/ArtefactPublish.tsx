@@ -36,6 +36,14 @@ export interface ArtefactPublishView {
   /** With `?parent=1`, for an Admin: the title of the parent page the target goes under, read in Confluence, or why it wasn't. */
   parentTitle?: string;
   parentUnread?: string;
+  /** The edit someone made in Confluence that a refusal since the last publish read (AFK-14492), and how a person decided it. */
+  edit: {
+    pageVersion: number;
+    by: string | null;
+    at: string | null;
+    read: boolean;
+    decision: { kind: "taken" | "turned_down"; by: string; at: string; version: number | null } | null;
+  } | null;
 }
 
 /** The endpoint of an artefact's publishing. */
@@ -172,10 +180,11 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
         <DialogHeader>
           <DialogTitle>Publish version {target.version} to Confluence</DialogTitle>
           <DialogDescription className="text-xs">
-            afk writes this version and the diagrams in it as a page under the parent page, through the client&rsquo;s Confluence connection. afk never writes over a page someone has edited in Confluence, and deletes nothing there.
+            afk writes this version and the diagrams in it as a page under the parent page, through the client&rsquo;s Confluence connection. afk writes over a page someone has edited in Confluence only once a person has taken that edit in or turned it down, and deletes nothing there.
           </DialogDescription>
         </DialogHeader>
         <PublishFacts target={target} parent={read ?? null} />
+        <WritesOver edit={view.edit} version={target.version} />
         {why && <p className="text-xs text-muted-foreground">{why}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
@@ -197,6 +206,35 @@ function parentWords(place: ArtefactPlace, read: ArtefactPublishView | null): st
   if (same && read.parentTitle) return read.parentTitle;
   if (same && read.parentUnread) return `Page ${place.parent}. afk couldn't read the title: ${sentence(read.parentUnread)}`;
   return `Page ${place.parent}`;
+}
+
+/** Whose edit, and of which day: "Priya Shah’s edit of 20 Dec 2026". */
+const whoseEdit = (edit: NonNullable<ArtefactPublishView["edit"]>) => `${edit.by ?? "someone"}\u2019s edit${edit.at ? ` of ${momentDayWords(edit.at)}` : ""}`;
+
+/**
+ * Where the page holds an edit someone made in Confluence that a person
+ * decided (AFK-14492, the Security standard's *Routes*, an artefact's
+ * publishing): that this publish writes over it, whose it was, and who
+ * decided it and how; or, where it was taken into a version newer than this
+ * one, that this one doesn't hold it and is refused.
+ */
+function WritesOver({ edit, version }: { edit: ArtefactPublishView["edit"]; version: number }) {
+  const d = edit?.decision;
+  if (!edit || !d) return null;
+  const whose = whoseEdit(edit);
+  const newer = d.kind === "taken" ? d.version : null;
+  if (newer !== null && newer > version) {
+    return (
+      <p className="text-xs text-warning">
+        Version {version} doesn&rsquo;t hold {whose} in Confluence, which {d.by} took in as version {newer}, so afk refuses to write over it. Send version {newer} for review first.
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-warning">
+      This writes over {whose} in Confluence, which {d.by} {newer === null ? "turned down" : `took in as version ${newer}`}.
+    </p>
+  );
 }
 
 /** What the dialog says is published: the space, the parent page, the page title and the version. */

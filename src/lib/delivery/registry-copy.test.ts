@@ -40,7 +40,7 @@ const { Refusal } = await import("./types");
 const { describeTarget, registryFromProblem, registryTargetSchema, targetProblem, targetWhere } = await import("./targets");
 const { publishedEvidence } = await import("./published-gate");
 const { chainProblem } = await import("./chain");
-const { evidenceGates } = await import("../releases-read");
+const { evidenceGates } = await import("../releases-gates");
 const { signingPayload, signatureTag } = await import("../release-signing");
 const { releaseKey, unsignedBecause, SIGNATURE_ANNOTATION, SIMPLE_SIGNING } = await import("../../../cell-agent/release-verify.mts");
 

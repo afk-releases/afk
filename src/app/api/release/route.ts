@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { keptReleaseEvidence } from "@/lib/release-evidence";
 import { hubReleaseSummary, installRelease, preparedRelease, pressUnderWay, releaseProduct, releaseTarget } from "@/lib/release-train";
-import { evidenceGates, isUnreadMove, keptChainsAndTargets, keptStepWaits, type Unread } from "@/lib/releases-read";
+import { evidenceGates } from "@/lib/releases-gates";
+import { isUnreadMove, keptChainsAndTargets, keptStepWaits, type Unread } from "@/lib/releases-read";
 import { onHub } from "@/lib/hub";
 import { readRoute } from "@/lib/read-memo";
 import { actorFrom } from "@/lib/actor";

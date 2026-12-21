@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckRun } from "../domain/chrome-status";
-import { evidenceGates } from "../releases-read";
+import { evidenceGates } from "../releases-gates";
 import { lineWords, unmetEvidence } from "./chain";
 import { checkJudged } from "./release-check";
 import { checkShort, checkToolWords } from "./release-check-lines";

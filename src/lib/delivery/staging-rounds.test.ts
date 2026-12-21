@@ -73,7 +73,7 @@ const { tickStagingStep, candidateOf } = await import("./staging-rounds");
 const { stagingSteps } = await import("./staging");
 const { journeyGatesEvidence } = await import("./journeys-gates");
 const { ROUND_GAP_MS, LOST_RETRY_MS } = await import("./rounds");
-const { evidenceGates } = await import("../releases-read");
+const { evidenceGates } = await import("../releases-gates");
 /** The gate's line as Releases shows it. */
 const shown = async (gate: () => Promise<Parameters<typeof evidenceGates>[0][number]>) => evidenceGates([await gate()])[0];
 

@@ -338,7 +338,7 @@ describe("a delivery chain", () => {
     });
     // Its evidence stands until the floor's end comes, a minute at most.
     expect(j.standsMs).toBe(60_000);
-    const { evidenceGates } = await import("../releases-read");
+    const { evidenceGates } = await import("../releases-gates");
     expect(evidenceGates(j.evidence.filter((e) => e.key.startsWith("soak"))).map((g) => [g.label, g.mark])).toEqual([
       ["soak: 1h of 2h on stg", "under-way"],
       ["rounds: 1 of 3 passed", "under-way"],

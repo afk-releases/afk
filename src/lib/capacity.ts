@@ -1,12 +1,13 @@
 import { hostname } from "node:os";
 import { allClients, cellShares, clientsOfCell, clientsWithCells, ensureLocalCell, everyCellShare, getCell, getLocalCell, listCells, setCellBudget, setCellPause, setCellShare } from "./store/bound/cells";
 import { getClient, listClients } from "./store/bound/clients";
-import { getProduct, getTodo, listDueRests, productsByIds, todosByIds } from "./store/bound/products";
+import { getProduct, getTodo, listDueRests, productsByIds, retellRests, todosByIds } from "./store/bound/products";
 import { deleteSetting, getSetting } from "./store/bound/settings";
 import { onHub } from "./hub";
 import { nudge } from "./live";
 import { DEFAULT_WEIGHT, MAX_WEIGHT } from "./cell-share";
 import { PAUSE_STRENGTHS, type Cell, type CellClient, type CellShareRow, type PauseStrength } from "./cells/types";
+import { BY_PLATFORM } from "./domain/todos";
 import { log } from "./log";
 
 /**
@@ -186,6 +187,7 @@ export async function pauseCell(
     throw new Error(`${cell.name} is already paused ${pauseWords(cell.pause!.strength)}`);
   }
   await setCellPause(cell.id, strength, by);
+  await retellPausedRests(cell, strength);
   nudge();
   if (strength !== "todos") {
     const a = acts ?? (await managerActs());
@@ -203,12 +205,15 @@ export async function pauseCell(
 
 /**
  * Resume a cell: its ceiling is what it was, since a pause never changed it,
- * and the Dos it rested are due now, so the sweep revives them first.
+ * and the Dos it rested are due now, so the sweep revives them first. Until
+ * it does, which waits for room, their line says the cell has resumed
+ * (AFK-14619), rather than that it is paused.
  */
 export async function resumeCell(cellId: string): Promise<Cell> {
   const cell = cellId === LOCAL_CELL_ID ? await localCell() : await getCell(cellId);
   if (!cell) throw new Error("no such cell");
   await setCellPause(cell.id, null, null);
+  await retellResumedRests(cell);
   nudge();
   return (await getCell(cell.id))!;
 }
@@ -259,6 +264,32 @@ export async function setClientWeight(cellId: string, clientId: string, weight: 
 /** The line a Do's rest carries while its cell is paused. */
 export function pausedRestLine(cellName: string): string {
   return `${cellName} is paused`;
+}
+
+/** The line a Do rested by a pause carries once its cell resumes, until it is revived (AFK-14619). */
+export function resumedRestLine(cellName: string): string {
+  return `${cellName} has resumed. It's revived when there's room.`;
+}
+
+/**
+ * The cell's paused rests say it has resumed (AFK-14619), where no pause
+ * that holds revives stands by the time the store reads it.
+ */
+export async function retellResumedRests(cell: Pick<Cell, "id" | "name">): Promise<void> {
+  await retellRests(BY_PLATFORM, [pausedRestLine(cell.name)], resumedRestLine(cell.name), { cell: cell.id, held: false }).catch((e: unknown) =>
+    log.error("capacity", `${cell.name} could not tell its paused rests it has resumed`, e),
+  );
+}
+
+/**
+ * Rests a resume retold say the pause again where it holds them again, at
+ * `turn` or `now` (AFK-14619), and the store still reads that pause.
+ */
+async function retellPausedRests(cell: Pick<Cell, "id" | "name">, strength: PauseStrength): Promise<void> {
+  if (strength === "todos") return;
+  await retellRests(BY_PLATFORM, [resumedRestLine(cell.name)], pausedRestLine(cell.name), { cell: cell.id, held: true }).catch((e: unknown) =>
+    log.error("capacity", `pausing ${cell.name} could not tell its resumed rests it is paused`, e),
+  );
 }
 
 /** The queue as the ready sweep last read it, by product: what `cellRooms` counts as queued. */

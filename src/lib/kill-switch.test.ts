@@ -8,7 +8,7 @@ import { formatDistanceStrict } from "date-fns/formatDistanceStrict";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listDecisions } from "./store/bound/audit";
 import { latestKillSwitchAct, listKillSwitchActs, recordKillSwitchAct } from "./store/bound/kill-switch";
-import { createProduct, setTodoOnActivity, setTodoRest } from "./store/bound/products";
+import { createProduct, getTodo, retellRests, setTodoOnActivity, setTodoRest } from "./store/bound/products";
 import { createTodo } from "./store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
 import { addCell, forgetCell, getCell } from "./store/bound/cells";
@@ -30,6 +30,7 @@ import {
   KillSwitchConflict,
   recordKillSwitch,
   releaseKillSwitch,
+  RELEASED_REST_LINE,
   restLine,
   type KillSwitchActs,
   type LiveOne,
@@ -702,5 +703,42 @@ describe("its words name no clock time (AFK-8973)", () => {
     const ids = (await killSwitchView()).rested.map((r) => r.todoId);
     expect(ids).toEqual(expect.arrayContaining([now.id, before.id]));
     expect(ids).toHaveLength(2);
+  });
+});
+
+/**
+ * Its release tells the Dos it rested that it is released (AFK-14619), both
+ * lines `killSwitchView` reads, whichever way it is released: here the
+ * command's, with the board down, which records the act and nothing more.
+ */
+describe("its release retells the rests it left (AFK-14619)", () => {
+  const AT = "2026-01-01T00:00:00.000Z";
+  async function rested(why: string) {
+    const product = await createProduct(`Kill switch ${Math.random()}`);
+    const todo = await createTodo(product.id, "rested", BY_HUMAN);
+    await setTodoOnActivity(BY_PLATFORM, todo.id, true);
+    await setTodoRest(BY_PLATFORM, todo.id, { at: AT, why, for: "blocked" });
+    return todo;
+  }
+
+  it("says the switch is released on both its lines through the command's release, keeping each rest due", async () => {
+    const a = await engageKillSwitch({ person: ada, why: "a leaked key", acts: fakeLine([]).acts });
+    const now = await rested(restLine(a));
+    const before = await rested(`Stopped by the kill switch (Ada Okafor at ${format(new Date(a.at), "HH:mm 'on' d MMM")}: a leaked key). It's revived once an Admin releases the switch.`);
+    const other = await rested("the deploy");
+    // While it holds, they say so.
+    expect((await getTodo(now.id))!.restWhy).toBe(restLine(a));
+    await recordKillSwitch({ act: "release", person: null, personName: "ops on call", why: "key rotated" });
+    for (const t of [now, before]) {
+      expect(await getTodo(t.id)).toMatchObject({ restWhy: RELEASED_REST_LINE, restAt: AT, restFor: "blocked" });
+    }
+    expect((await getTodo(other.id))!.restWhy).toBe("the deploy");
+  });
+
+  it("leaves a line alone while an engagement stands, as one written after the release would", async () => {
+    const a = await engageKillSwitch({ person: ada, why: "engaged again", acts: fakeLine([]).acts });
+    const todo = await rested(restLine(a));
+    expect(await retellRests(BY_PLATFORM, [restLine(a)], RELEASED_REST_LINE, { released: true })).toEqual([]);
+    expect((await getTodo(todo.id))!.restWhy).toBe(restLine(a));
   });
 });

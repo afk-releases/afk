@@ -179,7 +179,7 @@ interface Shared {
 const g = globalThis as unknown as { __afkKillSwitch?: Shared };
 const shared: Shared = (g.__afkKillSwitch ??= { enforced: new Set(), running: null, watching: false });
 
-/** The line a rested Do's todo reads while the switch holds it. */
+/** The line a rested Do's todo reads while the switch holds it; its release tells it again (`RELEASED_REST_LINE`). */
 export function restLine(a: KillSwitchAct): string {
   return `Stopped by the kill switch (${engagementLine(a)}). It's revived once an Admin releases the switch.`;
 }
@@ -188,6 +188,36 @@ export function restLine(a: KillSwitchAct): string {
 function formerRestLine(a: KillSwitchAct): string {
   const who = `${a.personName || "an operator"} at ${format(new Date(a.at), "HH:mm 'on' d MMM")}${a.why ? `: ${a.why}` : ""}`;
   return `Stopped by the kill switch (${who}). It's revived once an Admin releases the switch.`;
+}
+
+/** The line a Do the switch rested reads once it is released, until it is revived (AFK-14619). */
+export const RELEASED_REST_LINE = "The kill switch is released. It's revived when there's room.";
+
+/**
+ * The rests an engagement left say the switch is released (AFK-14619), both
+ * its lines, as `killSwitchView` reads them, where no engagement stands by
+ * the time the store reads it. Written whichever way it was released: Settings,
+ * the command with the board down, or a drill.
+ */
+async function retellReleasedRests(engaged: KillSwitchAct): Promise<void> {
+  const { retellRests } = await import("./store/bound/products");
+  await retellRests(BY_PLATFORM, [restLine(engaged), formerRestLine(engaged)], RELEASED_REST_LINE, { released: true }).catch((e: unknown) =>
+    log.error("kill-switch", "the rests the kill switch left couldn't be told it is released", e),
+  );
+}
+
+/**
+ * Write the act's row and, for a release, tell the rests the engagement it
+ * ends left again (AFK-14619). That engagement is read before the row is
+ * written, since afterwards the switch reads released. Null where the store
+ * refused the act.
+ */
+async function recordActRetelling(args: Parameters<(typeof import("./store/bound/kill-switch"))["recordKillSwitchAct"]>[0]): Promise<KillSwitchAct | null> {
+  const { recordKillSwitchAct } = await import("./store/bound/kill-switch");
+  const ended = args.act === "release" ? await killSwitchEngaged() : null;
+  const a = await recordKillSwitchAct(args);
+  if (a && ended) await retellReleasedRests(ended);
+  return a;
 }
 
 async function waitUntil(test: () => boolean | Promise<boolean>, since: number, limitMs: number): Promise<{ ms: number; held: boolean }> {
@@ -428,8 +458,7 @@ export class KillSwitchConflict extends Error {}
 export async function recordKillSwitch(args: { act: "engage" | "release"; drill?: boolean; person: Actor | null; personName?: string; why: string }): Promise<KillSwitchAct> {
   const why = args.why.trim();
   if (!why) throw new KillSwitchConflict(`say why you're ${args.act === "engage" ? "engaging" : "releasing"} the kill switch`);
-  const { recordKillSwitchAct } = await import("./store/bound/kill-switch");
-  const a = await recordKillSwitchAct({ ...args, why });
+  const a = await recordActRetelling({ ...args, why });
   if (!a) throw new KillSwitchConflict(args.act === "engage" ? "the kill switch is already engaged" : "the kill switch isn't engaged");
   const what = `${args.drill ? "Drill: " : ""}${args.act === "engage" ? "engaged" : "released"} the kill switch: ${why}`;
   if (args.person) {
@@ -468,7 +497,7 @@ export async function engageKillSwitch(args: { person: Actor | null; personName?
   return { ...a, steps, enforcedAt: new Date().toISOString() };
 }
 
-/** Release it. Dos it rested are revived by the ready sweep; nothing else needs doing. */
+/** Release it. Dos it rested are revived by the ready sweep, their line saying the switch is released until then (`recordKillSwitch`). */
 export async function releaseKillSwitch(args: { person: Actor | null; personName?: string; why: string; drill?: boolean }): Promise<KillSwitchAct> {
   const a = await recordKillSwitch({ act: "release", ...args });
   log.warn("kill-switch", `the kill switch is released (${engagementLine(a)})`);

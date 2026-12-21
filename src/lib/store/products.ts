@@ -2348,6 +2348,38 @@ export function makeProducts(
   }
 
   /**
+   * The rests a cell's pause or the kill switch left, told again once what
+   * held them has changed (AFK-14619): each open rest on Activity whose line
+   * is one of `from` reads `to`, its time, purpose and run kept, so it stays
+   * due as it was. `when` is read in the same statement, so a pause or an
+   * engagement written meanwhile wins: `cell` holds the rest only where that
+   * cell's pause holds revives (at `turn` or `now`) exactly as `held` says,
+   * and `released` only where the kill switch isn't engaged. The refs it told.
+   */
+  async function retellRests(
+    by: TodoActor | null,
+    from: readonly string[],
+    to: string,
+    when: { cell: string; held: boolean } | { released: true },
+  ): Promise<string[]> {
+    const [cond, args] =
+      "cell" in when
+        ? [`${when.held ? "" : "NOT "}EXISTS (SELECT 1 FROM cells WHERE id = ? AND paused_strength IN ('turn', 'now'))`, [when.cell]]
+        : [`COALESCE((SELECT act FROM kill_switch_acts ORDER BY seq DESC LIMIT 1), 'release') = 'release'`, []];
+    const rows = (await db
+      .prepare(
+        `UPDATE todos SET rest_why = ?
+          WHERE state = 'open' AND on_activity_at IS NOT NULL AND rest_at IS NOT NULL
+            AND rest_why = ANY(SELECT json_array_elements_text(?::json))
+            AND ${cond}
+            AND ${BY_SET}
+          RETURNING ref`,
+      )
+      .all(to, JSON.stringify(from), ...args, byParam(by))) as { ref: string }[];
+    return rows.map((r) => r.ref);
+  }
+
+  /**
    * A Do's wait on an event (AFK-472): what it waits on, and its why in
    * `rest_why` beside it, so the card reads one line whichever kind of wait
    * it is. Replaces any clock rest, and ends a run of them (AFK-1924):
@@ -4073,6 +4105,7 @@ export function makeProducts(
     requeueStart,
     listStartFailedTodos,
     listDueRests,
+    retellRests,
     listOpenOnActivity,
     askReadiness,
     markReadinessChecked,

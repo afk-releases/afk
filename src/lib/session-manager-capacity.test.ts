@@ -62,7 +62,7 @@ import { setTodoNeeds, needsOf } from "@/lib/store/bound/needs";
 import { listTodosForProduct } from "@/lib/store/bound/products";
 import { listSessionsFor } from "@/lib/store/bound/sessions";
 import { notifySessionBlocked } from "@/lib/push";
-import { LOCAL_CELL_ID, pauseCell, resumeCell } from "@/lib/capacity";
+import { LOCAL_CELL_ID, localCell, pauseCell, pausedRestLine, resumeCell, resumedRestLine } from "@/lib/capacity";
 import { ROLE_WORDS_SETTLE_MS, sweepRoleWords, tellRole } from "@/lib/role-words";
 import { roleWordsDue, saveRoleWords } from "@/lib/store/bound/do-messages";
 import { getEgressSuggestion, noteEgressSuggestion } from "@/lib/store/bound/egress";
@@ -663,6 +663,23 @@ describe("a cell's pause", () => {
     const rested = (await getTodo(todo.id))!;
     expect(rested.restWhy).toBe("M5 is paused");
     expect(rested.restFor).toBe("blocked");
+  });
+
+  it("says the cell has resumed where it resumed before the Do came to rest (AFK-14619)", async () => {
+    const name = (await localCell())!.name;
+    await pauseCell(LOCAL_CELL_ID, "turn", null, noActs);
+    const paused = await aRunningDo();
+    await setTodoOnActivity(BY_PLATFORM, paused.todo.id, true);
+    await paused.session.restForPause(name, true);
+    paused.cli.push(resultMessage());
+    expect((await getTodo(paused.todo.id))!.restWhy).toBe(pausedRestLine(name));
+
+    await resumeCell(LOCAL_CELL_ID);
+    const { todo, cli, session } = await aRunningDo();
+    await setTodoOnActivity(BY_PLATFORM, todo.id, true);
+    await session.restForPause(name, true);
+    cli.push(resultMessage());
+    expect(await getTodo(todo.id)).toMatchObject({ restWhy: resumedRestLine(name), restFor: "blocked" });
   });
 
   it("tells the Do to push its branch, and rests it once its turns run out", async () => {

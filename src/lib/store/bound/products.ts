@@ -118,6 +118,7 @@ export const {
   requeueStart,
   listStartFailedTodos,
   listDueRests,
+  retellRests,
   listOpenOnActivity,
   askReadiness,
   markReadinessChecked,

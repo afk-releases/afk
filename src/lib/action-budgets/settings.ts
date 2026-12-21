@@ -274,12 +274,13 @@ export const SETTING_ACTIONS: Record<string, ActionBudget> = {
   "PATCH /api/cells/[id]": { most: { statements: 3 },
     arrange: async () => ({ params: { id: LOCAL }, body: { ceiling: 0 } }),
   },
-  // The Cells card's Pause, after the current turn, of a fresh hosted cell, which runs no Do to rest.
-  "PATCH /api/cells/[id]#pause": { most: { statements: 4 },
+  // The Cells card's Pause, after the current turn, of a fresh hosted cell, which runs no Do to rest:
+  // one of its statements tells rests a resume retold that the cell is paused again (AFK-14619).
+  "PATCH /api/cells/[id]#pause": { most: { statements: 5 },
     arrange: async (b) => ({ params: { id: (await cell(b)).id }, body: { pause: "turn" } }),
   },
-  // The Cells card's Resume.
-  "PATCH /api/cells/[id]#resume": { most: { statements: 4 },
+  // The Cells card's Resume, one of whose statements tells the Dos its pause rested that it has resumed (AFK-14619).
+  "PATCH /api/cells/[id]#resume": { most: { statements: 5 },
     arrange: async (b) => {
       const { pauseCell } = await import("../capacity");
       const c = await cell(b);

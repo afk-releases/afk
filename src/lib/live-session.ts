@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { sessionAccountHold } from "./account-holds";
 import { mapModel } from "./account-token";
 import { type AttachmentUpload } from "./attachments";
-import { pausedRestLine } from "./capacity";
+import { cellOfTodo, pausedRestLine, retellResumedRests } from "./capacity";
 import type { CardSlot, PendingCard } from "./card-slot";
 import { cliWaker, peerOf, transcriptPath, type CliWaker } from "./cli-transcript";
 import type { SessionEvent } from "./domain/chrome-status";
@@ -879,7 +879,8 @@ export class LiveSession implements LiveSessionFace {
    * next turn-end with no turn after it). Now: its turn is interrupted and
    * it rests where it is. Either way it rests on its todo, due now, with the
    * pause as its line, so the ready sweep holds it while the cell is paused
-   * and revives it first at Resume. Only a Do on a todo that has run rests;
+   * and revives it first at Resume, whose line says the cell has resumed
+   * until it does (AFK-14619). Only a Do on a todo that has run rests;
    * anything else is left to finish as it would.
    */
   async restForPause(cellName: string, now: boolean): Promise<void> {
@@ -901,9 +902,15 @@ export class LiveSession implements LiveSessionFace {
     });
   }
 
-  /** Rest this Do's todo for its cell's pause: due now, held by the sweep until Resume. */
+  /**
+   * Rest this Do's todo for its cell's pause: due now, held by the sweep
+   * until Resume. A cell resumed before the Do came to rest has its line
+   * say so at once (AFK-14619), as Resume's own would have.
+   */
   private async restPaused(cellName: string, todoId: string): Promise<void> {
     await setTodoRest(BY_PLATFORM, todoId, { at: new Date().toISOString(), why: pausedRestLine(cellName), for: "blocked" });
+    const cell = await cellOfTodo(todoId);
+    if (cell) await retellResumedRests({ id: cell.id, name: cellName });
   }
 
   /**

@@ -696,13 +696,15 @@ describe("the class a check's pod is made in (AFK-14623)", () => {
   });
 
   it("is the landing class on a cell that can grow, on a checks pool of its own, and on a fixed room whose fence doesn't make the check class yet", () => {
-    expect(checkPodClass(landing, { ...cell, fixed: false, checkClass: false })).toBe("landing");
-    expect(checkPodClass(landing, { ...ownPool, fixed: true, checkClass: true })).toBe("landing");
-    expect(checkPodClass(landing, { ...ownPool, fixed: false, checkClass: false })).toBe("landing");
-    expect(checkPodClass(landing, { ...cell, fixed: true, checkClass: false })).toBe("landing");
-    // A Verify ask's own pod keeps the Do class among Dos, and the landing class on a checks pool of its own (AFK-14079).
-    expect(checkPodClass(asked, { ...cell, fixed: false, checkClass: false })).toBe("do");
-    expect(checkPodClass(asked, { ...ownPool, fixed: true, checkClass: true })).toBe("landing");
+    expect({
+      growing: checkPodClass(landing, { ...cell, fixed: false, checkClass: false }),
+      ownPool: checkPodClass(landing, { ...ownPool, fixed: true, checkClass: true }),
+      ownPoolGrowing: checkPodClass(landing, { ...ownPool, fixed: false, checkClass: false }),
+      noClassYet: checkPodClass(landing, { ...cell, fixed: true, checkClass: false }),
+      // A Verify ask's own pod keeps the Do class among Dos, and the landing class on a checks pool of its own (AFK-14079).
+      askedGrowing: checkPodClass(asked, { ...cell, fixed: false, checkClass: false }),
+      askedOwnPool: checkPodClass(asked, { ...ownPool, fixed: true, checkClass: true }),
+    }).toEqual({ growing: "landing", ownPool: "landing", ownPoolGrowing: "landing", noClassYet: "landing", askedGrowing: "do", askedOwnPool: "landing" });
   });
 
   it("is the check class on a pool shared with sessions, as before (AFK-5532)", () => {
@@ -711,9 +713,11 @@ describe("the class a check's pod is made in (AFK-14623)", () => {
 
   it("reads a fixed room as the chart does: sessions with a reserve, and no pool sized", () => {
     const one = readConfig({ ...env, CELL_SESSIONS: JSON.stringify(sessions) });
-    expect(fixedRoom(one)).toBe(true);
-    expect(fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, reserve: "0" }) }))).toBe(false);
-    expect(fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, memory: "" }), CELL_POOL_NODE: JSON.stringify({ memory: "57Gi", most: 4 }) }))).toBe(false);
-    expect(fixedRoom(sessionless)).toBe(false);
+    expect({
+      one: fixedRoom(one),
+      noReserve: fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, reserve: "0" }) })),
+      pooled: fixedRoom(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ ...sessions, memory: "" }), CELL_POOL_NODE: JSON.stringify({ memory: "57Gi", most: 4 }) })),
+      sessionless: fixedRoom(sessionless),
+    }).toEqual({ one: true, noReserve: false, pooled: false, sessionless: false });
   });
 });

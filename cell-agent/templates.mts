@@ -2739,7 +2739,10 @@ export type CheckPodClass = "landing" | "check" | "do";
 export function checkPodClass(args: Pick<CheckArgs, "evictsNoDo">, at: { onPool: boolean; shared: boolean; fixed: boolean; checkClass: boolean }): CheckPodClass {
   // Among Dos: on the cell's pool, or on a pool its sessions share.
   const amongDos = !at.onPool || at.shared;
-  if (amongDos && at.checkClass && (at.shared || at.fixed)) return "check";
+  // Beside Dos that can't make room by adding a node: a pool they share, or a fixed room.
+  const waitsForRoom = at.shared || at.fixed;
+  const madeHere = amongDos && at.checkClass;
+  if (madeHere && waitsForRoom) return "check";
   return args.evictsNoDo && amongDos ? "do" : "landing";
 }
 

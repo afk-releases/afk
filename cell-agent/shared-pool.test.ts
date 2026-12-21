@@ -367,9 +367,7 @@ describe("a check beside Dos whose room is fixed (AFK-14623)", () => {
     expect(made[0].spec.nodeSelector).toEqual({ "afk.dev-squad.com/cell": "ws" });
     place();
     const r = await ran;
-    expect(made).toHaveLength(1);
-    expect(r.error).toBeNull();
-    expect(r.times?.fellBackAt).toBeUndefined();
+    expect({ made: made.length, error: r.error, fellBackAt: r.times?.fellBackAt }).toEqual({ made: 1, error: null, fellBackAt: undefined });
   });
 
   it("puts a Verify ask's own pod in the check class too", async () => {
@@ -561,10 +559,13 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }
       const rbac = fence.flatMap((d) => (d.kind === "ClusterRole" ? d.rules : [])).find((r: any) => r.resources.includes("priorityclasses"));
       const rule = named(fence, "ValidatingAdmissionPolicy", "afk-cell-ws-priority").spec.validations[0].expression as string;
       const check = named(fence, "PriorityClass", "afk-cell-ws-check");
-      expect({ what, agent: fixedRoom(cfg) || sharedPool(cfg) }).toEqual({ what, agent: made });
-      expect({ what, cls: check ? [check.value, check.preemptionPolicy] : null }).toEqual({ what, cls: made ? [5000, "Never"] : null });
-      expect({ what, read: rbac.resourceNames.includes("afk-cell-ws-check") }).toEqual({ what, read: made });
-      expect({ what, named: rule.includes('(variables.purpose == "checks" && variables.class == "afk-cell-ws-check")') }).toEqual({ what, named: made });
+      expect({
+        what,
+        agent: fixedRoom(cfg) || sharedPool(cfg),
+        cls: check ? [check.value, check.preemptionPolicy] : null,
+        read: rbac.resourceNames.includes("afk-cell-ws-check"),
+        named: rule.includes('(variables.purpose == "checks" && variables.class == "afk-cell-ws-check")'),
+      }).toEqual({ what, agent: made, cls: made ? [5000, "Never"] : null, read: made, named: made });
     }
   });
 });

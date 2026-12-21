@@ -120,7 +120,7 @@
   "src/lib/refused-page.ts": {"its":1,"reason":"AFK-14294: the refused page's line for a person whose roles are only at a client's products, word for word as UX manager AFK-14301 settled it (and you hold a role only at its products), where its names the client plainest"},
   "src/lib/release-hold-words.ts": {"its":5},
   "src/lib/release-train.ts": {"its":9},
-  "src/lib/releases-read.ts": {"its":4},
+  "src/lib/releases-read.ts": {"its":2},
   "src/lib/rest.ts": {"its":22},
   "src/lib/role-start-words.ts": {"its":1},
   "src/lib/role-words.ts": {"its":1},

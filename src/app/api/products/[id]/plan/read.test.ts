@@ -24,6 +24,8 @@ import { readJourney, roadmapStart } from "@/lib/todo-journey";
 import { changeCount } from "@/lib/live";
 import { PUT as putPace } from "../pace/route";
 import type { Sight } from "@/lib/sight";
+import { needsLine } from "@/lib/incident-wait";
+import { HIDDEN_TODO } from "@/lib/wait-loops";
 import { GET, POST } from "./route";
 import { POST as placePost } from "../place/route";
 
@@ -986,6 +988,28 @@ describe("/api/products/[id]/plan: the Incidents band", () => {
     await stampIncidentWait(c.id, { kind: "slots", line: "all 2 of Fixture's Do slots are in use" });
     const page = await read(p.id);
     expect(page.incidents[0].stands).toEqual({ kind: "waiting", words: "All 2 of Fixture's Do slots are in use" });
+  });
+
+  it("names an incident's needs in the band only where the reader sees their product (AFK-14634)", async () => {
+    const { p, a, c } = await board();
+    const elsewhere = await createProduct(`Elsewhere ${Math.random().toString(36).slice(2)}`);
+    const theirs = await createTodo(elsewhere.id, "their work", BY_HUMAN);
+    await addTodoNeed(BY_PLATFORM, c.id, a.id);
+    await addTodoNeed(BY_PLATFORM, c.id, theirs.id);
+    await setTodoIncident(BY_PLATFORM, c.id, "Every landing fails");
+    await stampIncidentWait(c.id, { kind: "needs", line: needsLine([a.ref, theirs.ref]) });
+    const wordsFor = async (sight?: Sight) => {
+      const [incident] = (await readPlan(p.id, Date.now(), undefined, sight))!.incidents;
+      return incident.stands.kind === "waiting" ? incident.stands.words : null;
+    };
+    // A reader who sees both products reads both refs.
+    const both: Sight = { all: null, clients: {}, products: { [p.id]: "viewer", [elsewhere.id]: "viewer" } };
+    expect(await wordsFor(both)).toBe(`It needs ${a.ref}, ${theirs.ref} done first`);
+    // One who sees only this product reads the other as read_todo's needs say it.
+    const viewer: Sight = { all: null, clients: {}, products: { [p.id]: "viewer" } };
+    const cut = await wordsFor(viewer);
+    expect(cut).toBe(`It needs ${a.ref}, ${HIDDEN_TODO} done first`);
+    expect(cut).not.toContain(theirs.ref);
   });
 
   it("leaves out an item whose open work is all marked, and draws it again once one is unmarked", async () => {

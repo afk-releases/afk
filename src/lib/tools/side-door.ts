@@ -26,7 +26,7 @@ import { gatedClose, isSentBack } from "../holds";
 import { sentBackView } from "../ask-send-back";
 import { normalizeRef } from "../refs";
 import { callerFor, mayRead, namesProduct, placeOf, readableProducts, requireEdit, requireRead, type Caller } from "../reach";
-import { callerSees, callerSight, waitsFor } from "../ref-sight";
+import { callerSees, callerSight, incidentWaitFor, waitsFor } from "../ref-sight";
 import { waitLabel } from "../wait-kinds";
 import { HIDDEN_TODO, needEndsFor } from "../wait-loops";
 import { FOUND_WORK_EPIC_REFUSAL, mayJoinEpics } from "../found-work";
@@ -1505,7 +1505,8 @@ export function todoReadTools(
           ...(todo.askTicks?.length ? { ticks: todo.askTicks.map((t) => ({ step: t.step, by: t.by?.name ?? null, at: t.at })) } : {}), ...answersField(todo, outputs), ...sentBack,
           // A linked todo's issue, its key beside the ref (AFK-2655).
           ...(todo.issue ? { linked: { key: todo.issue.key, url: todo.issue.url, tool: todo.issue.tool, place: todo.issue.place, restricted: todo.issue.restricted, for: todo.issue.forRef } } : {}),
-          ...(waits ? { waits: { line: waits.line, since: waits.since } } : {}),
+          // Its needs named only where the reader sees their product (AFK-14634).
+          ...(waits ? { waits: { line: incidentWaitFor(waits, edges.needs, sees).line, since: waits.since } } : {}),
           ...waitFields,
           // The two holds a person's Start wipes, which nothing else shows (AFK-3995).
           ...(todo.state === "open" && todo.stoppedAt

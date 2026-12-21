@@ -4,9 +4,11 @@ import type { TodoReferences } from "./domain/references";
 import type { ExplorationDetails, ProductTodoMaps } from "./domain/route-contracts";
 import type { Exploration } from "./domain/sessions";
 import type { ProductEpic, TodoNeed, TodoWait } from "./domain/todos";
-import { detailsFor, epicFor, explorationFor, hiddenSessions, inboxItemsFor, listedIdsFor, mapsFor, needsFor, readingFor, placeMenuItemFor, referencesFor, rowFor, sessionFor, unhiddenKey, todoRowsFor, waitsFor } from "./ref-sight";
+import { detailsFor, epicFor, incidentWaitFor, needRefsFor, explorationFor, hiddenSessions, inboxItemsFor, listedIdsFor, mapsFor, needsFor, readingFor, placeMenuItemFor, referencesFor, rowFor, sessionFor, unhiddenKey, todoRowsFor, waitsFor } from "./ref-sight";
 import { TODO_WAIT_KINDS, type TodoWaitKind, type WaitOf } from "./wait-kinds";
 import { hiddenLine } from "./hidden-line";
+import { needsLine, needsLineRefs, standingWait } from "./incident-wait";
+import { HIDDEN_TODO } from "./wait-loops";
 import { EVERYTHING, type Sight } from "./sight";
 
 /* Work a reader can't see shows only as a count (AFK-1131). */
@@ -687,5 +689,31 @@ describe("placeMenuItemFor", () => {
     const item = { key: "epic:e1", kind: "epic", ref: "AFK-1", title: "Docs" };
     expect(placeMenuItemFor(item, undefined, member)).toBe(item);
     expect(placeMenuItemFor(item, elsewhere, EVERYTHING)).toBe(item);
+  });
+});
+
+/* AFK-14634: a need's bare ref in an incident's wait line or a held card's heldBy, said as read_todo's needs say it. */
+describe("need refs a line prints bare", () => {
+  const needs = [{ ref: "FIX-1", productId: "fixture" }, { ref: "OTH-1", productId: "other" }];
+  const sees = (productId: string) => productId === "fixture";
+
+  it("names a need only where the reader sees its product, and fails closed on a ref no row names", () => {
+    expect(needRefsFor(["FIX-1", "OTH-1", "FIX-9"], needs, sees)).toEqual(["FIX-1", HIDDEN_TODO, HIDDEN_TODO]);
+    expect(needRefsFor(["FIX-1", "OTH-1"], needs, () => true)).toEqual(["FIX-1", "OTH-1"]);
+    expect(needRefsFor(["FIX-9"], needs, () => true)).toEqual([HIDDEN_TODO]);
+  });
+
+  it("reads back the line standingWait writes, and cuts only a needs wait", () => {
+    const todo = { state: "open" as const, stoppedAt: null, stoppedBy: null, icedAt: null, surfacesOn: null, hold: null, awaits: null };
+    const wait = standingWait(todo, needs)!;
+    expect(needsLineRefs(wait.line)).toEqual(["FIX-1", "OTH-1"]);
+    expect(incidentWaitFor(wait, needs, sees)).toEqual({ kind: "needs", line: needsLine(["FIX-1", HIDDEN_TODO]) });
+    expect(incidentWaitFor(wait, needs, () => true)).toEqual(wait);
+    const slots = { kind: "slots", line: "all 2 of OTH-1's slots are in use" };
+    expect(incidentWaitFor(slots, needs, sees)).toBe(slots);
+  });
+
+  it("says a needs line it can't read back as naming nothing it could leak", () => {
+    expect(incidentWaitFor({ kind: "needs", line: "OTH-1 first" }, needs, sees).line).toBe(needsLine([HIDDEN_TODO]));
   });
 });

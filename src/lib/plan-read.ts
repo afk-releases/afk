@@ -39,7 +39,7 @@ import {
 } from "./plan-rows";
 import { hiddenLine } from "./hidden-line";
 import { opening } from "./hold-words";
-import { rowFor, waitsFor } from "./ref-sight";
+import { incidentWaitFor, rowFor, waitsFor } from "./ref-sight";
 import { EVERYTHING, seesProduct, type Sight } from "./sight";
 
 /**
@@ -416,7 +416,8 @@ export async function readPlan(
     const state = teams.state(t) ?? stateOf(t);
     const stamp = stamps.get(t.id);
     // Off Activity, the stamp's words; its Do resting, or nothing stamped yet, the unfolded row's.
-    const words = stamp && t.onActivityAt === null ? opening(stamp.line) : todoStateWords(state, nowIso);
+    // Its needs named only where the reader sees their product (AFK-14634).
+    const words = stamp && t.onActivityAt === null ? opening(incidentWaitFor(stamp, orders.needs.get(t.id) ?? [], (id) => seesProduct(sight, id)).line) : todoStateWords(state, nowIso);
     return {
       ref: t.ref,
       title: t.title,

@@ -40,7 +40,7 @@ import { stallThresholdMs } from "@/lib/stall-log";
 import { inLineOrder } from "@/lib/activity-order";
 import { landingsOnBoard } from "@/lib/landing-read";
 import { seesProduct, type Sight } from "@/lib/sight";
-import { chainFor, readingFor, todoRowsFor, waitWords } from "@/lib/ref-sight";
+import { chainFor, needRefsFor, readingFor, todoRowsFor, waitWords } from "@/lib/ref-sight";
 import { freshenSchedule, isScheduleUnread, keptScheduleWithin, ScheduleUnread, UP_NEXT_COLD_WAIT_MS } from "@/lib/schedule-kept";
 import { FAILED_HEADER } from "@/lib/route-timings";
 import { liveTodoSessions, slotDos } from "@/lib/ready";
@@ -186,8 +186,10 @@ async function activityFor(board: ActivityBoard, sight: Sight): Promise<Activity
   const cards = cut.map((c, i) => {
     const chain = chainFor(c.chain, sight);
     const words = waitWords(seen[i].todo.waitOn, c.todo.waitOn);
-    if (!words) return { ...c, chain };
-    return { ...c, chain, queued: c.queued && { ...c.queued, lead: c.queued.lead.replaceAll(words[0], words[1]) } };
+    // The needs holding it named only where the reader sees their product, by the uncut card's own needs (AFK-14634).
+    const heldBy = c.queued?.heldBy && needRefsFor(c.queued.heldBy, seen[i].needs.needs, (id) => seesProduct(sight, id));
+    const queued = c.queued && { ...c.queued, ...(heldBy ? { heldBy } : {}), ...(words ? { lead: c.queued.lead.replaceAll(words[0], words[1]) } : {}) };
+    return { ...c, chain, queued };
   });
   return {
     running: runningCount(cards, new Set(liveSessions.listLive().filter((s) => s.wokenByRoute).map((s) => s.id))),

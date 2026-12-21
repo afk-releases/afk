@@ -125,6 +125,7 @@
   "src/lib/hidden-line.ts": "the words a count of hidden work reads in; ref-sight decides what is hidden",
   "src/lib/hub-seed-keep.ts": "the fixture seed's stamp key and how hub-seed reads a schema; proxy.ts decides what the stamp lets a proof's steps reach",
   "src/lib/idc-stub.ts": "Identity Center as a tier and the suite see it (AFK-8027): kiro-signin.ts calls it only where kiroStubbed(), never on a hub that reaches Identity Center",
+  "src/lib/incident-wait.ts": "the words of an incident's stamped wait, and the refs a needs line names read back out of them (AFK-14634); which refs a reader sees ref-sight decides, and a line it can't read back names nothing",
   "src/lib/install-hold.ts": "when a lander queue may start its next job while Install now waits to swap (AFK-2639); what lands and what its checks decide is the lander's",
   "src/lib/journey-faults.ts": "whose fault a failed journey recording was, as words for a gate's line and the recorder's todos; the gate is unmet either way",
   "src/lib/journey-holds.ts": "which todos hold a journey's waiting recording of main, named in journeys-accepted's words while nothing is there to accept (AFK-14355); the gate is unmet either way",
@@ -294,6 +295,7 @@
   "src/lib/typed-bounds.ts": "the longest a typed why or note may be, and the words refusing a longer one: a length cap on text, never whose write is taken",
   "src/lib/unmanaged.ts": "whether a product is one afk runs, read to refuse a landing on one it doesn't (AFK-2647): it only ever refuses, never lets a landing through",
   "src/lib/verify-rounds.ts": "The round rules every Verify kind shares (send-backs, the cap, what still stands), pure and type-only in its imports: askRound, which takes each kind's match and ruling resolver as arguments, and the words for where the last round stands, which verify-gate.ts reads for its refusal. verify-rulings.ts reads owedRulings and standing from it; the ruling decision itself is in the listed file, and the match in store/verify-passes.ts.",
+  "src/lib/wait-loops.ts": "HIDDEN_TODO, the words a todo a reader can't see is said in; ref-sight decides what is hidden",
   "src/lib/warm-up.ts": "a server's own warm-up (AFK-4636): when the gate waits for it to end, bounded at 5 s, and the requests it sends; who it is admitted as, and to which routes, is warm-up-key.ts's",
   "src/lib/watched-places.ts": "which alert sources and probes watch a place the Ops policy serves from; alert-gates.ts judges their readings"
 }

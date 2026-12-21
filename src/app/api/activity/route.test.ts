@@ -5,7 +5,9 @@
 
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProduct, listTodosOnActivity, setTodoOnActivity, setTodoWait } from "@/lib/store/bound/products";
+import { createProduct, listTodosOnActivity, setTodoOnActivity, setTodoRest, setTodoWait } from "@/lib/store/bound/products";
+import { addTodoNeed } from "@/lib/store/bound/needs";
+import { HIDDEN_TODO } from "@/lib/wait-loops";
 import { createTodo, fileHold, updateTodo } from "@/lib/store/bound/todo-writes";
 import { createTeam } from "@/lib/store/bound/teams";
 import { signInPerson } from "@/lib/store/bound/people";
@@ -446,5 +448,28 @@ describe("Activity's card whose chain ends at an Ask", () => {
     const { adminAtAll } = await people(p.id);
     const behind = (await look(adminAtAll, activityUrl({ products: [p.id], limits: {}, todo: front.ref }))).board.cards.map(cardFromWire).find((c) => c.todo.id === front.id)!.chain?.behind;
     expect(behind).toMatchObject({ act: "ask", ref: ask.ref, askId: ask.id, person: { state: "on_it", by: { name: "Jo Bell" } } });
+  });
+});
+
+// AFK-14634: a card held by its needs names each only where its reader sees that need's product, in read_todo's words.
+describe("a card its needs hold, read by someone who can't see one of them (AFK-14634)", () => {
+  it("names the need they can't see as a todo on a product they can't see, and by its ref for someone who can", async () => {
+    const { p, t } = await onBoard();
+    const elsewhere = await createProduct(`Activity elsewhere ${Math.random()}`);
+    const ours = await createTodo(p.id, "Our own work first", BY_HUMAN);
+    const theirs = await createTodo(elsewhere.id, "Another client's work", BY_HUMAN);
+    await setTodoRest(BY_PLATFORM, t.id, { at: new Date(Date.now() - 60_000).toISOString(), why: "proving it", for: "proving" });
+    await addTodoNeed(BY_PLATFORM, t.id, ours.id);
+    await addTodoNeed(BY_PLATFORM, t.id, theirs.id);
+    const as = async (products: Record<string, "member">) => {
+      forgetReads();
+      const grace = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Grace Hopper" });
+      const { board } = await look({ [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products }), [PERSON_HEADER]: `person:${grace.id}` });
+      return board.cards.find((c) => c.todo.id === t.id)!;
+    };
+    const cut = await as({ [p.id]: "member" });
+    expect(cut.queued?.heldBy).toEqual([ours.ref, HIDDEN_TODO]);
+    expect(JSON.stringify(cut)).not.toContain(theirs.ref);
+    expect((await as({ [p.id]: "member", [elsewhere.id]: "member" })).queued?.heldBy).toEqual([ours.ref, theirs.ref]);
   });
 });

@@ -19,6 +19,8 @@ import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { productTools } from "@/lib/harness-mcp";
 import { addersOf, whoAdded } from "@/lib/need-adders-testing";
 import { APART_LINE, sideDoorTools, todoWriteTools } from "./side-door";
+import { standingWait } from "@/lib/incident-wait";
+import { HIDDEN_TODO } from "@/lib/wait-loops";
 import { bareRepoPath } from "@/lib/git-remote";
 import { clientDocsTools, frontDoorTools } from "./surfaces";
 import type { HarnessTool, TextTool } from "../harness-tool";
@@ -1462,6 +1464,21 @@ describe("an incident", () => {
     // Unmarked, the line says nothing, whatever the sweep last wrote.
     await setTodoIncident(BY_PLATFORM, myTodo.id, null);
     expect(await json(tools, "read_todo", { todo_id: myTodo.ref })).not.toHaveProperty("waits");
+  });
+
+  it("names a need in its waits line only where the reader sees its product, in the words its needs use (AFK-14634)", async () => {
+    const { myTodo, theirTodo, tools } = await aPortfolio();
+    const apart = await createProduct(`Apart ${n}`, { clientId: (await createClient(`Globex${n}`)).id });
+    const unseen = await createTodo(apart.id, "Work of another client's", BY_HUMAN);
+    await addTodoNeed(BY_PLATFORM, myTodo.id, theirTodo.id);
+    await addTodoNeed(BY_PLATFORM, myTodo.id, unseen.id);
+    await setTodoIncident(BY_PLATFORM, myTodo.id, "stg is down");
+    // The stamp is the sweep's own, whole.
+    await stampIncidentWait(myTodo.id, standingWait({ ...myTodo, stoppedAt: null, stoppedBy: null }, [theirTodo, unseen])!);
+    const read = await json(tools, "read_todo", { todo_id: myTodo.ref });
+    expect(read.waits.line).toBe(`it needs ${theirTodo.ref}, ${HIDDEN_TODO} done first`);
+    expect(JSON.stringify(read)).not.toContain(unseen.ref);
+    expect(read.needs.map((need: { title: string }) => need.title)).toContain(HIDDEN_TODO);
   });
 
   it("is one line, and only an open todo takes one", async () => {

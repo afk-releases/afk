@@ -13,6 +13,8 @@ import { EVERYTHING, seesAll, seesOwner, seesProduct, type Sight } from "./sight
 import type { Caller } from "./reach";
 import { hiddenKey, isHiddenKey } from "./hidden-key";
 import type { Sees } from "./loop-sight";
+import { needsLine, needsLineRefs } from "./incident-wait";
+import { HIDDEN_TODO } from "./wait-loops";
 
 /**
  * What a page a person reads says of work they can't see (AFK-1131): a
@@ -94,6 +96,32 @@ export function needsFor(needs: TodoNeeds, sight: Sight): TodoNeeds {
 
 export function placingFor(placing: TodoPlacing, sight: Sight): TodoPlacing {
   return { ...placing, marks: needList(placing.marks, sight), blockedBy: needList(placing.blockedBy, sight) };
+}
+
+/**
+ * Need refs a line prints bare (AFK-14634), an incident's `needs` wait and a
+ * held card's `heldBy`, as the reader may see them: each said by its row
+ * among `needs`, the rows the reader's surface already holds for that todo,
+ * in read_todo's words where its row is on a product they can't see. A ref
+ * no row names is said the same way, so it fails closed.
+ */
+export function needRefsFor(refs: readonly string[], needs: readonly { ref: string; productId: string }[], sees: (productId: string) => boolean): string[] {
+  const productOf = new Map(needs.map((n) => [n.ref, n.productId]));
+  return refs.map((ref) => {
+    const productId = productOf.get(ref);
+    return productId !== undefined && sees(productId) ? ref : HIDDEN_TODO;
+  });
+}
+
+/**
+ * An incident's stamped wait as the reader may see it (AFK-14634): only a
+ * `needs` wait names other work, and its refs are cut as `needRefsFor` cuts
+ * them. A `needs` line that isn't `needsLine`'s goes out naming nothing.
+ */
+export function incidentWaitFor<W extends { kind: string; line: string }>(wait: W, needs: readonly { ref: string; productId: string }[], sees: (productId: string) => boolean): W {
+  if (wait.kind !== "needs") return wait;
+  const refs = needsLineRefs(wait.line);
+  return { ...wait, line: needsLine(refs ? needRefsFor(refs, needs, sees) : [HIDDEN_TODO]) };
 }
 
 /**

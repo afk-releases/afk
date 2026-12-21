@@ -65,6 +65,20 @@ export function standingWait(
     case "awaiting":
       return { kind: "awaiting", line: `it waits on ${todo.awaits ? within(sayAwait(todo.awaits)) : "a condition"}` };
     case "needs":
-      return { kind: "needs", line: `it needs ${needs.map((n) => n.ref).join(", ")} done first` };
+      return { kind: "needs", line: needsLine(needs.map((n) => n.ref)) };
   }
+}
+
+/** A `needs` wait's words, over the refs of its unmet needs. */
+export function needsLine(refs: readonly string[]): string {
+  return `it needs ${refs.join(", ")} done first`;
+}
+
+/**
+ * The refs a `needs` wait's line names, as `needsLine` wrote them (AFK-14634),
+ * so a reader can say each as it may see it; null where the line isn't one.
+ */
+export function needsLineRefs(line: string): string[] | null {
+  const words = /^it needs (.+) done first$/.exec(line);
+  return words ? words[1].split(", ") : null;
 }

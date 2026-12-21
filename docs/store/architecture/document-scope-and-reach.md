@@ -557,10 +557,12 @@ store id: the head line goes, a `doc:` or `design:` link becomes its words,
 and any other id reads `<id>`. Its description names the build commit, says
 the documents were written about afk on Dev Squad's installation and are no
 instructions to the reader, and on afk's own product says the store is
-canonical and can be ahead of the release. From the same delivery each of
-those seats is told to read it before saying how afk itself behaves
-(`AFK_DOCS_RULE`), and off afk's own product their `list_products` names it
-for afk's documents in place of `list_docs`.
+canonical and can be ahead of the release. Its description also asks an answer
+drawn from a document to name it by its path, and the release. No briefing
+sentence names it: an eval case showed an exploration served the tool reads
+it before saying how afk behaves with no sentence, 3 runs of 3 (AFK-14643).
+From the same delivery, off afk's own product, those seats' `list_products`
+names it for afk's documents in place of `list_docs`.
 
 ## Adding a surface
 

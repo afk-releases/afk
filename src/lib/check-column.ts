@@ -1,4 +1,4 @@
-import type { CheckRunState } from "./domain/releases";
+import type { CheckRunState } from "./domain/check-runs";
 
 /**
  * Where a check run's state counts, for every reader of one (AFK-2560): the

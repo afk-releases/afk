@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { openConnection, storeOver } from "./store";
 import { countStatements } from "./store/connection";
 import { TEST_DB } from "./store/test-store";
-import { type CheckRunState } from "./domain/releases";
+import { type CheckRunState } from "./domain/check-runs";
 import { BY_HUMAN, type LandingState, BY_PLATFORM } from "./domain/todos";
 import { buildMetricsScreen, median } from "./metrics-screen";
 import { readLandingSpeed, risingFiles } from "./landing-speed";

@@ -5,7 +5,7 @@ import type { PgMigration } from "./migration-types";
 import { checkEnd, checkValues, refusals, stepContractions, type Catalog, type StepContractions } from "./contractions";
 import { ALERT_SOURCE_KINDS } from "./alert-poll";
 import { OPS_WAKE_KINDS } from "./ops";
-import { CHECK_RUN_KINDS, CHECK_RUN_STATES } from "../domain/releases";
+import { CHECK_RUN_KINDS, CHECK_RUN_STATES } from "../domain/check-runs";
 
 // Every step runs in turn on PGlite, which takes a few seconds under load.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });

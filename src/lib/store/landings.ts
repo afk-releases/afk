@@ -4,7 +4,7 @@ import { prepareQuietly, type PgDb } from "./connection";
 import type { CheckRun, CheckRunPlace, CheckRunWait, LandedRef, Landing } from "../domain/chrome-status";
 import type { CheckReadingsRun, Reading, ReadingsKept } from "../domain/check-readings";
 import type { CheckSelection } from "../domain/check-selection";
-import type { CheckRunKind, CheckRunState } from "../domain/releases";
+import type { CheckRunKind, CheckRunState } from "../domain/check-runs";
 import type { LandingState } from "../domain/todos";
 import type { LandingPick } from "../domain/sessions";
 

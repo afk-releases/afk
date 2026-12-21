@@ -5,7 +5,7 @@ import { openConnection, storeOver } from "./store";
 import { TEST_DB } from "./store/test-store";
 import { countStatements } from "./store/connection";
 import { SPEED_PARTS } from "./domain/chrome-status";
-import { type CheckRunState } from "./domain/releases";
+import { type CheckRunState } from "./domain/check-runs";
 import { BY_HUMAN, type LandingState, BY_PLATFORM } from "./domain/todos";
 import { lineSpeed, partsIn, startToCloseMs, type Window } from "./line-speed";
 import { buildMetricsScreen, median } from "./metrics-screen";

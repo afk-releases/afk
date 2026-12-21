@@ -9,7 +9,7 @@ import { getTodo, listProducts, updateProductRepo } from "./store/bound/products
 import { deleteSetting, getSetting, setSettingQuietly } from "./store/bound/settings";
 import type { Product, ProductRepo } from "./domain/products";
 import type { CheckRun, Landing } from "./domain/chrome-status";
-import type { CheckRunState } from "./domain/releases";
+import type { CheckRunState } from "./domain/check-runs";
 import type { RoleJob } from "./domain/jobs";
 import { opsHeard, roleTeller, tellOpsManager, type OpsSettled, type OpsTell } from "./ops-tell";
 import { withStamp, type ToldEvent } from "./told-stamp";

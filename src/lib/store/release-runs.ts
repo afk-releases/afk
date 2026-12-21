@@ -1,6 +1,6 @@
 import type { PgDb } from "./connection";
 import type { CheckRun } from "../domain/chrome-status";
-import { INCIDENT_CLAIM_MS, INCIDENT_PENDING, type CheckRunState } from "../domain/releases";
+import { INCIDENT_CLAIM_MS, INCIDENT_PENDING, type CheckRunState } from "../domain/check-runs";
 import { toCheckRun, type CheckRunRow } from "./landings";
 
 /**

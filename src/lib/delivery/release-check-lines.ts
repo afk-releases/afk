@@ -1,5 +1,5 @@
 import type { CheckRun } from "../domain/chrome-status";
-import { INCIDENT_PENDING } from "../domain/releases";
+import { INCIDENT_PENDING } from "../domain/check-runs";
 import { utcWords } from "../moment-words";
 
 /**

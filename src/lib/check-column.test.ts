@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CheckRunState } from "./domain/releases";
+import type { CheckRunState } from "./domain/check-runs";
 import { CHECK_RUN_STATES, LOST_STATES, RAN_STATES, checkColumn, failedOrLost, type CheckColumn } from "./check-column";
 
 /** Every state where it counts, written out (AFK-2560). */

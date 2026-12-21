@@ -9,7 +9,7 @@ import { selectionOf } from "../domain/check-selection";
 import { readingsKept, type ReadingsBack } from "../check-readings";
 import type { CheckRun, CheckRunPlace } from "../domain/chrome-status";
 import type { Product, ProductRepo } from "../domain/products";
-import type { CheckRunKind, CheckRunState } from "../domain/releases";
+import type { CheckRunKind, CheckRunState } from "../domain/check-runs";
 import { checkLabel, envName, shardsOf, type Check, type CheckShard, type ChecksFile, type LaneStop, type NeedsReading } from "../checks";
 import { bareRepoPath, prepareBare } from "../git-remote";
 import { LANDER_ROOT, repoDirName } from "../repo-path";

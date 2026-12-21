@@ -48,7 +48,8 @@ import { ago } from "./run-status";
 import { log } from "./log";
 import { moverWords } from "./mover-words";
 import { accepterShown, keptRoleWorld } from "./roles";
-import { APPROVAL_WORDS, approvalMark, approvalsSeenBy, onApprovalOf, YOUR, yourWords, type ReleasesReader } from "./releases-reader";
+import { approvalMark, YOUR, yourWords } from "./approval-words";
+import { APPROVAL_WORDS, approvalsSeenBy, onApprovalOf, type ReleasesReader } from "./releases-reader";
 import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------

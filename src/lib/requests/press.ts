@@ -42,6 +42,15 @@ export async function requestPressed(todo: Todo | null, state: unknown): Promise
   };
 }
 
+/** Backlog's check before it closes a selection (AFK-14678): the page's refusal for the first request in it raised in a tracker, before any row is written; null where none is. */
+export async function selectionCloseRefusal(todos: readonly Todo[]): Promise<string | null> {
+  for (const todo of todos.filter((t) => t.hold === "request")) {
+    const { refused } = await requestPressed(todo, "closed");
+    if (refused) return refused;
+  }
+  return null;
+}
+
 /** A write no request's team holds. */
 const plainWrite = async (write: () => Promise<Todo | null>) => ({ todo: await write(), refused: null });
 

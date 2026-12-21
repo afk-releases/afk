@@ -328,6 +328,22 @@ describe("a person's close on a request's page (AFK-14295)", () => {
   });
 });
 
+describe("Backlog's selection closing a request (AFK-14678)", () => {
+  it("keeps how each request closed, as its page does: a no under the person, the Do on the waiting work told", async () => {
+    const b = await board();
+    const sam = await signInPerson({ issuer: "https://idp.example", subject: `sam-${tag()}`, name: "Sam Okafor" });
+    const filed = JSON.parse(await call(b.firstTools, "file_request", { ...REQUEST, for: [b.refunds.ref] }));
+    const id = (await getTodo(filed.ref))!.id;
+    doTells.length = 0;
+    const res = await bulkTodos(new Request("http://x", { method: "POST", body: JSON.stringify({ ids: [b.webhook.ref, filed.ref], state: "closed", outcome: "wont_do" }), headers: { [PERSON_HEADER]: `person:${sam.id}` } }));
+    expect(res.status).toBe(200);
+    expect((await getRequest(id))!.request.closed).toMatchObject({ how: "no", reason: null });
+    const row = (await listDecisions({ productId: b.shop.id, kind: "request" })).find((d) => d.what.startsWith(`Closed ${filed.ref}`))!;
+    expect([row.person, row.what]).toEqual([{ id: sam.id, name: "Sam Okafor" }, `Closed ${filed.ref}: the team said no`]);
+    expect(doTells).toEqual([{ todoId: b.refunds.id, text: String(requestNotWantedMessage({ requestRef: filed.ref, team: "Payments platform", reason: null, workRef: b.refunds.ref })) }]);
+  });
+});
+
 describe("a request's page (AFK-14295)", () => {
   it("reads its kind, need, why and known lines, its team and holder, and Needed now where a Do is parked on it", async () => {
     const b = await board();
@@ -421,6 +437,17 @@ describe("the tracker route (AFK-14295)", () => {
     const { doTold } = await sweep(b, minutes(2));
     expect(doTold.map((t) => t.to)).toEqual([b.refunds.id]);
     expect(String(doTold[0].text)).toContain("Which merchant id?");
+  });
+
+  it("refuses Backlog's selection closing a tracker request, in the page's words, before any row of the selection is written (AFK-14678)", async () => {
+    const b = await raised();
+    const res = await bulkTodos(new Request("http://x", { method: "POST", body: JSON.stringify({ ids: [b.webhook.ref, b.request.ref], state: "closed", outcome: "wont_do" }) }));
+    expect([res.status, (await res.json()).error]).toEqual([
+      409,
+      `${b.request.ref} was raised in the team's tracker as TEST-1, and closes when the issue there does: the team marks it done there, and a session drops it with close_todo, which closes the issue as not planned.`,
+    ]);
+    expect([(await getTodo(b.webhook.id))!.state, (await getTodo(b.request.id))!.state, (await getRequest(b.request.id))!.request.closed]).toEqual(["open", "open", null]);
+    expect(playedAt("jira", JIRA)!.issues[0].state).not.toBe("Won't do");
   });
 
   it("withdraws the requests a linked todo raised when a session drops that linked todo, telling no Do the team said no", async () => {

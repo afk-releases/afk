@@ -12,6 +12,8 @@ import { liveTodoIds } from "@/lib/todo-maps";
 import { nudgeTick } from "@/lib/ready-sweep";
 import { stepsRefusal } from "@/lib/person-only";
 import { selectionReopenRefusal, writeTodoState } from "@/lib/requests/close";
+import { requestPressed, selectionCloseRefusal } from "@/lib/requests/press";
+import type { Actor } from "@/lib/domain/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -50,7 +52,8 @@ export async function POST(req: Request) {
   if ("state" in body && state !== "open" && state !== "closed") {
     return refuse("state is open or closed");
   }
-  // Nor closes or reopens an ask or a trust todo for a proof's steps (AFK-7224), nor reopens a request whose team is gone (AFK-14676).
+  // Nor closes or reopens an ask or a trust todo for a proof's steps (AFK-7224), nor reopens a request whose team is gone (AFK-14676),
+  // nor closes a request raised in a tracker (AFK-14678).
   if ("state" in body) {
     const refused = await stateRefusal(req, todos, state);
     if (refused) return refused;
@@ -118,11 +121,7 @@ export async function POST(req: Request) {
     // (AFK-654): a todo started since refuses here, after the rows before it
     // were written — the one conflict the up-front checks cannot see.
     try {
-      // The person closes it, or reopens it and so holds it (AFK-1271); a
-      // request whose team went since the check above refuses here (AFK-14676).
-      if (state === "closed" || state === "open") {
-        await writeTodoState(todo, state, () => setTodoState(byPersonIf(person), todo.id, state, outcome, state === "closed" ? "user" : null, person));
-      }
+      if (state === "closed" || state === "open") await pressState(todo, state, outcome, person);
       if ("surfacesOn" in body) {
         await setTodoSurfacesOn(
           byPersonIf(person), todo.id,
@@ -144,12 +143,25 @@ export async function POST(req: Request) {
   return NextResponse.json({ todos: await Promise.all(ids.map(async (id) => (await getTodo(id))!)) });
 }
 
-/** Why a selection's state can't be written: a proof's steps on an ask or a trust todo (AFK-7224), or a reopen of a request whose team is gone (AFK-14676); null where nothing refuses it. */
+/** Why a selection's state can't be written: a proof's steps on an ask or a trust todo (AFK-7224), a reopen of a request whose team is gone (AFK-14676), or a close of a request raised in a tracker (AFK-14678); null where nothing refuses it. */
 async function stateRefusal(req: Request, todos: readonly Todo[], state: unknown): Promise<Response | null> {
   for (const todo of todos) {
     const steps = stepsRefusal(req, todo);
     if (steps) return steps;
   }
-  const gone = state === "open" ? await selectionReopenRefusal(todos) : null;
-  return gone ? NextResponse.json({ error: gone }, { status: 409 }) : null;
+  const refused = state === "open" ? await selectionReopenRefusal(todos) : await selectionCloseRefusal(todos);
+  return refused ? NextResponse.json({ error: refused }, { status: 409 }) : null;
+}
+
+/**
+ * One row of the selection closed or reopened, as its page writes it: the
+ * person closes it, or reopens it and so holds it (AFK-1271); a request
+ * whose team went since the check above refuses here (AFK-14676); and a
+ * request's closing is kept straight after its own write, with no reason,
+ * since a later row can still refuse (AFK-14678).
+ */
+async function pressState(todo: Todo, state: "open" | "closed", outcome: "done" | "wont_do", person: Actor | null): Promise<void> {
+  const press = await requestPressed(todo, state);
+  const now = await writeTodoState(todo, state, () => setTodoState(byPersonIf(person), todo.id, state, outcome, state === "closed" ? "user" : null, person));
+  await press.after(now, person, "");
 }

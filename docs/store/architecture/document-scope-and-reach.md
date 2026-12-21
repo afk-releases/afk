@@ -551,7 +551,7 @@ or client altitude, and every role are served `read_afk_docs`
 other seat), which reads the copy of afk's published documents its own
 release carries (`docs/store/`, `afk-docs.ts`): the index in README.md's
 order, a query whose words all match as `search_docs` matches a term
-(`termRuns` in `search-terms.ts`, at most 20 hits), and one document by its
+(`termRuns` in `domain/search-terms.ts`, at most 20 hits), and one document by its
 path, or a section of it. It names documents by path and never hands out a
 store id: the head line goes, a `doc:` or `design:` link becomes its words,
 and any other id reads `<id>`. Its description names the build commit, says

@@ -238,7 +238,14 @@ The record is also what makes a row unread (AFK-760): `opened_at`, stamped
 by `POST /api/inbox/opened` when the user opens the item, which `seen_at` is
 not. Its writes are quiet (`prepareQuietly`): a write that nudged would only
 wake the tick again, and the page that opens an item reads the Inbox again
-itself. Migration 112 (Postgres 15) merged the per-question `question:<id>`
+itself. From the `hub` delivery that carries AFK-14600's change, an open of a
+waiting amendment's item (`amendment:<id>`) also stamps `opened_at` and
+`opened_by_person_id` on `policy_amendments`, on every waiting member of the
+set the item answers (`markAmendmentItemOpened` in
+`amendment-set-answers.ts`), once each and never overwritten, where the
+person may answer it (an Admin of its product; on a hub, a person only). It
+outlasts the push record's day, so `query_history` tells an Accept that
+followed a read from one that didn't. Migration 112 (Postgres 15) merged the per-question `question:<id>`
 records into one per asker, keeping what was seen and pushed, so nothing
 already seen pushed again across the upgrade.
 

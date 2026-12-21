@@ -277,10 +277,10 @@ describe("a rerun's direct install lands the cell's values after the agent's own
   });
 
   it("stops in words, installing nothing, where a revision stays pending past the bound", () => {
-    const r = direct({ image: IMAGE, runs: true, history: ["4 pending-upgrade afk-cell-9.9.8"], bound: 1 });
+    const r = direct({ image: IMAGE, runs: true, history: ["4 pending-upgrade afk-cell-9.9.8"], bound: 0 });
     expect(r.status).toBe(2);
     expect(cellUpgrades(r.calls)).toBe(0);
-    expect(r.stderr).toContain("the cell's release afk-cell still reads revision 4 pending-upgrade after 1 s");
+    expect(r.stderr).toContain("the cell's release afk-cell still reads revision 4 pending-upgrade after 0 s");
     expect(r.stderr).toContain("helm --kube-context kind rollback afk-cell --namespace afk-cell-fixture");
   });
 

@@ -2,7 +2,7 @@ import type { ClockSpec } from "../clock";
 import type { InboxItem } from "../domain/activity";
 import { nudge } from "../live";
 import { log } from "../log";
-import { ROLE_LABEL, SESSION_JOBS } from "../domain/jobs";
+import { SESSION_JOBS, jobWords, jobsWords } from "../domain/jobs";
 import type { PauseStrength } from "./types";
 
 /**
@@ -508,23 +508,6 @@ function pauseSentence(c: CellWatch): string | null {
   }
   const opening = c.pause === "turn" ? `${c.name} is paused after the current turn` : `${c.name} is paused now`;
   return `${opening}: no Do starts or comes back there, and the managers' scheduled runs wait, but release Verifies, managers woken by an event and sessions people start still start.`;
-}
-
-/** A job as a start's line names it: Do, Verify, exploration, ops manager. */
-function jobWords(job: string): string {
-  const words: Record<string, string> = { do: "Do", explore: "exploration", verify: "Verify", architecture: "codebase pass", ux: "UX pass" };
-  return words[job] ?? roleWords(job) ?? job;
-}
-
-/** Sessions of a job, said in the plural: Dos, Verifies, explorations, ops manager sessions. */
-function jobsWords(job: string): string {
-  const words: Record<string, string> = { do: "Dos", explore: "explorations", verify: "Verifies", architecture: "codebase passes", ux: "UX passes" };
-  return words[job] ?? `${roleWords(job) ?? job} sessions`;
-}
-
-function roleWords(job: string): string | null {
-  const label = (ROLE_LABEL as Record<string, string | undefined>)[job];
-  return label ? label.toLowerCase().replace(/^ux /, "UX ") : null;
 }
 
 /** "a", "a and b", "a, b and c". */

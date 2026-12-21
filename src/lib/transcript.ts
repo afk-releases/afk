@@ -3,7 +3,7 @@ import type { ParkedWhy } from "@/lib/domain/activity";
 import { peerMessageSent } from "@/lib/domain/peer-outcomes";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
 import type { EffortLevel } from "@/lib/domain/effort";
-import type { Actor } from "@/lib/domain/jobs";
+import { jobWords, type Actor } from "@/lib/domain/jobs";
 import type { CellSized, RestVerdict, SessionStatus } from "@/lib/domain/sessions";
 import { clampedLine, wasClamped } from "./size-words";
 import type { AttachmentRef } from "@/lib/attachments";
@@ -37,13 +37,29 @@ export const VERIFY_IDLE_END_LINE = "by afk, idle with no verdict";
 export const DRIVER_IDLE_END_LINE = "by afk, idle with the click op unfinished, signed out first";
 
 /**
- * The same for a role session afk ended idle to make room for a Do or a
- * Verify waiting on its cell (AFK-11533), its `session_ended` carrying
- * `roomFor`: "by afk, idle, to make room for AFK-12's Do".
+ * The same for a role's or an exploration's session afk ended idle to make
+ * room for a session waiting on its cell (AFK-11533, AFK-14628), its
+ * `session_ended` carrying `roomFor`: "by afk, idle, to make room for
+ * AFK-12's Do", or for a role's or another session's pod, "… for a tech lead
+ * session" or "… for an exploration".
  */
 export function roomEndLine(roomFor: { ref?: unknown; job?: unknown }): string {
-  const work = roomFor.job === "verify" ? "Verify" : "Do";
-  return `by afk, idle, to make room for ${typeof roomFor.ref === "string" ? `${roomFor.ref}'s ${work}` : `a ${work}`}`;
+  return `by afk, idle, to make room for ${roomWork(roomFor)}`;
+}
+
+/** The session a `roomFor` names: a Do or a Verify by its todo's ref where it has one, any other by its job. */
+function roomWork(roomFor: { ref?: unknown; job?: unknown }): string {
+  const job = typeof roomFor.job === "string" ? roomFor.job : null;
+  if (job === "do" || job === "verify") return typeof roomFor.ref === "string" ? `${roomFor.ref}'s ${jobWords(job)}` : `a ${jobWords(job)}`;
+  if (job === null) return "a session";
+  const noun = jobNoun(job);
+  return `${/^[aeio]/.test(noun) ? "an" : "a"} ${noun}`;
+}
+
+/** A job's session as a noun: an exploration or a pass by its own name, any other as "tech lead session". */
+function jobNoun(job: string): string {
+  const words = jobWords(job);
+  return words === "exploration" || words.endsWith(" pass") ? words : `${words} session`;
 }
 
 /** Which of those a `session_ended` of afk's reads as, or null where it is none. */

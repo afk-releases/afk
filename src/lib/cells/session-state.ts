@@ -264,10 +264,14 @@ export function wakeWaiting() {
   for (const w of [...state.waiting]) w();
 }
 
-/** Whether a cell's Dos' pool is at its most nodes (AFK-8991), so no node more is coming for a Do waiting there. */
-export function poolAtMost(report: CellSessionReport): boolean {
-  const burst = report.budget.pools?.burst;
-  return !!burst && burst.mostNodes > 0 && burst.nodes.length >= burst.mostNodes;
+/**
+ * Whether a cell's pool is at its most nodes (AFK-8991), so no node more is
+ * coming for a pod waiting there: its Dos' pool, `burst`, unless another is
+ * named, as a role's pod on the `steady` pool names it (AFK-14628).
+ */
+export function poolAtMost(report: CellSessionReport, pool: "burst" | "steady" = "burst"): boolean {
+  const p = report.budget.pools?.[pool];
+  return !!p && p.mostNodes > 0 && p.nodes.length >= p.mostNodes;
 }
 
 /**

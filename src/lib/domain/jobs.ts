@@ -154,6 +154,24 @@ export const ROLE_LABEL: Record<RoleJob, string> = {
   architect: "Architect",
 };
 
+/** A job as a line names it: Do, Verify, exploration, ops manager. */
+export function jobWords(job: string): string {
+  const words: Record<string, string> = { do: "Do", explore: "exploration", verify: "Verify", architecture: "codebase pass", ux: "UX pass" };
+  return words[job] ?? roleWords(job) ?? job;
+}
+
+/** Sessions of a job, said in the plural: Dos, Verifies, explorations, ops manager sessions. */
+export function jobsWords(job: string): string {
+  const words: Record<string, string> = { do: "Dos", explore: "explorations", verify: "Verifies", architecture: "codebase passes", ux: "UX passes" };
+  return words[job] ?? `${roleWords(job) ?? job} sessions`;
+}
+
+/** A role's job as a line names it, in lower case but UX: tech lead, UX manager; null for a job that is no role. */
+export function roleWords(job: string): string | null {
+  const label = (ROLE_LABEL as Record<string, string | undefined>)[job];
+  return label ? label.toLowerCase().replace(/^ux /, "UX ") : null;
+}
+
 /**
  * Whose questions name their subject and expire with it (AFK-1231), on a
  * product whose product manager is on: the architecture and UX passes, run

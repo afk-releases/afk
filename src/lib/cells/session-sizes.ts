@@ -8,7 +8,7 @@ import { learnedSize, type LearnedSize } from "./learned-sizes";
 import { lastRoom, liveCpuRoom, liveRoom } from "./cluster";
 import type { CellClusterNode, CellSessionReport, SessionSize } from "./types";
 import { log } from "../log";
-import { type Placement, type Worker, freshTodo, jobOf, learnedPercentileOf, reportedHere, state } from "./session-state";
+import { type Placement, type Worker, freshTodo, jobOf, learnedPercentileOf, poolAtMost, reportedHere, state } from "./session-state";
 
 /**
  * Sessions in cells: a session's size and where it runs (AFK-5965, out of
@@ -427,7 +427,7 @@ export function doRoomKept(report: CellSessionReport): number | null {
   if (!(reserveBytes > 0)) return null;
   if (!pools) return memoryBytes > 0 ? memoryBytes - reserveBytes : null;
   const burst = pools.burst;
-  if (!(burst.mostNodes > 0 && burst.nodes.length >= burst.mostNodes)) return null;
+  if (!poolAtMost(report)) return null;
   return burst.mostNodes * Math.max(0, burst.nodeBytes - reserveBytes);
 }
 

@@ -822,8 +822,8 @@ export class SessionTurnEnds {
   }
 
   /**
-   * End this role's or exploration's session now to make room for a Do or a
-   * Verify waiting on its cell, whose pool can't add a node (AFK-11533),
+   * End this role's or exploration's session now to make room for a session
+   * waiting on its cell, whose pool can't add a node (AFK-11533, AFK-14628),
    * where it rests as `endsForRoom` reads: the facts the idle hold re-checks
    * on firing, read now. A click op's driver is left to its own idle end,
    * which signs it out first (AFK-11406). It ends as the idle hold ends one,

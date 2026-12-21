@@ -234,6 +234,25 @@ describe("simple events", () => {
     ]);
   });
 
+  it("says a role afk ended idle to make room for a role's or another session's pod names its job, never a Do (AFK-14628)", () => {
+    const t = replay([
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "tech_lead" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "ops_manager" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "explore" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "architecture" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "conversation" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null } }),
+    ]);
+    expect(bare(t.items)).toEqual([
+      { kind: "info", text: "session ended · by afk, idle, to make room for a tech lead session" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for an ops manager session" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for an exploration" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for a codebase pass" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for a conversation session" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for a session" },
+    ]);
+  });
+
   it("says a Verify afk ended idle was idle with no verdict (AFK-11200)", () => {
     const t = replay([ev("session_ended", { by: "afk", verifyIdle: true })]);
     expect(bare(t.items)).toEqual([{ kind: "info", text: "session ended · by afk, idle with no verdict" }]);

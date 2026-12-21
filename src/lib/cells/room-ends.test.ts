@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ADOPTED_VIEWERS_BACK_MS } from "../rest-holds";
 import { ROOM_END_SETTLE_MS, endIdleForRoom, resetRoomEnds, roomWaiter, type RoomEndWorld } from "./room-ends";
+import { startRoom, type RoomAsk } from "./session-queue";
 import type { CellView, Placement } from "./session-state";
 import type { CellSessionReport } from "./types";
 
@@ -84,7 +85,8 @@ describe("which work waits for room on a cell that can't grow", () => {
     { name: "a Do's pod Pending for room", sandboxes: [role("r1"), pending("do-1")], want: { sessionId: "do-1", job: "do" } },
     { name: "a Verify's pod Pending for room", sandboxes: [role("r1"), pending("verify-1", "verify")], want: { sessionId: "verify-1", job: "verify" } },
     { name: "nothing, where every pod is placed", sandboxes: [role("r1"), doRunning("d0")], want: null },
-    { name: "nothing, for a role's own pod Pending", sandboxes: [role("r1"), pending("r2", "tech_lead")], want: null },
+    { name: "a role's pod Pending for room (AFK-14628)", sandboxes: [role("r1"), pending("r2", "tech_lead")], want: { sessionId: "r2", job: "tech_lead" } },
+    { name: "a Do's pod ahead of a role's", sandboxes: [pending("r2", "tech_lead"), pending("do-1")], want: { sessionId: "do-1", job: "do" } },
     { name: "nothing, for a pod no node there could take", sandboxes: [role("r1"), pending("do-1", "do", { nowhere: true })], want: null },
   ])("$name", ({ sandboxes, want }) => {
     expect(roomWaiter(CELL, view(sandboxes))).toEqual(want);
@@ -196,7 +198,7 @@ describe("what is never ended this way (criteria 2 and 3)", () => {
     expect(w.sessions.r1.ended).toEqual([]);
   });
 
-  it("ends nothing while no Do or Verify waits for room", async () => {
+  it("ends nothing while no session waits for room", async () => {
     const w = world(view([role("r1"), doRunning("d0")]), { r1: {} });
     expect(await endIdleForRoom(CELL, w)).toBeNull();
   });
@@ -204,5 +206,79 @@ describe("what is never ended this way (criteria 2 and 3)", () => {
   it("ends nothing on a cell that hasn't reported", async () => {
     const w = world(view([]), { r1: {} });
     expect(await endIdleForRoom("cell-unreported", w)).toBeNull();
+  });
+});
+
+const MiB = 1024 ** 2;
+
+describe("a role's pod waiting for room on a cell that can't grow (AFK-14628)", () => {
+  // The local sample of 21 Dec 2026: a 19.5 GiB node whose own pods ask 10.7 GiB, leaving the sessions 8.8 GiB beside its 4 GiB reserve.
+  const SAMPLE: CellSessionReport["budget"] = { memoryBytes: 19.5 * GiB - 10.7 * GiB, reserveBytes: 4096 * MiB };
+  const explore = (session: string): Sandbox => ({ session, job: "explore", mode: "Running", memoryBytes: 1536 * MiB, node: "n1" });
+  const techLead = (over: Partial<Sandbox> = {}): Sandbox => ({ session: "tl", job: "tech_lead", mode: "Running", memoryBytes: 1536 * MiB, node: null, waiting: "room", ...over });
+  const EXPLORATIONS = ["e1", "e2", "e3", "e4", "e5"];
+  const headDo: RoomAsk = { sessionId: "", cellId: CELL, clientId: "c1", job: "do", fresh: true };
+
+  it("ends the oldest idle exploration, the tech lead pod is placed, and the head Do is admitted (criteria 1 to 3)", async () => {
+    const idle = Object.fromEntries(EXPLORATIONS.map((id, i) => [id, { statusSince: 100 + i }]));
+    const w = world(view([...EXPLORATIONS.map(explore), techLead()], SAMPLE), idle);
+    expect(startRoom(headDo, w.view)).toBe("finish");
+
+    expect(await endIdleForRoom(CELL, w)).toBe("e1");
+    expect(w.sessions.e1.ended).toEqual([{ ref: null, job: "tech_lead" }]);
+
+    // e1's pod has gone, and the next report has the tech lead placed: nothing more ends, and the head Do is admitted.
+    w.view = view([...EXPLORATIONS.slice(1).map(explore), techLead({ node: "n1", waiting: undefined })], SAMPLE);
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    expect(EXPLORATIONS.slice(1).map((id) => w.sessions[id].ended)).toEqual([[], [], [], []]);
+    expect(startRoom(headDo, w.view)).toBeNull();
+  });
+
+  it("passes over a session a person is viewing, as endForRoom says, to the next oldest (criterion 5)", async () => {
+    const w = world(view([explore("viewed"), explore("e2"), techLead()], SAMPLE), { viewed: { statusSince: 100, ends: false }, e2: { statusSince: 200 } });
+    expect(await endIdleForRoom(CELL, w)).toBe("e2");
+    expect(w.sessions.viewed.ended).toEqual([]);
+  });
+
+  it("passes over a session adopted too lately for its viewers to be known (criterion 5)", async () => {
+    const w = world(view([explore("e1"), techLead()], SAMPLE), { e1: { statusSince: 100 } });
+    w.sessions.e1.adoptedAt = w.clock.now - 1_000;
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+  });
+
+  it("ends nothing for a role's pod no node there could take", async () => {
+    const w = world(view([explore("e1"), techLead({ nowhere: true })], SAMPLE), { e1: {} });
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+  });
+
+  describe("on a cell that reports its pools", () => {
+    const pools = (steadyMost: number): CellSessionReport["budget"] => ({
+      ...SAMPLE,
+      pools: { burst: { nodeBytes: 16 * GiB, mostNodes: 2, nodes: ["b1"] }, steady: { nodeBytes: 8 * GiB, mostNodes: steadyMost, nodes: ["s1"] } },
+    });
+    const on = (x: Sandbox, pool: "burst" | "steady"): Sandbox => ({ ...x, pool });
+
+    it("ends an idle session on the role's own pool, at its most nodes, though the Dos' pool can still add one, and passes over one on another pool", async () => {
+      const w = world(view([on(explore("burst-old"), "burst"), on(explore("steady-new"), "steady"), on(techLead(), "steady")], pools(1)), {
+        "burst-old": { statusSince: 100 },
+        "steady-new": { statusSince: 200 },
+      });
+      expect(roomWaiter(CELL, w.view)).toEqual({ sessionId: "tl", job: "tech_lead", pool: "steady" });
+      expect(await endIdleForRoom(CELL, w)).toBe("steady-new");
+      expect(w.sessions["burst-old"].ended).toEqual([]);
+    });
+
+    it("ends nothing where the role's own pool can still add a node (criterion 4)", async () => {
+      const w = world(view([on(explore("e1"), "steady"), on(techLead(), "steady")], pools(2)), { e1: {} });
+      expect(roomWaiter(CELL, w.view)).toBeNull();
+      expect(await endIdleForRoom(CELL, w)).toBeNull();
+    });
+
+    it("reads a pod that names no pool as on the Dos' pool", () => {
+      expect(roomWaiter(CELL, view([explore("e1"), techLead()], pools(1)))).toBeNull();
+      const atMost = { ...pools(1), pools: { ...pools(1).pools!, burst: { nodeBytes: 16 * GiB, mostNodes: 1, nodes: ["b1"] } } };
+      expect(roomWaiter(CELL, view([explore("e1"), techLead()], atMost))).toEqual({ sessionId: "tl", job: "tech_lead", pool: "burst" });
+    });
   });
 });

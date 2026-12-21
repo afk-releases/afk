@@ -38,12 +38,14 @@ vi.mock("../store/bound/teams", async (importOriginal) => {
 
 const { createClient } = await import("../store/bound/clients");
 const { createProduct } = await import("../store/bound/products");
-const { createTodo, fileHold } = await import("../store/bound/todo-writes");
+const { createTodo, fileHold, setTodoState } = await import("../store/bound/todo-writes");
 const { createTeam, getRequest, getTeam, removeTeam, requestEvents } = await import("../store/bound/teams");
 const { connection } = await import("../store/bound/connection");
 const { postgresDriver } = await import("../store/driver");
-const { BY_HUMAN } = await import("../domain/todos");
+const { BY_HUMAN, BY_PLATFORM } = await import("../domain/todos");
 const { answerRequest } = await import("./team-press");
+const { reopenRequest } = await import("./close");
+const { POST: bulkTodos } = await import("@/app/api/todos/bulk/route");
 import type { TodoRequest } from "../domain/requests";
 
 const tag = () => Math.random().toString(36).slice(2, 8);
@@ -87,6 +89,19 @@ describe("a correction and its team's removal at once (AFK-14665)", () => {
   });
 });
 
+describe("Backlog's reopen of a request and its team's removal at once (AFK-14676)", () => {
+  it("refuses a selection's reopen whose team was removed after the route checked it, leaving the request closed", async () => {
+    const { team, r } = await closedOnly();
+    hooks.afterGetTeam = async (id) => {
+      expect(await removeTeam(id)).toBe(true);
+    };
+    const res = await bulkTodos(new Request("http://x", { method: "POST", body: JSON.stringify({ ids: [r.ref], state: "open" }) }));
+    expect([res.status, (await res.json()).error]).toEqual([409, `${r.ref} was a request to a team that has since been removed, so it stays closed. Raise what it asked with another team in a new request.`]);
+    expect(await getTeam(team.id)).toBeNull();
+    expect((await getRequest(r.id))!).toMatchObject({ state: "closed", request: { closed: { how: "answered" } } });
+  });
+});
+
 /**
  * The other order, on a real Postgres (`AFK_TEST_STORE=postgres`), since
  * PGlite has one connection: a removal that starts while the press's
@@ -122,5 +137,70 @@ describe.runIf(process.env.AFK_TEST_STORE === "postgres")("a correction and its 
     expect(await removal).toBe("refused");
     expect((await getRequest(r.id))!.state).toBe("open");
     expect(await getTeam(team.id)).not.toBeNull();
+  });
+});
+
+/**
+ * A reopen of a closed request and its team's removal at once, on a real
+ * Postgres (AFK-14676): `reopenRequest` holds the team (`lockTeamIn`) in
+ * the transaction that reopens the todo, so a removal that starts first
+ * leaves the reopen writing nothing, and one that starts after waits and
+ * is refused by the request the reopen left open. The removal stands for
+ * `removeTeam` on another connection, as above.
+ */
+describe.runIf(process.env.AFK_TEST_STORE === "postgres")("a request's reopen and its team's removal at once, on a real Postgres (AFK-14676)", () => {
+  /** A removal on another connection, as `removeTeam` takes it, held open until `release` before it commits; `locked` once it holds the team. */
+  async function removalOn(teamId: string, requestId: string, release: Promise<void> = Promise.resolve()) {
+    const schema = (await (await connection.db.driver).query("SELECT current_schema() AS s", [])).rows[0].s as string;
+    const other = await postgresDriver((process.env.AFK_TEST_PG_URL ?? "").replace(/search_path=[^&]*/, `search_path=${schema}`));
+    const waiting = async (sql: string) => {
+      for (let i = 0; i < 100; i++) {
+        if ((await other.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1", [sql])).rows.length > 0) return;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+    };
+    let held = () => {};
+    const locked = new Promise<void>((res) => (held = res));
+    const removal = other.begin(async (tx) => {
+      await tx.query("SELECT id FROM teams WHERE id = $1 FOR UPDATE", [teamId]);
+      held();
+      if ((await tx.query("SELECT 1 FROM todos WHERE id = $1 AND state = 'open'", [requestId])).rows.length > 0) return "refused";
+      await tx.query("DELETE FROM teams WHERE id = $1", [teamId]);
+      await release;
+      return "removed";
+    });
+    return { removal, waiting, locked };
+  }
+
+  it("refuses a removal that waited behind a reopen of the team's request", async () => {
+    const { team, r } = await closedOnly();
+    let removal: Promise<string> | null = null;
+    const reopened = await reopenRequest((await getRequest(r.id))!, async () => {
+      const started = await removalOn(team.id, r.id);
+      removal = started.removal;
+      await started.waiting("%FROM teams WHERE id = %FOR UPDATE%");
+      return setTodoState(BY_PLATFORM, r.id, "open", undefined, null, null, false);
+    });
+    expect({ reopened: reopened.todo?.state, refused: reopened.refused, removal: await removal, team: !!(await getTeam(team.id)), closed: (await getRequest(r.id))!.request.closed }).toEqual({ reopened: "open", refused: null, removal: "refused", team: true, closed: null });
+  });
+
+  it("refuses a reopen that waited behind its team's removal, writing nothing", async () => {
+    const { team, r } = await closedOnly();
+    let release = () => {};
+    const { removal, waiting, locked } = await removalOn(team.id, r.id, new Promise<void>((res) => (release = res)));
+    await locked;
+    let wrote = false;
+    const reopening = reopenRequest((await getRequest(r.id))!, async () => {
+      wrote = true;
+      return setTodoState(BY_PLATFORM, r.id, "open", undefined, null, null, false);
+    });
+    await waiting("%FROM teams WHERE id = %FOR SHARE%");
+    release();
+    expect({ removal: await removal, reopening: await reopening, wrote, request: (await getRequest(r.id))! }).toMatchObject({
+      removal: "removed",
+      reopening: { todo: null, refused: `${r.ref} was a request to a team that has since been removed, so it stays closed. Raise what it asked with another team in a new request.` },
+      wrote: false,
+      request: { state: "closed", request: { closed: { how: "answered" } } },
+    });
   });
 });

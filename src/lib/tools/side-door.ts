@@ -75,7 +75,7 @@ import type { ApproveUpstreamCard } from "../upstream/card";
 import { closeUpstream, commentUpstream, fileUpstream } from "../upstream/file";
 import { fileRequestTool } from "./requests";
 import { readTeamsTool } from "./teams-read";
-import { requestBeforeClose, requestsAfterClose } from "../requests/close";
+import { requestBeforeClose, requestsAfterClose, writeTodoState } from "../requests/close";
 import { closeSuperseded } from "../requests/supersede";
 import type { LiveCheckNamed } from "../close-live-check";
 import { sessionName } from "../requests/record";
@@ -2097,7 +2097,9 @@ export function todoWriteTools(
       } else {
         // A session's reopen leaves no stop (AFK-5676): a person's Reopen
         // stops the todo, and no person pressed this one.
-        todo = (await setTodoState(by, target.id, reopen ? "open" : "closed", outcome, reopen ? null : (closedBy ?? null), null, false))!;
+        // A request reopens only while its team is there (AFK-14676).
+        const write = () => setTodoState(by, target.id, reopen ? "open" : "closed", outcome, reopen ? null : (closedBy ?? null), null, false);
+        todo = (await writeTodoState(target, reopen ? "open" : "closed", write))!;
       }
       if (liveLine) await appendTodoBody(by, todo.id, liveLine);
       await requestsAfterClose({ target, todo, request, reopen: !!reopen, by: closer, byName: () => sessionName(closedBy) });

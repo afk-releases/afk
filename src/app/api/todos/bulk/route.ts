@@ -11,6 +11,7 @@ import { dayKey } from "@/lib/board-calendar";
 import { liveTodoIds } from "@/lib/todo-maps";
 import { nudgeTick } from "@/lib/ready-sweep";
 import { stepsRefusal } from "@/lib/person-only";
+import { selectionReopenRefusal, writeTodoState } from "@/lib/requests/close";
 
 export const dynamic = "force-dynamic";
 
@@ -49,12 +50,10 @@ export async function POST(req: Request) {
   if ("state" in body && state !== "open" && state !== "closed") {
     return refuse("state is open or closed");
   }
-  // Nor closes or reopens an ask or a trust todo for a proof's steps (AFK-7224).
+  // Nor closes or reopens an ask or a trust todo for a proof's steps (AFK-7224), nor reopens a request whose team is gone (AFK-14676).
   if ("state" in body) {
-    for (const todo of todos) {
-      const steps = stepsRefusal(req, todo);
-      if (steps) return steps;
-    }
+    const refused = await stateRefusal(req, todos, state);
+    if (refused) return refused;
   }
   // Closing without naming an outcome means done, as on the single route.
   const outcome = body.outcome === "wont_do" ? "wont_do" : "done";
@@ -115,14 +114,15 @@ export async function POST(req: Request) {
 
   let lifted = false;
   for (const todo of todos) {
-    if (state === "closed" || state === "open") {
-      // The person closes it, or reopens it and so holds it (AFK-1271).
-      await setTodoState(byPersonIf(person), todo.id, state, outcome, state === "closed" ? "user" : null, person);
-    }
     // A day or ice lands only while the row is as the checks above read it
     // (AFK-654): a todo started since refuses here, after the rows before it
     // were written — the one conflict the up-front checks cannot see.
     try {
+      // The person closes it, or reopens it and so holds it (AFK-1271); a
+      // request whose team went since the check above refuses here (AFK-14676).
+      if (state === "closed" || state === "open") {
+        await writeTodoState(todo, state, () => setTodoState(byPersonIf(person), todo.id, state, outcome, state === "closed" ? "user" : null, person));
+      }
       if ("surfacesOn" in body) {
         await setTodoSurfacesOn(
           byPersonIf(person), todo.id,
@@ -142,4 +142,14 @@ export async function POST(req: Request) {
   if (lifted) nudgeTick();
   const ids = todos.map((t) => t.id);
   return NextResponse.json({ todos: await Promise.all(ids.map(async (id) => (await getTodo(id))!)) });
+}
+
+/** Why a selection's state can't be written: a proof's steps on an ask or a trust todo (AFK-7224), or a reopen of a request whose team is gone (AFK-14676); null where nothing refuses it. */
+async function stateRefusal(req: Request, todos: readonly Todo[], state: unknown): Promise<Response | null> {
+  for (const todo of todos) {
+    const steps = stepsRefusal(req, todo);
+    if (steps) return steps;
+  }
+  const gone = state === "open" ? await selectionReopenRefusal(todos) : null;
+  return gone ? NextResponse.json({ error: gone }, { status: 409 }) : null;
 }

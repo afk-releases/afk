@@ -40,6 +40,7 @@ export const {
   unneededRequests,
   setRequestLinked,
   setRequestClosed,
+  reopenBehindTeam,
   setRequestRanks,
   mergeRequestInto,
   setRequestNeed,

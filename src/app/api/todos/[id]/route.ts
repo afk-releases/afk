@@ -24,6 +24,8 @@ import { requestFor } from "@/lib/requests/view";
 import { personPatch, saysWhereTheyStand } from "@/lib/person-state/route";
 import { personFrom, personIdOf } from "@/lib/sign-in";
 import type { TodoPane } from "@/lib/domain/route-contracts";
+import type { Todo } from "@/lib/domain/todos";
+import type { Actor } from "@/lib/domain/jobs";
 
 export const dynamic = "force-dynamic";
 
@@ -170,36 +172,10 @@ async function patchTodo(req: Request, id: string, body: Awaited<ReturnType<Requ
   // Its title and body are a session's to write (update_todo, edit_todo):
   // the pane reads them, and a title or body sent here is ignored (TODO-73).
   let todo = await getTodo(id);
-  // A request raised in a tracker follows its issue (AFK-14295): a person closes neither here.
-  const request = await requestPressed(todo, body.state);
-  if (request.refused) return NextResponse.json({ error: request.refused }, { status: 409 });
   if (body.state === "open" || body.state === "closed") {
-    // Closing without naming an outcome means done — the same default the
-    // close_todo tool takes, so the two ways in agree.
-    const outcome = body.outcome === "wont_do" ? "wont_do" : "done";
-    if (body.state === "closed" && outcome === "done") {
-      // Done never bypasses an ask's check (AFK-684): a refusal leaves it
-      // open and says what the check found, or why it could not run, which
-      // is where the pane offers Close anyway (`anyway`).
-      // Who closed it, for the Inbox's History (AFK-790): this route is yours.
-      // Done on an ask whose steps take answers sends what the pane still holds unticked, by step (AFK-10867).
-      const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : undefined;
-      const closed = await closeDone(id, { anyway: body.anyway === true, by: "user", person, answers });
-      if (!closed.closed) {
-        return NextResponse.json({ error: closed.message, ask: { outcome: closed.outcome, message: closed.message, ...refusedAt(closed) } }, { status: 409 });
-      }
-      todo = closed.todo;
-    } else if (body.state === "closed" && todo?.hold === "ask" && todo.state === "open") {
-      // Won't do on an open ask is a decline (AFK-864): it takes a reason,
-      // which goes on its body and to its asker, so the work it held is
-      // re-aimed or closed rather than left waiting on an unmet need.
-      todo = (await decline(todo.id, reason, { person })).todo;
-    } else {
-      // The person closes it, or reopens it and so holds it (AFK-1271).
-      todo = await setTodoState(byPersonIf(person), id, body.state, outcome, body.state === "closed" ? "user" : null, person);
-    }
-    // A request's closing is kept with how it closed, and a reopen clears it (AFK-14295).
-    await request.after(todo, person, reason);
+    const pressed = await pressState(id, todo, body, { person, reason });
+    if (pressed instanceof Response) return pressed;
+    todo = pressed.todo;
   }
   // The store refuses a day or ice on a todo started since the checks above
   // (AFK-654): a conflict, said as one.
@@ -246,4 +222,45 @@ async function patchTodo(req: Request, id: string, body: Awaited<ReturnType<Requ
   }
   // When the write was answered, which a pane holds its journey line until a read after (AFK-3494).
   return NextResponse.json({ todo, writtenAt: writtenAt() });
+}
+
+/**
+ * A person's close or reopen of the todo (`state` open or closed), with
+ * the reason they gave: the written todo, or the refusal to answer. A
+ * request raised in a tracker follows its issue (AFK-14295), and a request
+ * reopens only while its team is there (AFK-14676).
+ */
+async function pressState(id: string, todo: Todo | null, body: Awaited<ReturnType<Request["json"]>>, by: { person: Actor | null; reason: string }): Promise<Response | { todo: Todo | null }> {
+  const { person, reason } = by;
+  const request = await requestPressed(todo, body.state);
+  if (request.refused) return NextResponse.json({ error: request.refused }, { status: 409 });
+  // Closing without naming an outcome means done — the same default the
+  // close_todo tool takes, so the two ways in agree.
+  const outcome = body.outcome === "wont_do" ? "wont_do" : "done";
+  if (body.state === "closed" && outcome === "done") {
+    // Done never bypasses an ask's check (AFK-684): a refusal leaves it
+    // open and says what the check found, or why it could not run, which
+    // is where the pane offers Close anyway (`anyway`).
+    // Who closed it, for the Inbox's History (AFK-790): this route is yours.
+    // Done on an ask whose steps take answers sends what the pane still holds unticked, by step (AFK-10867).
+    const answers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : undefined;
+    const closed = await closeDone(id, { anyway: body.anyway === true, by: "user", person, answers });
+    if (!closed.closed) {
+      return NextResponse.json({ error: closed.message, ask: { outcome: closed.outcome, message: closed.message, ...refusedAt(closed) } }, { status: 409 });
+    }
+    todo = closed.todo;
+  } else if (body.state === "closed" && todo?.hold === "ask" && todo.state === "open") {
+    // Won't do on an open ask is a decline (AFK-864): it takes a reason,
+    // which goes on its body and to its asker, so the work it held is
+    // re-aimed or closed rather than left waiting on an unmet need.
+    todo = (await decline(todo.id, reason, { person })).todo;
+  } else {
+    // The person closes it, or reopens it and so holds it (AFK-1271).
+    const written = await request.write(() => setTodoState(byPersonIf(person), id, body.state, outcome, body.state === "closed" ? "user" : null, person));
+    if (written.refused) return NextResponse.json({ error: written.refused }, { status: 409 });
+    todo = written.todo;
+  }
+  // A request's closing is kept with how it closed, and a reopen clears it (AFK-14295).
+  await request.after(todo, person, reason);
+  return { todo };
 }

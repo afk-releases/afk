@@ -4,7 +4,7 @@ import { log } from "../log";
 import type { PlatformText } from "../platform-text";
 import { needsForTodos } from "../store/bound/needs";
 import { getTodo } from "../store/bound/products";
-import { getRequest, getTeam, requestsRaisedBy, setRequestClosed, unneededRequests } from "../store/bound/teams";
+import { getRequest, getTeam, reopenBehindTeam, requestsRaisedBy, setRequestClosed, unneededRequests } from "../store/bound/teams";
 import { setTodoState } from "../store/bound/todo-writes";
 import type { StoredRequest } from "../store/requests";
 import { requestNotWantedMessage } from "../wakes";
@@ -130,12 +130,13 @@ export async function requestBeforeClose(target: Todo, outcome: "done" | "wont_d
 }
 
 /**
- * `close_todo` after it closed or reopened a todo: a request records how
- * it closed, or clears it on a reopen, and a linked todo a session dropped
+ * `close_todo` after it closed a todo: a request records how it closed,
+ * and a linked todo a session dropped
  * takes the requests it raised with it, so the two never disagree.
  */
 export async function requestsAfterClose(a: { target: Todo; todo: Todo; request: StoredRequest | null; reopen: boolean; by: { actor: TodoActor | null; closedBy: string | null }; byName: () => Promise<string> }): Promise<void> {
-  if (a.reopen) return void (a.todo.hold === "request" && (await requestReopened(a.todo.id)));
+  // A request's reopen cleared its closing as it wrote the todo (`reopenRequest`).
+  if (a.reopen) return;
   if (a.request) await closedBySession(a.request, a.todo.outcome, { name: await a.byName() });
   if (a.target.hold !== "issue" || a.todo.state !== "closed") return;
   for (const raised of await requestsRaisedBy({ id: a.todo.id, productId: a.todo.productId })) {
@@ -156,17 +157,56 @@ async function closedBySession(request: StoredRequest, outcome: "done" | "wont_d
   await requestClosedBy(request, outcome, by);
 }
 
-/** Reopening a request clears how it closed, so it reads open again. */
-export async function requestReopened(todoId: string): Promise<void> {
-  if (await getRequest(todoId)) await setRequestClosed(todoId, null);
+/** Why a closed request stays closed once its team is gone (AFK-14676), as a person or a session reads it. */
+export function teamGoneRefusal(ref: string): string {
+  return `${ref} was a request to a team that has since been removed, so it stays closed. Raise what it asked with another team in a new request.`;
 }
 
-/** The requests a linked todo raised move as it does (`upstream/follow.ts`): closed by the issue's state, or reopened with it. */
+/**
+ * Reopen a closed request (AFK-14676), the one way every reopen of one
+ * goes: `reopen` writes its todo open, as the caller writes any todo's, and
+ * its closing is cleared, in one transaction behind its team's lock. Where
+ * the team was removed since it closed, nothing is written and `refused`
+ * says why, since an open request would wait on a team nobody can raise it
+ * with (AFK-14412).
+ */
+export async function reopenRequest(request: StoredRequest, reopen: () => Promise<Todo | null>): Promise<{ todo: Todo | null; refused: null } | { todo: null; refused: string }> {
+  const written = await reopenBehindTeam(request, reopen);
+  return written ? { todo: written.reopened, refused: null } : { todo: null, refused: teamGoneRefusal(request.ref) };
+}
+
+/**
+ * Write a todo's state as `write` does, but a closed request's reopen
+ * behind its team (`reopenRequest`), throwing its refusal where the team is
+ * gone (AFK-14676): `close_todo`'s write, and each of Backlog's selection.
+ */
+export async function writeTodoState(todo: Todo, state: "open" | "closed", write: () => Promise<Todo | null>): Promise<Todo | null> {
+  const request = state === "open" && todo.hold === "request" && todo.state === "closed" ? await getRequest(todo.id) : null;
+  if (!request) return await write();
+  const { todo: reopened, refused } = await reopenRequest(request, write);
+  if (refused) throw new Error(refused);
+  return reopened;
+}
+
+/** Backlog's check before it reopens a selection (AFK-14676): the refusal for the first closed request in it whose team is gone, before any row is written; null where none is. */
+export async function selectionReopenRefusal(todos: readonly Todo[]): Promise<string | null> {
+  for (const todo of todos.filter((t) => t.hold === "request" && t.state === "closed")) {
+    const request = await getRequest(todo.id);
+    if (request && !(await getTeam(request.request.teamId))) return teamGoneRefusal(todo.ref);
+  }
+  return null;
+}
+
+/**
+ * The requests a linked todo raised move as it does (`upstream/follow.ts`):
+ * closed by the issue's state, or reopened with it, but for one whose team
+ * is gone, which stays closed, logged (AFK-14676).
+ */
 export async function moveRaisedRequests(linked: Todo, move: { close: Omit<Closing, "by"> } | { reopen: true }, tell?: RequestTellers): Promise<void> {
   for (const r of await requestsRaisedBy({ id: linked.id, productId: linked.productId })) {
     if ("reopen" in move && r.state === "closed") {
-      await setTodoState(BY_PLATFORM, r.id, "open", undefined, null, null, false);
-      await requestReopened(r.id);
+      const { refused } = await reopenRequest(r, () => setTodoState(BY_PLATFORM, r.id, "open", undefined, null, null, false));
+      if (refused) log.info("requests", `${linked.ref} reopened, and ${r.ref} stays closed: its team has since been removed`);
     } else if ("close" in move && r.state === "open") {
       await closeRequest(r, { ...move.close, by: AFK }, { actor: BY_PLATFORM, closedBy: "platform" }, tell);
     }

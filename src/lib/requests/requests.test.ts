@@ -67,10 +67,11 @@ const { heldBy } = await import("../needs");
 const { BY_HUMAN, BY_PLATFORM } = await import("../domain/todos");
 const { followConnection } = await import("../upstream/follow");
 const { getProduct } = await import("../store/bound/products");
-const { closeRequest, closeUnneededRequests } = await import("./close");
+const { closeRequest, closeUnneededRequests, reopenRequest } = await import("./close");
 const { requestViewFor } = await import("./view");
 const { requestNotWantedMessage } = await import("../wakes");
 const { PATCH: patchTodo } = await import("@/app/api/todos/[id]/route");
+const { POST: bulkTodos } = await import("@/app/api/todos/bulk/route");
 const { PERSON_HEADER } = await import("@/lib/sign-in");
 import type { HarnessTool, TextTool } from "../harness-tool";
 import type { PlatformText } from "../platform-text";
@@ -455,5 +456,90 @@ describe("the tracker route (AFK-14295)", () => {
     // The sweep's read of afk's own close wakes nobody, and moves nothing more.
     const { t } = await sweep(b, minutes(2));
     expect(t.closed).toBe(0);
+  });
+});
+
+/**
+ * A request closed, then its team removed (AFK-14676): no reopen, by a
+ * person's press, Backlog's selection, a session's close_todo or the
+ * tracker sweep, leaves an open request on a team that isn't there.
+ */
+describe("a removed team's closed request (AFK-14676)", () => {
+  const words = (ref: string) => `${ref} was a request to a team that has since been removed, so it stays closed. Raise what it asked with another team in a new request.`;
+
+  /** Each open request on the board's client that names a team no longer there. */
+  async function openOnGoneTeams(b: { acme: { id: string }; shop: { id: string } }): Promise<string[]> {
+    const teams = new Set((await listTeams(b.acme.id)).map((t) => t.id));
+    const open = (await listOpenTodosForProduct(b.shop.id)).filter((t) => t.hold === "request");
+    const gone: string[] = [];
+    for (const t of open) if (!teams.has((await getRequest(t.id))!.request.teamId)) gone.push(t.ref);
+    return gone;
+  }
+
+  /** A request answered in full on its page, then its team removed once the API runs under Identity. */
+  async function removedAfterClose(o: { tracker?: boolean } = {}) {
+    const b = await board(o);
+    const filed = JSON.parse(await call(b.firstTools, "file_request", { ...REQUEST, ...(o.tracker ? { kind: "have_done", title: "Allow the shop's staging callback URL", about: b.api.name } : {}), for: [b.refunds.ref] }));
+    const request = (await getTodo(filed.ref))!;
+    if (!o.tracker) expect((await patchTodo(new Request("http://x", { method: "PATCH", body: JSON.stringify({ state: "closed" }) }), { params: Promise.resolve({ id: filed.ref }) })).status).toBe(200);
+    return { ...b, filed, request, remove: async () => {
+      await tieTeamProducts(b.other.id, [b.api.id]);
+      expect(await removeTeam(b.team.id)).toBe(true);
+    } };
+  }
+
+  /** Where the request stands after an act: its todo's state, how it closed, and the open requests naming a gone team. */
+  async function standing(b: { acme: { id: string }; shop: { id: string }; request: { id: string } }) {
+    return { state: (await getTodo(b.request.id))!.state, closed: (await getRequest(b.request.id))!.request.closed?.how ?? null, gone: await openOnGoneTeams(b) };
+  }
+  const stayed = { state: "closed", closed: "answered", gone: [] };
+
+  it("refuses a person's Reopen on the request's page, leaving it closed and unstopped", async () => {
+    const b = await removedAfterClose();
+    await b.remove();
+    const pressed = await patchTodo(new Request("http://x", { method: "PATCH", body: JSON.stringify({ state: "open", surfacesOn: null }) }), { params: Promise.resolve({ id: b.request.ref }) });
+    expect({ status: pressed.status, error: (await pressed.json()).error, stoppedAt: (await getTodo(b.request.id))!.stoppedAt, ...(await standing(b)) }).toEqual({ status: 409, error: words(b.request.ref), stoppedAt: null, ...stayed });
+  });
+
+  it("refuses Backlog's selection holding it, before any row of the selection is written", async () => {
+    const b = await removedAfterClose();
+    await setTodoState(BY_PLATFORM, b.webhook.id, "closed", "done");
+    await b.remove();
+    const res = await bulkTodos(new Request("http://x", { method: "POST", body: JSON.stringify({ ids: [b.webhook.ref, b.request.ref], state: "open" }) }));
+    expect({ status: res.status, error: (await res.json()).error, webhook: (await getTodo(b.webhook.id))!.state, ...(await standing(b)) }).toEqual({ status: 409, error: words(b.request.ref), webhook: "closed", ...stayed });
+  });
+
+  it("refuses a session's close_todo with reopen, in words", async () => {
+    const b = await removedAfterClose();
+    await b.remove();
+    await expect(call(b.firstTools, "close_todo", { todo_id: b.request.ref, reopen: true })).rejects.toThrow(words(b.request.ref));
+    expect(await standing(b)).toEqual(stayed);
+  });
+
+  it("reopens the linked todo with its issue but leaves the request closed", async () => {
+    const b = await removedAfterClose({ tracker: true });
+    const conn = (await listConnections(b.api.id)).find((c) => c.kind === "tracker")!;
+    const t = { moved: 0, replies: 0, closed: 0, reopened: 0, nudged: 0, gone: 0, paused: 0, resumed: 0 };
+    const at = (n: number) => new Date(Date.now() + n * 60_000);
+    playTeam("jira", JIRA, "TEST-1", { state: "Done" }, at(1).toISOString());
+    await followConnection((await getProduct(b.api.id))!, conn, at(2), { requestTell, judge: async () => "VERDICT: ALLOW" }, t);
+    expect(await standing(b)).toEqual(stayed);
+    await b.remove();
+    playTeam("jira", JIRA, "TEST-1", { state: "To do" }, at(3).toISOString());
+    await followConnection((await getProduct(b.api.id))!, conn, at(4), { requestTell, judge: async () => "VERDICT: ALLOW" }, t);
+    expect({ linked: (await getTodo(b.filed.raised.linked))!.state, ...(await standing(b)) }).toEqual({ linked: "open", ...stayed });
+  });
+
+  it("still reopens a closed request whose team is there, clearing how it closed", async () => {
+    const b = await removedAfterClose();
+    expect(await standing(b)).toEqual(stayed);
+    await call(b.firstTools, "close_todo", { todo_id: b.request.ref, reopen: true });
+    expect(await standing(b)).toEqual({ state: "open", closed: null, gone: [] });
+  });
+
+  it("keeps how a request closed where the reopen wrote nothing", async () => {
+    const b = await removedAfterClose();
+    expect(await reopenRequest((await getRequest(b.request.id))!, async () => null)).toEqual({ todo: null, refused: null });
+    expect(await standing(b)).toEqual(stayed);
   });
 });

@@ -1,5 +1,6 @@
 import type { PgDb } from "./connection";
 import type { KnownLine, RequestRef, TodoRequest } from "../domain/requests";
+import { lockTeamIn } from "./team-lock";
 
 /**
  * Requests as the store keeps them (AFK-14295): a request is a todo whose
@@ -168,6 +169,22 @@ export function makeRequests(db: PgDb) {
   }
 
   /**
+   * Reopen a closed request (AFK-14676): its team held first (`lockTeamIn`),
+   * then `reopen` writes its todo open and, where it now reads open, its
+   * closing is cleared, in one transaction, so a removal either waits for it
+   * and is then refused by the request it reopened, or commits first and
+   * leaves it closed. Null, nothing written, where the team is gone.
+   */
+  async function reopenBehindTeam<T extends { state: string } | null>(request: StoredRequest, reopen: () => Promise<T>): Promise<{ reopened: T } | null> {
+    return db.transaction(async () => {
+      if (!(await lockTeamIn(db, request.request.teamId))) return null;
+      const reopened = await reopen();
+      if (reopened?.state === "open") await setRequestClosed(request.id, null);
+      return { reopened };
+    })();
+  }
+
+  /**
    * A tidy's order of a team's open requests (AFK-14298): each named takes
    * its place, for the conversation's date it was made for, and every other
    * open request of the team loses any place an earlier tidy gave it.
@@ -203,7 +220,7 @@ export function makeRequests(db: PgDb) {
     await db.prepare("UPDATE todos SET request = jsonb_set(request, '{need}', to_jsonb(?::text)) WHERE id = ? AND hold = 'request'").run(need, todoId);
   }
 
-  return { getRequest, lockRequest, requestsByIds, openRequests, openRequestsOfClient, openRequestsOfTeam, closedRequestsOfTeamSince, closedRequestsOfClientSince, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed, setRequestRanks, mergeRequestInto, setRequestNeed };
+  return { getRequest, lockRequest, requestsByIds, openRequests, openRequestsOfClient, openRequestsOfTeam, closedRequestsOfTeamSince, closedRequestsOfClientSince, requestsRaisedBy, unneededRequests, setRequestLinked, setRequestClosed, reopenBehindTeam, setRequestRanks, mergeRequestInto, setRequestNeed };
 }
 
 /**

@@ -61,6 +61,17 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   `session_ended` carrying `roomFor` (`{ ref, job }`), which the
   transcript reads as "session ended · by afk, idle, to make room for
   AFK-12's Do", and it comes back as an idle-ended session does.
+  From the `hub` delivery that carries AFK-14628's change, any other
+  session's pod Pending for room there, a role wake's, an exploration's or
+  a conversation's, is such work too, after a Do's or a Verify's
+  (`otherPendingForRoom`): on a cell that sizes no pool, where it keeps a
+  reserve, and on one that reports its pools, where the pod's own pool
+  (the Dos' where it names none) is at its most nodes, when only idle
+  sessions on that pool end for it. A new Do waits behind such a pod
+  (`finishHolds`), so without this the local sample's one node held every
+  new Do for days behind a role wake that idle explorations kept out. The
+  transcript names its job: "… to make room for a tech lead session", "…
+  for an exploration".
 - **An exploration asking a person** (AFK-13839). From the `hub`
   delivery that carried AFK-13839's change at 19:41 UTC on 15 Dec 2026, the idle hold also takes a
   product-altitude exploration's `needs_you` rest (`explores` in

@@ -11,8 +11,7 @@ import { type Verification, type HeldFlag, type QueueCell, type QueueProduct, ty
 import { type Account, type PoolLevel } from "./domain/clients";
 import { isLiveStatus, type SessionStatus } from "./domain/sessions";
 import { type Todo, type ListedTodo, BY_PLATFORM, freshTodo, metByVerdict } from "./domain/todos";
-import { missedRestLine, restAtLabel } from "./rest";
-import { boardTimeZone } from "./board-calendar";
+import { missedRestLine } from "./rest";
 import { nudge } from "./live";
 import { keepResetAsks, keptResetAsks } from "./reset-asks-board";
 import { takeUsedResets } from "./reset-seen";
@@ -21,8 +20,8 @@ import { outsideRequest } from "./request-note";
 import { outsideReads } from "./store/reads";
 import { leadership } from "./leader-gate";
 import { startable } from "./needs";
-import { backoffLine, SESSION_STILL_LIVE, VERIFY_READING } from "./answers-queued";
-import { didNotStartLine, nextStartTryAt, startBackingOff, startRetryComing } from "./start-failure";
+import { liveStand, retryAt, standLine, type QueuedStand } from "./queued-stand";
+import { didNotStartLine, startBackingOff, startRetryComing } from "./start-failure";
 import { askForReadiness, awaitingReadiness, checksReadiness } from "./readiness";
 import { readOrders, type Orders } from "./order-read";
 import { liveDosByProduct, startOrder } from "./start-order";
@@ -1599,7 +1598,13 @@ export async function queuedReasonFor(todo: QueuedTodo, world: SweepWorld = mana
  * however many cards wait. It reads no orders: a revive needs none.
  */
 export function queuedReasons(world: SweepWorld = managerWorld, now = Date.now()): (todo: QueuedTodo) => Promise<string> {
-  return revivalReads(world, now).reason;
+  const { stand } = revivalReads(world, now);
+  return async (todo) => standLine(await stand(todo), now);
+}
+
+/** `queuedReasons`' stand unworded (AFK-14642), its admission reading the pools handed in rather than its own. */
+export function queuedStands(pools: Promise<PoolWorld>, world: SweepWorld = managerWorld, now = Date.now()): (todo: QueuedTodo) => Promise<QueuedStand> {
+  return revivalReads(world, now, pools).stand;
 }
 
 /**
@@ -1622,7 +1627,7 @@ export function retryHolds(world: SweepWorld = managerWorld, now = Date.now()): 
 type AdmissionJob = Parameters<Admission["hold"]>[2];
 
 /** The reads `queuedReasons` and `retryHolds` share, each made once on the first card that asks. */
-function revivalReads(world: SweepWorld, now: number) {
+function revivalReads(world: SweepWorld, now: number, pooled?: Promise<PoolWorld>) {
   const cells = new Map<string, Promise<Cell | null>>();
   const cellFor = (productId: string) => {
     let c = cells.get(productId);
@@ -1687,7 +1692,7 @@ function revivalReads(world: SweepWorld, now: number) {
     const [holders, local, pools, kill, reviveHeld] = await Promise.all([
       holdersOf(live),
       localCell(),
-      readPools(),
+      pooled ?? readPools(),
       killSwitchEngaged(),
       reviveHeldOfTodo(),
     ]);
@@ -1715,18 +1720,16 @@ function revivalReads(world: SweepWorld, now: number) {
         : undefined,
     });
   };
-  const reason = async (todo: QueuedTodo): Promise<string> => {
-    const on = await (liveOn ??= readLive());
-    if (todo.id && on.verifying.has(todo.id)) return VERIFY_READING;
-    if (todo.id && on.live.has(todo.id)) return SESSION_STILL_LIVE;
-    const failed = { startFailedAt: todo.startFailedAt ?? null, startFailures: todo.startFailures ?? 0 };
-    const retry = startBackingOff(failed, now) ? nextStartTryAt(failed) : null;
-    if (retry !== null) return backoffLine(todo.startFailedWhy ?? null, restAtLabel(new Date(retry).toISOString(), now, boardTimeZone()));
-    return holdLine(await hold(todo));
+  // The one decider of a queued card's reason (AFK-14642): `queuedReasons` words it, `read_queue` cuts it.
+  const stand = async (todo: QueuedTodo): Promise<QueuedStand> => {
+    const live = liveStand(await (liveOn ??= readLive()), todo.id);
+    const retry = live ? null : retryAt(todo, now);
+    if (live) return live;
+    return retry !== null ? { kind: "backoff", at: retry, why: todo.startFailedWhy ?? null } : { kind: "hold", hold: await hold(todo) };
   };
   // With a job, as a queued Verify's next try is read (AFK-4781): a Do's otherwise.
   const hold = async (todo: QueuedTodo, job?: AdmissionJob): Promise<Hold | null> => await (await (admit ??= read())).hold(todo as ListedTodo, "revive", job);
-  return { reason, hold };
+  return { stand, hold };
 }
 
 /**

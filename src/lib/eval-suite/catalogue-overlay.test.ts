@@ -18,9 +18,16 @@ describe("a case's catalogue as an overlay on the shared one (AFK-12919)", () =>
     expect(assembleCatalogue(shared, overlay)).toBe(whole);
   });
 
-  it("refuses a whole no overlay assembles to, such as one that drops or reorders a shared tool", () => {
+  it("refuses a whole no overlay assembles to, such as one that reorders a shared tool", () => {
     expect(() => overlayOf(list(a, b), list(b, a), "reordered")).toThrow(/reordered: its catalogue isn't the shared one/);
-    expect(() => overlayOf(list(a, b), list(a), "dropped")).toThrow(/dropped/);
+  });
+
+  it("drops the shared tools a whole leaves out, as a control on main's world is served none of a tool its change adds (AFK-14642)", () => {
+    const shared = list(a, b, c);
+    const whole = list(a, { name: "c", description: "C, as the case's seat is served it" });
+    const overlay = overlayOf(shared, whole, "control");
+    expect(JSON.parse(overlay)).toEqual({ tools: [{ name: "c", description: "C, as the case's seat is served it" }], drop: ["b"] });
+    expect(assembleCatalogue(shared, overlay)).toBe(whole);
   });
 
   it("puts each case's overlay in place of its whole catalogue, and hands the wholes back apart", () => {

@@ -52,6 +52,13 @@ export function makeSweepHolds(db: PgDb) {
         .all()) as Row[];
       return rows.map(toHold);
     },
+    /** One product's latest row, or null (AFK-14642): `read_queue`'s since, which `idx_sweep_holds_product_at` serves. */
+    async latestSweepHoldOf(productId: string): Promise<SweepHold | null> {
+      const row = (await db
+        .prepare(`SELECT ${COLUMNS} FROM sweep_holds WHERE product_id = ? ORDER BY at DESC, seq DESC LIMIT 1`)
+        .get(productId)) as Row | undefined;
+      return row ? toHold(row) : null;
+    },
     /**
      * The rows at or after `from` and before `to`, oldest first (then by
  * `seq`), on one

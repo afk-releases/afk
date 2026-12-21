@@ -869,6 +869,10 @@ export class LiveSession implements LiveSessionFace {
     return this.turnEnds.endForRoom(roomFor);
   }
 
+  mayEndForRoom(): Promise<boolean> {
+    return this.turnEnds.mayEndForRoom();
+  }
+
   get asksFirst(): boolean {
     return this.turnEnds.asksFirst;
   }

@@ -30,6 +30,7 @@ import {
   searchDocs,
 } from "./docs";
 import { explorationSessionTools } from "./exploration";
+import { queueTools } from "./queue";
 import type { SessionHooks, TodosInFlight } from "../session-channels";
 import { sideDoorTools } from "./side-door";
 import { defTool, type HarnessTool } from "../harness-tool";
@@ -285,6 +286,8 @@ export function clientDocsTools(
       (t) => t.name !== "list_products",
     ),
     ...(sessionId ? explorationSessionTools(sessionId, hooks, undefined, "explore") : []),
+    // Why a product's work waits (AFK-14642), product_id named: the handler serves an exploration alone.
+    ...(sessionId ? queueTools({ sessionId }) : []),
     // Its briefing has it put decisions on cards and grill (AFK-2019), as a
     // product's exploration does. Where its person isn't in its turn, its
     // questions are stored at its client (AFK-8606), so it takes back what

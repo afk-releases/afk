@@ -6594,6 +6594,55 @@
       }
     }
   ],
+  "read_queue": [
+    {
+      "on": [
+        "client"
+      ],
+      "words": {
+        "": [
+          "Read why a product's work is or isn't starting, in afk's own reasons, as its ready sweep met them at its last tick: `sweep` (the kill switch, the sweep failing, or afk just restarted), how much is `queued`, `live` and `stalled`, when its order runs out (`runOutAt`), the `next` todo the sweep would start with the `hold` it meets, `since` when the product's work has waited on that kind of hold, the todos in its order the sweep can't start yet (`outside`, each with why), its parked Dos waiting to come back (`parked`, each with the hold its revive meets), its open `incidents` with why each waits, and the `room` of the cell that serves it: your client's sessions placed there (working or idle, and which idle ones afk may end for room) and those waiting for room. ",
+          "Each hold has its kind and its words; where work or accounts belong to other clients, the words leave them out, and a count across a cell is given only where the cell serves your client alone. ",
+          "A parked Do's own rest line is that Do's words when it parked, not why it waits now: answer from this. ",
+          "With `todo_id`, only what names that todo. ",
+          "Served to explorations and roles only."
+        ],
+        "$.product_id": [
+          "The product's id, from list_products"
+        ],
+        "$.todo_id": [
+          "A todo's ref or id: only what names it"
+        ]
+      }
+    },
+    {
+      "on": [
+        "explore",
+        "pm",
+        "ux",
+        "tech",
+        "ops",
+        "security",
+        "delivery",
+        "architect"
+      ],
+      "words": {
+        "": [
+          "Read why a product's work is or isn't starting, in afk's own reasons, as its ready sweep met them at its last tick: `sweep` (the kill switch, the sweep failing, or afk just restarted), how much is `queued`, `live` and `stalled`, when its order runs out (`runOutAt`), the `next` todo the sweep would start with the `hold` it meets, `since` when the product's work has waited on that kind of hold, the todos in its order the sweep can't start yet (`outside`, each with why), its parked Dos waiting to come back (`parked`, each with the hold its revive meets), its open `incidents` with why each waits, and the `room` of the cell that serves it: your client's sessions placed there (working or idle, and which idle ones afk may end for room) and those waiting for room. ",
+          "Each hold has its kind and its words; where work or accounts belong to other clients, the words leave them out, and a count across a cell is given only where the cell serves your client alone. ",
+          "A parked Do's own rest line is that Do's words when it parked, not why it waits now: answer from this. ",
+          "With `todo_id`, only what names that todo. ",
+          "Served to explorations and roles only."
+        ],
+        "$.product_id": [
+          "Another product's id, within this session's reach; this session's own product when left out"
+        ],
+        "$.todo_id": [
+          "A todo's ref or id: only what names it"
+        ]
+      }
+    }
+  ],
   "read_readiness": [
     {
       "on": [

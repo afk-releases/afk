@@ -841,6 +841,12 @@ export class SessionTurnEnds {
     return true;
   }
 
+  /** Whether `endForRoom` would end this session now, read from the same facts and ending nothing (AFK-14642): what `read_queue` says of it. */
+  async mayEndForRoom(): Promise<boolean> {
+    if (isDriver(await this.session.identity())) return false;
+    return endsForRoom(await this.restFacts({ idles: true, idleHeld: true }));
+  }
+
   /**
    * Whether afk is still asking this session before listing it as asking
    * you (AFK-803): its cool-down is running, or the nudge is on its way.

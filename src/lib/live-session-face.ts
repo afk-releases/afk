@@ -160,6 +160,8 @@ export interface LiveSessionFace {
   holdIfFinished(): Promise<void>;
   /** End it now, idle, to make room for a Do or a Verify waiting on its cell (AFK-11533); true where it ended. */
   endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean>;
+  /** Whether `endForRoom` would end it now, ending nothing (AFK-14642). */
+  mayEndForRoom(): Promise<boolean>;
   holdOnWindow(holderId: string, window: string): Promise<boolean>;
   unreadBy(origin: LiveSessionFace): boolean;
   holdRouted(): Promise<boolean>;

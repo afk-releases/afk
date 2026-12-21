@@ -34,6 +34,7 @@ import { historyTools } from "./tools/history";
 import { historySetUp } from "./history/pools";
 import { isPlatformProduct, readsByDate, readsHistory, readsRoundExploration } from "./history/reach";
 import { readingsTools } from "./tools/readings";
+import { queueTools } from "./tools/queue";
 import { hubLogTools } from "./tools/hub-log";
 import { cellReadTools } from "./tools/cell-read";
 import { listExplorationsTools } from "./tools/explorations-list";
@@ -281,6 +282,12 @@ const GRANTS = [
     key: "readings",
     servedWhen: (seat) => readsByDate(seat.job),
     tools: ({ productId, sessionId }) => readingsTools({ productId, sessionId }),
+  },
+  {
+    // Why a product's work waits, in afk's own reasons (AFK-14642): an exploration or a role, as the reads beside it.
+    key: "queue",
+    servedWhen: (seat) => readsByDate(seat.job),
+    tools: ({ productId, sessionId }) => queueTools({ productId, sessionId }),
   },
   {
     // A plan Verify off afk reads its running round's exploration alone, by read_session, never query_history (AFK-6285).

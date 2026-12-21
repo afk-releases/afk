@@ -62,6 +62,7 @@ import { withOverlays } from "./catalogue-overlay";
 import { amendmentSetFixtures, amendmentSetWake } from "./amendment-set";
 import { opsNarrowingFixtures, opsNarrowingWake } from "./ops-narrowing";
 import { PARKED_ACROSS, parkedAcrossFixtures } from "./parked-across";
+import { readQueueHeld } from "./read-queue";
 import { stagingWordWorld } from "./staging-word";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
@@ -1742,6 +1743,24 @@ async function kickOffJourneysFiles(evalCase: EvalCase, { seeded, tools }: CaseW
   ];
 }
 
+/**
+ * The read_queue case's own files (AFK-14642): its read_queue, the board
+ * where its todo waits for room in its cell, and its control on main's world
+ * beside it as `<dir>-on-mains-text`, served no read_queue, as no session
+ * was before AFK-14642. None for any other case.
+ */
+function readQueueFiles(evalCase: EvalCase, { ref, prompt, brief, tools }: { ref: string; prompt: string; brief: string; tools: HarnessTool[] }): [string, string][] {
+  if (!evalCase.readQueue) return [];
+  if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers read_queue from its own mock, and a command-mode twin reads only the shared harness mocks`);
+  const control = { ...evalCase, dir: `${evalCase.dir}${MAINS_TEXT_SUFFIX}`, tags: [...evalCase.tags, "control"], readQueue: undefined };
+  return [
+    [`${evalCase.dir}/mocks/harness/read_queue.md`, mockFile(readQueueHeld(ref))],
+    [`${control.dir}/case.yaml`, caseYaml(control, prompt, brief)],
+    [`${control.dir}/scaffold.sh`, scaffoldScript(control, ref)],
+    [`${control.dir}/mocks/harness/_tools.json`, toolsList(tools.filter((t) => t.name !== "read_queue"))],
+  ];
+}
+
 /** A product manager case's wake: a kick-off's preparation or sitting, its close, What to place next, a hand-on, or a Do's builds to group. */
 function productManagerWake(evalCase: EvalCase, seeded: Seeded, ref: string): string {
   if (evalCase.kickOffJourneys) return kickOffJourneysWake(evalCase.kickOffJourneys);
@@ -2446,7 +2465,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
       list_products: {},
       list_docs: {},
     };
-    for (const tool of tools) {
+    // A case-only tool (AFK-14642) writes no shared stand-in.
+    for (const tool of tools.filter((t) => !RESPONDERS[t.name]!.caseOnly)) {
       const responder = RESPONDERS[tool.name]!;
       if (responder.agent) {
         // What the real wait_for refuses a Verify with; add_todo's prompt needs nothing derived (AFK-2659).
@@ -2722,7 +2742,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
         raw.set(`${evalCase.dir}/mocks/harness/add_todo.md`, mockFile(fixAndRewordFiling(), false, true));
       }
       // A product manager case's own files, and its control on main's text beside it: a kick-off's close (AFK-12524), a milestone's journeys (AFK-12525), What to place next (AFK-12526).
-      for (const [path, text] of await productManagerFiles(evalCase, { seeded, tools, served, ref }, brief, raw.get(`${evalCase.dir}/mocks/harness/list_docs.md`)!)) raw.set(path, text);
+      // And the read_queue case's own read, and its control served none (AFK-14642).
+      for (const [path, text] of [...readQueueFiles(evalCase, { ref, prompt, brief, tools }), ...(await productManagerFiles(evalCase, { seeded, tools, served, ref }, brief, raw.get(`${evalCase.dir}/mocks/harness/list_docs.md`)!))]) raw.set(path, text);
       if (evalCase.byCommand) {
         const { note, control } = evalCase.byCommand;
         // A note's control beside it (AFK-7507): the same twin, its briefing without the note.

@@ -7,5 +7,6 @@ export const sweepHoldsArea = makeSweepHolds(connection.db);
 export const {
   recordSweepHold,
   latestSweepHolds,
+  latestSweepHoldOf,
   sweepHoldsBetween,
 } = sweepHoldsArea;

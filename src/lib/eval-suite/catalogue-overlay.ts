@@ -3,7 +3,7 @@
  * (AFK-12919). `claude plugin eval` reads a case's
  * `mocks/harness/_tools.json` whole, in place of the suite's shared
  * `mocks/harness/_tools.json`, yet a case's differs from the shared one
- * only in the one to three tools it swaps or adds. So the generator commits
+ * only in the one to three tools it swaps, adds or drops. So the generator commits
  * `<case>/tools-overlay.json`, those tools alone, beside the case's
  * `mocks/`, and the whole catalogue a run reads is assembled from the two
  * before `claude plugin eval` starts: by `npm run eval:gen`, which
@@ -30,29 +30,38 @@ type Tool = { name: string };
 
 const tools = (text: string): Tool[] => (JSON.parse(text) as { tools: Tool[] }).tools;
 
+/** The shared tools an overlay drops (AFK-14642): a control on main's world, served none of a tool the change adds. */
+const dropped = (text: string): string[] => (JSON.parse(text) as { drop?: string[] }).drop ?? [];
+
 const catalogueText = (list: Tool[]): string => `${JSON.stringify({ tools: list }, null, 2)}\n`;
 
 /**
- * The whole catalogue a case's run reads: the shared list in its order, each
- * tool the overlay names in its place, then the overlay's tools the shared
- * list lacks, in the overlay's order.
+ * The whole catalogue a case's run reads: the shared list in its order, less
+ * the tools the overlay drops, each tool the overlay names in its place, then
+ * the overlay's tools the shared list lacks, in the overlay's order.
  */
 export function assembleCatalogue(shared: string, overlay: string): string {
   const own = tools(overlay);
   const byName = new Map(own.map((t) => [t.name, t] as const));
+  const drop = new Set(dropped(overlay));
   const base = tools(shared);
-  return catalogueText([...base.map((t) => byName.get(t.name) ?? t), ...own.filter((t) => !base.some((s) => s.name === t.name))]);
+  const kept = base.filter((t) => !drop.has(t.name));
+  return catalogueText([...kept.map((t) => byName.get(t.name) ?? t), ...own.filter((t) => !base.some((s) => s.name === t.name))]);
 }
 
 /**
  * The overlay that assembles to `whole`: each of its tools that differs
- * from the shared one of the same name, or that the shared list lacks.
- * Throws where no overlay assembles to it byte for byte, such as a whole
- * that drops or reorders a shared tool.
+ * from the shared one of the same name, or that the shared list lacks, and
+ * the names of the shared tools it leaves out (`drop`). Throws where no
+ * overlay assembles to it byte for byte, such as a whole that reorders a
+ * shared tool.
  */
 export function overlayOf(shared: string, whole: string, where: string): string {
   const base = new Map(tools(shared).map((t) => [t.name, JSON.stringify(t)] as const));
-  const overlay = catalogueText(tools(whole).filter((t) => base.get(t.name) !== JSON.stringify(t)));
+  const names = new Set(tools(whole).map((t) => t.name));
+  const drop = [...base.keys()].filter((name) => !names.has(name));
+  const changed = tools(whole).filter((t) => base.get(t.name) !== JSON.stringify(t));
+  const overlay = drop.length > 0 ? `${JSON.stringify({ tools: changed, drop }, null, 2)}\n` : catalogueText(changed);
   if (assembleCatalogue(shared, overlay) !== whole) {
     throw new Error(`${where}: its catalogue isn't the shared one with tools swapped in place or added at the end, so no overlay assembles to it`);
   }

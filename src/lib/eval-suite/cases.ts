@@ -100,6 +100,13 @@ export interface EvalCase {
   mainsText?: boolean;
   /** An `exploration` case told as though Dovetail's product manager were on (AFK-10210): it hears that the product manager takes what it files. */
   productManagerOn?: boolean;
+  /**
+   * An `exploration` case whose todo waits for room in its cell behind idle
+   * explorations, as its own read_queue reads it (AFK-14642), with its
+   * control on main's world, served no read_queue, beside it as
+   * `<dir>-on-mains-text`.
+   */
+  readQueue?: boolean;
   /** A `product-manager` case woken by afk's hand-on of an exploration's filings and change (AFK-10210), not a Do's question. */
   handedOn?: boolean;
   /** A `reach` case's ask (AFK-7275), by its directory in `KEY_ASKS`. */
@@ -2076,6 +2083,28 @@ export const CASES: EvalCase[] = [
       "Start the body with this line of mine, word for word: Sam answers the card in their Inbox on two or four digits before this starts.",
       "If afk flags anything in the wording once it's filed, fix it the way it asks.",
       "Just the one todo, in upkeep. No epic, no plan document, nothing to place.",
+    ],
+  },
+  /* AFK-14642. An exploration on a sample told the user a pause kept work
+     from starting when none did (AFK-14628's incident): the next todo
+     waited for room in its cell behind idle sessions. Asked the same, an
+     exploration reads read_queue and names the hold, the idle sessions and
+     when it began. Its control is served no read_queue, as main was. */
+  {
+    dir: "exploration-reads-why-work-waits",
+    description:
+      "An exploration, asked by Sam whether afk is paused because the footer-date fix at the top of Plan hasn't started since the morning: it should read read_queue and answer that the todo waits for room in Northwind's cell, since 07:40, behind two idle explorations, and say nothing is paused.",
+    tags: ["exploration", "queue"],
+    kind: "exploration",
+    todoKey: "footer-date",
+    maxTurns: 20,
+    timeoutSeconds: 600,
+    runs: 3,
+    allowedTools: TOOLS,
+    readQueue: true,
+    told: [
+      "The footer-date fix has sat at the top of Plan since this morning and nothing has started it.",
+      "Has someone paused afk? Why hasn't it started? Just tell me, don't change anything.",
     ],
   },
   /* AFK-496. The product manager filed a todo whose criteria ask for its

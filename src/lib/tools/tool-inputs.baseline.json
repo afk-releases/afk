@@ -8102,6 +8102,56 @@
       }
     }
   ],
+  "read_queue": [
+    {
+      "on": [
+        "client"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "todo_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "product_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "on": [
+        "explore",
+        "pm",
+        "ux",
+        "tech",
+        "ops",
+        "security",
+        "delivery",
+        "architect"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "todo_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
   "read_readiness": [
     {
       "on": [

@@ -54,6 +54,12 @@ export interface Responder {
    * the same derived words.
    */
   command?: (said: string) => CommandRule[];
+  /**
+   * No shared answer (AFK-14642): the tool exists only in a case that writes
+   * its own `mocks/harness/<tool>.md`, since a tool with a mock exists in
+   * every case, a control included, whatever its catalogue lists.
+   */
+  caseOnly?: true;
 }
 
 /**
@@ -208,6 +214,8 @@ export const RESPONDERS: Record<string, Responder> = {
   list_explorations: { body: j({ product: "Fixture", explorations: [] }) },
   read_spend: { body: j({ product: { name: "Fixture" }, accounts: 0, totalUsd: 0, todos: { usd: 0, count: 0, list: [] }, noTodo: { usd: 0 } }) },
   read_readings: { body: j({ productId: "fixture", checks: [] }) },
+  // Why work waits (AFK-14642): only the read_queue case reads it, and its control, on main's world, has none.
+  read_queue: { caseOnly: true },
   deliver: { body: j({ error: "{{input.target}} is not one of this product's delivery targets; set_target declares one, on the user's card" }) },
   list_deliveries: { body: j({ targets: [], deliveries: [] }) },
   set_target: { body: j({ approved: false, note: "The user declined. Nothing was written." }) },

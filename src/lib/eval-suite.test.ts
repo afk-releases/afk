@@ -123,6 +123,12 @@ function isOriginCase(path: string): boolean {
  */
 const handingBack = !!process.env.AFK_HANDS_BACK;
 
+/** The catalogue's tools that have a shared stand-in, less a case-only tool (AFK-14642): one with none there, whose case writes its own. */
+function sharedStandIns<T extends { name: string }>(tools: T[], generated: Map<string, string>): T[] {
+  const ownedByCase = (name: string) => [...generated.keys()].some((p) => p.endsWith(`/mocks/harness/${name}.md`));
+  return tools.filter((t) => generated.has(`mocks/harness/${t.name}.md`) || !ownedByCase(t.name));
+}
+
 describe("the eval suite is in step with the code", () => {
   it.skipIf(handingBack)("has every generated file committed, byte for byte", () => {
     const onDisk = committed();
@@ -388,7 +394,9 @@ describe("the eval suite is in step with the code", () => {
       tools: { name: string; description: string; inputSchema: object }[];
     };
     expect(catalogue.tools.length).toBeGreaterThan(30);
-    for (const tool of catalogue.tools) {
+    const shared = sharedStandIns(catalogue.tools, generated);
+    expect(catalogue.tools.filter((t) => !shared.includes(t)).map((t) => t.name)).toEqual(["read_queue"]);
+    for (const tool of shared) {
       expect(generated.has(`mocks/harness/${tool.name}.md`), tool.name).toBe(true);
       expect(tool.description.length, tool.name).toBeGreaterThan(40);
       expect(tool.inputSchema, tool.name).toHaveProperty("type", "object");
@@ -396,7 +404,7 @@ describe("the eval suite is in step with the code", () => {
     const responders = [...generated.keys()]
       .filter((p) => p.startsWith("mocks/harness/") && p.endsWith(".md"))
       .map((p) => p.slice("mocks/harness/".length, -".md".length));
-    expect(responders.sort()).toEqual(catalogue.tools.map((t) => t.name).sort());
+    expect(responders.sort()).toEqual(shared.map((t) => t.name).sort());
   });
 
   /**

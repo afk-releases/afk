@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asSent, editParts, merge3, takeIn, withDiagrams } from "./artefact-edit";
+import { lineRuns } from "./doc-delta";
 import { diagramFile } from "./connections/confluence-markdown";
 
 const FLOW = "flowchart LR\n  A --> B";
@@ -70,6 +71,97 @@ describe("taking the edit in (AFK-14492)", () => {
     const taken = takeIn(PUBLISHED, page, PUBLISHED);
     if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
     expect(asSent(taken.text)).toBe(page);
+  });
+});
+
+describe("taking the edit in, in the newest version's own words (AFK-14651)", () => {
+  /** A newest version written in a style the converter doesn't keep: a relative link, `*` markers, `_emphasis_`, table padding. */
+  const NEWEST = [
+    "# Order notifications",
+    "",
+    "See [the runbook](./runbook.md) for _who_ is paged.",
+    "",
+    "* Order service",
+    "* Notifier",
+    "",
+    "|Channel|Owner|",
+    "|-|-|",
+    "|SMS|Ops|",
+    "",
+    "Customers get an email when an order is placed.",
+    "",
+    "```mermaid",
+    FLOW,
+    "```",
+    "",
+    "SMS goes through the _same_ queue.",
+    "",
+  ].join("\n");
+
+  /** The lines that differ between two texts, as `[removed, added]`. */
+  const changed = (a: string, b: string) =>
+    lineRuns(a, b).flatMap((r) => (r.kind === "change" ? [[r.removed.join(""), r.added.join("")]] : []));
+
+  it("changes only the paragraph the person edited", () => {
+    const page = asSent(NEWEST).replace("placed.", "placed or dispatched.");
+    const taken = takeIn(NEWEST, page, NEWEST);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    expect(changed(NEWEST, taken.text)).toEqual([
+      ["Customers get an email when an order is placed.\n", "Customers get an email when an order is placed or dispatched.\n"],
+    ]);
+    expect(taken.text).toContain("See [the runbook](./runbook.md) for _who_ is paged.\n");
+    expect(taken.text).toContain("* Order service\n* Notifier\n");
+    expect(taken.text).toContain("|Channel|Owner|\n|-|-|\n|SMS|Ops|\n");
+  });
+
+  it("keeps the newest version's words beside a change of its own", () => {
+    const published = NEWEST.replace("* Notifier", "* Mailer");
+    const page = asSent(published).replace("placed.", "placed or dispatched.");
+    const taken = takeIn(published, page, NEWEST);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    expect(changed(NEWEST, taken.text)).toEqual([
+      ["Customers get an email when an order is placed.\n", "Customers get an email when an order is placed or dispatched.\n"],
+    ]);
+  });
+
+  it("sends a block the person changed part of as Confluence holds it", () => {
+    const page = asSent(NEWEST).replace("- Notifier", "- Mailer");
+    const taken = takeIn(NEWEST, page, NEWEST);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    expect(changed(NEWEST, taken.text)).toEqual([["* Order service\n* Notifier\n", "- Order service\n- Mailer\n"]]);
+  });
+
+  it("drops a block Confluence is sent nothing of, as the plain merge does", () => {
+    const newest = "_First._\n\n&nbsp;\n\nSee [the runbook](./runbook.md).\n";
+    const page = asSent(newest).replace("See", "Read");
+    const taken = takeIn(newest, page, newest);
+    expect(taken).toEqual({ text: "_First._\n\nRead the runbook.\n" });
+  });
+
+  it("maps two blocks that are sent alike each to its own source", () => {
+    const newest = "See [a](./a.md).\n\nSee [a](./b.md).\n\nLast.\n";
+    const page = asSent(newest).replace("Last.", "Final.");
+    const taken = takeIn(newest, page, newest);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    expect(taken.text).toBe("See [a](./a.md).\n\nSee [a](./b.md).\n\nFinal.\n");
+  });
+
+  it("puts a diagram back where the person copied it, beside the one kept", () => {
+    const newest = "Intro.\n\n- one\n\n```mermaid\n" + FLOW + "\n```\n";
+    const page = asSent(newest).replace("Intro.\n", `Intro.\n\n[image: ${diagramFile(FLOW)}]\n`);
+    const taken = takeIn(newest, page, newest);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    const fence = `\`\`\`mermaid\n${FLOW}\n\`\`\``;
+    expect(taken.text).toBe(`Intro.\n\n${fence}\n\n- one\n\n${fence}\n`);
+  });
+
+  it("takes the plain merge where the kept source would reach Confluence otherwise", () => {
+    const newest = "Para.\n\n    indented code\n";
+    const page = asSent(newest).replace("Para.", "- Para.");
+    const taken = takeIn(newest, page, newest);
+    const plain = page.trimEnd() + "\n";
+    expect(asSent("- Para.\n\n    indented code\n")).not.toBe(asSent(plain));
+    expect(taken).toEqual({ text: plain });
   });
 });
 

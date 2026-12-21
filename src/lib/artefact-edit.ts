@@ -1,6 +1,6 @@
 import { lineRuns, linesOf } from "./doc-delta";
 import { diffParts } from "./doc-diff";
-import { markdownStorage } from "./connections/confluence-markdown";
+import { markdownStorage, markdownTree } from "./connections/confluence-markdown";
 import { storageMarkdown } from "./connections/confluence-storage";
 import { reviewFences } from "./artefact-review";
 
@@ -11,8 +11,9 @@ import { reviewFences } from "./artefact-review";
  * Confluence was sent it: that version through the converter and back
  * (`asSent`), so the two differ only by the person's edit. Taking it in
  * merges line by line, in that same form, the person's edit against the
- * published version with the published version against the newest, and
- * each diagram gets afk's own mermaid source back.
+ * published version with the published version against the newest; each
+ * block of the newest that came through unchanged gets its own source back
+ * (AFK-14651), and each diagram elsewhere its mermaid source.
  */
 
 /** The most of a page's body afk reads back, as Confluence's JSON gives it: past it, the edit is read with no body. */
@@ -127,16 +128,93 @@ export function withDiagrams(text: string, from: string[]): string {
     .join("");
 }
 
+/** One top-level block of the newest version: its source with the gap after it, and the lines it comes back as once sent. */
+interface Block {
+  source: string;
+  sent: string[];
+}
+
+/** The newest version's top-level blocks, each sent alone, as `markdownTree` places them. */
+function blocksOf(newest: string): Block[] {
+  const nodes = markdownTree(newest).children;
+  return nodes.map((node, i) => {
+    const start = node.position!.start.offset!;
+    const next = nodes[i + 1]?.position!.start.offset;
+    const sent = asSent(newest.slice(start, node.position!.end.offset!));
+    return { source: ended(newest.slice(start, next)), sent: linesOf(`${sent}\n${next === undefined ? "" : "\n"}`) };
+  });
+}
+
+/** Where each block's lines sit in the newest as sent, searched in order from the block before's: a block not found has none. */
+function placesOf(blocks: Block[], sent: string[]): (number | undefined)[] {
+  let from = 0;
+  return blocks.map((b) => {
+    for (let at = from; at + b.sent.length <= sent.length; at++) {
+      if (b.sent.every((line, k) => sent[at + k] === line)) {
+        from = at + b.sent.length;
+        return at;
+      }
+    }
+    return undefined;
+  });
+}
+
+/** For each line of `from`, the line of `to` it is kept as, where the line diff keeps it. */
+function keptAt(from: string, to: string): (number | undefined)[] {
+  const out: (number | undefined)[] = [];
+  let at = 0;
+  for (const run of lineRuns(from, to)) {
+    if (run.kind === "same") out.push(...run.lines.map(() => at++));
+    else {
+      out.push(...run.removed.map(() => undefined));
+      at += run.added.length;
+    }
+  }
+  return out;
+}
+
+/** Each block whose sent lines all came through the merge unchanged and together: the merged lines it covers, and its source. */
+function keptBlocks(merged: string, newest: string): { start: number; end: number; source: string }[] {
+  const sent = ended(asSent(newest));
+  const blocks = blocksOf(newest);
+  const places = placesOf(blocks, linesOf(sent));
+  const kept = keptAt(sent, merged);
+  return blocks.flatMap((b, i) => {
+    const place = places[i];
+    if (place === undefined) return [];
+    const start = kept[place];
+    if (start === undefined || !b.sent.every((_, k) => kept[place + k] === start + k)) return [];
+    return [{ start, end: start + b.sent.length, source: b.source }];
+  });
+}
+
+/** The merged text with each kept block as the newest version wrote it, and diagrams put back in what is left. */
+function withSource(merged: string, newest: string, published: string): string {
+  const lines = linesOf(merged);
+  const rest = (start: number, end: number) => withDiagrams(lines.slice(start, end).join(""), [newest, published]);
+  let out = "";
+  let at = 0;
+  for (const b of keptBlocks(merged, newest)) {
+    out += rest(at, b.start) + b.source;
+    at = b.end;
+  }
+  return out + rest(at, lines.length);
+}
+
 /**
  * The next version's text with the edit taken in: the page read back
  * merged with the newest version, both over the published one as sent,
- * then afk's diagrams put back. Refused where both changed the same lines,
- * naming them.
+ * with the newest version's own source wherever the merge left a block of
+ * it alone. Where that source would reach Confluence other than the plain
+ * merge does, the plain merge is taken. Refused where both changed the
+ * same lines, naming them.
  */
 export function takeIn(published: string, page: string, newest: string): { text: string } | { clashes: string[] } {
   const merged = merge3(ended(asSent(published)), ended(page), ended(asSent(newest)));
   if ("clashes" in merged) return merged;
-  return { text: withDiagrams(merged.text, [newest, published]).trimEnd() + "\n" };
+  const plain = withDiagrams(merged.text, [newest, published]).trimEnd() + "\n";
+  const sourced = withSource(merged.text, newest, published).trimEnd() + "\n";
+  return { text: asSent(sourced) === asSent(plain) ? sourced : plain };
 }
 
 /** A text ending in a newline, so its last line compares as every other does. */

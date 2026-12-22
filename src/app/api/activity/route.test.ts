@@ -283,6 +283,11 @@ describe("Activity's board while the line moves (AFK-12538)", () => {
     return { p, t, queued };
   }
 
+  /** How Up next was read: unread, still being read, or from a kept reading. */
+  const readOf = (board: ActivityBoardOnWire) => ({ unread: board.upNext!.unread, reading: board.upNext!.reading, kept: board.upNext!.age !== undefined });
+  /** Up next read from a kept reading. */
+  const READ = { unread: undefined, reading: undefined, kept: true };
+
   /** Up next's todos of one product. */
   const upNextOf = (board: ActivityBoardOnWire, productId: string) => board.upNext!.cards.filter((c) => c.product.id === productId).map((c) => c.todo.id);
 
@@ -308,12 +313,17 @@ describe("Activity's board while the line moves (AFK-12538)", () => {
 
   it("shows in Up next what an orders move changed", async () => {
     const { p, queued } = await queuedBoard();
-    expect(upNextOf((await look({}, WHOLE)).board, p.id)).toEqual([queued.id]);
+    const first = (await look({}, WHOLE)).board;
+    // How Up next was read before its cards, so a sighting names the end it met (AFK-14747).
+    expect(readOf(first)).toEqual(READ);
+    expect(upNextOf(first, p.id)).toEqual([queued.id]);
     const next = await createTodo(p.id, "Work queued next", BY_HUMAN);
     await queue([next.id]);
     await freshenSchedule();
     notePress();
-    expect(upNextOf((await look({}, WHOLE)).board, p.id)).toEqual([queued.id, next.id]);
+    const second = (await look({}, WHOLE)).board;
+    expect(readOf(second)).toEqual(READ);
+    expect(upNextOf(second, p.id)).toEqual([queued.id, next.id]);
   });
 
   it("draws the cards in one order whichever look works the board out from one cards entry", async () => {

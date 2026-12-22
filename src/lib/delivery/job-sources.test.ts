@@ -3,7 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { fixtureSources } from "./cluster-base-tree.fixture";
+import { fixtureSources, HUB_LISTS } from "./cluster-base-tree.fixture";
 import { JOB_SOURCES, jobSourcePaths, NO_JOB_SCRIPTS, parseJobSources } from "./job-source";
 
 /**
@@ -304,6 +304,7 @@ function setTree(script: string, paths: string[], name: string, drop: string[] =
   mkdirSync(source, { recursive: true });
   execFileSync("tar", ["-xzf", tgz, "-C", source], { cwd: dir, timeout: SPAWN_MS });
   if (script === BUNDLE) fixtureSources(source, CHARTS);
+  if (script === HUB) fixtureSources(source, CHARTS, { lists: HUB_LISTS });
   return source;
 }
 
@@ -344,7 +345,7 @@ function diffFrom(tree: string, job: (typeof JOBS)[number], name: string, bins =
     env: {
       ...process.env,
       PATH: `${bins}:${process.env.PATH}`,
-      ...(job.script === BUNDLE ? { AFK_CHARTS_DIR: CHARTS } : {}),
+      ...(FETCHING.includes(job.script) ? { AFK_CHARTS_DIR: CHARTS } : {}),
       AFK_DELIVERY_MODE: "diff",
       AFK_DELIVERY_ID: `${job.target}@test`,
       STAND_TREE: tree,
@@ -358,6 +359,9 @@ function diffFrom(tree: string, job: (typeof JOBS)[number], name: string, bins =
 const setOf = (script: string) => SETS.find(([s]) => s === script)![1];
 /** The bundle's script, whose runs take their charts from CHARTS, the fixture files both trees' sources lists name (AFK-14793). */
 const BUNDLE = "deploy/cluster-base/install.sh";
+/** The hub's script, whose runs take OpenBao's chart from CHARTS too (AFK-14803). */
+const HUB = "deploy/hub/install.sh";
+const FETCHING = [BUNDLE, HUB];
 const CHARTS = path.join(dir, "charts");
 
 describe("what a helm target's Job carries of afk (AFK-11016)", () => {
@@ -390,7 +394,7 @@ describe("what a helm target's Job carries of afk (AFK-11016)", () => {
   for (const job of JOBS) {
     it(`runs ${job.script} for ${job.target} from its set as from the whole checkout`, () => {
       const tree = setTree(job.script, setOf(job.script), job.target);
-      const whole = diffFrom(job.script === BUNDLE ? wholeTree() : ROOT, job, `${job.target}-whole`);
+      const whole = diffFrom(FETCHING.includes(job.script) ? wholeTree() : ROOT, job, `${job.target}-whole`);
       expect(whole.status, whole.stderr).toBe(0);
       expect(whole.handed).not.toBe("");
       const set = diffFrom(tree, job, `${job.target}-set`);

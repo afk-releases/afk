@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { hubTree } from "./cluster-base-tree.fixture";
 import { parse } from "yaml";
 
 /**
@@ -13,10 +14,11 @@ import { parse } from "yaml";
  * answers nothing but that the internal CA is still to be issued.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/hub/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "hub-openbao-memory-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+// A tree of install.sh's own, whose sources list names a fixture OpenBao chart (AFK-14803).
+const hub = hubTree(dir);
 const bin = path.join(dir, "bin");
 mkdirSync(bin);
 const calls = path.join(dir, "calls");
@@ -69,9 +71,9 @@ function openbaoCall(env: Record<string, string>): string {
       .join("\n"),
   );
   writeFileSync(calls, "");
-  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  const r = spawnSync("bash", [hub.install, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...hub.env, AFK_DELIVERY_MODE: "diff" } });
   expect(r.status, r.stderr).toBe(0);
-  const call = readFileSync(calls, "utf8").split("\n").find((l) => / openbao openbao\/openbao /.test(l));
+  const call = readFileSync(calls, "utf8").split("\n").find((l) => / openbao openbao-\S+\.tgz /.test(l));
   expect(call).toBeDefined();
   return call!;
 }

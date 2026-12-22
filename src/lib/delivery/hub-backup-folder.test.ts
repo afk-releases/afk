@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { hubTree } from "./cluster-base-tree.fixture";
 
 /**
  * A hub rebuilt against a bucket that outlives it names a new afk-pg archive
@@ -10,11 +11,11 @@ import { afterAll, describe, expect, it } from "vitest";
  * logs what it is handed and a kubectl that answers nothing, sets
  * backup.serverName to hub.env's AFK_BACKUP_SERVER_PREFIX and its VPC id.
  */
-const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/hub/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "hub-backup-folder-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+// A tree of install.sh's own, whose sources list names a fixture OpenBao chart (AFK-14803).
+const hub = hubTree(dir);
 const bin = path.join(dir, "bin");
 const log = path.join(dir, "helm.log");
 mkdirSync(bin);
@@ -44,7 +45,7 @@ function diff(env: Record<string, string>) {
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
   );
-  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  const r = spawnSync("bash", [hub.install, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...hub.env, AFK_DELIVERY_MODE: "diff" } });
   return { ...r, helm: readFileSync(log, "utf8").split("\n").filter((l) => /\bafk-hub\b/.test(l)) };
 }
 

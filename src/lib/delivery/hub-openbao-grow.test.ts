@@ -8,6 +8,7 @@ import { changeText } from "./change-set";
 import { changeItems, JOB_DEADLINE_S, parseInstallOutput } from "./helm";
 import { KUBECTL_IN_PROCESS } from "./kubectl-in-process";
 import { OPENBAO_RUNBOOK } from "../hub-pg-disk";
+import { hubTree } from "./cluster-base-tree.fixture";
 
 const HUB = path.join(__dirname, "../../../deploy/hub");
 
@@ -416,10 +417,12 @@ echo "$*" >> "$STAND_IN/sleep.log"
       path.join(inst, "hub.env"),
       `AFK_KUBE_CONTEXT=hub\nAFK_HUB_VALUES=values.yaml\nAFK_OPENBAO_VALUES=openbao.yaml\n${storage ? `AFK_OPENBAO_STORAGE=${storage}\n` : ""}`,
     );
-    const r = spawnSync("bash", [path.join(HUB, "install.sh"), inst], {
+    // A tree of install.sh's own, whose sources list names a fixture OpenBao chart (AFK-14803).
+    const hub = hubTree(dir);
+    const r = spawnSync("bash", [hub.install, inst], {
       encoding: "utf8",
       cwd: dir,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STAND_IN: dir, PG: pg, AFK_DELIVERY_MODE: mode, ...(mode === "apply" ? { AFK_DELIVERY_ID: "hub@test" } : {}) },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...hub.env, STAND_IN: dir, PG: pg, AFK_DELIVERY_MODE: mode, ...(mode === "apply" ? { AFK_DELIVERY_ID: "hub@test" } : {}) },
     });
     const read = (f: string) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), "utf8") : "");
     return { ...r, helm: read("helm.log"), kubectl: read("kubectl.log"), slept: read("sleep.log") };

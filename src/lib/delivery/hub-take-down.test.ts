@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { byNamespace, parseInstallOutput } from "./helm";
+import { hubTree } from "./cluster-base-tree.fixture";
 
 /**
  * The hub's take-down (AFK-2146) declares itself to afk's delivery
@@ -12,11 +13,11 @@ import { byNamespace, parseInstallOutput } from "./helm";
  * answers nothing, prints `### afk-down` on the stream afk reads, after its
  * last release.
  */
-const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/hub/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "hub-take-down-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+// A tree of install.sh's own, whose sources list names a fixture OpenBao chart (AFK-14803).
+const hub = hubTree(dir);
 const bin = path.join(dir, "bin");
 mkdirSync(bin);
 writeFileSync(
@@ -43,7 +44,7 @@ function diff(env: Record<string, string>) {
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
   );
-  return spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  return spawnSync("bash", [hub.install, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...hub.env, AFK_DELIVERY_MODE: "diff" } });
 }
 
 describe("the hub's take-down in diff mode (AFK-5452)", () => {

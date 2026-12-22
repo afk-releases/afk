@@ -5,7 +5,8 @@
 # (full-copies.ts's packInstall), a file past one ConfigMap's worth as
 # ordered `<name>.part<i>`, each mounted under ${AFK_COPY_SOURCES:-/src}/<map>/.
 # Sourced by install.sh and kind.sh, and, for fetch_source, by
-# ../cluster-base/install.sh and ../cell/base.sh (AFK-14793).
+# ../cluster-base/install.sh and ../cell/base.sh (AFK-14793) and
+# ../hub/install.sh (AFK-14803).
 #
 # unpack_sources <directory> <sources.json>...: every packed file in
 # <directory>, a file in parts put back together, each listed file checked

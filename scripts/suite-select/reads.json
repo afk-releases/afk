@@ -899,6 +899,7 @@
   "src/lib/delivery/hub-image-mirror-chart.test.ts",
   "src/lib/delivery/hub-internal-ca.test.ts",
   "src/lib/delivery/hub-lead-last.test.ts",
+  "src/lib/delivery/hub-openbao-chart.test.ts",
   "src/lib/delivery/hub-openbao-grow.test.ts",
   "src/lib/delivery/hub-openbao-memory.test.ts",
   "src/lib/delivery/hub-pg-grow.test.ts",
@@ -2554,6 +2555,7 @@
   "src/components/NavRail.test.tsx",
   "src/components/NewClientDialog.test.tsx",
   "src/components/NewProductDialog.test.tsx",
+  "src/components/NewTeamPane.test.tsx",
   "src/components/NewUnmanagedProduct.test.tsx",
   "src/components/NotAtScope.test.tsx",
   "src/components/NoticePane.test.tsx",
@@ -3108,6 +3110,7 @@
   "src/lib/delivery/hub-local-shells-chart.test.ts",
   "src/lib/delivery/hub-logs-chart.test.ts",
   "src/lib/delivery/hub-node-disk-chart.test.ts",
+  "src/lib/delivery/hub-openbao-chart.test.ts",
   "src/lib/delivery/hub-openbao-grow.test.ts",
   "src/lib/delivery/hub-openbao-memory.test.ts",
   "src/lib/delivery/hub-pg-chart.test.ts",
@@ -4222,6 +4225,7 @@
   "src/lib/target-words.test.ts",
   "src/lib/team-holder.test.ts",
   "src/lib/team-input.test.ts",
+  "src/lib/team-proposals.test.ts",
   "src/lib/terminal-cast.test.ts",
   "src/lib/terminal-note-words.test.ts",
   "src/lib/test-report.test.ts",
@@ -6480,6 +6484,13 @@
   ],
   "deploy/cell/zot-copy.py": [
    "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/delivery/zot-copy.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6982,8 +6993,15 @@
    "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/sources.sh": [
@@ -7002,8 +7020,15 @@
    "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/delivery.sh": [
@@ -7022,8 +7047,15 @@
    "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/delivery.sh/install.sh": [
@@ -7102,8 +7134,15 @@
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
   "deploy/hub": [
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/hub/__pycache__/*": [
@@ -7126,8 +7165,15 @@
   "deploy/hub/**": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/hub/backup-reach/*": [
@@ -8078,7 +8124,14 @@
   "docs/INSTALL.md": [
    "deploy/hub/release-pull.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
-   "src/lib/delivery/job-sources.test.ts"
+   "src/lib/delivery/hub-backup-folder.test.ts",
+   "src/lib/delivery/hub-openbao-chart.test.ts",
+   "src/lib/delivery/hub-openbao-grow.test.ts",
+   "src/lib/delivery/hub-openbao-memory.test.ts",
+   "src/lib/delivery/hub-pg-grow.test.ts",
+   "src/lib/delivery/hub-take-down.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
+   "src/lib/delivery/openbao-restore-check-job.test.ts"
   ],
   "docs/store/**": [
    "scripts/check-reach.test.ts",
@@ -14984,6 +15037,9 @@
   "src/lib/delivery/__snapshots__/hub-lead-last.test.ts.snap": [
    "src/lib/delivery/hub-lead-last.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/hub-openbao-chart.test.ts.snap": [
+   "src/lib/delivery/hub-openbao-chart.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/hub-openbao-grow.test.ts.snap": [
    "src/lib/delivery/hub-openbao-grow.test.ts"
   ],
@@ -18207,6 +18263,7 @@
   "src/lib/delivery/hub-lead-last.test.ts": [
    "deploy/hub"
   ],
+  "src/lib/delivery/hub-openbao-chart.test.ts": [],
   "src/lib/delivery/hub-openbao-grow.test.ts": [
    "",
    "deploy",

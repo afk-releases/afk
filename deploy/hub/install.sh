@@ -130,6 +130,19 @@ refuse_direct afk
 h template afk-hub "$DIR/chart" --namespace afk "${VALUES[@]}" --show-only templates/postgres.yaml \
   | bash "$DIR/promote-guard.sh" "$CTX"
 
+# OpenBao's chart, fetched before anything is applied and on every path,
+# the take-down's included, by ../copy/sources.sh's fetch_source: from
+# AFK_CHARTS_DIR where it names a directory, so a full or kind copy's install
+# fetches nothing, otherwise from the URL ../copy/sources.json names, refused
+# unless it hashes to the sha256 the list names (AFK-14803). The rest runs in
+# the directory it was fetched into, so each release names the file by its
+# name alone, the same on every run, with the version its release line names.
+# shellcheck source=../copy/sources.sh
+. "$DIR/../copy/sources.sh"
+fetch_source "$TMP" "openbao-$OPENBAO_CHART_VERSION.tgz" "$DIR/../copy/sources.json"
+OPENBAO_CHART=("openbao-$OPENBAO_CHART_VERSION.tgz" --version "$OPENBAO_CHART_VERSION")
+cd "$TMP"
+
 # The take-down (AFK-2146), on AWS alone: hub.env's AFK_HUB_DOWN, 1 then 2,
 # each landed and delivered in turn. At 1 the afk-hub release drops all but
 # the claims it keeps, which it renders without keep, so its door's Gateway
@@ -142,8 +155,6 @@ h template afk-hub "$DIR/chart" --namespace afk "${VALUES[@]}" --show-only templ
 if [ -n "${AFK_HUB_DOWN:-}" ]; then
   case "$AFK_HUB_DOWN" in 1|2) ;; *) echo "hub.env: AFK_HUB_DOWN is 1 or 2, not $AFK_HUB_DOWN" >&2; exit 2 ;; esac
   [ "$CLOUD" = aws ] || { echo "hub.env: AFK_HUB_DOWN is for a hub on AWS (AFK-2146)" >&2; exit 2; }
-  h repo add openbao https://openbao.github.io/openbao-helm >/dev/null 2>&1 || true
-  h repo update openbao >/dev/null
   sed -e "s|__KMS_KEY__|${AFK_OPENBAO_KMS_KEY_ID:?hub.env names no AFK_OPENBAO_KMS_KEY_ID}|g" \
     -e "s|__REGION__|${AFK_AWS_REGION:?hub.env names no AFK_AWS_REGION}|g" \
     -e "s|__STORAGE_CLASS__|${AFK_STORAGE_CLASS:-gp3-cmk}|g" \
@@ -154,7 +165,7 @@ if [ -n "${AFK_HUB_DOWN:-}" ]; then
     OPENBAO_DOWN=(--set server.enabled=false --set injector.enabled=false)
   fi
   echo "the hub's take-down, step $AFK_HUB_DOWN"
-  release openbao openbao openbao/openbao --version "$OPENBAO_CHART_VERSION" \
+  release openbao openbao "${OPENBAO_CHART[@]}" \
     -f "$TMP/openbao-values.yaml" "${OPENBAO_DOWN[@]}"
   release afk-hub afk "$DIR/chart" "${VALUES[@]}" --set "down=$AFK_HUB_DOWN"
   declare_down
@@ -175,18 +186,9 @@ if [ -n "${AFK_HUB_DOWN:-}" ]; then
   exit 0
 fi
 
-# OpenBao's chart and values, gathered before anything changes (AFK-9854),
-# so that the size its release renders for its raft disk is read, and a size
-# the claim can't take refused, first. The chart from its repository, or,
-# where AFK_CHARTS_DIR names a directory, from its packed file there: a full
-# copy's install (AFK-3161) fetches nothing.
-OPENBAO_CHART=(openbao/openbao --version "$OPENBAO_CHART_VERSION")
-if [ -n "${AFK_CHARTS_DIR:-}" ]; then
-  OPENBAO_CHART=("$AFK_CHARTS_DIR/openbao-$OPENBAO_CHART_VERSION.tgz")
-else
-  h repo add openbao https://openbao.github.io/openbao-helm >/dev/null 2>&1 || true
-  h repo update openbao >/dev/null
-fi
+# OpenBao's values, gathered before anything changes (AFK-9854), so that the
+# size its release renders for its raft disk is read, and a size the claim
+# can't take refused, first, from the chart fetched above.
 # OpenBao beside the hub's own parts (AFK-6631): in afk-platform, so a cell's
 # parts never outrank it on a node they share. Its memory request is its
 # limit already. An installation's own values (AFK_OPENBAO_VALUES) name its

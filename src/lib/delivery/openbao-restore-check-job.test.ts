@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { hubTree } from "./cluster-base-tree.fixture";
 
 /**
  * OpenBao's weekly restore check on an Azure hub (AFK-5749): CronJob
@@ -14,7 +15,6 @@ import { parseAllDocuments } from "yaml";
 const ROOT = path.join(__dirname, "../../..");
 const JOB = path.join(ROOT, "deploy/hub/openbao/restore_check_job.py");
 const MANIFEST = path.join(ROOT, "deploy/hub/openbao/restore-check.yaml");
-const INSTALL = path.join(ROOT, "deploy/hub/install.sh");
 
 const HUB_HCL = `ui = false
 listener "tcp" {
@@ -250,6 +250,8 @@ exit 0
   const inst = path.join(dir, "hub");
   mkdirSync(inst);
   writeFileSync(path.join(inst, "values.yaml"), "name: fixture\n");
+  // A tree of install.sh's own, whose sources list names a fixture OpenBao chart (AFK-14803).
+  const hub = hubTree(path.join(dir, "install-tree"));
 
   /** What install.sh's diff mode prints, on its stdout, of the check's objects. */
   const delivered = (env: Record<string, string>) => {
@@ -259,10 +261,10 @@ exit 0
         .map(([k, v]) => `${k}=${v}`)
         .join("\n"),
     );
-    const r = spawnSync("bash", [INSTALL, inst], {
+    const r = spawnSync("bash", [hub.install, inst], {
       encoding: "utf8",
       cwd: dir,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...hub.env, AFK_DELIVERY_MODE: "diff" },
     });
     expect(r.status, r.stderr).toBe(0);
     const blocks = r.stdout.split(/^### .*$/m).slice(1);

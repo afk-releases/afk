@@ -857,8 +857,8 @@ function homeSegment(path: string, sight: Sight): string {
  */
 async function holdsTheTeam(g: Gate, clientId: string, thing: Thing | undefined, key: string | undefined): Promise<boolean> {
   if (!g.rule.addressed || thing !== "team") return false;
-  if (!key || !g.lookups.holds || !(await g.lookups.holds(key))) return false;
-  return heldUnder(g.sight, clientId, g.lookups);
+  if (!key || !g.lookups.holds) return false;
+  return (await g.lookups.holds(key)) && heldUnder(g.sight, clientId, g.lookups);
 }
 
 /**

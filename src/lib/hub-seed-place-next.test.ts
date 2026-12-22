@@ -67,8 +67,11 @@ describe("What to place next asked on a hub's fixture board (AFK-11171)", () => 
  * Proof session's scripted kick-off played through the product manager's own
  * tools on `product`: each tool step called in-process, and each shell step
  * run with an afk-tool on its PATH that asks a server in this process to call
- * the tool it names (AFK-12915). A publish_design, whose stills a cell's
- * browser draws, is the store's own publish. Its steps' results, in order.
+ * the tool it names (AFK-12915). That afk-tool is a shell script asking by
+ * curl, which starts in a fraction of a node's time (AFK-14725): the answer
+ * and a newline on stdout, or the error on stderr and a non-zero exit. A
+ * publish_design, whose stills a cell's browser draws, is the store's own
+ * publish. Its steps' results, in order.
  */
 async function playKickOff(product: { id: string }, session: { id: string }): Promise<unknown[]> {
   return await playTurn(product, session, String(proofSessionKickOff(HOLD_KICK_OFF_TASK)));
@@ -98,14 +101,13 @@ async function playTurn(product: { id: string }, session: { id: string }, prompt
   const bin = mkdtempSync(path.join(tmpdir(), "kick-off-tool-"));
   writeFileSync(
     path.join(bin, "afk-tool"),
-    `#!/usr/bin/env node
-const tool = process.argv[2];
-const input = require("fs").readFileSync(0, "utf8");
-fetch("http://127.0.0.1:${(server.address() as AddressInfo).port}/" + tool, { method: "POST", body: input }).then(async (r) => {
-  const text = await r.text();
-  if (!r.ok) { console.error(text); process.exit(1); }
-  console.log(text);
-});
+    `#!/bin/sh
+out=$(mktemp)
+code=$(curl -sS --noproxy '*' -o "$out" -w '%{http_code}' --data-binary @- "http://127.0.0.1:${(server.address() as AddressInfo).port}/$1") || { rm -f "$out"; exit 1; }
+case "$code" in
+2??) cat "$out"; echo; rm -f "$out" ;;
+*) cat "$out" >&2; echo >&2; rm -f "$out"; exit 1 ;;
+esac
 `,
   );
   chmodSync(path.join(bin, "afk-tool"), 0o755);

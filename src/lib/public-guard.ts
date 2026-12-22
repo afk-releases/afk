@@ -276,9 +276,10 @@ export async function addedToPublishedDoc(product: Product, doc: PublishedDocTex
  * document's id never reaches a public repo (AFK-6658). The path is made of
  * the target's folder and title, which are judged when that document is
  * written. The pattern is the export's own (`DOC_LINK`), and a line's
- * newlines are kept.
+ * newlines are kept. A replay's copy of afk's Verification standard is read
+ * the same way (`copyStandardForReplay`, AFK-12859).
  */
-function linksAsWords(body: string): string {
+export function linksAsWords(body: string): string {
   return body.replace(DOC_LINK, (_, words: string) => words);
 }
 

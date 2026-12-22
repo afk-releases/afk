@@ -229,6 +229,16 @@ describe("a replay fixture's copy of afk's Verification standard (AFK-11905)", (
     expect(scanned).toEqual([[{ path: COPY_FILES.standard, text: content }]]);
   });
 
+  it("copies each doc: link in the standard as its words alone, and vets, digests and seals that text (AFK-12859)", async () => {
+    const linked = "Edges follow [the Architecture](doc:7640bfdb-0000-4000-8000-000000000001), as [Test shape](doc:0a1b2c3d-0000-4000-8000-000000000002) says.\n[](doc:0a1b2c3d-0000-4000-8000-000000000003) gone";
+    const seen: Record<string, string>[] = [];
+    const { r, scanned } = reads({ standard: async () => linked, redactions: redactionsOfHeld(seen) });
+    const content = "Edges follow the Architecture, as Test shape says.\n gone";
+    expect(await copyStandardForReplay(r)).toEqual({ copied: true, document: "Verification standard", content, sha256: standardCopyDigest(content) });
+    expect(seen).toEqual([{ [COPY_FILES.standard]: content }]);
+    expect(scanned).toEqual([[{ path: COPY_FILES.standard, text: content }]]);
+  });
+
   it("refuses where afk's product holds no standard of its tech lead's", async () => {
     const { r, scanned } = reads({ standard: async () => null });
     expectRefused(await copyStandardForReplay(r), "holds no Verification standard");

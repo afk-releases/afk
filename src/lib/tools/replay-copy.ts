@@ -3,7 +3,7 @@ import type { Todo } from "../domain/todos";
 import type { AllowListSpec, EgressEntryRecord } from "../domain/delivery-chains";
 import { specOf } from "../gateway/allow-list";
 import { egressEntryDigest, replayCopyDigest, standardCopyDigest, STANDARD_COPY_TITLE } from "../gateway/environment-driver";
-import { describeFindings, gitleaksFound, gitleaksStopped, type GuardFinding } from "../public-guard";
+import { describeFindings, gitleaksFound, gitleaksStopped, linksAsWords, type GuardFinding } from "../public-guard";
 import { APART_LINE } from "./side-door";
 
 /**
@@ -37,8 +37,12 @@ import { APART_LINE } from "./side-door";
  *   that didn't finish, which is never clean.
  *
  * A copy of afk's Verification standard (AFK-11905, on AFK-11933's
- * amendment as AFK-12388 corrects it) goes through the same three, taken by
- * its place on afk's product, never by a caller's id or text.
+ * amendment as AFK-12388 corrects it) is taken by its place on afk's
+ * product, never by a caller's id or text, with each `[words](doc:<id>)`
+ * link read as its words (AFK-12859): no linked document is on a fixture
+ * product, and a linked id only afk-deploy's export carries is a private
+ * identifier. That text goes through the same three, and is what is
+ * digested and sealed.
  */
 
 /** The jobs whose filings are a security finding's. */
@@ -146,8 +150,9 @@ export type StandardCopy =
 /** afk's Verification standard as a replay fixture's copy (AFK-11905), or why not. */
 export async function copyStandardForReplay(reads: StandardCopyReads): Promise<StandardCopy> {
   const document = STANDARD_COPY_TITLE;
-  const content = await reads.standard();
-  if (content === null) return { copied: false, document, refusal: "afk's product holds no Verification standard kept by the tech lead, so nothing was copied" };
+  const stored = await reads.standard();
+  if (stored === null) return { copied: false, document, refusal: "afk's product holds no Verification standard kept by the tech lead, so nothing was copied" };
+  const content = linksAsWords(stored);
   const no = await vetted([{ path: COPY_FILES.standard, text: content }], "afk's Verification standard", reads);
   if (no) return { copied: false, document, ...no };
   return { copied: true, document, content, sha256: standardCopyDigest(content) };

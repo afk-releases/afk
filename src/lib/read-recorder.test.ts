@@ -181,11 +181,13 @@ describe("what the recorder reads of a path and a command line", () => {
     }
   });
 
-  it("names no directory for a script's word that is all variables or the directory it is read from, and keeps a climb (AFK-14727)", () => {
+  it("names no directory for a script's word that is all variables, the directory it is read from or the root by its own path, and keeps a climb (AFK-14727)", () => {
     const root = repo({ "deploy/hub/run.sh": 'cat "$d/$1" "$INST/$VALUES" "$NS/$SECRET." ./ ${OUT}/\ncat "$DIR/../../k8s/x.yaml" "$DIR/../.."\n', "deploy/cell/run.sh": 'cat "$d/$1" ./\n', "k8s/x.yaml": "" });
     try {
       expect(dirsScriptNames(root, "deploy/cell/run.sh")).toEqual([]);
       expect(dirsScriptNames(root, "deploy/hub/run.sh")).toEqual(["", "k8s"]);
+      writeFileSync(path.join(root, "deploy/cell/pod.sh"), `cd ${root} && docker run -w ${root}/ x\ncat ${root}/k8s/x.yaml\n`);
+      expect(dirsScriptNames(root, "deploy/cell/pod.sh")).toEqual(["k8s"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

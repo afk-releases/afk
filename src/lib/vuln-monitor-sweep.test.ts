@@ -259,7 +259,8 @@ describe("Trivy's output", () => {
     chmodSync(path.join(bin, "trivy"), 0o755);
     const run = (refused: string) => {
       rmSync(calls, { force: true });
-      const out = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: refused }, encoding: "utf8" });
+      // The scan names its own directory, not `/work`, which is the repo itself in a check pod (AFK-14727).
+      const out = spawnSync("bash", ["-c", trivySpec("security-scan", `fs {flags} ${bin}`).command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: refused }, encoding: "utf8" });
       return { ...out, calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [] };
     };
     // What each call asked: the repository a fetch named, or the subcommand.
@@ -340,7 +341,7 @@ describe("Trivy's output", () => {
     writeFileSync(path.join(bin, "findings.txt"), `${many.join("\n")}\n`);
     writeFileSync(path.join(bin, "trivy"), `#!/bin/sh\ncat "${path.join(bin, "findings.txt")}"\n`);
     chmodSync(path.join(bin, "trivy"), 0o755);
-    const ok = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+    const ok = spawnSync("bash", ["-c", trivySpec("security-scan", `fs {flags} ${bin}`).command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
     expect(ok.status).toBe(0);
     expect(ok.stdout.length).toBeLessThan(FINDINGS_BLOCK_CHARS + 200);
     const kept = findingsKept(ok.stdout)!;

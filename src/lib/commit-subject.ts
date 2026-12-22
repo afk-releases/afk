@@ -26,13 +26,16 @@ export interface LongSubject {
   length: number;
 }
 
+/** How a read runs git: `run`, or a caller's own that keeps answers (the lander's, AFK-14743). */
+type GitRun = typeof run;
+
 /**
  * Each commit in `base..head` with its subject as git's `%s` gives it,
  * oldest first. Merges are left out, since the lander's rebase drops them
  * and their messages never land.
  */
-export async function subjectsOf(gitDir: string, base: string, head: string): Promise<{ sha: string; subject: string }[]> {
-  const r = await run("git", ["log", "--reverse", "--no-merges", "--format=%h%x1f%s%x1e", `${base}..${head}`], gitDir);
+export async function subjectsOf(gitDir: string, base: string, head: string, git: GitRun = run): Promise<{ sha: string; subject: string }[]> {
+  const r = await git("git", ["log", "--reverse", "--no-merges", "--format=%h%x1f%s%x1e", `${base}..${head}`], gitDir);
   if (!r.ok) throw new Error(`the commits on ${head.slice(0, 7)} couldn't be read: ${r.stderr.slice(0, 300)}`);
   const out: { sha: string; subject: string }[] = [];
   for (const record of r.stdout.split("\x1e")) {
@@ -44,8 +47,8 @@ export async function subjectsOf(gitDir: string, base: string, head: string): Pr
 }
 
 /** The commits in `base..head` whose subject runs past the cap, oldest first. */
-export async function longSubjects(gitDir: string, base: string, head: string): Promise<LongSubject[]> {
-  return (await subjectsOf(gitDir, base, head))
+export async function longSubjects(gitDir: string, base: string, head: string, git: GitRun = run): Promise<LongSubject[]> {
+  return (await subjectsOf(gitDir, base, head, git))
     .map(({ sha, subject }) => ({ sha, subject, length: subjectLength(subject) }))
     .filter((l) => l.length > SUBJECT_MAX);
 }

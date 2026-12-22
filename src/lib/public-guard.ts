@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { CHILD_OUTPUT_BYTES, namedOverrun, rethrowNamed } from "./child-output";
+import { CHILD_OUTPUT_BYTES, isOverrun, namedOverrun, rethrowNamed } from "./child-output";
 import { idleCommand } from "./child-nice";
 import { promisify } from "node:util";
 import type { Client } from "./domain/clients";
@@ -11,6 +11,7 @@ import { PERSONAL_CLIENT_ID } from "./store/clients";
 import { DOC_LINK, EXPORT_DIR, exportedIdOf, exportedSelection, fileName } from "./docs-export";
 import { githubRepoOf } from "./git-of-record";
 import { bareRepoPath, prepareBare } from "./git-remote";
+import { commitsIn } from "./lander-git";
 import { sectionsOf, type LandingChange } from "./landing-change";
 import { DEFAULT_TODO_PREFIX } from "./refs";
 import { log } from "./log";
@@ -1381,23 +1382,15 @@ export async function treeOfAdditions(gitDir: string, base: string, head: string
   const path = await import("node:path");
   await removeTree(dir);
   await mkdir(dir, { recursive: true });
-  const shas = (await git(gitDir, ["rev-list", "--reverse", "--no-merges", `${base}..${head}`])).split("\n").filter(Boolean);
   let wrote = 0;
-  for (const sha of shas) {
-    const patch = await git(gitDir, ["show", "--format=", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=AM", sha]);
+  for (const { sha, message, patch } of await commitsAdding(gitDir, base, head)) {
     const files = new Map<string, string[]>();
     for (const a of additionsOf(patch)) {
       const lines = files.get(a.file) ?? files.set(a.file, []).get(a.file)!;
       while (lines.length < a.line - 1) lines.push("");
       lines[a.line - 1] = a.text;
     }
-    // A binary's numstat is "-\t-\t<path>", its path as it is under -z.
-    const numstat = await git(gitDir, ["show", "--format=", "--numstat", "-z", "--no-renames", "--diff-filter=AM", sha]);
-    const binary = numstat
-      .split("\0")
-      .map((e) => e.replace(/^\n+/, ""))
-      .filter((e) => e.startsWith("-\t-\t"))
-      .map((e) => e.slice(4));
+    const binary = await binariesOf(gitDir, sha, patch);
     const prefix = sha.slice(0, 12);
     // Every write stays inside the commit's own directory (AFK-2410): not beside it, where main's config and each message are, nor anywhere above.
     const root = path.resolve(/*turbopackIgnore: true*/ dir, prefix);
@@ -1407,7 +1400,7 @@ export async function treeOfAdditions(gitDir: string, base: string, head: string
       return out;
     };
     // Its message lands too (AFK-1465): beside the commit's directory, where no file of it can be.
-    await writeFile(path.join(/*turbopackIgnore: true*/ dir, `${prefix}${MESSAGE_FILE}`), await git(gitDir, ["log", "-1", "--format=%B", sha]));
+    await writeFile(path.join(/*turbopackIgnore: true*/ dir, `${prefix}${MESSAGE_FILE}`), message);
     wrote++;
     for (const [p, lines] of files) {
       const out = inside(p);
@@ -1425,6 +1418,68 @@ export async function treeOfAdditions(gitDir: string, base: string, head: string
   }
   if (wrote === 0) return null;
   return await treeOfDir(gitDir, base, dir, indexFile);
+}
+
+/** How `treeOfAdditions` reads a commit's patch: what it adds or changes, every added line numbered. */
+const ADDED_PATCH = ["-U0", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--diff-filter=AM"];
+
+/**
+ * Each commit after `base` up to `head`, oldest first, merges left out, with
+ * its message as `git log -1 --format=%B` prints it and the patch `git show
+ * --format=` prints of what it adds or changes: in one read of the range for
+ * the messages, shared with the code-health reading (`commitsIn`), and one
+ * for the patches (AFK-14743), where a read of each
+ * commit took three. A range whose patches pass the bound one child's output
+ * may take is read a commit at a time, as before, so nothing read whole
+ * before is refused.
+ */
+async function commitsAdding(gitDir: string, base: string, head: string): Promise<{ sha: string; message: string; patch: string }[]> {
+  // The range's commits as the code-health reading reads them, in the same read; `log -1` ends a message in one more newline.
+  const listed = await commitsIn(gitDir, base, head);
+  if (!listed) throw new Error(`git log failed: the commits in ${base.slice(0, 7)}..${head.slice(0, 7)} couldn't be read`);
+  const commits = listed
+    .filter((c) => c.parents.length <= 1)
+    .reverse()
+    .map((c) => ({ sha: c.sha, message: `${c.message}\n` }));
+  let patches: Map<string, string> | null = new Map();
+  try {
+    // A commit that adds and changes nothing has no entry; each entry's patch follows a blank line `show` doesn't print.
+    const out = await git(gitDir, ["log", "--reverse", "--no-merges", "-p", ...ADDED_PATCH, "--format=%x00%H", `${base}..${head}`]);
+    for (const entry of out.split("\0").slice(1)) {
+      const nl = entry.indexOf("\n");
+      patches.set(entry.slice(0, nl), entry.slice(nl + 1).replace(/^\n/, ""));
+    }
+  } catch (e) {
+    if (!isOverrun(e)) throw e;
+    patches = null;
+  }
+  const out: { sha: string; message: string; patch: string }[] = [];
+  for (const c of commits) out.push({ ...c, patch: patches ? (patches.get(c.sha) ?? "") : await git(gitDir, ["show", "--format=", ...ADDED_PATCH, c.sha]) });
+  return out;
+}
+
+/**
+ * The paths a commit adds or changes as binaries, from its patch, where git
+ * says `Binary files … differ` in place of hunks; a commit with one whose
+ * name the patch can't say plainly is asked for its numstat, whose `-\t-\t`
+ * marks a binary by its path as it is under -z.
+ */
+async function binariesOf(gitDir: string, sha: string, patch: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const s of sectionsOf(patch)) {
+    const header = s.text.split("\n@@ ")[0];
+    if (!/^Binary files .* differ$/m.test(header)) continue;
+    if (s.path === null) {
+      const numstat = await git(gitDir, ["show", "--format=", "--numstat", "-z", "--no-renames", "--diff-filter=AM", sha]);
+      return numstat
+        .split("\0")
+        .map((e) => e.replace(/^\n+/, ""))
+        .filter((e) => e.startsWith("-\t-\t"))
+        .map((e) => e.slice(4));
+    }
+    found.push(s.path);
+  }
+  return found;
 }
 
 /**
@@ -1449,12 +1504,13 @@ export async function treeOfText(gitDir: string, base: string, files: { path: st
 
 /** `dir`, with main's `.gitleaks.toml` at `base` beside what it holds, written as a tree into `gitDir`'s objects. */
 export async function treeOfDir(gitDir: string, base: string, dir: string, indexFile: string): Promise<string> {
-  const { writeFile } = await import("node:fs/promises");
+  const { rm, writeFile } = await import("node:fs/promises");
   const path = await import("node:path");
   const config = await exec("git", ["show", `${base}:.gitleaks.toml`], { cwd: gitDir, maxBuffer: CHILD_OUTPUT_BYTES }).then((r) => r.stdout, () => null);
   if (config !== null) await writeFile(path.join(/*turbopackIgnore: true*/ dir, MAIN_GITLEAKS_CONFIG), config);
   const env = { ...process.env, GIT_INDEX_FILE: indexFile };
-  await exec("git", ["read-tree", "--empty"], { cwd: gitDir, env });
+  // No index is an empty one, as `read-tree --empty` would write it, with no process to start (AFK-14743).
+  await rm(indexFile, { force: true });
   await exec("git", ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", `--work-tree=${dir}`, "add", "-A", "-f", "--", "."], { cwd: gitDir, env, maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
   const { stdout } = await exec("git", ["write-tree"], { cwd: gitDir, env });
   return stdout.trim();

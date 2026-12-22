@@ -140,14 +140,17 @@ export type DeclarationsAt =
 /**
  * `.afk/journeys.yaml` as a commit has it, in a repo's bare or a clone: the
  * one way afk reads it at a commit. `rev` is a commit or a ref; at a full
- * commit, what it declares is kept for good.
+ * commit, what it declares is kept for good. `held` says the caller knows
+ * the repo holds the commit, as the lander does of what it just rebased
+ * onto, so a commit with no file is told without asking git whether the
+ * commit is there (AFK-14743).
  */
-export async function declarationsAt(repo: string, rev: string, timeoutMs = 30_000): Promise<DeclarationsAt> {
-  if (!allFull(rev)) return readDeclarations(repo, rev, timeoutMs);
+export async function declarationsAt(repo: string, rev: string, timeoutMs = 30_000, held = false): Promise<DeclarationsAt> {
+  if (!allFull(rev)) return readDeclarations(repo, rev, timeoutMs, held);
   const key = `${repo}\n${rev}`;
   const had = declarations.get(key);
   if (had) return had;
-  const at = await readDeclarations(repo, rev, timeoutMs);
+  const at = await readDeclarations(repo, rev, timeoutMs, held);
   // A commit afk's copy lacks may arrive: only what it read of one it holds is kept.
   if (at.state !== "unread") {
     if (declarations.size >= MAX_DECLARATIONS) declarations.delete(declarations.keys().next().value!);
@@ -172,24 +175,34 @@ const MAX_DECLARATIONS = 2_000;
  * error, a kill, a timeout) is unread, never a commit with no file, so a gate
  * holds on it and the next read asks again (AFK-10005).
  */
-async function readDeclarations(repo: string, rev: string, timeoutMs: number): Promise<DeclarationsAt> {
-  const missing = { state: "unread" as const, why: `${short(rev)} isn't in afk's copy of the repo` };
+async function readDeclarations(repo: string, rev: string, timeoutMs: number, held: boolean): Promise<DeclarationsAt> {
   // No copy at all is no answer git could give, and no fault of git's either.
   // Asked off the thread: a hub's bare repos are on the replicas' shared volume (AFK-14252).
-  if (!(await access(/*turbopackIgnore: true*/ repo).then(() => true, () => false))) return missing;
-  const unanswered = { state: "unread" as const, why: `${short(rev)} couldn't be read: git gave no answer` };
+  if (!(await access(/*turbopackIgnore: true*/ repo).then(() => true, () => false))) return missingAt(rev);
   const shown = await git(repo, ["show", `${rev}:${JOURNEYS_PATH}`], [rev], timeoutMs);
-  if (!shown.ok) {
-    if (shown.code === null) return unanswered;
-    const there = await git(repo, ["cat-file", "-e", `${rev}^{commit}`], [rev], timeoutMs);
-    if (there.code === null) return unanswered;
-    return there.ok ? { state: "none" } : missing;
-  }
+  if (!shown.ok) return shown.code === null ? unansweredAt(rev) : await noFileAt(repo, rev, timeoutMs, held);
   try {
     return { state: "read", file: parseJourneys(shown.stdout) };
   } catch (e) {
     return { state: "unparsed", why: (e as Error).message };
   }
+}
+
+/** A commit afk's copy lacks. */
+const missingAt = (rev: string) => ({ state: "unread" as const, why: `${short(rev)} isn't in afk's copy of the repo` });
+/** A read git never answered. */
+const unansweredAt = (rev: string) => ({ state: "unread" as const, why: `${short(rev)} couldn't be read: git gave no answer` });
+
+/**
+ * A commit git showed no journeys file at: one with none, or one afk's copy
+ * lacks, which git words alike, so git is asked whether the copy holds it,
+ * unless the caller already knows it does (`held`, AFK-14743).
+ */
+async function noFileAt(repo: string, rev: string, timeoutMs: number, held: boolean): Promise<DeclarationsAt> {
+  if (held) return { state: "none" };
+  const there = await git(repo, ["cat-file", "-e", `${rev}^{commit}`], [rev], timeoutMs);
+  if (there.code === null) return unansweredAt(rev);
+  return there.ok ? { state: "none" } : missingAt(rev);
 }
 
 /** The journeys a commit declares: none where it has no file, or one that doesn't parse, or the commit can't be read. */

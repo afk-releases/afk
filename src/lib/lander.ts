@@ -39,7 +39,8 @@ import { settleKeeps } from "./cells/keeps";
 import { notInCells } from "./cells/checks";
 import { checkShell, failsOnCode, NO_CHECK_PLACE, placeFor, recorded, recordKept, recordSkipped, stoppedByKept, type CheckContext, type CheckOutcome, type ScanOutcome, type ScanSpec } from "./check-place";
 import { adoptableOf, forgetKept, keptAcross, leaveEnded, leaveToAdopt, settleAdoptable, stopInterrupted } from "./check-place/cell-adopt";
-import { git, run } from "./run-command";
+import { git, run, type RunResult } from "./run-command";
+import { exists } from "./exists";
 import { nearTurn } from "./landing-near-turn";
 import { medianRunOf } from "./landing-pace";
 import { cappedSubject, longSubjects, longSubjectsRefusal, type LongSubject } from "./commit-subject";
@@ -52,6 +53,8 @@ import { anotherClientNames } from "./fence";
 import { requestIdOf, serverFaultOf } from "./push-fault";
 import { releaseStep, type ReleaseStep } from "./releases";
 import { bareRepoPath, closedNamespaces, pinAttributes, prepareBare } from "./git-remote";
+import { branchesUnder, commitsIn, gitDirsOf, headCommitIn, headCommitOf, headOf, heldGit, heldRun, keepAsk, keptAsk, tipOf } from "./lander-git";
+import { allFull } from "./delivery/git-kept";
 import { afterLanding } from "./agent-images/sweep";
 import { checkoutFree, checkoutHeld, withCheckout } from "./checkout-lock";
 import { LANDER_ROOT, repoDirName, SECRETS_DIR } from "./repo-path";
@@ -279,7 +282,7 @@ function signingConfig(key: string, email: string): string[] {
  */
 export async function changedFiles(gitDir: string, mainRef: string, sha: string, base?: string | null): Promise<string[]> {
   if (base === null || base === sha) return [];
-  const diff = await run("git", ["diff", "--name-only", ...(base === undefined ? [`${mainRef}...${sha}`] : [base, sha])], gitDir);
+  const diff = await heldGit(gitDir, ["diff", "--name-only", ...(base === undefined ? [`${mainRef}...${sha}`] : [base, sha])], base === undefined ? [mainRef, sha] : [base, sha]);
   return diff.ok && diff.stdout ? diff.stdout.split("\n") : [];
 }
 
@@ -427,7 +430,7 @@ export async function sharesWith(
     if (refname.startsWith(ownPrefix) || closed.some((p) => refname.startsWith(p))) continue;
     const theirs = (await changedFiles(bare, mainRef, obj)).filter((f) => mine.has(f));
     if (theirs.length === 0) continue;
-    const unlanded = await run("git", ["diff", "--name-only", mainRef, obj, "--", ...theirs], bare);
+    const unlanded = await heldGit(bare, ["diff", "--name-only", mainRef, obj, "--", ...theirs], [mainRef, obj]);
     const files = unlanded.ok && unlanded.stdout ? unlanded.stdout.split("\n") : [];
     if (files.length === 0) continue;
     const short = refname.replace(/^refs\/heads\//, "");
@@ -463,7 +466,7 @@ interface SharesRead {
 /** Each branch under `refs/heads/s/` with its tip, a line each: null where git couldn't list them, or there are none. `listed` is them as a caller already read them. */
 async function branchesInFlight(bare: string, listed?: string | null): Promise<string | null> {
   if (listed !== undefined) return listed;
-  const refs = await run("git", ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/s/"], bare);
+  const refs = await branchesUnder(bare, "refs/heads/s/");
   return refs.ok && refs.stdout ? refs.stdout : null;
 }
 
@@ -869,7 +872,7 @@ async function depthOf(productId: string, repoName: string): Promise<{ byRoom: b
   if (!product) return one;
   const place = placeFor(product);
   if (place.where !== "cell") return one;
-  const shown = await run("git", ["show", `HEAD:${CHECKS_PATH}`], bareRepoPath(product.slug, repoName));
+  const shown = await checksOnMain(bareRepoPath(product.slug, repoName));
   if (!shown.ok) return one;
   let depth: number | undefined;
   try {
@@ -881,6 +884,12 @@ async function depthOf(productId: string, repoName: string): Promise<{ byRoom: b
   const cell = await place.byRoom(product);
   roomCells.set(queueKey(productId, repoName), cell);
   return cell ? { byRoom: true, ceiling: depth ?? Number.POSITIVE_INFINITY } : { byRoom: false, ceiling: depth ?? 1 };
+}
+
+/** Main's checks file as afk's copy holds it, read at main's commit where git's files say it, so the read is the one the ask kept (AFK-14743). */
+async function checksOnMain(bare: string): Promise<RunResult> {
+  const at = (await headCommitOf(bare)) ?? "HEAD";
+  return await heldGit(bare, ["show", `${at}:${CHECKS_PATH}`], [at]);
 }
 
 /**
@@ -1253,13 +1262,25 @@ export async function sharesNoHistory(gitDir: string, mainRef: string, sha: stri
   if (typeof known !== "string" && !(await run("git", ["rev-parse", "--verify", "--quiet", `${mainRef}^{commit}`], gitDir)).ok) return false;
   const base = known !== undefined ? known : await mergeBase(gitDir, mainRef, sha);
   if (base === null) return true;
-  const roots = await run("git", ["rev-list", "--max-parents=0", `${mainRef}..${sha}`], gitDir);
-  return !roots.ok || roots.stdout !== "";
+  const brought = await broughtOnto(gitDir, mainRef, sha);
+  // A root is a commit with no parent: its line is its mark and itself alone.
+  return !brought.ok || brought.stdout.split("\n").some((l) => l !== "" && !l.includes(" "));
+}
+
+/**
+ * The commits `sha` brings onto `mainRef`, oldest first, a line each as
+ * `git rev-list --cherry-mark --parents` prints them: `+`, or `=` for a
+ * patch main already has, then the commit and its parents. One read, kept,
+ * gives both the roots a branch brings and the commits a trial rebase
+ * replays, which each read apart before (AFK-14743).
+ */
+function broughtOnto(gitDir: string, mainRef: string, sha: string): Promise<RunResult> {
+  return heldGit(gitDir, ["rev-list", "--reverse", "--topo-order", "--right-only", "--cherry-mark", "--parents", `${mainRef}...${sha}`], [mainRef, sha]);
 }
 
 /** The merge-base of `mainRef` and `sha`, or null where git finds none or can't say: read once by a landing's ask, and handed on (AFK-13130). */
 async function mergeBase(gitDir: string, mainRef: string, sha: string): Promise<string | null> {
-  const base = await run("git", ["merge-base", mainRef, sha], gitDir);
+  const base = await heldGit(gitDir, ["merge-base", mainRef, sha], [mainRef, sha]);
   return base.ok && base.stdout ? base.stdout : null;
 }
 
@@ -1275,7 +1296,7 @@ export async function requestLanding(
   if (repo.pullRequests) await refuseLackingTheirs(product, repo, req, bare, head);
   const verified = await verifyGate(product, req, head);
   req = { ...req, letThrough: verified ? letThroughLines(verified.accepts) : [] };
-  const mainRef = await run("git", ["symbolic-ref", "--quiet", "HEAD"], bare);
+  const mainRef = await headOf(bare);
   // The tech lead's mark on a red check's fix (AFK-8433), judged on either call.
   if (req.fixes != null) await refuseFixes(product, repo, req, { bare, main: mainRef.ok ? mainRef.stdout : null });
   if (!mainRef.ok) return askedOnUnbornMain({ product, repo, req, bare, head, verified });
@@ -1319,7 +1340,7 @@ async function branchHeadOf(product: Product, repo: ProductRepo, req: LandReques
   const bare = bareRepoPath(product.slug, repo.name);
   await prepareBare(bare, repo.localPath);
   const source = `refs/heads/s/${req.ref}/${req.branch}`;
-  const head = await run("git", ["rev-parse", "--verify", "--quiet", source], bare);
+  const head = await tipOf(bare, source);
   if (!head.ok || !head.stdout) {
     throw new Error(`afk's remote has no s/${req.ref}/${req.branch}: push your branch there first (git push origin HEAD:s/${req.ref}/${req.branch})`);
   }
@@ -1354,7 +1375,10 @@ async function askedOnUnbornMain(ask: LandingAsk): Promise<RequestAnswer> {
 
 /** A landing onto a born main: its shared history, overlaps, the rebase its turn would make, and its subjects, read on either call. */
 async function askedOnMain(ask: LandingAsk & { main: string }): Promise<RequestAnswer> {
-  const { product, repo, req, bare, head, main } = ask;
+  const { product, repo, req, bare, head } = ask;
+  // Main's commit, read once, so what git answers of it is kept (AFK-14743); a main with none is asked by its name.
+  const tip = await tipOf(bare, ask.main);
+  const main = tip.ok && tip.stdout ? tip.stdout : ask.main;
   // Read once for every read below that needs them (AFK-13130).
   const base = await mergeBase(bare, main, head);
   if (await sharesNoHistory(bare, main, head, base)) throw new Error(NO_SHARED_HISTORY);
@@ -1363,23 +1387,52 @@ async function askedOnMain(ask: LandingAsk & { main: string }): Promise<RequestA
   const { overlaps, shares } = await sharesWith(bare, main, `refs/heads/s/${req.ref}/`, head, { closed, base, branches });
   const active = await activeLanding(product.id, repo.name, req.ref, req.branch);
   if (active) return { landing: active, overlaps, shares, joined: true };
-  const preview = await previewOf(bare, main, head, base);
-  // The rebase its turn would make, tried now (AFK-2279): a branch that
-  // can't land hears so on this call rather than after the queue.
-  // On the confirming call, the change as that rebase would make it, for the guardrail judged while it queues (AFK-4588).
-  const tried: { change?: LandingChange } = {};
-  const readTried = req.confirm
-    ? async (tree: string, env: Record<string, string>) => {
-        tried.change = await readChange(bare, main, tree, env).catch(() => undefined);
-      }
-    : undefined;
-  const conflict = await tryRebase(bare, main, head, { base, read: readTried });
+  const { preview, conflict, tried } = await askRead(bare, main, head, base);
   // The subject cap (AFK-2218), on every commit the landing carries: named
   // on the preview, so it is reworded before the confirming call refuses it.
-  const long = await longSubjects(bare, main, head);
+  const long = await longSubjects(bare, main, head, heldRun([main, head]));
   if (!req.confirm) return { preview, overlaps, shares, ...(conflict ? { conflict } : {}), longSubjects: long, ...letThroughOf(req) };
   refuseUnconfirmed(ask, preview, long);
-  return queueConfirmed(ask, { overlaps, shares, main, conflict, change: tried.change });
+  return queueConfirmed(ask, { overlaps, shares, main, conflict, change: tried });
+}
+
+/** What {@link askRead} reads: the preview, the trial's conflict, and the change as the trial's rebase made it, where it applied and was read. */
+interface AskRead {
+  preview: LandPreview;
+  conflict: ConflictResult | null;
+  tried: LandingChange | undefined;
+}
+
+/**
+ * The branch's preview and the rebase its turn would make, tried now
+ * (AFK-2279), so a branch that can't land hears so on either call rather
+ * than after the queue, with the change as that rebase would make it, for
+ * the guardrail judged while it queues (AFK-4588). Kept for the confirming
+ * call by afk's copy, main's commit and the branch's (AFK-14743), and only
+ * where the trial said for certain: a conflict, or a change it read.
+ */
+async function askRead(bare: string, main: string, head: string, base: string | null): Promise<AskRead> {
+  const key = allFull(main, head) ? `${bare}\0${main}\0${head}` : null;
+  const had = key ? keptAsk<AskRead>(key) : undefined;
+  if (had) return had;
+  const preview = await previewOf(bare, main, head, base);
+  const read: AskRead = { preview, conflict: null, tried: undefined };
+  read.conflict = await tryRebase(bare, main, head, {
+    base,
+    read: async (tree, env) => {
+      read.tried = await readChange(bare, main, tree, env).catch(() => undefined);
+    },
+  });
+  // Only what the trial said for certain is kept: a conflict, or the change it read.
+  const certain = read.conflict !== null || read.tried !== undefined;
+  if (key && certain) keepAsk(key, read, askBytes(read));
+  return read;
+}
+
+/** About the bytes an ask's read holds: its preview, and the trial's change, each line held in its patch and again in its lines. */
+function askBytes(read: AskRead): number {
+  const files = read.tried?.files ?? [];
+  return read.preview.diff.length + files.reduce((n, f) => n + f.path.length + 2 * f.patch.text.length, 0);
 }
 
 function letThroughOf(req: LandRequest): { letThrough?: LetThroughLine[] } {
@@ -1720,8 +1773,8 @@ async function freshClone(product: Product, repo: ProductRepo, slot = 0): Promis
     }
     await pinAttributes(path.join(/*turbopackIgnore: true*/ root, ".git"));
     await git(["fetch", "--quiet", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"], root);
-    const main = (await git(["symbolic-ref", "--quiet", "HEAD"], bare)).replace(/^refs\/heads\//, "");
-    const mainSha = await git(["rev-parse", `refs/remotes/origin/${main}`], root);
+    const main = (await mustGit(headOf(bare), "symbolic-ref")).replace(/^refs\/heads\//, "");
+    const mainSha = await mustGit(tipOf(root, `refs/remotes/origin/${main}`, path.join(/*turbopackIgnore: true*/ root, ".git")), "rev-parse");
     const clone = slot === 0 ? root : path.join(/*turbopackIgnore: true*/ LANDER_ROOT, product.slug, ".trees", `land-${repoDirName(repo.name)}-${slot}`);
     if (slot > 0 && !existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ clone, ".git"))) {
       await run("git", ["worktree", "prune"], root);
@@ -1761,8 +1814,8 @@ async function readingClone<T>(
   readsLive.add(clone);
   try {
     await git(["clone", "--quiet", "--shared", "--no-checkout", bare, clone], trees);
-    const main = (await git(["symbolic-ref", "--quiet", "HEAD"], bare)).replace(/^refs\/heads\//, "");
-    const sha = await git(["rev-parse", `refs/remotes/origin/${main}`], clone);
+    const main = (await mustGit(headOf(bare), "symbolic-ref")).replace(/^refs\/heads\//, "");
+    const sha = await mustGit(tipOf(clone, `refs/remotes/origin/${main}`, path.join(/*turbopackIgnore: true*/ clone, ".git")), "rev-parse");
     if (checkout) await checkoutAt(clone, sha);
     return await job({ clone, bare, main, sha });
   } finally {
@@ -1794,10 +1847,27 @@ export const landingBranch = (slot: number) => (slot === 0 ? "afk-landing" : `af
 
 /** Check out `sha` on the lander's branch, discarding whatever the last job left. */
 async function checkoutAt(clone: string, sha: string, branch = "afk-landing"): Promise<void> {
-  await run("git", ["rebase", "--abort"], clone);
+  if (await rebaseLeft(clone)) await run("git", ["rebase", "--abort"], clone);
   await git(["checkout", "--quiet", "--force", "-B", branch, sha], clone);
   await git(["clean", "-fdq"], clone);
 }
+
+/** Whether a rebase the last job left is still under way in `clone`, so only then is it aborted; asked where git's files can't say. */
+async function rebaseLeft(clone: string): Promise<boolean> {
+  const dirs = await gitDirsOf(clone);
+  if (!dirs) return true;
+  return (await exists(path.join(/*turbopackIgnore: true*/ dirs.gitDir, "rebase-merge"))) || (await exists(path.join(/*turbopackIgnore: true*/ dirs.gitDir, "rebase-apply")));
+}
+
+/** A read's stdout, throwing as `git()` throws where it fails. */
+async function mustGit(read: Promise<RunResult>, what: string): Promise<string> {
+  const r = await read;
+  if (!r.ok) throw new Error(`git ${what} failed: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** Whether the rebased change touches `file`, as `git diff --quiet` between main and it would say: its paths list both sides of a rename. */
+const changes = (a: AttemptAt, file: string) => pathsOf(a.change).includes(file);
 
 export interface ConflictResult {
   files: string[];
@@ -1835,7 +1905,7 @@ export async function rebaseOnto(
   trailers: LandingTrailers,
   key: string,
   author: { name: string; email: string },
-  people: ReadonlyMap<string, TheirAuthor> = new Map(),
+  { people = new Map(), reads }: { people?: ReadonlyMap<string, TheirAuthor>; reads?: HistoryReads } = {},
 ): Promise<{ ok: true; sha: string; wideMode: string | null } | { ok: false; conflict: ConflictResult | null; error: string; wideMode?: string | null }> {
   const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
   const amend = [
@@ -1856,12 +1926,9 @@ export async function rebaseOnto(
     `if [ -n "$o" ] && o=$(git rev-parse --verify --quiet "$o^{commit}"); then f="$(git rev-parse --git-path afk-theirs)/$o"; fi`;
   const stamp = `${person}; if [ -n "$f" ] && [ -f "$f" ]; then ${amend} --author="$(sed -n 1p "$f")" --date="$(sed -n 2p "$f")"; elif [ "$(git log -1 --format=%ae)" = ${quote(author.email)} ]; then ${amend}; else ${amend} --author=${quote(`${author.name} <${author.email}>`)}; fi`;
   const exec = `if git merge-base --is-ancestor HEAD ${quote(upstream)} || [ "$(git rev-parse HEAD)" = "$(cat ${mark} 2>/dev/null)" ]; then :; else ${stamp} && git rev-parse HEAD > ${mark}; fi`;
-  const base = await mergeBase(clone, upstream, "HEAD");
-  // No merge-base refuses where `upstream` is there at all; one hands sharesNoHistory what it would read again.
-  if (base ? await sharesNoHistory(clone, upstream, "HEAD", base) : (await run("git", ["rev-parse", "--verify", "--quiet", upstream], clone)).ok) {
-    return { ok: false, conflict: null, error: NO_SHARED_HISTORY };
-  }
-  const [stamped, theirs] = (await git(["rev-parse", "--git-path", "afk-stamped", "--git-path", "afk-theirs"], clone)).split("\n");
+  const { base, shares } = await historyOnto(clone, upstream, reads);
+  if (!shares) return { ok: false, conflict: null, error: NO_SHARED_HISTORY };
+  const [stamped, theirs] = await stampPaths(clone);
   rmSync(path.resolve(/*turbopackIgnore: true*/ clone, stamped), { force: true });
   const theirsDir = path.resolve(/*turbopackIgnore: true*/ clone, theirs);
   await removeTree(theirsDir);
@@ -1877,7 +1944,7 @@ export async function rebaseOnto(
       GIT_COMMITTER_EMAIL: author.email,
     }),
   );
-  if (r.ok) return { ok: true, sha: await git(["rev-parse", "HEAD"], clone), wideMode };
+  if (r.ok) return { ok: true, sha: await mustGit(headCommitIn(clone), "rev-parse"), wideMode };
   const unmerged = await run("git", ["diff", "--name-only", "--diff-filter=U"], clone);
   const files = unmerged.ok && unmerged.stdout ? unmerged.stdout.split("\n") : [];
   if (files.length === 0) {
@@ -1889,6 +1956,34 @@ export async function rebaseOnto(
   const met = await metOn(clone, base ? `${base}..${upstream}` : upstream, files);
   await run("git", ["rebase", "--abort"], clone);
   return { ok: false, conflict: { files, applying: aSha ? { sha: aSha, subject: aSubject } : null, met }, error: r.stderr };
+}
+
+/** Where a rebase reads the branch's history: afk's copy and the branch's head, where the ask kept what it read there (AFK-14743). */
+interface HistoryReads {
+  gitDir: string;
+  head: string;
+}
+
+/**
+ * The branch's merge-base with `upstream`, and whether they share history,
+ * read where `reads` says, as the landing's ask read it (AFK-14743), and
+ * in the clone where that finds no merge-base or none is named. No
+ * merge-base refuses where `upstream` is there at all; one hands
+ * sharesNoHistory what it would read again.
+ */
+async function historyOnto(clone: string, upstream: string, reads?: HistoryReads): Promise<{ base: string | null; shares: boolean }> {
+  const kept = reads ? await mergeBase(reads.gitDir, upstream, reads.head) : null;
+  const at = kept !== null ? reads! : { gitDir: clone, head: "HEAD" };
+  const base = kept ?? (await mergeBase(clone, upstream, "HEAD"));
+  if (base === null) return { base, shares: !(await run("git", ["rev-parse", "--verify", "--quiet", upstream], clone)).ok };
+  return { base, shares: !(await sharesNoHistory(at.gitDir, upstream, at.head, base)) };
+}
+
+/** The rebase's marks, `afk-stamped` and `afk-theirs`, as `--git-path` names them: in the clone's git directory where its files name it (AFK-14743). */
+async function stampPaths(clone: string): Promise<string[]> {
+  const dirs = await gitDirsOf(clone);
+  if (!dirs) return (await git(["rev-parse", "--git-path", "afk-stamped", "--git-path", "afk-theirs"], clone)).split("\n");
+  return [path.join(/*turbopackIgnore: true*/ dirs.gitDir, "afk-stamped"), path.join(/*turbopackIgnore: true*/ dirs.gitDir, "afk-theirs")];
 }
 
 /** The commits in `range` on main that touch `files`, with their todos and sessions from the trailers. */
@@ -1935,10 +2030,16 @@ interface TryAt {
 export async function tryRebase(bare: string, mainRef: string, sha: string, at: TryAt): Promise<ConflictResult | null> {
   const { base, read } = at;
   if (base === null) return null;
-  const list = await run("git", ["rev-list", "--reverse", "--topo-order", "--no-merges", "--right-only", "--cherry-pick", `${mainRef}...${sha}`], bare);
-  if (!list.ok || !list.stdout) return null;
+  // Those the rebase replays: merges dropped, and patches main already has, as `--no-merges --cherry-pick` leaves them.
+  const brought = await broughtOnto(bare, mainRef, sha);
+  const replayed = brought.stdout
+    .split("\n")
+    .map((l) => l.split(" "))
+    .filter((w) => w[0].startsWith("+") && w.length <= 2)
+    .map((w) => w[0].slice(1));
+  if (!brought.ok || replayed.length === 0) return null;
   // The bare's object directory and main's tree, in one process (AFK-13130): a line each, where both are read.
-  const paths = await run("git", ["rev-parse", "--path-format=absolute", "--git-path", "objects", `${mainRef}^{tree}`], bare);
+  const paths = await heldGit(bare, ["rev-parse", "--path-format=absolute", "--git-path", "objects", `${mainRef}^{tree}`], [mainRef]);
   if (!paths.ok) return null;
   const [objects, onto] = paths.stdout.split("\n");
   let tree = onto;
@@ -1952,7 +2053,7 @@ export async function tryRebase(bare: string, mainRef: string, sha: string, at: 
     GIT_COMMITTER_EMAIL: "noreply@afk.invalid",
   };
   try {
-    for (const commit of list.stdout.split("\n")) {
+    for (const commit of replayed) {
       const before = await run("git", ["commit-tree", tree, "-p", `${commit}^`, "-m", "tried"], bare, env);
       if (!before.ok) return null;
       const r = await run("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", before.stdout, commit], bare, env);
@@ -1985,7 +2086,7 @@ export function tryWaiting(product: Product, repo: ProductRepo): Promise<void> {
   const key = queueKey(product.id, repo.name);
   const next = (tries.get(key) ?? Promise.resolve()).then(async () => {
     const bare = bareRepoPath(product.slug, repo.name);
-    const mainRef = await run("git", ["symbolic-ref", "--quiet", "HEAD"], bare);
+    const mainRef = await headOf(bare);
     if (!mainRef.ok) return;
     const [queue, medianRun] = await Promise.all([repoQueue(product.id, repo.name), medianRunOf(product.id, repo.name)]);
     const near = nearTurn(queue, medianRun);
@@ -2016,12 +2117,13 @@ export class ChecksUnreadError extends Error {}
  * host fails a spawn now and then.
  */
 export async function checksAt(clone: string, ref: string): Promise<ChecksFile | null> {
-  let r = await run("git", ["show", `${ref}:${CHECKS_PATH}`], clone);
+  const show = () => heldGit(clone, ["show", `${ref}:${CHECKS_PATH}`], [ref]);
+  let r = await show();
   for (let again = 1; !r.ok; again--) {
     const listed = await run("git", ["ls-tree", "--name-only", ref, "--", CHECKS_PATH], clone);
     if (listed.ok && listed.stdout === "") return null;
     if (again === 0) throw new ChecksUnreadError(`git couldn't read ${ref}'s ${CHECKS_PATH}: ${r.stderr}`);
-    r = await run("git", ["show", `${ref}:${CHECKS_PATH}`], clone);
+    r = await show();
   }
   return parseChecks(r.stdout);
 }
@@ -2049,28 +2151,34 @@ async function journeysWrongAt(clone: string, ref: string, productId: string): P
 
 /**
  * What gates a landing's journeys (AFK-1852): main's declarations, the
- * branch's (null where it removes the file), and the product's journeys.
+ * branch's (null where it removes the file, and main's where `touched`
+ * says it leaves the file alone), and the product's journeys.
  * Main's file is read as main's checks are; one that doesn't parse guards
  * nothing where no journey is complete yet, and fails the landing where one
  * is, since a gate that can't read its mapping fails closed.
  */
-async function journeysGateAt(clone: string, main: string, sha: string, productId: string): Promise<{ main: JourneyDeclaration[]; branch: JourneyDeclaration[] | null; journeys: Journey[] } | { error: string }> {
-  const journeys = await journeysOnProduct(productId);
-  const read = async (ref: string): Promise<JourneyDeclaration[] | null> => {
-    const at = await declarationsAt(clone, ref);
+async function journeysGateAt(a: AttemptAt, touched: boolean): Promise<{ main: JourneyDeclaration[]; branch: JourneyDeclaration[] | null; journeys: Journey[] } | { error: string }> {
+  const { clone, mainSha: main, rebasedSha: sha, mainIn } = a;
+  const journeys = await journeysOnProduct(a.t.product.id);
+  // Both commits are in the repos they are read in: main's was rebased onto, and the branch's is the rebase's own.
+  const read = async (ref: string, dir = clone): Promise<JourneyDeclaration[] | null> => {
+    const at = await declarationsAt(dir, ref, undefined, true);
     if (at.state === "unparsed") throw new Error(at.why);
     return at.state === "read" ? at.file.journeys : null;
   };
+  // A branch that leaves the file alone declares what main does, read once (AFK-14743).
+  const onMain = read(main, mainIn);
+  onMain.catch(() => {});
   let mainDecls: JourneyDeclaration[];
   try {
-    mainDecls = (await read(main)) ?? [];
+    mainDecls = (await onMain) ?? [];
   } catch (e) {
     if (journeys.some((j) => j.state === "complete")) return { error: `main's ${JOURNEYS_PATH} does not parse, so its complete journeys can't be guarded: ${(e as Error).message}` };
     mainDecls = [];
   }
   let branch: JourneyDeclaration[] | null;
   try {
-    branch = await read(sha);
+    branch = touched ? await read(sha) : await onMain;
   } catch (e) {
     return { error: `your ${JOURNEYS_PATH} does not parse: ${(e as Error).message}` };
   }
@@ -3900,7 +4008,8 @@ async function fastForwardMain(t: LandingTurn, pass: Passed): Promise<{ again: t
   const { repo } = t;
   const refused = await fastForwardRefusal(t, pass);
   if (refused) return { error: refused };
-  const before = await git(["rev-parse", "HEAD"], repo.localPath);
+  // HEAD is on main, as the refusal above read it.
+  const before = await mustGit(tipOf(repo.localPath, `refs/heads/${pass.main}`, path.join(/*turbopackIgnore: true*/ repo.localPath, ".git")), "rev-parse");
   // Only onto exactly what it was checked on (AFK-2437): a fast-forward
   // alone would also carry onto main the commits of a landing ahead
   // that never landed.
@@ -3917,7 +4026,7 @@ async function fastForwardMain(t: LandingTurn, pass: Passed): Promise<{ again: t
 async function fastForwardRefusal(t: LandingTurn, pass: Passed): Promise<string | null> {
   const thrown = t.switchStops ? await killSwitchRefusal("This landing") : null;
   if (thrown) return thrown;
-  const at = await run("git", ["symbolic-ref", "--quiet", "HEAD"], t.repo.localPath);
+  const at = await headOf(t.repo.localPath, path.join(/*turbopackIgnore: true*/ t.repo.localPath, ".git"));
   if (at.ok && at.stdout === `refs/heads/${pass.main}`) return null;
   return `the workspace checkout is not on ${pass.main}, so the lander will not move it`;
 }
@@ -4058,6 +4167,8 @@ interface AttemptAt {
    * the one ahead landed first.
    */
   mainSha: string;
+  /** Where `mainSha` is read: afk's copy, where the ask's reads of it are kept, for main; the clone, for a candidate ahead (AFK-14743). */
+  mainIn: string;
   rebasedSha: string;
   /**
    * The change, read once (AFK-2557): every gate and finding below reads
@@ -4091,14 +4202,15 @@ async function attemptOn(t: LandingTurn, onto: string | null, keeping: KeptCheck
   if (head) return head;
   // Past the checkout, but not yet at GitHub, where a `github` hold waits (AFK-10615).
   liftUnlessGitHub(t.qkey, `landing ${t.id}`);
-  const rebased = await rebaseTurn(t, clone, mainSha);
+  // Onto main, the branch's history is read in afk's copy, where its ask kept it; a candidate ahead is in the clone alone.
+  const rebased = await rebaseTurn(t, clone, mainSha, onto === null ? bare : clone);
   if ("end" in rebased) return rebased;
   const rebasedSha = rebased.ok;
   t.attemptShas.push(rebasedSha);
   const nothing = await endedOnRebase(t, { clone, bare, mainSha, rebasedSha });
   if (nothing) return nothing;
   const change = await readChange(clone, mainSha, rebasedSha);
-  const a: AttemptAt = { t, clone, bare, main, route, mainSha, rebasedSha, change, docs: isDocsLanding(t.req) };
+  const a: AttemptAt = { t, clone, bare, main, route, mainSha, mainIn: onto === null ? bare : clone, rebasedSha, change, docs: isDocsLanding(t.req) };
   return attemptGates(a, keeping);
 }
 
@@ -4164,8 +4276,9 @@ async function checkoutHead(t: LandingTurn, clone: string): Promise<{ end: Landi
 }
 
 /** The branch rebased onto what it is checked on, signed and authored as the turn says: the rebased head, or how it ended. */
-async function rebaseTurn(t: LandingTurn, clone: string, upstream: string): Promise<Step<string>> {
-  const rebased = await rebaseOnto(clone, upstream, t.trailers, t.key, t.author, await theirAuthors(clone, upstream, "HEAD", t.pullTheirs));
+async function rebaseTurn(t: LandingTurn, clone: string, upstream: string, readsIn: string): Promise<Step<string>> {
+  const reads = { gitDir: readsIn, head: t.landing.headSha };
+  const rebased = await rebaseOnto(clone, upstream, t.trailers, t.key, t.author, { people: await theirAuthors(clone, upstream, "HEAD", t.pullTheirs), reads });
   // The key was wider than 0600 as the rebase copied it, and it signed all the same (AFK-5390).
   if (rebased.wideMode) t.base.signedPastKeyMode = rebased.wideMode;
   if (rebased.ok) return { ok: rebased.sha };
@@ -4323,7 +4436,7 @@ interface ChecksFiles {
 /** A checks file git read but that doesn't parse ends the attempt; one git couldn't read is the lander's step. */
 async function checksFileAt(a: AttemptAt, sha: string, whose: string): Promise<Step<ChecksFile | null>> {
   try {
-    return { ok: await checksAt(a.clone, sha) };
+    return { ok: await checksAt(sha === a.mainSha ? a.mainIn : a.clone, sha) };
   } catch (e) {
     if (e instanceof ChecksUnreadError) return ended(landerStepFailed(a.t.base, e));
     return failedWith(a.t.base, `${whose} ${CHECKS_PATH} does not parse${whose === "main's" ? ", so nothing can be checked" : ""}: ${(e as Error).message}`);
@@ -4341,7 +4454,7 @@ async function checksFiles(a: AttemptAt): Promise<Step<ChecksFiles>> {
   const { t } = a;
   const mains = await checksFileAt(a, a.mainSha, "main's");
   if ("end" in mains) return mains;
-  const touched = await run("git", ["diff", "--quiet", a.mainSha, a.rebasedSha, "--", CHECKS_PATH], a.clone);
+  const touched = { ok: !changes(a, CHECKS_PATH) };
   const theirs = touched.ok ? { ok: null } : await branchChecksFile(a);
   if ("end" in theirs) return theirs;
   delete t.base.checksFile;
@@ -4395,10 +4508,10 @@ type JourneysGate = Passed["gate"];
  */
 async function journeysGate(a: AttemptAt): Promise<Step<JourneysGate>> {
   const { t } = a;
-  const journeysTouched = await run("git", ["diff", "--quiet", a.mainSha, a.rebasedSha, "--", JOURNEYS_PATH], a.clone);
-  const wrong = journeysTouched.ok ? null : await journeysWrongAt(a.clone, a.rebasedSha, t.product.id);
+  const journeysTouched = changes(a, JOURNEYS_PATH);
+  const wrong = journeysTouched ? await journeysWrongAt(a.clone, a.rebasedSha, t.product.id) : null;
   if (wrong) return failedWith(t.base, `your ${JOURNEYS_PATH} ${wrong}`);
-  const gate = a.docs ? null : await journeysGateAt(a.clone, a.mainSha, a.rebasedSha, t.product.id);
+  const gate = a.docs ? null : await journeysGateAt(a, journeysTouched);
   if (gate && "error" in gate) return failedWith(t.base, gate.error);
   const dropped = gate ? droppedJourneys(gate.main, gate.branch, gate.journeys) : [];
   if (dropped.length > 0) return failedWith(t.base, journeysRefusal(dropped));
@@ -5057,8 +5170,8 @@ async function recordFinding(ctx: CheckContext, name: string, find: () => Promis
 async function codeHealthOfChange(ctx: CheckContext, base: string, keep: boolean): Promise<CheckOutcome> {
   // `readings` is a flag here: the reading's counts come back with its outcome, not from a file in the checkout.
   return await recorded(ctx, { name: CODE_HEALTH_CHECK, needs: [], readings: keep ? "code-health counts" : null }, async (rec, progress) => {
-    const said = await run("git", ["log", "-z", "--format=%B", `${base}..${ctx.sha}`], ctx.clone);
-    const messages = said.ok ? said.stdout.split("\0").filter(Boolean) : [];
+    // The read the secrets scan's additions take too (AFK-14743).
+    const messages = ((await commitsIn(ctx.clone, base, ctx.sha)) ?? []).map((c) => c.message).filter(Boolean);
     const reading = await readCodeHealth(placeFor(ctx.product), ctx, ctx.sha, base, { row: { id: rec.id, progress, admitted: (at) => restartCheckRunClock(rec.id, at) }, ...(ctx.evictsNoDo && ctx.stops ? { signal: ctx.stops.signal } : {}) });
     return readingOutcome(reading, messages);
   });

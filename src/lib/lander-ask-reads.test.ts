@@ -201,6 +201,26 @@ describe("previewOf and tryRebase given the merge-base", () => {
   });
 });
 
+describe("tryRebase's commits from one read with the roots (AFK-14743)", () => {
+  it("drops a patch main already has, as the rebase does, so its replay meets nothing main changed since", async () => {
+    const { dir, base } = forked();
+    git(dir, "checkout", "-q", "main");
+    const picked = commit(dir, { "b.txt": "MAIN\n" }, "picked");
+    commit(dir, { "b.txt": "LATER\n" }, "later");
+    git(dir, "checkout", "-q", "-b", "carries", base);
+    git(dir, ...AUTHOR, "cherry-pick", picked);
+    const head = commit(dir, { "d.txt": "d\n" }, "own");
+    git(dir, "checkout", "-q", "main");
+    const trees: string[][] = [];
+    const read = async (tree: string, env: Record<string, string>) => {
+      trees.push(execFileSync("git", ["ls-tree", "--name-only", tree], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } }).trim().split("\n"));
+    };
+    // Replayed, the picked patch would meet main's later change to b.txt.
+    expect(await tryRebase(dir, MAIN, head, { base: mergeBase(dir, head), read })).toBeNull();
+    expect(trees).toEqual([["a.txt", "b.txt", "d.txt"]]);
+  });
+});
+
 describe("closedNamespaces given the branches its caller listed", () => {
   it("finds the same closed namespaces in a listing with each branch's tip", async () => {
     const { dir, branch } = forked();

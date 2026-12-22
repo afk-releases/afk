@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { readChange } from "./landing-change";
-import { crossesLongLine, describeLongFiles, lineCount, longFilesOfChange } from "./landing-findings";
+import { crossesLongLine, dependenciesOfChange, describeLongFiles, lineCount, longFilesOfChange, type PackageLookup } from "./landing-findings";
 
 /** The lander's `long-files` finding (AFK-2360), over a git fixture. */
 
@@ -96,4 +97,39 @@ describe("long-files", () => {
     expect(await longFilesOfChange(bare, await readChange(bare, base, head))).toBe("nothing found: no file taken past 2,000 lines");
     expect(describeLongFiles([])).toMatch(/^nothing found/);
   });
+
+  it("reads every grown file in one git, and the base of each long one in one more, however many files (AFK-14743)", async () => {
+    const dir = repo();
+    const files = (n: number, at: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`src/f${i}.ts`, lines(at + i)]));
+    const base = commit(dir, { ...files(6, 1_995), "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages: {}\n", "a/package-lock.json": "{}\n" }, "main");
+    const head = commit(
+      dir,
+      { ...files(6, 1_999), "pnpm-lock.yaml": "lockfileVersion: '9.0'\npackages:\n  left-pad@1.3.0:\n    resolution: {integrity: sha512-x}\n", "a/package-lock.json": "{}\n\n", "b/package-lock.json": "{}\n" },
+      "grows",
+    );
+    const change = await readChange(dir, base, head);
+    const lookup: PackageLookup = async () => ({ publishedAt: "2018-04-09T01:10:45Z", installScripts: [] });
+    const started = await starts(async () => {
+      expect((await longFilesOfChange(dir, change)).split("\n")).toHaveLength(5);
+      expect(await dependenciesOfChange(dir, change, lookup, new Date("2026-10-18T09:00:00Z"))).toContain("pnpm-lock.yaml: left-pad 1.3.0 (new)");
+    });
+    // The heads, the bases of the four now past the line, the attributes of those four, then every lockfile at both ends.
+    expect(started).toEqual(["cat-file", "cat-file", "read-tree", "check-attr", "cat-file"]);
+  });
 });
+
+/** The git subcommands `run` starts, in order. */
+async function starts(run: () => Promise<void>): Promise<string[]> {
+  const started: string[] = [];
+  const counted = (m: unknown) => {
+    const p = (m as { process?: { spawnfile?: string; spawnargs?: string[] } }).process;
+    if (p?.spawnfile === "git") started.push(p.spawnargs?.[1] ?? "");
+  };
+  subscribe("tracing:child_process.spawn:start", counted);
+  try {
+    await run();
+  } finally {
+    unsubscribe("tracing:child_process.spawn:start", counted);
+  }
+  return started;
+}

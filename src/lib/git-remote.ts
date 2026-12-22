@@ -786,14 +786,14 @@ async function mainKept(bare: string): Promise<string | null> {
 }
 
 /** The branch a git directory's HEAD names, or null where it names none. */
-async function headRef(gitDir: string): Promise<string | null> {
+export async function headRef(gitDir: string): Promise<string | null> {
   const head = await readText(path.join(/*turbopackIgnore: true*/ gitDir, "HEAD"));
   const m = head && /^ref: (refs\/heads\/\S+)\s*$/.exec(head);
   return m ? m[1] : null;
 }
 
 /** A branch's commit, from its loose ref or else `packed-refs`, or null. */
-async function refTip(gitDir: string, ref: string): Promise<string | null> {
+export async function refTip(gitDir: string, ref: string): Promise<string | null> {
   const loose = await readText(path.join(/*turbopackIgnore: true*/ gitDir, ref));
   if (loose !== null) return /^[0-9a-f]{40,64}$/.test(loose.trim()) ? loose.trim() : null;
   const packed = await readText(path.join(/*turbopackIgnore: true*/ gitDir, "packed-refs"));

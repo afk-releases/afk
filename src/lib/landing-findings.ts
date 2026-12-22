@@ -223,8 +223,72 @@ export function describeDependencyFindings(r: { found: DependencyFinding[] }, ot
 
 /* ---------- reading a change ---------- */
 
-async function git(args: string[], cwd: string): Promise<string> {
-  return (await exec("git", args, { cwd, maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed)).stdout;
+/*
+ * Many files at commits in one git process (AFK-14743): `git cat-file
+ * --batch` where a `git show` each would start one per file.
+ */
+
+/** A file at a revision, to read with {@link filesAt}. */
+export interface FileAt {
+  rev: string;
+  path: string;
+}
+
+const keyOf = (f: FileAt) => `${f.rev}:${f.path}`;
+
+/**
+ * Each file's text as `git show <rev>:<path>` prints it, by `rev:path`, or
+ * null where that fails: in one `git cat-file --batch` for all of them. A
+ * read past the bound one `show` has (`CHILD_OUTPUT_BYTES`), a name the
+ * batch can't carry (a newline in it) and anything but a blob are read one
+ * `show` each, so a batch refuses nothing a read of each would have read.
+ * `bound` is a test's own, in place of the hub's.
+ */
+export async function filesAt(gitDir: string, files: FileAt[], bound = CHILD_OUTPUT_BYTES): Promise<Map<string, string | null>> {
+  const carried = (f: FileAt) => !/[\n\r]/.test(keyOf(f));
+  const batched = [...new Map(files.filter(carried).map((f) => [keyOf(f), f])).values()];
+  const read = batched.length > 0 ? await catBatch(gitDir, batched.map(keyOf), bound) : new Map<string, string | null>();
+  const out = new Map<string, string | null>();
+  for (const [name, text] of read ?? []) out.set(name, text);
+  // What the batch didn't read: a name it can't carry, anything but a blob, or all of them where it failed.
+  for (const f of files) {
+    if (out.has(keyOf(f))) continue;
+    const r = await exec("git", ["show", keyOf(f)], { cwd: gitDir, maxBuffer: bound }).then((x) => x.stdout, () => null);
+    out.set(keyOf(f), r);
+  }
+  return out;
+}
+
+/**
+ * `git cat-file --batch` over `names`: each blob's text by name, null for one
+ * git says is missing, and left out where it is no blob, for a read of its
+ * own. Null where the batch fails or runs past the bound.
+ */
+async function catBatch(gitDir: string, names: string[], bound: number): Promise<Map<string, string | null> | null> {
+  const p = exec("git", ["cat-file", "--batch"], { cwd: gitDir, encoding: "buffer", maxBuffer: bound });
+  p.child.stdin?.on("error", () => {});
+  p.child.stdin?.end(`${names.join("\n")}\n`);
+  // A batch past the bound, or one that fails, is read a file at a time.
+  const buf = await p.then((r) => r.stdout, () => null);
+  if (buf === null) return null;
+  const texts = new Map<string, string | null>();
+  let at = 0;
+  for (const name of names) {
+    const nl = buf.indexOf(10, at);
+    if (nl < 0) return null;
+    const header = buf.subarray(at, nl).toString("utf8");
+    if (header === `${name} missing` || header === `${name} ambiguous`) {
+      texts.set(name, null);
+      at = nl + 1;
+      continue;
+    }
+    const [, type, size] = header.split(" ");
+    const n = Number(size);
+    if (!Number.isFinite(n)) return null;
+    if (type === "blob") texts.set(name, buf.subarray(nl + 1, nl + 1 + n).toString("utf8"));
+    at = nl + 1 + n + 1;
+  }
+  return texts;
 }
 
 /** The `tests` finding over a change. */
@@ -232,19 +296,13 @@ export function testsOfChange(change: LandingChange): string {
   return describeTestFindings(testFindings(change));
 }
 
-async function blob(clone: string, sha: string, path: string): Promise<string | null> {
-  try {
-    return await git(["show", `${sha}:${path}`], clone);
-  } catch {
-    return null;
-  }
-}
-
 /** The `dependencies` finding over a change, its lockfiles read whole in `clone`. */
 export async function dependenciesOfChange(clone: string, change: LandingChange, lookup: PackageLookup = npmLookup(), at = new Date(), before = "landing"): Promise<string> {
   const { base, head, files: changes } = change;
   const locks = changes.filter((c) => isNpmLockfile(c.path) && c.status !== "D");
-  const read = await Promise.all(locks.map(async (c) => ({ path: c.path, before: c.status === "A" ? null : await blob(clone, base, c.path), after: await blob(clone, head, c.path) })));
+  // Every lockfile at both ends in one read (AFK-14743).
+  const texts = await filesAt(clone, locks.flatMap((c) => [...(c.status === "A" ? [] : [{ rev: base, path: c.path }]), { rev: head, path: c.path }]));
+  const read = locks.map((c) => ({ path: c.path, before: c.status === "A" ? null : (texts.get(`${base}:${c.path}`) ?? null), after: texts.get(`${head}:${c.path}`) ?? null }));
   const others = changes.filter((c) => isOtherLockfile(c.path) && c.status !== "D").map((c) => c.path);
   return describeDependencyFindings(await dependencyFindings(read, lookup), others, at, before);
 }
@@ -312,6 +370,24 @@ async function generatedPaths(clone: string, head: string, paths: string[]): Pro
 }
 
 /**
+ * Of `paths`, those that cross the line from `base` to `head`: each at the
+ * head in one read, and at the base only those now long (AFK-14743).
+ */
+async function crossingAt(clone: string, base: string, head: string, paths: string[]): Promise<LongFile[]> {
+  const heads = await filesAt(clone, paths.map((p) => ({ rev: head, path: p })));
+  const long = paths.map((p) => ({ path: p, text: heads.get(`${head}:${p}`) ?? null })).flatMap((f) => (f.text === null ? [] : [{ path: f.path, after: lineCount(f.text) }]));
+  const past = long.filter((l) => l.after > LONG_FILE_LINES);
+  const bases = await filesAt(clone, past.map((l) => ({ rev: base, path: l.path })));
+  const found: LongFile[] = [];
+  for (const l of past) {
+    const was = bases.get(`${base}:${l.path}`) ?? null;
+    const before = was === null ? null : lineCount(was);
+    if (crossesLongLine(before, l.after)) found.push({ path: l.path, before, after: l.after });
+  }
+  return found;
+}
+
+/**
  * The `long-files` finding over a change: each file it adds or modifies that
  * has more than 2,000 lines at its head and had 2,000 or fewer at its base,
  * or didn't exist there. Lockfiles, snapshots and goldens, binaries and what
@@ -326,16 +402,7 @@ export async function longFilesOfChange(clone: string, change: LandingChange): P
     if (c.added === null || c.deleted === null || isLockfile(c.path) || GOLDEN.test(c.path)) continue;
     if (c.added > c.deleted) grew.push({ path: c.path, added: c.added, removed: c.deleted });
   }
-  const found: LongFile[] = [];
-  for (const g of grew) {
-    const text = await blob(clone, head, g.path);
-    if (text === null) continue;
-    const after = lineCount(text);
-    if (after <= LONG_FILE_LINES) continue;
-    const was = await blob(clone, base, g.path);
-    const before = was === null ? null : lineCount(was);
-    if (crossesLongLine(before, after)) found.push({ path: g.path, before, after });
-  }
+  const found = await crossingAt(clone, base, head, grew.map((g) => g.path));
   const generated = await generatedPaths(clone, head, found.map((f) => f.path));
   return describeLongFiles(found.filter((f) => !generated.has(f.path)));
 }

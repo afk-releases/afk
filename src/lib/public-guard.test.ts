@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -208,6 +209,51 @@ describe("what the guard finds", () => {
     for (const bad of ["../up.txt", "a/b.txt", MAIN_GITLEAKS_CONFIG]) {
       await expect(treeOfText(dir, base, [{ path: bad, text: "x" }], out, path.join(dir, ".git", "guard-index"))).rejects.toThrow("no plain file name");
     }
+  });
+
+  it("builds the tree a read of each commit built, in the same few git processes however many commits (AFK-14743)", async () => {
+    const dir = repoWith({ "keep.txt": "one\n", "gone.txt": "g\n", "bin.dat": "\0old\n" });
+    const base = git(dir, "rev-parse", "HEAD");
+    const commits = [
+      () => write(dir, { "keep.txt": "one\ntwo\n", "with space.txt": "s\n", "é.txt": "e\n", "new.bin": "\0\x01\x02" }),
+      () => git(dir, "rm", "-q", "gone.txt"),
+      () => write(dir, { "bin.dat": "\0new\n" }),
+      () => undefined,
+    ];
+    for (const [i, make] of commits.entries()) {
+      make();
+      git(dir, ...AUTHOR, "commit", "-q", "--allow-empty", "-m", `commit ${i}\n\nits body`);
+    }
+    // A merge's own message never lands, as the rebase drops it.
+    git(dir, "checkout", "-q", "-b", "side", base);
+    write(dir, { "side.txt": "side\n" });
+    git(dir, ...AUTHOR, "commit", "-qm", "side");
+    git(dir, "checkout", "-q", "main");
+    git(dir, ...AUTHOR, "merge", "-q", "--no-edit", "side");
+    const shas = git(dir, "rev-list", "--reverse", "--no-merges", `${base}..HEAD`).split("\n");
+    const started: string[] = [];
+    const counted = (m: unknown) => {
+      const p = (m as { process?: { spawnfile?: string; spawnargs?: string[] } }).process;
+      if (p?.spawnfile === "git") started.push(p.spawnargs?.[1] ?? "");
+    };
+    subscribe("tracing:child_process.spawn:start", counted);
+    let tree: string | null;
+    try {
+      tree = await treeOfAdditions(dir, base, "HEAD", path.join(dir, ".git", "scan"), path.join(dir, ".git", "guard-index"));
+    } finally {
+      unsubscribe("tracing:child_process.spawn:start", counted);
+    }
+    // The range's messages and patches, a blob for each binary, main's config, then the tree written: no read for each commit.
+    expect(started).toEqual(["log", "log", "cat-file", "cat-file", "show", "-c", "write-tree"]);
+    const at = (p: string) => execFileSync("git", ["show", `${tree}:${p}`], { cwd: dir, encoding: "latin1" });
+    const short = (subject: string) => git(dir, "log", "--format=%H", "--grep", `^${subject}$`, "--no-merges", `${base}..HEAD`).slice(0, 12);
+    const [c0, c1, c2, c3, side] = ["commit 0", "commit 1", "commit 2", "commit 3", "side"].map(short);
+    expect(git(dir, "ls-tree", "-r", "--name-only", "-z", tree!).split("\0").filter(Boolean).sort()).toEqual(
+      [`${c0}/keep.txt`, `${c0}/with space.txt`, `${c0}/é.txt`, `${c0}/new.bin`, `${c2}/bin.dat`, `${side}/side.txt`, ...[c0, c1, c2, c3, side].map((c) => `${c}.message`)].sort(),
+    );
+    // Only the added line, at its own line; a binary whole.
+    expect([at(`${c0}/keep.txt`), at(`${c0}/new.bin`), at(`${c2}/bin.dat`)]).toEqual(["\ntwo\n", "\0\x01\x02", "\0new\n"]);
+    for (const sha of shas) expect(at(`${sha.slice(0, 12)}.message`)).toBe(execFileSync("git", ["log", "-1", "--format=%B", sha], { cwd: dir, encoding: "latin1" }));
   });
 
   it("sums what a landing's additions hold across every commit, so splitting them saves nothing (AFK-2582)", async () => {

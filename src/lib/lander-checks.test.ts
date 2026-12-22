@@ -340,7 +340,8 @@ describe("checks", () => {
     mkdirSync(repo, { recursive: true });
     git(repo, "init", "-q");
     const declared = commit(repo, ".afk/checks.yaml", "image: alpine:3\nchecks:\n  ok: echo fine\n", "Checks");
-    expect((await checksAt(repo, declared))?.checks.map((c) => c.name)).toEqual(["ok"]);
+    // Read by its ref: what checksAt reads at a full commit is kept (AFK-14743), and the commit is read whole below.
+    expect((await checksAt(repo, "HEAD"))?.checks.map((c) => c.name)).toEqual(["ok"]);
     git(repo, "rm", "-q", ".afk/checks.yaml");
     git(repo, ...AUTHOR, "commit", "-qm", "No checks");
     expect(await checksAt(repo, "HEAD")).toBeNull();

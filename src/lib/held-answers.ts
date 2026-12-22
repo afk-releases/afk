@@ -860,7 +860,7 @@ export class HeldAnswers {
       answered: items.filter((item) => !item.forward).map((item) => item.question),
       forwarded: items.filter((item) => item.forward).map((item) => item.question),
       notApplied: [],
-      kept: keptNote(todo.ref, told),
+      kept: keptNote(todo.ref, told, live),
     };
   }
 
@@ -966,8 +966,13 @@ export class HeldAnswers {
 
 export const heldAnswers = new HeldAnswers();
 
-/** What a holder hears of its answer kept for an away Do (AFK-7438), and whether its lost call was told it (AFK-14810). */
-function keptNote(ref: string, told: boolean): string {
+/**
+ * What a holder hears of its answer kept for an away Do (AFK-7438): whether
+ * its lost call was told it (AFK-14810), or the Do's session `back` is
+ * live, revived or adopted, its lost ask told to be made again (AFK-14816).
+ */
+function keptNote(ref: string, told: boolean, back: { status: SessionStatus } | undefined): string {
+  if (back && isLiveStatus(back.status)) return `${ref}'s Do came back after losing its runner and has not asked this again yet, so this is kept on its log: it applies when that Do asks the same questions again.`;
   if (told) return `${ref}'s Do lost the call that asked this, so afk tells it this answer as that call's; it is kept on the Do's log too, and applies if the Do asks the same questions again.`;
   return `${ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`;
 }

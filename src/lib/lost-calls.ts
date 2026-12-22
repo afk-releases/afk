@@ -37,9 +37,22 @@ export interface LostCall {
   kept?: true;
 }
 
+/**
+ * A lost `ask_questions` still running at the revive (AFK-14816): its route
+ * died with the life that asked, so nothing finishes it unless its holder
+ * answers, and the revive tells the session to ask it again. `asked` is
+ * its questions' text, kept so a revive that never came up puts it back.
+ */
+export interface LostAsk {
+  name: string;
+  asked: readonly string[];
+}
+
 interface Held {
   name: string;
   life: CallLife;
+  /** An `ask_questions` call's questions, by text (AFK-14816): what a holder's kept answer must name to finish it. */
+  asked?: readonly string[];
   done: boolean;
   answer: unknown;
   parked: boolean;
@@ -85,6 +98,19 @@ export function noteCall(sessionId: string, callId: string, name: string, life: 
   if (!calls.has(callId)) calls.set(callId, { name, life, done: false, answer: null, parked: false, then: null, drop: null });
 }
 
+/** The questions, by text, an `ask_questions` call held since `noteCall` asked (AFK-14816); nothing where none are given. */
+export function noteAsked(sessionId: string, callId: string, asked: readonly string[] | undefined): void {
+  const call = held.get(sessionId)?.get(callId);
+  if (call && asked) call.asked = asked;
+}
+
+/** The questions' text a `tools/call` message asks, where it asks any (AFK-14816): `noteCall`'s `asked`. */
+export function askedOf(message: unknown): string[] | undefined {
+  const questions = (message as { params?: { arguments?: { questions?: unknown } } } | null)?.params?.arguments?.questions;
+  if (!Array.isArray(questions)) return undefined;
+  return questions.flatMap((q) => (typeof (q as { question?: unknown } | null)?.question === "string" ? [(q as { question: string }).question] : []));
+}
+
 /**
  * A call's tool has answered. One a revive took while it ran is told now,
  * and forgotten; any other waits for its request, or for the revive.
@@ -108,16 +134,18 @@ function finish(sessionId: string, callId: string, call: Held, told: LostCall): 
 
 /**
  * Finish with `answer` each `ask_questions` still running on a gone life of
- * the session (AFK-14810): its route died with the life that asked, so it
- * never finishes by itself, and the answer its holder gave while the session
- * was away is what it came to. Taken as `callAnswered` takes a finish, with
- * no await, so a revive that took it tells it, and one still to come carries
- * it in its words. Whether any was there to finish.
+ * the session that asked every one of `answered` (AFK-14810, AFK-14816):
+ * its route died with the life that asked, so it never finishes by itself,
+ * and the answer its holder gave while the session was away is what it came
+ * to. One that asked other questions is left alone, for the revive to have
+ * asked again. Taken as `callAnswered` takes a finish, with no await, so a
+ * revive still to come carries it in its words. Whether any was there to
+ * finish.
  */
-export function answerLostAsks(sessionId: string, answer: unknown): boolean {
+export function answerLostAsks(sessionId: string, answer: unknown, answered: readonly string[]): boolean {
   let any = false;
   for (const [callId, call] of [...(held.get(sessionId) ?? [])]) {
-    if (!lostAsk(call)) continue;
+    if (!lostAsk(call) || !answered.every((q) => call.asked?.includes(q))) continue;
     finish(sessionId, callId, call, { name: call.name, answer, parked: false, kept: true });
     any = true;
   }
@@ -147,26 +175,32 @@ export function forgetLife(sessionId: string, life: CallLife): void {
 
 /**
  * What a revive is owed of the calls its session's gone lives had out, taken
- * once: the finished ones, forgotten here, and the names of those still
- * running, each told through `tell` once it finishes. Read and claimed with
- * no await, so a call that finishes while the revive builds its words is
- * told in them or by `tell`, never both and never neither. A call on a life
- * still live is left alone.
+ * once: the finished ones, forgotten here; the `ask_questions` still
+ * running, forgotten too, which the revive has asked again (AFK-14816),
+ * since a holder that holds, sends on or ends without answering never
+ * finishes it; and the names of the rest still running, each told through
+ * `tell` once it finishes. Read and claimed with no await, so a call that
+ * finishes while the revive builds its words is told in them or by `tell`,
+ * never both and never neither. A call on a life still live is left alone.
  */
-export function takeLostCalls(sessionId: string, tell: (call: LostCall) => void): { finished: LostCall[]; running: string[] } {
+export function takeLostCalls(sessionId: string, tell: (call: LostCall) => void): { finished: LostCall[]; running: string[]; askAgain: LostAsk[] } {
   const finished: LostCall[] = [];
   const running: string[] = [];
+  const askAgain: LostAsk[] = [];
   for (const [callId, call] of [...(held.get(sessionId) ?? [])]) {
     if (!call.life.gone) continue;
     if (call.done) {
       finished.push({ name: call.name, answer: call.answer, parked: call.parked, ...(call.kept ? { kept: true as const } : {}) });
+      forget(sessionId, callId);
+    } else if (lostAsk(call)) {
+      askAgain.push({ name: call.name, asked: call.asked ?? [] });
       forget(sessionId, callId);
     } else {
       call.then = tell;
       running.push(call.name);
     }
   }
-  return { finished, running };
+  return { finished, running, askAgain };
 }
 
 /** A life long gone, for the calls a revive that never came up puts back. */
@@ -179,6 +213,15 @@ export function putBackLostCalls(sessionId: string, calls: readonly LostCall[]):
     noteCall(sessionId, callId, call.name, GONE);
     const put = held.get(sessionId)!.get(callId)!;
     finish(sessionId, callId, put, call);
+  }
+}
+
+/** Hold again, still running, the lost asks a revive took to ask again and never told, its start having failed (AFK-14816). */
+export function putBackLostAsks(sessionId: string, asks: readonly LostAsk[]): void {
+  for (const ask of asks) {
+    const callId = `put-back-${randomUUID()}`;
+    noteCall(sessionId, callId, ask.name, GONE);
+    noteAsked(sessionId, callId, ask.asked);
   }
 }
 

@@ -4244,13 +4244,13 @@ function lostCallLine(call: LostCallText): string {
 /**
  * What a revive says of the calls to afk's own tools its loss cut off
  * (AFK-14080), ahead of {@link CUT_OFF_CALL}, which goes on covering every
- * other call: those afk's server finished, with what each answered, and
- * those it is still running, whose answers come as messages. Empty where
- * there are none.
+ * other call: those afk's server finished, with what each answered, the
+ * lost `ask_questions` to make again (AFK-14816), and the rest it is still
+ * running, whose answers come as messages. Empty where there are none.
  */
-export function lostCallsWords(finished: readonly LostCallText[], running: readonly string[]): string {
+export function lostCallsWords(finished: readonly LostCallText[], running: readonly string[], askAgain: readonly string[] = []): string {
   const kept = finished.filter((c) => c.kept);
-  const words = [finishedCallsWords(finished.filter((c) => !c.kept)), ...kept.map(keptAskWords), runningCallsWords(running)].filter(Boolean);
+  const words = [finishedCallsWords(finished.filter((c) => !c.kept)), ...kept.map(keptAskWords), ...askAgain.map(askAgainWords), runningCallsWords(running)].filter(Boolean);
   if (words.length === 0) return "";
   return `${words.join("\n\n")}\n\nThe rule that follows is for every other call.`;
 }
@@ -4265,6 +4265,15 @@ function runningCallsWords(running: readonly string[]): string {
   if (running.length === 0) return "";
   const one = running.length === 1;
   return `afk's server is still running ${running.join(", ")}, which your session had running when it was lost: ${one ? "its answer comes" : "each answer comes"} to you as a message once it finishes, so don't make ${one ? "it" : "them"} again.`;
+}
+
+/**
+ * What a session hears of its lost `ask_questions` still running at the
+ * revive (AFK-14816): its route died with the life that asked, so it never
+ * finishes, and the call asked again picks up wherever its questions went.
+ */
+function askAgainWords(name: string): string {
+  return `Your call to ${name}, which was running when your session was lost, will never finish on afk's server, so make it again now, with the same questions in the same words. The call made again picks up wherever they went while you were away: it returns what was answered, held or sent on, and asks afresh only what nobody holds any more.`;
 }
 
 /**

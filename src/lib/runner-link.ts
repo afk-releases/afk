@@ -49,7 +49,7 @@ import { threadPart } from "./thread-part";
 import { HOLDER, leaseOn } from "./leader-holder";
 import { outsideCall } from "./call-via";
 import { outsideRequest } from "./request-note";
-import { callAnswered, callDelivered, callFailed, forgetLife, inCallSeat, noteCall, type CallSeat } from "./lost-calls";
+import { askedOf, callAnswered, callDelivered, callFailed, forgetLife, inCallSeat, noteAsked, noteCall, type CallSeat } from "./lost-calls";
 import type { Delivered } from "./runner-protocol";
 export type { Delivered } from "./runner-protocol";
 
@@ -857,6 +857,7 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
     if (running) return this.delivered(callId, await running, asking);
     const tool = (message as { params?: { name?: unknown } }).params?.name;
     noteCall(this.sessionId, callId, `mcp__${name}__${typeof tool === "string" ? tool : "?"}`, this);
+    noteAsked(this.sessionId, callId, askedOf(message));
     const seat: CallSeat = { life: this, parked: false };
     const run = (async () => {
       const kept = await this.startCall(callId, message);

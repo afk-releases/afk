@@ -2,7 +2,7 @@ import { type HarnessSession, isLiveStatus } from "./domain/sessions";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
 import { outsideCall } from "./call-via";
-import { answerLostAsks, type LostCall, putBackLostCalls, takeLostCalls } from "./lost-calls";
+import { answerLostAsks, type LostCall, putBackLostAsks, putBackLostCalls, takeLostCalls } from "./lost-calls";
 import { toldInFor } from "./owed-answers";
 import { reachRun } from "./reach-run";
 import { outsideRequest } from "./request-note";
@@ -72,12 +72,13 @@ export async function lostCallText(call: LostCall): Promise<LostCallText> {
  * A holder's answer, kept for a session away (AFK-14810), told as what the
  * session's lost `ask_questions` came to: by the revive's words where the
  * revive is still to come, and as a message where it took the call.
+ * Only a lost ask of every one of `items`' questions takes it (AFK-14816).
  * Outside the holder's own call and request (rule 2.44), since the tell is
  * the asker's. Whether a lost ask was there to take it.
  */
 export function keptForLostAsk(sessionId: string, holder: string, items: readonly KeptAnswer[], unanswered: readonly string[]): boolean {
   const answer = { jsonrpc: "2.0", result: { content: [{ type: "text", text: keptAnswerWords(holder, items, unanswered) }] } };
-  return outsideCall(() => outsideRequest(() => answerLostAsks(sessionId, answer)));
+  return outsideCall(() => outsideRequest(() => answerLostAsks(sessionId, answer, items.map((item) => item.question))));
 }
 
 /**
@@ -85,15 +86,21 @@ export function keptForLostAsk(sessionId: string, holder: string, items: readonl
  * as its words are built: `words` for the revive to carry, empty where
  * nothing was lost, `parked` where a finished one parked the session, so
  * the revive ends its first turn as that park would have, and `putBack`,
- * which holds the finished ones again where the revive never came up.
- * One still running is told by {@link tellLostCall} once it finishes.
+ * which holds the finished ones and the lost asks again where the revive
+ * never came up. A lost `ask_questions` still running is told to be asked
+ * again (AFK-14816); any other call still running is told by
+ * {@link tellLostCall} once it finishes.
  */
 export async function lostAtRevive(sessionId: string): Promise<{ words: string; parked: boolean; putBack: () => void }> {
-  const { finished, running } = takeLostCalls(sessionId, (call) => {
+  const { finished, running, askAgain } = takeLostCalls(sessionId, (call) => {
     void tellLostCall(sessionId, call).catch((e) => log.error("lost-calls", `could not tell session ${sessionId} what ${call.name} came to`, e));
   });
   const texts = await Promise.all(finished.map(lostCallText));
-  return { words: lostCallsWords(texts, running), parked: finished.some((c) => c.parked), putBack: () => putBackLostCalls(sessionId, finished) };
+  const putBack = () => {
+    putBackLostCalls(sessionId, finished);
+    putBackLostAsks(sessionId, askAgain);
+  };
+  return { words: lostCallsWords(texts, running, askAgain.map((a) => a.name)), parked: finished.some((c) => c.parked), putBack };
 }
 
 /**

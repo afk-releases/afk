@@ -410,7 +410,7 @@ describe("what a lost runner's calls came to (AFK-14080)", () => {
     release();
     await answered;
     link.lose("gone");
-    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [], askAgain: [] });
   });
 
   it("holds nothing of a call a door cut and the runner sent again", async () => {
@@ -422,7 +422,7 @@ describe("what a lost runner's calls came to (AFK-14080)", () => {
     release();
     await Promise.all([first, resend]);
     link.lose("gone");
-    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [], askAgain: [] });
   });
 
   it("gives a revive the answer of a call its gone life never had, once, and nothing while the life is live", async () => {
@@ -449,11 +449,27 @@ describe("what a lost runner's calls came to (AFK-14080)", () => {
     await new Promise((r) => setTimeout(r, 10));
     link.lose("gone");
     const told: unknown[] = [];
-    expect(takeLostCalls(id, (c) => told.push(c))).toEqual({ finished: [], running: ["mcp__harness__slow"] });
+    expect(takeLostCalls(id, (c) => told.push(c))).toEqual({ finished: [], running: ["mcp__harness__slow"], askAgain: [] });
     release();
     await answered;
     expect(told).toMatchObject([{ name: "mcp__harness__slow", parked: false }]);
-    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [], askAgain: [] });
+  });
+
+  // AFK-14816: a lost ask_questions is taken to be made again, with the questions its call asked.
+  it("gives a revive a lost ask_questions to make again, with its questions, and never tells it", async () => {
+    const row = await session();
+    const never = defTool("ask_questions", "Never answers.", { questions: z.array(z.unknown()) }, async () => await new Promise<string>(() => {}));
+    const link = new RunnerLink(row.id, "t", 0);
+    link.bind(splitOptions({ mcpServers: { harness: await serve([never], "harness") } }).callbacks);
+    const call = { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "ask_questions", arguments: { questions: [{ question: "Columns?" }] } } };
+    void link.mcp("harness", call, "call-1", { asking: new AbortController().signal });
+    await new Promise((r) => setTimeout(r, 10));
+    link.lose("gone");
+    const told: unknown[] = [];
+    expect(takeLostCalls(row.id, (c) => told.push(c))).toEqual({ finished: [], running: [], askAgain: [{ name: "mcp__harness__ask_questions", asked: ["Columns?"] }] });
+    expect(takeLostCalls(row.id, nothing).askAgain).toEqual([]);
+    expect(told).toEqual([]);
   });
 
   it("tells a late answer outside the request that asked for it", async () => {
@@ -479,7 +495,7 @@ describe("what a lost runner's calls came to (AFK-14080)", () => {
     await answered;
     link.close(0);
     await link.over;
-    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [], askAgain: [] });
   });
 });
 

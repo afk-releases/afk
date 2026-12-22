@@ -98,14 +98,37 @@ async function changesOf(gitDir: string, from: string, head: string): Promise<{ 
   return out;
 }
 
-/** The hunks of the diff between two blobs, as `git diff -U0` heads them. */
-export async function hunksOf(gitDir: string, from: string, to: string): Promise<Hunk[]> {
-  const out = await git(gitDir, ["diff", "-U0", "--no-color", "--no-ext-diff", from, to]);
-  const hunks: Hunk[] = [];
-  for (const m of out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
-    hunks.push({ base: Number(m[1]), baseLines: m[2] === undefined ? 1 : Number(m[2]), head: Number(m[3]), headLines: m[4] === undefined ? 1 : Number(m[4]) });
+/** Where the scratch index holds the reading's own tree, beside the pairs {@link writeTrees} diffs (AFK-14785). */
+const READ_PREFIX = "r/";
+
+/**
+ * Write the scratch index from `records`, the reading's own entries, with
+ * each pair's base and head blobs beside them at `a/p<i>` and `b/p<i>`:
+ * the reading's tree is what sits under {@link READ_PREFIX}, and each pair's
+ * hunks, as `git diff -U0` heads them, come from one diff of `a` against
+ * `b`, however many pairs (AFK-14785). Its flags keep a repo's textconv,
+ * external diff, binary attribute, prefixes and colour off the scratch
+ * names; a pair with no section, its blobs alike, gets no hunks.
+ */
+async function writeTrees(gitDir: string, records: string[], pairs: { from: string; to: string }[], env: NodeJS.ProcessEnv): Promise<{ tree: string; hunks: Hunk[][] }> {
+  const all = [...records, ...pairs.flatMap((p, i) => [`100644 ${p.from}\ta/p${i}`, `100644 ${p.to}\tb/p${i}`])];
+  // The index file is new, so update-index starts from an empty index: no read-tree --empty.
+  await gitWith(gitDir, ["update-index", "-z", "--index-info"], all.join("\0") + "\0", env);
+  const tree = (await git(gitDir, ["write-tree", `--prefix=${READ_PREFIX}`], env)).trim();
+  const hunks = pairs.map((): Hunk[] => []);
+  if (!pairs.length) return { tree, hunks };
+  const whole = (await git(gitDir, ["write-tree"], env)).trim();
+  const args = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--src-prefix=a/", "--dst-prefix=b/"];
+  const out = await git(gitDir, [...args, `${whole}:a`, `${whole}:b`]);
+  let at: Hunk[] | undefined;
+  // A line of the files themselves starts with a space, + or -, so only git's own heads start with these.
+  for (const line of out.split("\n")) {
+    const section = /^diff --git a\/p(\d+) /.exec(line);
+    if (section) at = hunks[Number(section[1])];
+    const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (m && at) at.push({ base: Number(m[1]), baseLines: m[2] === undefined ? 1 : Number(m[2]), head: Number(m[3]), headLines: m[4] === undefined ? 1 : Number(m[4]) });
   }
-  return hunks;
+  return { tree, hunks };
 }
 
 /** The paths the head's .gitattributes marks generated, vendored or not to be diffed, read at the head itself. */
@@ -186,15 +209,15 @@ export async function readingTree(gitDir: string, head: string, base: string | n
     const records: string[] = [];
     const list: string[] = [];
     for (const r of read) {
-      records.push(`100644 ${r.entry.oid}\thead/${r.path}`);
+      records.push(`100644 ${r.entry.oid}\t${READ_PREFIX}head/${r.path}`);
       list.push("head", r.path);
       if (r.was !== null) {
-        records.push(`100644 ${atBase.get(r.was)!.oid}\tbase/${r.was}`);
+        records.push(`100644 ${atBase.get(r.was)!.oid}\t${READ_PREFIX}base/${r.was}`);
         list.push("base", r.was);
       }
     }
     for (const g of gone) {
-      records.push(`100644 ${g.entry.oid}\tbase/${g.path}`);
+      records.push(`100644 ${g.entry.oid}\t${READ_PREFIX}base/${g.path}`);
       list.push("base", g.path);
     }
     // afk's own files, read here, and the list, copied apart and written as blobs by one git, an oid a line in the order
@@ -203,13 +226,11 @@ export async function readingTree(gitDir: string, head: string, base: string | n
     await Promise.all(TOOL_FILES.map(async (file, i) => writeFile(files[i], await readFile(path.join(/*turbopackIgnore: true*/ root, file)))));
     await writeFile(files[TOOL_FILES.length], list.join("\0") + "\0");
     const oids = (await git(gitDir, ["hash-object", "-w", "--no-filters", "--", ...files])).trim().split("\n");
-    TOOL_FILES.forEach((file, i) => records.push(`100644 ${oids[i]}\t${TREE.tool}/${path.basename(file)}`));
-    records.push(`100644 ${oids[TOOL_FILES.length]}\t${TREE.list}`);
-    // The index file is new, so update-index starts from an empty index: no read-tree --empty.
-    await gitWith(gitDir, ["update-index", "-z", "--index-info"], records.join("\0") + "\0", env);
-    const tree = (await git(gitDir, ["write-tree"], env)).trim();
-    const changed: ChangedFile[] = [];
-    for (const r of read) changed.push(r.was === null ? { path: r.path, was: null } : { path: r.path, was: r.was, hunks: await hunksOf(gitDir, atBase.get(r.was)!.oid, r.entry.oid) });
+    TOOL_FILES.forEach((file, i) => records.push(`100644 ${oids[i]}\t${READ_PREFIX}${TREE.tool}/${path.basename(file)}`));
+    records.push(`100644 ${oids[TOOL_FILES.length]}\t${READ_PREFIX}${TREE.list}`);
+    const paired = read.filter((r) => r.was !== null).map((r) => ({ from: atBase.get(r.was!)!.oid, to: r.entry.oid }));
+    const { tree, hunks } = await writeTrees(gitDir, records, paired, env);
+    const changed = read.map((r): ChangedFile => (r.was === null ? { path: r.path, was: null } : { path: r.path, was: r.was, hunks: hunks.shift()! }));
     return { tree, changed, unread };
   } finally {
     await Promise.all([rm(index, { force: true }), removeTree(blobs)]);

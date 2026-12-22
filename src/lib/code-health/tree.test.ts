@@ -81,6 +81,56 @@ describe("the reading's tree", () => {
     }
   });
 
+  it("gives each file with a base the hunks a diff of its two blobs gives, a pure rename none, from one git diff however many files change", async () => {
+    const dir = repo();
+    const files = (n: number, k: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`src/f${i}.ts`, ifs(`f${i}`, 2 + k * (i % 3))]));
+    const base = commit(dir, { ...files(8, 0), "src/same.ts": ifs("same", 4) }, "base");
+    git(dir, "checkout", "-q", "-b", "two");
+    // A pure rename sorts between changed files, so its pair's empty hunks sit in the middle.
+    git(dir, "mv", "src/same.ts", "src/f1b.ts");
+    const two = commit(dir, { "src/f0.ts": ifs("f0", 5), "src/f1.ts": "// one\n" + ifs("f1", 1) + "// two\n" }, "two");
+    git(dir, "checkout", "-q", "-b", "eight", base);
+    const eight = commit(dir, files(8, 3), "eight");
+    const blob = (rev: string, p: string) => git(dir, "rev-parse", `${rev}:${p}`);
+    const perBlob = (from: string, to: string) =>
+      [...git(dir, "diff", "-U0", "--no-color", from, to).matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)].map((m) => ({
+        base: Number(m[1]),
+        baseLines: m[2] === undefined ? 1 : Number(m[2]),
+        head: Number(m[3]),
+        headLines: m[4] === undefined ? 1 : Number(m[4]),
+      }));
+    const twoRead = await startsOf("git", () => readingTree(dir, two, base));
+    expect(twoRead.result?.changed).toEqual([
+      { path: "src/f0.ts", was: "src/f0.ts", hunks: perBlob(blob(base, "src/f0.ts"), blob(two, "src/f0.ts")) },
+      { path: "src/f1.ts", was: "src/f1.ts", hunks: perBlob(blob(base, "src/f1.ts"), blob(two, "src/f1.ts")) },
+      { path: "src/f1b.ts", was: "src/same.ts", hunks: [] },
+    ]);
+    expect(twoRead.result?.changed[1].hunks).toHaveLength(3);
+    const eightRead = await startsOf("git", () => readingTree(dir, eight, base));
+    expect(eightRead.result?.changed.map((c) => [c.path, c.hunks])).toEqual(
+      Array.from({ length: 8 }, (_, i) => [`src/f${i}.ts`, perBlob(blob(base, `src/f${i}.ts`), blob(eight, `src/f${i}.ts`))]).filter(([, h]) => (h as unknown[]).length),
+    );
+    expect(eightRead.relayed).toBe(twoRead.relayed);
+  });
+
+  it("reads hunks past a repo's textconv, external diff, binary attribute, prefixes and colour on any path", async () => {
+    const dir = repo();
+    const base = commit(dir, { "a.ts": ifs("a", 2), "b.ts": ifs("b", 2) }, "base");
+    const head = commit(dir, { "a.ts": ifs("a", 4), "b.ts": "// top\n" + ifs("b", 2) }, "head");
+    const plain = (await readingTree(dir, head, base))!.changed;
+    expect(plain.map((c) => c.hunks?.length)).toEqual([1, 1]);
+    git(dir, "config", "color.diff", "always");
+    git(dir, "config", "color.ui", "always");
+    git(dir, "config", "diff.external", "false");
+    git(dir, "config", "diff.noprefix", "true");
+    git(dir, "config", "diff.upper.textconv", "sed 1d");
+    // Every path but the real ones, so the files are still read: the scratch tree's own names are what these meet.
+    for (const attrs of ["[!ab]* diff=upper\n", "[!ab]* binary\n", "[!ab]* -diff\n"]) {
+      writeFileSync(path.join(dir, ".git", "info", "attributes"), attrs);
+      expect((await readingTree(dir, head, base))!.changed, attrs).toEqual(plain);
+    }
+  });
+
   it("leaves out what .gitattributes marks generated or vendored, lockfiles, links, binaries and files with no code, and lists one past its size", async () => {
     const dir = repo();
     const base = commit(dir, { "keep.ts": "export const a = 1;\n" }, "base");

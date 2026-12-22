@@ -12,7 +12,8 @@ import { BY_HUMAN } from "./domain/todos";
 import { macPerson } from "./people";
 import { setLocalCeiling } from "./capacity";
 import { clearOrders, queue } from "./order-testing";
-import { readStamp } from "./read-memo";
+import { forgetReads, readStamp } from "./read-memo";
+import { ORDERS_KEEP_MS } from "./order-read";
 import { cellSchedules } from "./order-horizon";
 import { scheduleOf } from "./schedule-failed";
 import { nudgeForWrite } from "./live";
@@ -393,6 +394,63 @@ describe("the kept schedule when a refresh fails", () => {
     orders.fail(everyCall);
     await expect(keptSchedule()).rejects.toThrow("statement timeout");
     await expect(keptSchedule()).rejects.toThrow("statement timeout");
+  });
+});
+
+describe("the kept schedule once it is forgotten (AFK-14747)", () => {
+  /** Matches the first call from now alone: the read a case leaves on its way, and none after it. */
+  const firstCall = () => {
+    let first = true;
+    return () => {
+      const was = first;
+      first = false;
+      return was;
+    };
+  };
+
+  /**
+   * A reading on its way when the keep is forgotten, as a case can leave one for the next: begun by `start`
+   * with the clock past the orders' bucket, so its orders read later than the next reading's, and held once it
+   * has read them. Forgotten as each case's `forgetReads` forgets, with the clock back, and a product made after.
+   */
+  async function strayAcrossForget(name: string, start: () => Promise<void>) {
+    await board(name);
+    await quiet();
+    await keptSchedule();
+    const held = orders.hold(firstCall(), "after");
+    clock.move(ORDERS_KEEP_MS + 1);
+    const stray = start();
+    await held.entered;
+    forgetReads();
+    clock.set(clock.at);
+    const after = await board(`${name} after`);
+    return { held, stray, after };
+  }
+
+  it("keeps the reading worked out after the forget when a refresh begun before it lands later, its orders read later", async () => {
+    const { held, stray, after } = await strayAcrossForget("Kept forgotten", freshenSchedule);
+    await freshenSchedule();
+    held.release();
+    await stray;
+    expect((await keptSchedule()).schedules.get(after.p.id)?.projection.todos[after.todos[0].ref]).toBeDefined();
+  });
+
+  it("records no failure of a refresh begun before the forget, so Activity's look reads afresh rather than answer it couldn't", async () => {
+    vi.spyOn(log, "error").mockImplementation(() => {});
+    const { held, stray, after } = await strayAcrossForget("Kept forgotten failing", freshenSchedule);
+    held.reject(new Error("canceling statement due to statement timeout"));
+    await stray;
+    const look = await keptScheduleWithin(1_000).catch((e: unknown) => e);
+    expect(isScheduleUnread(look)).toBe(false);
+    expect((look as Awaited<ReturnType<typeof keptScheduleWithin>>)?.schedules.get(after.p.id)?.projection.todos[after.todos[0].ref]).toBeDefined();
+  });
+
+  it("keeps the reading worked out after the forget when a write's reading begun before it lands later", async () => {
+    const { held, stray, after } = await strayAcrossForget("Kept forgotten write", () => scheduleAfterWrite(10_000));
+    await freshenSchedule();
+    held.release();
+    await stray;
+    expect((await keptSchedule()).schedules.get(after.p.id)?.projection.todos[after.todos[0].ref]).toBeDefined();
   });
 });
 

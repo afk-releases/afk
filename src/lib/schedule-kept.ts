@@ -98,6 +98,14 @@ interface State {
   /** Where a cell's schedule failed in the kept reading, when a look reads it again (AFK-11787). */
   cellRetry?: number;
   generations: Generations;
+  /**
+   * How many times the keep has been forgotten (AFK-14747): a refresh or a
+   * write's reading begun before a forget neither settles nor records its
+   * failure after it, so one a case left on its way never lands in the next
+   * case's keep. Only `forgetKeptSchedule` moves it, and only tests reach
+   * that, through `forgetReads` (`kept-testing.ts` among them).
+   */
+  epoch?: number;
 }
 
 /** The one "table" a memoised read of the kept schedule is said to have read. */
@@ -189,9 +197,13 @@ function refresh(): Promise<void> {
   if (s.flight) return s.flight.done;
   const why = s.kept ? (keptMoved(s.kept) ?? "time") : null;
   const flight = { stamp: readStamp(), done: Promise.resolve() };
+  const epoch = s.epoch;
   flight.done = work()
-    .then((next) => settle(next, why))
+    .then((next) => {
+      if (s.epoch === epoch) settle(next, why);
+    })
     .catch((error: unknown) => {
+      if (s.epoch !== epoch) throw error;
       log.error("schedule-kept", "the kept schedule's refresh failed", error);
       const now = Date.now();
       s.failed = { error, at: now, since: s.failed?.since ?? now };
@@ -488,8 +500,11 @@ export const DROPPED_INIT = { status: 409, headers: { [SUPERSEDED_HEADER]: "1" }
  * (Verification standard 2.14).
  */
 export async function scheduleAfterWrite(ms = AFTER_WRITE_WAIT_MS): Promise<void> {
+  const epoch = state().epoch;
   const done = work().then(
-    (next) => settle(next, "read"),
+    (next) => {
+      if (state().epoch === epoch) settle(next, "read");
+    },
     (e: unknown) => log.error("schedule-kept", "the kept schedule after a write failed", e),
   );
   await atMost(done, ms);
@@ -517,5 +532,6 @@ export function forgetKeptSchedule(): void {
   s.cellRetry = undefined;
   s.flight = undefined;
   s.next = undefined;
+  s.epoch = (s.epoch ?? 0) + 1;
 }
 forgetWith(forgetKeptSchedule);

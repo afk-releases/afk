@@ -64,8 +64,8 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   until `show_ask_working` gives it one, which also grows an ask's `for`
   within its own product. They outlive a hand-back.
 - **An ask never reaches a team** (AFK-14303, part H of the plan of
-  exploration AFK-14150). From the `hub` delivery that carries AFK-14303's
-  change, `file_ask` puts the ask's title, body and steps to a one-turn judge
+  exploration AFK-14150). From the `hub` delivery that carried AFK-14303's
+  change at 10:47 UTC on 22 Dec 2026, `file_ask` puts the ask's title, body and steps to a one-turn judge
   with no tools (`requests/ask-judge.ts`, `ASK_RUBRIC`, the call `ask-judge`
   on the filing session's own account, its spend booked as "ask judge")
   before anything is written, and refuses one whose act messages, emails or
@@ -79,7 +79,7 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   `todos.ask_team_id` (`20261218000324_ask-teams.sql`, no foreign key) and
   written in the filing's transaction behind `lockTeam`, so the team's Inbox
   item lists the ask ([A client's teams](../a-clients-teams.md)).
-  From the `hub` delivery that carries AFK-14303's change, `close_todo`'s
+  From the `hub` delivery that carried AFK-14303's change at 10:47 UTC on 22 Dec 2026, `close_todo`'s
   `superseded_by` closes an open ask won't do in favour of an open request
   on the same client, in one store transaction (`supersedeAsk` in
   `store/needs.ts`, holding both rows FOR UPDATE and reading each open
@@ -154,7 +154,7 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   stored questions, pending amendments and stuck sessions; an ask opens its
   pane (`TodoDetail`) there. Its count, on the rail's Inbox row and the
   phone's Inbox tab, is the only badge for them. From the `hub` delivery
-  that carries AFK-14300's change, the person an ask is addressed to says
+  that carried AFK-14300's change at 10:47 UTC on 22 Dec 2026, the person an ask is addressed to says
   where they stand on it (On it, Blocked on one of our people or another
   team), which its row, its pane and the waits on it print; [A client's
   teams](../a-clients-teams.md) sets it out under *Where

@@ -61,7 +61,7 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   `session_ended` carrying `roomFor` (`{ ref, job }`), which the
   transcript reads as "session ended · by afk, idle, to make room for
   AFK-12's Do", and it comes back as an idle-ended session does.
-  From the `hub` delivery that carries AFK-14628's change, any other
+  From the `hub` delivery that carried AFK-14628's change at 10:47 UTC on 22 Dec 2026, any other
   session's pod Pending for room there, a role wake's, an exploration's or
   a conversation's, is such work too, after a Do's or a Verify's
   (`otherPendingForRoom`): on a cell that sizes no pool, where it keeps a

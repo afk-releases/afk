@@ -10,7 +10,7 @@ Every write to a document keeps a version of it (AFK-1969), so what a write repl
 - **kind:** the write: `create`, `edit`, `move`, `accept`, `unaccept`, `delete` or `purge` (below). A `found` version is the text a write found where no version held it (below). A reader takes a kind it doesn't know as it comes.
 - **title and folder** in full.
 - **the text:** either a full snapshot in `content` or a delta from the version before in `delta`, never both. `chain` is the length of the deltas since the last snapshot, and `sha` the md5 of the text the version rebuilds to.
-- **who:** `writer_session_id`, the session that wrote it, and on an accept `person_id` and `person_name`, whose yes it carries; from the `hub` delivery that carries AFK-14492's change, the `edit` version an artefact's Take it in writes carries them too, naming the person who pressed it.
+- **who:** `writer_session_id`, the session that wrote it, and on an accept `person_id` and `person_name`, whose yes it carries; from the `hub` delivery that carried AFK-14492's change at 10:47 UTC on 22 Dec 2026, the `edit` version an artefact's Take it in writes carries them too, naming the person who pressed it.
 - **the owner columns as they were at that write** (`product_id`, `client_id`, `todo_id`, `session_id`, `role_job`, `record`, `plan`), each referencing its owner `ON DELETE CASCADE`. Nothing references `documents`, so a deleted document's versions stay under the owner it last had, and go only when that owner goes or an Admin purges them.
 - **added** and **removed**, the characters the write put in and took out, and **at**.
 

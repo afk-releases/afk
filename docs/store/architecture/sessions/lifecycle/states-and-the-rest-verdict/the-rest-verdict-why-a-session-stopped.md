@@ -437,7 +437,7 @@ read-only, cannot write a row by driving the same function.
   2026 that name the Inbox or Releases, it moves 34, none putting a new act
   to the person, and of the 46 a person replied to, one, whose questions
   were already in the Inbox. A Do, a demotion and a live human-watcher are
-  left alone. From the `hub` delivery that carries AFK-14266's change,
+  left alone. From the `hub` delivery that carried AFK-14266's change at 10:47 UTC on 22 Dec 2026,
   `IN_FRONT` also takes the Inbox as the subject ("Your Inbox still holds
   the SSH key fingerprint", "Sam's Inbox has the question"), and
   `outOfFront` takes an opening that needs nobody (`NEEDS_NOBODY_HERE`:
@@ -554,7 +554,7 @@ read-only, cannot write a row by driving the same function.
   cancels it.
 
   **Past an end the session named** (AFK-14267). From the `hub` delivery
-  that carries AFK-14267's change, a judged `waiting` verdict of any session
+  that carried AFK-14267's change at 10:47 UTC on 22 Dec 2026, a judged `waiting` verdict of any session
   but a Do carries `until`, the latest clock time its final message names
   ("08:01 UTC", or a full ISO time) after the rest and within six hours of it
   (`STATED_END_HORIZON_MS` in `stated-end.ts`). From that delivery the

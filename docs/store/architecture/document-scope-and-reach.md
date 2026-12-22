@@ -146,7 +146,7 @@ role answers from, by title.
 
 ## A product's artefacts
 
-From the `hub` delivery that carries AFK-14482's change, a product can own an
+From the `hub` delivery that carried AFK-14482's change at 10:47 UTC on 22 Dec 2026, a product can own an
 **artefact**: a document written for readers outside afk, such as a client's
 high-level design or ADR, kept apart from the product's tree
 (`documents.artefact`, set beside `product_id` and never with `role_job`).
@@ -161,7 +161,7 @@ afk never reads an artefact as what is true of the product.
   `{ productId, artefact: true }` lists them alone. A version copies the flag
   with the owner, so the documents-ahead gate (`ofTheTree`) and park-ahead's
   `exported` leave an artefact's versions out too. From the `hub` delivery
-  that carries AFK-14638's change, the reads keyed on a policy's title
+  that carried AFK-14638's change at 10:47 UTC on 22 Dec 2026, the reads keyed on a policy's title
   (`policyDocsFor`, `codeHealthPolicyReadings`) and the sweep's
   `sweepDocs` match `artefact = 0` too, so an artefact titled as a policy
   is never the product's policy, its Code health limits, or documentation
@@ -182,8 +182,8 @@ afk never reads an artefact as what is true of the product.
   `artefact: true`. The product's Docs page lists them in an Artefacts section
   under the tree, and an artefact's byline reads *Artefact* where a folder
   goes, naming no writer.
-- **Where each version came from.** From the `hub` delivery that carries
-  AFK-14485's change, `create_doc`, `edit_doc` and `update_doc` on an artefact
+- **Where each version came from.** From the `hub` delivery that carried
+  AFK-14485's change at 10:47 UTC on 22 Dec 2026, `create_doc`, `edit_doc` and `update_doc` on an artefact
   take `sources`: the ids of at most 20 documents in the tree of the
   artefact's product or of its client (`tools/artefact-sources.ts`). Each is refused, by id, where it is a
   draft, a record, a plan, another artefact, a todo's attachment, a role's
@@ -200,8 +200,8 @@ afk never reads an artefact as what is true of the product.
   them in a *Drawn from* row under the byline (`ArtefactFacts.tsx`), off
   paper; a source in the client's tree, to a reader with no role at the
   client, is marked and never named.
-- **Where it goes in Confluence.** From the `hub` delivery that carries
-  AFK-14487's change, `create_doc`, `edit_doc` and `update_doc` on an
+- **Where it goes in Confluence.** From the `hub` delivery that carried
+  AFK-14487's change at 10:47 UTC on 22 Dec 2026, `create_doc`, `edit_doc` and `update_doc` on an
   artefact take `confluence`, `{ space, parent }`: a space's key and the id
   of the page it goes under, each checked as Confluence names one, never a
   URL or a host (`tools/artefact-place.ts`). The version the write makes
@@ -211,11 +211,11 @@ afk never reads an artefact as what is true of the product.
   On any other document it is refused. Once afk has published the
   artefact's page, a write naming another place, or a clear, is refused,
   naming the page. `read_doc` gives an artefact's place as `confluence`.
-  From the `hub` delivery that carries AFK-14487's change, publishing
+  From the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, publishing
   itself is a person's press, an Admin of the product's, on the
   artefact's page (`POST /api/docs/<id>/publish`): no tool reaches it.
-- **An edit made in Confluence.** From the `hub` delivery that carries
-  AFK-14492's change, a publish refused because someone edited the page
+- **An edit made in Confluence.** From the `hub` delivery that carried
+  AFK-14492's change at 10:47 UTC on 22 Dec 2026, a publish refused because someone edited the page
   since afk wrote it reads the page back as markdown and keeps it on the
   refused press (`artefact_publishes.edit_*`). While no publish has written
   the page since, `read_doc` of the artefact gives it as `confluence_edit`:

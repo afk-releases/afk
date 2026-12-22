@@ -38,13 +38,13 @@ runs three seconds after a nudge, every thirty seconds (for what changes
 outside the store: a release becoming available, a live session's status),
 and when a window closes.
 
-- **One push per new item,** to its addressees' devices (AFK-1040). Each person's push carries only the items that reach them (`itemReaches`, AFK-2031: an addressee who reads the item's scope, or any addressee of a held setting; from the `hub` delivery that carries AFK-14304's change, also a Guest the item reaches at its client (`guests` in `reachFactsOf`), whom no role of theirs lets read it), never one they have seen (`inbox_reads`, per person) or whose session they have on screen. Each addressee's sight comes from one role world a tick (`sightOf`, a required member of the push world; a Mac's one person sees everything). An item whose owner holds no role at its scope is addressed to that scope's Admins instead (`ownerAway`), so it still reaches someone. On a hub, one person's sight never silences another's push, and having an item on screen marks it seen only for an addressee it reaches. It reads as the
+- **One push per new item,** to its addressees' devices (AFK-1040). Each person's push carries only the items that reach them (`itemReaches`, AFK-2031: an addressee who reads the item's scope, or any addressee of a held setting; from the `hub` delivery that carried AFK-14304's change at 10:47 UTC on 22 Dec 2026, also a Guest the item reaches at its client (`guests` in `reachFactsOf`), whom no role of theirs lets read it), never one they have seen (`inbox_reads`, per person) or whose session they have on screen. Each addressee's sight comes from one role world a tick (`sightOf`, a required member of the push world; a Mac's one person sees everything). An item whose owner holds no role at its scope is addressed to that scope's Admins instead (`ownerAway`), so it still reaches someone. On a hub, one person's sight never silences another's push, and having an item on screen marks it seen only for an addressee it reaches. It reads as the
   item's row does (AFK-760): From as its title, *"Subject: snippet"* as its body
   (*"ACME-170 acme Do"* / *"Vault subscription: Which subscription…?"*).
   From the `hub` delivery that carried afk e549ce707 at 12:12 UTC on 26 Nov 2026, a click op's subject
   is led by *Click op · *, and a gathered push names it *a click op: <title>
   (<ref>)* (`itemPush` and `itemPhrase`, AFK-10219).
-  From the `hub` delivery that carries AFK-14296's change, a team's item
+  From the `hub` delivery that carried AFK-14296's change at 10:47 UTC on 22 Dec 2026, a team's item
   pushes as the team, saying what arrived: *"Payments platform: a new
   request"*, or the newest stall line the daily check put on it,
   *"Payments platform: raised 12 days ago, no answer"* (`team.news`). Its
@@ -132,7 +132,7 @@ and when a window closes.
   member's, takes over the replaced draft's item, and a batch an asker sends
   within a minute of withdrawing a question with a reason of its own
   (`askerWithdrew`) takes over its own item. From the `hub` delivery that
-  carries AFK-14537's change, a redraft also takes over a draft refused
+  carried AFK-14537's change at 10:47 UTC on 22 Dec 2026, a redraft also takes over a draft refused
   because its document moved (the moved rewrite, an Accept of a rewrite
   whose version moved, or the stale edit, never a relationships refusal or
   a set member refused beside another; `replacedSince` in
@@ -205,7 +205,7 @@ and when a window closes.
   written before then shows only at All. At a scope, History lists what
   `inboxItemAt` (`scope.ts`) places there: a client's own stay at All and
   at its client (`?client=`), never at a product. From the `hub` delivery
-  that carries AFK-14296's change, the stay of a team's item keeps where
+  that carried AFK-14296's change at 10:47 UTC on 22 Dec 2026, the stay of a team's item keeps where
   the item listed and every product of the team's client (`places`,
   `under`), so History lists it too at each product it was about, and
   shows it to whoever has a role at any product of that client, as the
@@ -238,7 +238,7 @@ The record is also what makes a row unread (AFK-760): `opened_at`, stamped
 by `POST /api/inbox/opened` when the user opens the item, which `seen_at` is
 not. Its writes are quiet (`prepareQuietly`): a write that nudged would only
 wake the tick again, and the page that opens an item reads the Inbox again
-itself. From the `hub` delivery that carries AFK-14600's change, an open of a
+itself. From the `hub` delivery that carried AFK-14600's change at 10:47 UTC on 22 Dec 2026, an open of a
 waiting amendment's item (`amendment:<id>`) also stamps `opened_at` and
 `opened_by_person_id` on `policy_amendments`, on every waiting member of the
 set the item answers (`markAmendmentItemOpened` in
@@ -363,7 +363,7 @@ that hangs sends no event, so `waiting` would stay silent for ever. The `ceiling
 `WAITING_CEILING_MS` (one hour) clock wherever a guarded `waiting` lands with a
 real task live. When the clock runs out, the verdict becomes `needs_you` with
 `said: "waiting"` and the line *"Still waiting after an hour: <the model's
-line>"*. From the `hub` delivery that carries AFK-14267's change, a session
+line>"*. From the `hub` delivery that carried AFK-14267's change at 10:47 UTC on 22 Dec 2026, a session
 other than a Do whose final message named the time its wait ends, within six
 hours, is lifted ten minutes past that time instead where that is later than
 the hour, with the line *"Still waiting past 08:01 UTC: <the model's line>"*
@@ -473,7 +473,7 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
 - **Sent** (`sent: true`). `broadcast` writes the row whatever happens, so
   every call has one, including a send that reached no device or failed
   before any device was tried (`error`). The row holds the time, `kind`
-  (`session_blocked`, `session_waiting`, `todo_surfaced`, `teams_made` (from the `hub` delivery that carries AFK-14294's change: a client's Admins told once of the teams afk made), `demo`,
+  (`session_blocked`, `session_waiting`, `todo_surfaced`, `teams_made` (from the `hub` delivery that carried AFK-14294's change at 10:47 UTC on 22 Dec 2026: a client's Admins told once of the teams afk made), `demo`,
   `token_refused`, `budget_spent`, `provider_stop`, `inbox`, `inbox_close`,
   `test`), the tag, title and url, the session, and the Inbox `keys` it
   carried, with `coalesced` where there was more than one. `devices` has one

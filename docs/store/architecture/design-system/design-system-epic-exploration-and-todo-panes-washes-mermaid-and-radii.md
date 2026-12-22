@@ -241,7 +241,7 @@ URL. The same `DesignRow` lists a todo's designs under its attachments
 product's and a client's Docs page (`DocTree`) lists the designs that owner
 holds under its tree, beneath a muted "Designs" head, and its header counts
 them beside the docs ("1 doc · 1 design", AFK-927). From the `hub` delivery
-that carries AFK-14482's change, a product's Docs page lists its artefacts
+that carried AFK-14482's change at 10:47 UTC on 22 Dec 2026, a product's Docs page lists its artefacts
 between the tree and the designs, beneath a muted "Artefacts" head, each a row
 as a tree document's is (a card's row below `lg`), and the header counts them
 apart ("2 docs · 1 artefact · 1 design"); below `lg` the header shows the
@@ -249,7 +249,7 @@ docs and artefacts part of that count, without the designs. Where a product
 holds artefacts and no tree document, the tree's empty words say the tree is
 empty and point to the artefacts below. An artefact's byline reads
 `Artefact · updated …` with no writer, and on paper `Artefact · version n ·
-d MMM yyyy`. From the `hub` delivery that carries AFK-14486's change, a
+d MMM yyyy`. From the `hub` delivery that carried AFK-14486's change at 10:47 UTC on 22 Dec 2026, a
 person who steers at the product has *Send for review…* after *Print or save
 as PDF* (below `lg` a 44px icon named *Send for review*), which opens
 `ArtefactReviewDialog`, a copy of `DesignShareDialog` with *Print for review*
@@ -260,24 +260,24 @@ until when its link is open, with *Copy link*; a print's version and day; or
 "Not sent for review yet."; and each send draws the version's diagrams again
 in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on
 white, SVG text labels) and sends them as PNGs. From the `hub` delivery that
-carries AFK-14487's change, an Admin of the product has *Publish to
+carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, an Admin of the product has *Publish to
 Confluence…* after *Send for review…* (below `lg` a 44px icon named *Publish
 to Confluence*), only while a version sent for review is newer than the one
 published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
 page, the page title and the version in a `dl`, and *Publish* reads
 *Publishing…* or *Checking for secrets…* until afk answers, a refusal in
-afk's words or Confluence's as `role="alert"`. From the `hub` delivery that carries AFK-14528's change, the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. From the `hub` delivery that carries AFK-14487's change, the facts' *Confluence* row,
+afk's words or Confluence's as `role="alert"`. From the `hub` delivery that carried AFK-14528's change at 10:47 UTC on 22 Dec 2026, the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. From the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, the facts' *Confluence* row,
 after Review on every artefact, reads "Not published yet. It goes under page
 ⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
 "Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."
-with *Open in Confluence*; from the `hub` delivery that carries AFK-14528's change, that line names the parent by the title the publish read ("under ⟨title⟩, in space ⟨key⟩"), and by "page ⟨id⟩" only where no publish has read it. From the `hub` delivery that carries AFK-14487's change, a newest press that was refused shows above the
+with *Open in Confluence*; from the `hub` delivery that carried AFK-14528's change at 10:47 UTC on 22 Dec 2026, that line names the parent by the title the publish read ("under ⟨title⟩, in space ⟨key⟩"), and by "page ⟨id⟩" only where no publish has read it. From the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, a newest press that was refused shows above the
 facts as a `role="alert"` box on `bg-destructive-soft` with a `CircleAlert`:
-"**Version n wasn't published.** ⟨why⟩", until a later press. From the `hub` delivery that carries AFK-14492's change, where that refusal read back an edit someone made in Confluence, a *Confluence edit* row follows the Confluence row until a publish writes the page (`ArtefactConfluenceEdit.tsx`): "⟨person⟩'s edit of ⟨day⟩, read back from Confluence." with *Show the edit*, and *Take it in* and *Turn it down* for a person who steers on the product, as links in the line as *Copy link* is, joined by " · "; once decided, "⟨person⟩'s edit of ⟨day⟩, taken in as version n by ⟨person⟩ on ⟨day⟩." (or "turned down by …") "The next Publish writes over the page." *Show the edit* opens a dialog drawing it with History's `Diff`, the presses in its footer. The publish dialog then says in `text-warning` whose edit it writes over and who decided it. From the `hub` delivery that carries AFK-14485's change, an
+"**Version n wasn't published.** ⟨why⟩", until a later press. From the `hub` delivery that carried AFK-14492's change at 10:47 UTC on 22 Dec 2026, where that refusal read back an edit someone made in Confluence, a *Confluence edit* row follows the Confluence row until a publish writes the page (`ArtefactConfluenceEdit.tsx`): "⟨person⟩'s edit of ⟨day⟩, read back from Confluence." with *Show the edit*, and *Take it in* and *Turn it down* for a person who steers on the product, as links in the line as *Copy link* is, joined by " · "; once decided, "⟨person⟩'s edit of ⟨day⟩, taken in as version n by ⟨person⟩ on ⟨day⟩." (or "turned down by …") "The next Publish writes over the page." *Show the edit* opens a dialog drawing it with History's `Diff`, the presses in its footer. The publish dialog then says in `text-warning` whose edit it writes over and who decided it. From the `hub` delivery that carried AFK-14485's change at 10:47 UTC on 22 Dec 2026, an
 artefact that names sources shows its facts under the byline row and above the
 tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
 label in a `lg:w-28` column beside its line, the label over the line below
 `lg`, and off paper. Its *Drawn from* row, only where the artefact names sources (from the
-`hub` delivery that carries AFK-14486's change, below the Review row every
+`hub` delivery that carried AFK-14486's change at 10:47 UTC on 22 Dec 2026, below the Review row every
 artefact shows), lists each source on a
 line, linked to it; a source changed since the version drew on it is followed
 by `text-warning` words with a `TriangleAlert`, "Changed since: this version

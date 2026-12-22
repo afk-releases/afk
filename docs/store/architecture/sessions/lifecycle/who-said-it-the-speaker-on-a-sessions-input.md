@@ -26,7 +26,7 @@ rather than follow the last speaker. It names the work's owner too (AFK-1040), w
 disagreement, as the people who disagree do while nobody owns the work. From the `hub` delivery that carried AFK-13842's change at 19:41 UTC on 15 Dec 2026, it
 also tells the agent to name the person a question is for in its `to`, who
 gets it live in the turn or in their Inbox, and that anyone in the turn may
-answer one naming nobody, while the owner can always answer. From the `hub` delivery that carries AFK-14304's change, it lists each Guest at the scope's client as *⟨name⟩ (Guest: sees only what is addressed to them)*, and where it lists one, tells the agent to ask a Guest only about their own team or Ask (`GUEST_ASK_RULE`). Since the briefing is recorded once (adr/0008), anyone who
+answer one naming nobody, while the owner can always answer. From the `hub` delivery that carried AFK-14304's change at 10:47 UTC on 22 Dec 2026, it lists each Guest at the scope's client as *⟨name⟩ (Guest: sees only what is addressed to them)*, and where it lists one, tells the agent to ask a Guest only about their own team or Ask (`GUEST_ASK_RULE`). Since the briefing is recorded once (adr/0008), anyone who
 opens the session later and wasn't named is noted as `people_known`
 (`how: "reading"`, by the stream route through `noteReader`), and the next
 turn the session takes, whatever starts it, carries an `<afk-note>` line

@@ -9,7 +9,7 @@ environment variable, the file it names under
 `~/.afk/credentials/<product-slug>/` at mode 600 (directories 700), and the
 jobs it reaches (`credentials.jobs`, a JSON array of `CREDENTIAL_JOBS`, which
 is every session job on a product, `SESSION_CREDENTIAL_JOBS`: Do and the
-altitude jobs, never the client's own, a click op's driver (AFK-10220), afk's go-ahead check (AFK-10942) or, from the `hub` delivery that carries AFK-14297's change, a filed conversation's reader at a client (`conversation`), which are handed no credential; and one job no session has,
+altitude jobs, never the client's own, a click op's driver (AFK-10220), afk's go-ahead check (AFK-10942) or, from the `hub` delivery that carried AFK-14297's change at 10:47 UTC on 22 Dec 2026, a filed conversation's reader at a client (`conversation`), which are handed no credential; and one job no session has,
 `alert_poll`, *afk's alert poll*, AFK-1934). The row holds the path, never the contents.
 
 A credential ticked for `alert_poll` alone is held by afk's server and handed

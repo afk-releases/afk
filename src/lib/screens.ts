@@ -458,7 +458,7 @@ async function tillScreens(sessionId: string, control: boolean, waiting: boolean
 }
 
 /** A page afk shows: a real tab, not Chrome's own UI or a worker. */
-function shown(target: { type?: string; url?: string }): boolean {
+export function shown(target: { type?: string; url?: string }): boolean {
   if (target.type !== "page") return false;
   const url = target.url ?? "";
   return !url.startsWith("chrome://") && !url.startsWith("devtools://") && !url.startsWith("chrome-untrusted://");

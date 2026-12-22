@@ -21,7 +21,10 @@ import {
   WITHHOLD_REFUSED,
   type DriverWorld,
   redactedPage,
+  NEW_TAB_REFUSED,
 } from "@/lib/click-op-driver";
+import { approveClickOpAsPerson } from "@/lib/click-op-approve";
+import { addTodoNeed } from "@/lib/store/bound/needs";
 import { driverSight } from "@/lib/click-op-judge";
 import { driverOf, driverRunLive, endIdleDriver } from "@/lib/click-op-end";
 import { DRIVER_AFK_END, DRIVER_HELD_MS, DRIVER_IDLE_END, DRIVER_IDLE_MS, DRIVER_IDLE_WHY } from "@/lib/driver-idle";
@@ -31,7 +34,7 @@ import { refusalRetries } from "@/lib/click-op-words";
 import { approvalPlatform } from "@/lib/click-op-approval.fixture";
 import { approveClickOp, createProduct, getTodo } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
-import { fileHold, createTodo } from "@/lib/store/bound/todo-writes";
+import { fileHold, createTodo, setTodoState } from "@/lib/store/bound/todo-writes";
 import { getClickOpRun, listClickOpRuns, setClickOpRunSession, startClickOpRun, updateClickOpRun } from "@/lib/store/bound/click-op-runs";
 import { requestNote, withRequestNote } from "@/lib/request-note";
 
@@ -72,7 +75,29 @@ class Browser {
   gone = false;
   /** Each page afk opened. */
   opened: string[] = [];
+  /** A second tab the driver opened, which Chrome lists first, so afk reaches it and not the tab the driver acts in (AFK-14767). */
+  newer: { url: string; title: string } | null = null;
+  /** Chrome refuses to list its targets. */
+  untold = false;
+  /** What a newer tab, or Chrome's list of its tabs, answers in the place of the page the driver acts in; undefined where the page itself answers. */
+  tabAnswer(method: string, params: Record<string, unknown>, newer: { url: string; title: string } | null): unknown {
+    if (method === "Target.getTargets") {
+      if (this.untold) throw new Error("Target.getTargets didn't answer within 5 s");
+      const pages = [...(newer ? [newer.url] : []), this.url].map((url) => ({ type: "page", url }));
+      return { targetInfos: [...pages, { type: "service_worker", url: `${ORIGIN}/sw.js` }] };
+    }
+    if (!newer || method !== "Runtime.evaluate") return undefined;
+    // afk reaches the newer tab: its title and address, and none of the elements the driver's snapshot named.
+    if (params.contextId !== undefined) return { result: { subtype: "null" } };
+    return String(params.expression).includes("location.href") ? { result: { value: newer } } : undefined;
+  }
   cdp(): PageCdp | null {
+    const page = this.page();
+    if (!page) return null;
+    const newer = this.newer;
+    return { ...page, call: async <T,>(method: string, params: Record<string, unknown> = {}) => ((this.tabAnswer(method, params, newer) as T | undefined) ?? (await page.call<T>(method, params))) };
+  }
+  page(): PageCdp | null {
     if (this.gone) return null;
     const listeners: { method: string; fn: (p: Record<string, unknown>) => void }[] = [];
     let focused: string | null = null;
@@ -1141,5 +1166,153 @@ describe("a driver on a built-in changed since Approve (AFK-12280)", () => {
       vi.stubEnv("AFK_URL", ORIGIN);
     }
     expect((await driverOf(session))?.run.id).toBe(run.id);
+  });
+});
+
+/*
+ * AFK-14767: afk reaches Chrome's newest tab, and nothing over CDP says which
+ * tab the driver acts in, so a run with a second tab open presses, reads,
+ * types and keeps a still of nothing until the driver closes it.
+ */
+describe("a driver's second tab (AFK-14767)", () => {
+  const click = "mcp__playwright__browser_click";
+  const TOKENS = `### Page\n- Page URL: ${ORIGIN}/stand-in/tokens\n- Page Title: Tokens · Stand-in\n### Snapshot\n\`\`\`yaml\n- textbox "Token name" [ref=e4]\n- button "Create token" [ref=e5]\n\`\`\``;
+  const TEAM = { url: `${ORIGIN}/stand-in/team`, title: "Team settings · Stand-in" };
+
+  /** A run doing the act on the tokens page, with the team's settings open in a newer tab. */
+  async function twoTabs(over: Partial<StoredClickOp> = {}, opts: Parameters<typeof world>[1] = {}) {
+    const s = await started(over, opts);
+    s.browser.account = "fixture-admin";
+    await awaitSignIn(s.session, { world: s.w });
+    s.browser.url = `${ORIGIN}/stand-in/tokens`;
+    s.browser.title = "Tokens · Stand-in";
+    s.browser.elements.set("e4", { value: "", field: true });
+    driverSight(s.session).saw(TOKENS);
+    s.browser.newer = TEAM;
+    return s;
+  }
+
+  it("refuses a press while two tabs are open, the run going on, then judges it on the one tab left", async () => {
+    const { browser, w, asked, run, session } = await twoTabs();
+    const said = await judgeCall(session, click, { target: "e5" }, "tu-t1", w);
+    expect(said).toEqual({
+      allow: false,
+      why: "This browser has 2 tabs open, and afk reads only one page, so it presses nothing while more than one is open. Close every tab but the one the steps need with browser_tabs (action list, then close), then call again.",
+    });
+    expect(asked.judged).toEqual([]);
+    const now = (await getClickOpRun(run.id))!;
+    expect(now.state).toBe("doing");
+    expect(now.presses.at(-1)).toMatchObject({ kind: "press", line: "Create token", verdict: "refused", reason: expect.stringContaining("2 tabs open"), assetId: null, pageUrl: null });
+    // The driver closes the team's tab: the press is judged on the page it acts in.
+    browser.newer = null;
+    expect(await judgeCall(session, click, { target: "e5" }, "tu-t2", w)).toEqual({ allow: true });
+    expect(asked.judged[0]).toContain(`Page address: ${ORIGIN}/stand-in/tokens`);
+    expect(asked.judged[0]).toContain("Page title: Tokens · Stand-in");
+  });
+
+  it("refuses a press where it can't count the tabs, the run going on", async () => {
+    const { browser, w, asked, run, session } = await twoTabs();
+    browser.newer = null;
+    browser.untold = true;
+    expect(await judgeCall(session, click, { target: "e5" }, "tu-t3", w)).toEqual({ allow: false, why: "afk couldn't count this browser's tabs just now, so it presses nothing: try again." });
+    expect(asked.judged).toEqual([]);
+    expect((await getClickOpRun(run.id))!.state).toBe("doing");
+  });
+
+  it("lets the driver's first call open its browser, which has no page to count yet", async () => {
+    const { browser, w, session } = await started();
+    browser.gone = true;
+    expect(await judgeCall(session, "mcp__playwright__browser_navigate", { url: `${ORIGIN}/stand-in/sign-in` }, "tu-t8", w)).toEqual({ allow: true });
+  });
+
+  it("refuses browser_tabs new, with or without a url, and lets list and close through", async () => {
+    const { w, session } = await twoTabs();
+    const tabs = "mcp__playwright__browser_tabs";
+    expect(NEW_TAB_REFUSED).toBe("afk's browser does a click op in one tab, so it opens no other: go on in the tab you have, with browser_navigate to the page the steps need.");
+    expect(await judgeCall(session, tabs, { action: "new" }, "tu-t4", w)).toEqual({ allow: false, why: NEW_TAB_REFUSED });
+    expect(await judgeCall(session, tabs, { action: "new", url: `${ORIGIN}/stand-in/team` }, "tu-t5", w)).toEqual({ allow: false, why: NEW_TAB_REFUSED });
+    expect(await judgeCall(session, tabs, { action: "list" }, "tu-t6", w)).toEqual({ allow: true });
+    expect(await judgeCall(session, tabs, { action: "close", index: 1 }, "tu-t7", w)).toEqual({ allow: true });
+  });
+
+  it("takes no still after a press while two tabs are open", async () => {
+    const { w, asked, run, session } = await twoTabs();
+    await notePress(session, click, { ref: "e5" }, "```js\nawait page.getByRole('button', { name: 'Create token' }).click();\n```", w);
+    expect((await getClickOpRun(run.id))!.presses.at(-1)).toMatchObject({ line: "Pressed Create token", assetId: null });
+    expect(asked.kept).toEqual([]);
+  });
+
+  it("moves no key while two tabs are open, reading and typing nothing, and keeps a line of the refused keep", async () => {
+    const SLOT = { name: "STAND_IN_APP_KEY", scope: "product" as const, jobs: ["do" as const] };
+    const { browser, w, asked, run, session } = await twoTabs({ keeps: [SLOT], uses: ["STAND_IN_DEPLOY_TOKEN"] }, { credentials: { STAND_IN_DEPLOY_TOKEN: "deploy-token-fixture-0042" } });
+    const kept = await keepFromPage(session, "e4", "STAND_IN_APP_KEY", w);
+    expect(kept).toContain("This browser has 2 tabs open, and afk reads only one page, so it moves no key while more than one is open.");
+    expect(kept).toContain("afk read and typed nothing.");
+    expect(asked.keys).toEqual([]);
+    expect((await getClickOpRun(run.id))!.presses.at(-1)).toMatchObject({ tool: "keep_from_page", line: "Keep STAND_IN_APP_KEY from Token name", verdict: "refused", assetId: null });
+    const filled = await fillFromCredential(session, "e4", "STAND_IN_DEPLOY_TOKEN", w);
+    expect(filled).toContain("2 tabs open");
+    expect(browser.typed).toEqual([]);
+    expect(asked.read).toEqual([]);
+    expect((await getClickOpRun(run.id))!.state).toBe("doing");
+  });
+});
+
+describe("a click op whose todo needs another (AFK-14767)", () => {
+  /** A click op that needs a todo of its own product, open. */
+  async function needing(approved = true) {
+    const todo = await clickOp({}, approved);
+    const need = await createTodo(todo.productId, "Rename the fixture team", BY_HUMAN);
+    await addTodoNeed(null, todo.id, need.id);
+    return { todo, need };
+  }
+
+  it("starts nothing while its need is open, naming it, and starts once the need closes done", async () => {
+    const { todo, need } = await needing();
+    const { w, asked } = world(new Browser());
+    const refused = await startDriver(todo.ref, jo, { world: w, checkGroup: false });
+    expect(refused).toEqual({ ok: false, status: 409, error: `${todo.ref} needs ${need.ref}, "Rename the fixture team" (open) done first, so afk neither approves nor starts it yet: press again once that closes done.` });
+    expect(asked.started).toEqual([]);
+    expect(await listClickOpRuns(todo.id, 1)).toEqual([]);
+    await setTodoState(null, need.id, "closed", "done");
+    expect(await startDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: true, run: { state: "starting" } });
+  });
+
+  it("holds a need closed won't do as unmet, saying a person cuts it", async () => {
+    const { todo, need } = await needing();
+    await setTodoState(null, need.id, "closed", "wont_do");
+    const { w } = world(new Browser());
+    expect(await startDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({
+      ok: false,
+      status: 409,
+      error: expect.stringContaining(`${need.ref}, "Rename the fixture team" (won't do) done first`),
+    });
+  });
+
+  it("counts a need on another product without naming it", async () => {
+    const { todo, need } = await needing();
+    const other = await createProduct(`Click op driver's other ${++n}`);
+    const elsewhere = await createTodo(other.id, "Rename the other team", BY_HUMAN);
+    await addTodoNeed(null, todo.id, elsewhere.id);
+    const { w } = world(new Browser());
+    const said = await startDriver(todo.ref, jo, { world: w, checkGroup: false });
+    expect(said).toEqual({
+      ok: false,
+      status: 409,
+      error: `${todo.ref} needs ${need.ref}, "Rename the fixture team" (open); 1 more on another product done first, so afk neither approves nor starts it yet: press again once those close done.`,
+    });
+  });
+
+  it("refuses Approve before any vote while the need is open, and lets it past once the need closes done", async () => {
+    const { todo, need } = await needing(false);
+    expect(await approveClickOpAsPerson(todo.ref, "a-hash-the-pane-drew", jo)).toEqual({
+      ok: false,
+      status: 409,
+      error: expect.stringContaining(`${todo.ref} needs ${need.ref}, "Rename the fixture team" (open) done first`),
+    });
+    expect((await getTodo(todo.id))!.clickOp!.approved).toBeNull();
+    await setTodoState(null, need.id, "closed", "done");
+    // Past the need, Approve reads the hash as it always has.
+    expect(await approveClickOpAsPerson(todo.ref, "a-hash-the-pane-drew", jo)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("changed since you read it") });
   });
 });

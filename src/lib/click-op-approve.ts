@@ -7,6 +7,8 @@ import { approveClickOp, getTodo } from "./store/bound/products";
 import { approvedPlatform, boundHash, planWorldFor, platformOf } from "./click-op-declared";
 import { DECLARED_OFF } from "./click-ops-switch";
 import type { ClickOpPlatform } from "./click-op-platforms";
+import { isAbandoned, needState, unmetNeeds } from "./needs";
+import { needsOf } from "./store/bound/needs";
 
 /**
  * A person's Approve on a click op (AFK-10219, decision 29 of the click ops
@@ -63,15 +65,42 @@ async function bindingOf(todo: Todo & { clickOp: ClickOp }): Promise<{ platform:
   return { platform, bound: boundHash(todo.clickOp, platform) };
 }
 
-export async function approveClickOpAsPerson(ref: string, hash: string, person: Actor | null, clock: ApproveWorld = realWorld): Promise<ClickOpApproved> {
+/**
+ * Why a click op may be neither approved nor started yet (AFK-14767): a
+ * need of its todo not done, as `needs.ts` reads it, so one closed won't do
+ * stays unmet until a person cuts it. `heldBy`'s pass for a parked card is
+ * left out: no Do is ever started on a click op, so none parks on one.
+ * Nothing starts by itself once the need closes: a screen click op needs
+ * its approver there to sign in, so the next press runs it. A need on
+ * another product is counted, never named.
+ */
+export async function needsRefusal(todo: Pick<Todo, "id" | "ref" | "productId">): Promise<string | null> {
+  const unmet = unmetNeeds((await needsOf(todo.id)).needs);
+  if (unmet.length === 0) return null;
+  const named = unmet.filter((n) => n.productId === todo.productId).map((n) => `${n.ref}, ${JSON.stringify(n.title)} (${needState(n)})`);
+  const elsewhere = unmet.length - named.length;
+  const said = [...named, ...(elsewhere ? [`${elsewhere} more on ${elsewhere === 1 ? "another product" : "other products"}`] : [])].join("; ");
+  const cut = unmet.some(isAbandoned) ? " A need closed won't do never closes done: a person cuts it from the click op first." : "";
+  return `${todo.ref} needs ${said} done first, so afk neither approves nor starts it yet: press again once ${unmet.length === 1 ? "that closes" : "those close"} done.${cut}`;
+}
+
+/** The open, unapproved click op an Approve sent with `hash` is on, with what it binds, or why it is refused before any vote, so a refused Approve records nothing. */
+async function approvable(ref: string, hash: string): Promise<{ todo: Todo & { clickOp: ClickOp }; platform: ClickOpPlatform | null; bound: string } | Extract<ClickOpApproved, { ok: false }>> {
   const todo = await getTodo(ref);
   if (!todo) return { ok: false, status: 404, error: `no todo ${ref}` };
   if (!isClickOp(todo) || todo.state !== "open") return { ok: false, status: 409, error: `${todo.ref} is not an open click op` };
-  const clickOp = todo.clickOp;
-  if (clickOp.approved) return { ok: false, status: 409, error: `${todo.ref} was already approved, by ${clickOp.approved.by.name}` };
+  if (todo.clickOp.approved) return { ok: false, status: 409, error: `${todo.ref} was already approved, by ${todo.clickOp.approved.by.name}` };
+  const needed = await needsRefusal(todo);
+  if (needed) return { ok: false, status: 409, error: needed };
   const binding = await bindingFor(todo as Todo & { clickOp: ClickOp }, hash);
-  if ("error" in binding) return { ok: false, ...binding };
-  const { platform, bound } = binding;
+  return "error" in binding ? { ok: false, ...binding } : { todo: todo as Todo & { clickOp: ClickOp }, ...binding };
+}
+
+export async function approveClickOpAsPerson(ref: string, hash: string, person: Actor | null, clock: ApproveWorld = realWorld): Promise<ClickOpApproved> {
+  const ready = await approvable(ref, hash);
+  if ("ok" in ready) return ready;
+  const { todo, platform, bound } = ready;
+  const clickOp = todo.clickOp;
   const verdict = await voteOnGate(
     {
       key: clickOpGateKey({ id: todo.id, clickOp: { hash: bound } }),

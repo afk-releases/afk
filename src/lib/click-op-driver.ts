@@ -41,7 +41,7 @@ import { outsideCount } from "./store/connection";
 export { controlRefusal, screenRefusal } from "./click-op-screen";
 import type { RunWorld } from "./click-op-run";
 import { pressBoundMs } from "./press-bound";
-import type { PageCdp } from "./screens";
+import { shown, type PageCdp } from "./screens";
 import {
   addClickOpPress,
   clickOpRunOfSession,
@@ -54,6 +54,7 @@ import {
 import { getProduct, getTodo } from "./store/bound/products";
 import { noBrowserYet, OLD_RUN_UNSTOPPED, olderAgentWhy, signInUnopenedWhy } from "./click-op-words";
 import { DRIVER_AFK_END } from "./driver-idle";
+import { needsRefusal } from "./click-op-approve";
 import { driverOf, openSignIn, readAccount, signOut, signOutRun, type IdleWorld } from "./click-op-end";
 
 /**
@@ -267,14 +268,23 @@ async function startable(ref: string, person: Actor | null, checkGroup: boolean)
   const todo = await getTodo(ref);
   if (!todo) return { ok: false, status: 404, error: `no todo ${ref}` };
   if (!isClickOp(todo) || todo.state !== "open") return { ok: false, status: 409, error: `${todo.ref} is not an open click op` };
-  const noStart = noStartWhy(todo.clickOp);
-  if (noStart) return { ok: false, status: 409, error: noStart };
-  const off = await switchRefusal(todo as Todo & { clickOp: ClickOp });
-  if (off) return { ok: false, status: 409, error: off };
-  if (!todo.clickOp.approved) return { ok: false, status: 409, error: `${todo.ref} isn't approved yet` };
+  const held = await heldWhy(todo as Todo & { clickOp: ClickOp });
+  if (held) return { ok: false, status: 409, error: held };
   const refused = checkGroup ? await groupRefusal(todo as Todo & { clickOp: ClickOp }, person) : null;
   if (refused) return { ok: false, status: 403, error: refused };
   return todo as Todo & { clickOp: ClickOp };
+}
+
+/**
+ * Why an open click op starts nothing whoever presses: no driver for it, a
+ * switch off, no approval yet, or a need not done (AFK-14767), which holds
+ * an approval written before the need, or before this check, too.
+ */
+async function heldWhy(todo: Todo & { clickOp: ClickOp }): Promise<string | null> {
+  const off = noStartWhy(todo.clickOp) ?? (await switchRefusal(todo));
+  if (off) return off;
+  if (!todo.clickOp.approved) return `${todo.ref} isn't approved yet`;
+  return await needsRefusal(todo);
 }
 
 /** Why a switch refuses a start: Click ops off, or declared platforms off for a declared platform's click op (AFK-11816). */
@@ -570,6 +580,8 @@ async function stillAfter(sessionId: string, run: ClickOpRun, press: ClickOpPres
   const cdp = await w.cdp(sessionId).catch(() => null);
   if (!cdp) return;
   try {
+    // With other tabs open the page afk reaches may not be the press's, so no still (AFK-14767).
+    if ((await tabsOpen(cdp)) !== 1) return log.info("click-ops", `no still after ${press.line}: the browser has other than one tab open`);
     const png = await takeStill(cdp);
     if (!png) return;
     // Read again: a Stop, a sign-in or a person taking control may have come while the still was taken.
@@ -590,21 +602,56 @@ export async function pressRefusal(sessionId: string): Promise<string | null> {
   return CLICK_OP_LIVE_STATES.includes(run.state) ? null : "This click op's run has ended: stop now.";
 }
 
-/** The page the driver's browser shows, as afk's code reads it over CDP; what its last answer said where the browser can't be read. */
-async function pageNow(sessionId: string, world: DriverWorld): Promise<Partial<PageSeen>> {
+/**
+ * The page the driver's browser shows, as afk's code reads it over CDP, and
+ * how many tabs it has open (`tabsOpen`); what its last answer said where
+ * the browser can't be read, its tabs uncounted, or none where it has no
+ * page yet: the driver's first call opens its browser (AFK-14767).
+ */
+async function pageNow(sessionId: string, world: DriverWorld): Promise<{ seen: Partial<PageSeen>; tabs: number | null }> {
   const said = driverSight(sessionId).page;
   const cdp = await world.cdp(sessionId).catch(() => null);
-  if (!cdp) return said;
+  if (!cdp) return { seen: said, tabs: 0 };
   try {
+    const tabs = await tabsOpen(cdp);
     const r = await cdp.call<{ result?: { value?: unknown } }>("Runtime.evaluate", { expression: "({ url: location.href, title: document.title })", returnByValue: true }, 5_000);
     const v = r.result?.value as { url?: unknown; title?: unknown } | undefined;
-    return typeof v?.url === "string" ? { url: v.url, title: typeof v.title === "string" ? v.title : "" } : said;
+    return { seen: typeof v?.url === "string" ? { url: v.url, title: typeof v.title === "string" ? v.title : "" } : said, tabs };
   } catch {
-    return said;
+    return { seen: said, tabs: null };
   } finally {
     cdp.close();
   }
 }
+
+/* ---------- one tab (AFK-14767) ---------- */
+
+/**
+ * How many tabs the driver's browser has open, read live over CDP from the
+ * page afk reaches and counted as Screens counts pages; null where it can't
+ * be read. afk reaches Chrome's newest tab, and nothing over CDP says which
+ * tab Playwright acts in, so afk judges, reads, types and takes a still only
+ * while one tab is open: then the page it reads is the one the driver acts on.
+ */
+async function tabsOpen(cdp: PageCdp): Promise<number | null> {
+  try {
+    const r = await cdp.call<{ targetInfos?: { type?: string; url?: string }[] }>("Target.getTargets", {}, 5_000);
+    const tabs = Array.isArray(r.targetInfos) ? r.targetInfos.filter(shown).length : 0;
+    return tabs > 0 ? tabs : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What afk tells a driver whose browser has more than one tab open, or tabs afk couldn't count, `did` saying what afk did instead; null with one, or none yet. */
+function tabsRefusal(tabs: number | null, did: string): string | null {
+  if (tabs === 1 || tabs === 0) return null;
+  if (tabs === null) return `afk couldn't count this browser's tabs just now, so it ${did}: try again.`;
+  return `This browser has ${tabs} tabs open, and afk reads only one page, so it ${did} while more than one is open. Close every tab but the one the steps need with browser_tabs (action list, then close), then call again.`;
+}
+
+/** Why afk refuses `browser_tabs` `new` in a run, with or without a url: a second tab holds every press back. */
+export const NEW_TAB_REFUSED = "afk's browser does a click op in one tab, so it opens no other: go on in the tab you have, with browser_navigate to the page the steps need.";
 
 /**
  * The page as afk keeps it and its judge reads it: its URL and title through
@@ -640,7 +687,8 @@ export async function judgeCall(
 ): Promise<CallVerdict> {
   const run = await clickOpRunOfSession(sessionId);
   if (!run) return { allow: true };
-  if (!isJudged(toolName, input)) return CLICK_OP_LIVE_STATES.includes(run.state) ? { allow: true } : { allow: false, why: "This click op's run has ended: stop now." };
+  const unjudged = unjudgedVerdict(run, toolName, input);
+  if (unjudged) return unjudged;
   const of = await driverOf(sessionId);
   if (!of) return { allow: false, why: "afk can't read this click op's approval just now, so it refuses every press." };
   const sight = driverSight(sessionId);
@@ -649,6 +697,15 @@ export async function judgeCall(
   const said = await judgeNamed(sessionId, run, { ...of, frames: frameRefs(input) }, press, world ?? (await realWorld()));
   if (said.allow && toolUseId) judgedCalls.set(toolUseId, { verdict: "allowed", reason: said.reason, page: said.page });
   return said.allow ? { allow: true } : { allow: false, why: said.why };
+}
+
+/** The verdict on a call afk judges no press of: a new tab refused (AFK-14767), and any other call that changes nothing run while the run is live; null for a call `isJudged` reads. */
+function unjudgedVerdict(run: ClickOpRun, toolName: string, input: Record<string, unknown>): CallVerdict | null {
+  const live = CLICK_OP_LIVE_STATES.includes(run.state);
+  const ended: CallVerdict = { allow: false, why: "This click op's run has ended: stop now." };
+  if (browserTool(toolName) === "browser_tabs" && input.action === "new") return live ? { allow: false, why: NEW_TAB_REFUSED } : ended;
+  if (isJudged(toolName, input)) return null;
+  return live ? { allow: true } : ended;
 }
 
 /**
@@ -665,18 +722,44 @@ async function judgeNamed(
   press: Press,
   w: DriverWorld,
 ): Promise<{ allow: true; reason: string; page: Partial<PageSeen> } | { allow: false; why: string }> {
-  const live = CLICK_OP_LIVE_STATES.includes(run.state);
-  const seen = await pageNow(sessionId, w);
-  // afk's code reads the page as it is; the store and the judge read it redacted.
-  const at: PressAt = { sessionId, run, of, press, w, seen, page: redactedPage(seen, of.plan.platform) };
-  const gated = checkGate(gate(run, of.plan.platform, of.plan.hosts, press, seen), await challengeOf(at));
-  if (gated.verdict === "allow") return { allow: true, reason: `afk allows ${gated.why}.`, page: at.page };
-  if (!live) return { allow: false, why: gated.verdict === "refuse" ? `${gated.why}.` : "This click op's run has ended: stop now." };
+  const g = await gatedPress({ sessionId, run, of, press, w });
+  if ("done" in g) return g.done;
+  const { at, gated } = g;
   const said = await verdictOf(gated, at);
   if (said.allow) return { allow: true, reason: said.reason, page: at.page };
   if (said.check) return await handBackForCheck(at, said.check, said.reason);
   await stopForPress(sessionId, run, of.todo.ref, of.plan.platform, press, at.page, said.reason, w);
   return { allow: false, why: `afk's judge refused this press, so afk stopped this click op before it ran: ${said.reason} Stop now: nothing more is yours.` };
+}
+
+/**
+ * A press read and gated by afk's code before any judge: the page read now,
+ * the tabs counted (AFK-14767), then `gate`. `done` where that settles it:
+ * other than one tab open on a live run, a press the gate allows, or any
+ * press once the run has ended.
+ */
+async function gatedPress(base: Omit<PressAt, "seen" | "page">): Promise<{ done: { allow: true; reason: string; page: Partial<PageSeen> } | { allow: false; why: string } } | { at: PressAt; gated: Exclude<Gate, { verdict: "allow" }> }> {
+  const { sessionId, run, of, press, w } = base;
+  const live = CLICK_OP_LIVE_STATES.includes(run.state);
+  const { seen, tabs } = await pageNow(sessionId, w);
+  // afk's code reads the page as it is; the store and the judge read it redacted.
+  const at: PressAt = { ...base, seen, page: redactedPage(seen, of.plan.platform) };
+  const many = live ? tabsRefusal(tabs, "presses nothing") : null;
+  if (many) return { done: await refuseForTabs(at, many) };
+  const gated = checkGate(gate(run, of.plan.platform, of.plan.hosts, press, seen), await challengeOf(at));
+  if (gated.verdict === "allow") return { done: { allow: true, reason: `afk allows ${gated.why}.`, page: at.page } };
+  if (!live) return { done: { allow: false, why: gated.verdict === "refuse" ? `${gated.why}.` : "This click op's run has ended: stop now." } };
+  return { at, gated };
+}
+
+/**
+ * A press refused for the tabs open (AFK-14767): the run goes on, and a run
+ * doing the act gets a line naming the press and why, with no page and no
+ * still, since afk can't say which tab the press was in.
+ */
+async function refuseForTabs(at: PressAt, why: string): Promise<{ allow: false; why: string }> {
+  if (at.run.state === "doing") await addClickOpPress(at.run.id, { kind: "press", tool: at.press.tool, line: pressTarget(at.press), verdict: "refused", reason: why });
+  return { allow: false, why };
 }
 
 /** A press being judged: its driver and run, the click op and plan, the frame refs it names, and the page as afk read it and as it keeps it. */
@@ -839,13 +922,23 @@ const NOTHING_DONE = "afk read and typed nothing.";
 /** A key tool's refusal while a person holds the driver's screen (AFK-11002), read again after every wait before the act. */
 const heldRefusal = (tool: string) => `The approver holds this screen just now, so afk moves no key. ${NOTHING_DONE} Wait for them to hand it back, then call ${tool} again.`;
 
-/** The driver's page over CDP for a key tool's act, or why not: none to reach, or a person took the screen while afk waited. */
-async function pageFor(sessionId: string, w: DriverWorld, tool: string): Promise<PageCdp | string> {
+/**
+ * The driver's page over CDP for a key tool's act, or why not: none to
+ * reach, a person took the screen while afk waited, or other tabs are open
+ * (AFK-14767), which `refused` records as a line on the run where it is given.
+ */
+async function pageFor(sessionId: string, w: DriverWorld, tool: string, refused?: { runId: string; line: string }): Promise<PageCdp | string> {
   const cdp = await w.cdp(sessionId).catch(() => null);
   if (!cdp) return `afk can't reach this browser just now: try again. ${NOTHING_DONE}`;
-  if (!w.heldByPerson(sessionId)) return cdp;
+  if (w.heldByPerson(sessionId)) {
+    cdp.close();
+    return heldRefusal(tool);
+  }
+  const tabs = tabsRefusal(await tabsOpen(cdp), "moves no key");
+  if (!tabs) return cdp;
   cdp.close();
-  return heldRefusal(tool);
+  if (refused) await addClickOpPress(refused.runId, { kind: "press", tool, line: refused.line, verdict: "refused", reason: tabs });
+  return `${tabs} ${NOTHING_DONE}`;
 }
 
 /**
@@ -889,7 +982,7 @@ export async function keepFromPage(sessionId: string, element: string, slotName:
   const { run, todo, named, target } = found;
   const slot = todo.clickOp.keeps.find((k) => k.name === slotName);
   if (!slot) return `This click op keeps no ${slotName}: ${todo.clickOp.keeps.length ? `it keeps ${todo.clickOp.keeps.map((k) => k.name).join(", ")}` : "it keeps no key"}. ${NOTHING_DONE}`;
-  const cdp = await pageFor(sessionId, w, "keep_from_page");
+  const cdp = await pageFor(sessionId, w, "keep_from_page", { runId: run.id, line: `Keep ${slot.name} from ${elementName(named)}` });
   if (typeof cdp === "string") return cdp;
   let value: string | null;
   try {

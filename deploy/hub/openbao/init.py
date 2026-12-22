@@ -30,7 +30,11 @@ keys are dropped as soon as the answer is read. With the root token it also
 does cells.py's set-up for the hub's cells (its JWT auth, roles and policies),
 so nothing ever needs a root token again, then revokes it. No copy of either
 exists afterwards: the OpenBao unseals itself through its KMS key, and goes
-with the cluster. --kubeconfig names the kubeconfig every kubectl call uses.
+with the cluster. It reads the cells key from afk's server before
+initialising, since init is the one step that can't be taken back: where the
+server isn't running yet, it stops having done nothing, naming its pods' state,
+so a re-run once it is up is all that's needed (AFK-7133). --kubeconfig names
+the kubeconfig every kubectl call uses.
 """
 import json
 import os
@@ -161,6 +165,33 @@ def configure(addr, root, call=call):
     print("✓ configured: KV mounts afk/, working/, environment/, delivery/, export/; Kubernetes auth roles snapshot and export")
 
 
+def hub_pods():
+    """Each afk-hub pod's phase and why its containers wait, for a key that
+    couldn't be read: a line, never a failure of its own."""
+    r = subprocess.run(
+        ["kubectl", *KUBE, "--context", CTX, "-n", "afk", "get", "pods", "-l", "app=afk-hub", "-o",
+         "jsonpath={range .items[*]}{.metadata.name} {.status.phase} {.status.containerStatuses[*].state.waiting.reason}{\"\\n\"}{end}"],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return f"its pods couldn't be read: {r.stderr.strip()[:300]}"
+    pods = [line.strip() for line in r.stdout.splitlines() if line.strip()]
+    return "; ".join(pods) if pods else "no afk-hub pod in namespace afk"
+
+
+def cells_key():
+    """cells.py and its key, read from afk's server before sys/init with
+    --disposable (AFK-7133); nothing without it."""
+    if not DISPOSABLE:
+        return None, None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import cells  # noqa: E402  beside this file, as cells.py imports this one
+    try:
+        return cells, cells.public_key()
+    except SystemExit as e:
+        raise SystemExit(f"{e.code}\n  afk-hub: {hub_pods()}\n✗ OpenBao not initialised: nothing done; run this again once afk's server is running") from None
+
+
 def main():
     global TLS
     TLS = tls_context()
@@ -181,6 +212,7 @@ def main():
             raise SystemExit(f"✗ couldn't reach {POD} through a port-forward")
         if status.get("initialized"):
             raise SystemExit("✗ this OpenBao is already initialised: nothing done")
+        cells, pem = cells_key()
         out = call(addr, "PUT", "sys/init", body={"recovery_shares": 3, "recovery_threshold": 2})
         # Shown before anything else can fail: this response is the only copy.
         # OpenBao names them recovery_keys_base64 (and recovery_keys, in hex);
@@ -225,10 +257,8 @@ def main():
             if DISPOSABLE:
                 # cells.py's set-up, with this run's root token, so a
                 # disposable OpenBao never needs one again.
-                sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-                import cells  # noqa: E402  beside this file, as cells.py imports this one
                 cells.TLS = TLS
-                cells.configure(addr, root, cells.public_key())
+                cells.configure(addr, root, pem)
                 cells.repoint_board(addr, root)
         finally:
             call(addr, "POST", "auth/token/revoke-self", root)

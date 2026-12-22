@@ -70,8 +70,8 @@ function openbao(answer: unknown, standbyReads = 0, inactive = 0): Promise<{ ser
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({ server, port: (server.address() as { port: number }).port, seen })));
 }
 
-/** A kubectl that forwards to the stand-in, has no internal CA, and hands back a cells key. */
-function fakeKubectl(dir: string, port: number, keyLate = 0): string {
+/** A kubectl that forwards to the stand-in, has no internal CA, and hands back a cells key; `pods` is what it lists of afk-hub's pods, null where that read fails. */
+function fakeKubectl(dir: string, port: number, keyLate = 0, pods: string | null = "afk-hub-5d9c7b-x2x7q Pending ImagePullBackOff"): string {
   const forward = path.join(dir, "forward.mjs");
   writeFileSync(
     forward,
@@ -88,6 +88,7 @@ echo "$@" >> "${dir}/kubectl.log"
 case "$*" in
   *port-forward*) local=$(echo "$*" | sed -E 's/.* ([0-9]+):8200.*/\\1/'); exec node "${forward}" "$local" ${port} ;;
   *configmap*) exit 0 ;;
+  *"get pods"*) ${pods === null ? "echo 'the server has asked for the client to provide credentials' >&2; exit 1" : `printf '${pods}\\n'`} ;;
   *openbao-jwt.pub.pem*)
     n=$(cat "${dir}/key-reads" 2>/dev/null || echo 0); echo $((n + 1)) > "${dir}/key-reads"
     [ "$n" -ge ${keyLate} ] || { echo 'cat: no such file' >&2; exit 1; }
@@ -99,14 +100,15 @@ esac
   return dir;
 }
 
-// init.py as its own __main__, under a clock of the test's own: every sleep, its
-// own and cells.py's, 2 s or 1 s in production, takes 70 ms. The retries' bounds
-// are counts, so they hold, and the seal-status wait's 30 tries still give the
-// port-forward's stand-in 2.1 s to start (Verification standard 5.9).
+// init.py as its own __main__, under a clock of the test's own: every 1 s sleep,
+// its own and cells.py's, takes 70 ms, and every 2 s one 5 ms. The retries' bounds
+// are counts, so they hold, and the seal-status wait's 30 tries of 1 s still give
+// the port-forward's stand-in 2.1 s to start (Verification standard 5.9), while
+// cells.py's 30 reads of a key that never comes take well under a second.
 const UNDER_CLOCK = `
 import runpy, sys, time
 _sleep = time.sleep
-time.sleep = lambda s: _sleep(0.07)
+time.sleep = lambda s: _sleep(0.07 if s < 2 else 0.005)
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 `;
@@ -196,6 +198,36 @@ describe("init.py --disposable (AFK-2146)", () => {
     expect(r.code, r.out).toBe(0);
     expect(Number(readFileSync(path.join(dir, "key-reads"), "utf8"))).toBeGreaterThan(2);
     expect(bao.seen.map((s) => s.path)).toContain("auth/jwt-cells/config");
+  }, 60_000);
+
+  it("initialises nothing while afk's server can't hand over its cells key, and names its pods' state (AFK-7133)", async () => {
+    const bao = await openbao({ recovery_keys_base64: KEYS, root_token: ROOT_TOKEN });
+    server = bao.server;
+    const dir = mkdtempSync(path.join(tmpdir(), "bao-init-"));
+    // Past cells.py's 30 tries: the server's pod never answers the exec.
+    fakeKubectl(dir, bao.port, 99);
+    const r = await run(dir, ["--context", "afk-example", "--kubeconfig", path.join(dir, "kubeconfig"), "--disposable"]);
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toContain("nothing done");
+    expect(r.out).toContain("afk-hub-5d9c7b-x2x7q Pending ImagePullBackOff");
+    expect(r.out).not.toContain("Traceback");
+    expect(bao.seen.map((s) => s.path)).not.toContain("sys/init");
+  }, 60_000);
+
+  it.each([
+    [null, "its pods couldn't be read: the server has asked for the client to provide credentials"],
+    ["", "no afk-hub pod in namespace afk"],
+  ])("still stops having done nothing where reading afk-hub's pods gives %j (AFK-7133)", async (pods, said) => {
+    const bao = await openbao({ recovery_keys_base64: KEYS, root_token: ROOT_TOKEN });
+    server = bao.server;
+    const dir = mkdtempSync(path.join(tmpdir(), "bao-init-"));
+    fakeKubectl(dir, bao.port, 99, pods);
+    const r = await run(dir, ["--context", "afk-example", "--disposable"]);
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toContain(said);
+    expect(r.out).toContain("nothing done");
+    expect(r.out).not.toContain("Traceback");
+    expect(bao.seen.map((s) => s.path)).not.toContain("sys/init");
   }, 60_000);
 
   it("keeps nothing of an answer it doesn't know, and says the OpenBao must be wiped", async () => {

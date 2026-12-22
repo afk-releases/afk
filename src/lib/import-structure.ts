@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { ROOT, parseModule, resolveImport } from "./guardrails/imports";
+import { ROOT, parseFile, resolveImport } from "./guardrails/imports";
 
 /**
  * afk's import structure (AFK-5213, the Verification standard's rule 1.1.4):
@@ -134,7 +134,7 @@ export function readModule(file: string): ModuleReading {
   let reading = readings.get(file);
   if (reading) return reading;
   const from = path.join(ROOT, file);
-  const { imports, named, mocked } = readSource(parseModule(from));
+  const { imports, named, mocked } = readSource(parseFile(from));
   const resolved = new Map<string, string>();
   const resolve = (specifier: string) => {
     let target = resolved.get(specifier);

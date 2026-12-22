@@ -13,6 +13,8 @@
  * found and its line carries the marker, saying why its status can't matter.
  */
 
+import { closeSync, openSync, readSync } from "node:fs";
+
 /**
  * A reader that stops early: `line` is where it starts, and `markerLine` the
  * line that takes the marker, the first from there on whose end a comment can
@@ -23,6 +25,22 @@ export type EarlyReader = { line: number; markerLine: number; reader: string; te
 
 /** The marker a line carries where its pipeline's status can't matter: `# pipefail-ok: <why>`. */
 export const MARKER = /#\s*pipefail-ok:\s*\S/;
+
+/**
+ * Whether a file with no extension starts with a shebang naming bash or sh.
+ * It reads the file's first 200 bytes and no more, so a large file in the
+ * tree, such as a crashed check's core dump, can't fail the read (AFK-14815).
+ */
+export function shebangShell(file: string): boolean {
+  const fd = openSync(file, "r");
+  try {
+    const head = Buffer.alloc(200);
+    const n = readSync(fd, head, 0, head.length, 0);
+    return /^#!.*\b(ba)?sh\b/.test(head.subarray(0, n).toString("utf8").split("\n")[0]!);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Whether a script sets pipefail, on a `set` line of its own (`set -euo pipefail`, `set -o pipefail`). */
 export function setsPipefail(text: string): boolean {

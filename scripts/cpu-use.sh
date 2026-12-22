@@ -35,6 +35,10 @@
 #
 #   [afk] memory: anon peak 2.84 GiB, sampled each second; memory.peak 3.10 GiB; memory.max 4.75 GiB; held peak 2.95 GiB
 set -u
+# A command that crashes writes no core dump (AFK-14815): the kernel writes
+# one into the command's directory, a check's /work, where another check
+# reads it as part of the tree.
+ulimit -c 0 2>/dev/null
 stat() { awk -v k="$1" '$1 == k { print $2 }' /sys/fs/cgroup/cpu.stat 2>/dev/null; }
 up() { cut -d' ' -f1 /proc/uptime 2>/dev/null; }
 # The anon and the held figure, read from one look at memory.stat.

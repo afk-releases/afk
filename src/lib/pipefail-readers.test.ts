@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { HANDED_BACK_ENV, ownedRoots } from "./handed-back-reads";
-import { earlyReaders, MARKER, setsPipefail, stopsEarly } from "./pipefail-readers";
+import { earlyReaders, MARKER, setsPipefail, shebangShell, stopsEarly } from "./pipefail-readers";
 
 /**
  * No script that sets pipefail pipes into a reader that stops before its
@@ -30,9 +31,6 @@ const ROOT = path.resolve(__dirname, "../..");
 const SKIPPED = new Set(["node_modules", ".git", ".next"]);
 const HANDED_BACK = ownedRoots(JSON.parse(process.env[HANDED_BACK_ENV] || "[]") as string[]);
 
-/** Whether a file with no extension starts with a shebang naming bash or sh. */
-const shebangShell = (file: string): boolean => /^#!.*\b(ba)?sh\b/.test(readFileSync(file, "utf8").slice(0, 200).split("\n")[0]!);
-
 function shellScripts(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
@@ -50,6 +48,30 @@ const scripts = shellScripts(ROOT)
   .filter(({ text }) => setsPipefail(text));
 
 describe("scripts under pipefail", () => {
+  it("are told by a first line naming bash or sh, and by no other first line", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "shebang-"));
+    try {
+      const file = (name: string, text: string) => (writeFileSync(path.join(dir, name), text), path.join(dir, name));
+      const firsts = { a: "#!/usr/bin/env bash\necho a\n", b: "#!/bin/sh\n", c: "#!/usr/bin/env node\n", d: "no shebang\n#!/bin/sh\n" };
+      expect(Object.entries(firsts).map(([name, text]) => [name, shebangShell(file(name, text))])).toEqual([["a", true], ["b", true], ["c", false], ["d", false]]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("are told by a file's first bytes alone, so a file past the longest string V8 makes, as a crashed check's core is, fails no read (AFK-14815)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "shebang-"));
+    try {
+      // Sparse, so it takes no disk: read whole, it can't become one string.
+      const core = path.join(dir, "core");
+      writeFileSync(core, "#!/bin/sh\n");
+      truncateSync(core, 0x20000000);
+      expect(shebangShell(core)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("are read by name and by shebang", () => {
     expect(scripts.map(({ name }) => name)).toEqual(expect.arrayContaining(["deploy/cell/check.sh", "deploy/local/up.sh", "scripts/setup-mac-host.sh", "images/shell/afk-kube-signin"]));
   });

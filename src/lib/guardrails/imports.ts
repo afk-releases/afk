@@ -73,15 +73,17 @@ export function resolveImport(specifier: string, from: string): string {
   return path.relative(ROOT, found ?? base);
 }
 
+/** A module parsed afresh, by absolute path, kept by nobody: for a reader that keeps what it reads of the tree, not the tree. */
+export function parseFile(file: string): ts.SourceFile {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : /\.m?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  return ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, false, kind);
+}
+
 const parsed = new Map<string, ts.SourceFile>();
 
 /** A module parsed once per run, by absolute path. */
 export function parseModule(file: string): ts.SourceFile {
   let source = parsed.get(file);
-  if (!source) {
-    const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : /\.m?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
-    source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, false, kind);
-    parsed.set(file, source);
-  }
+  if (!source) parsed.set(file, (source = parseFile(file)));
   return source;
 }

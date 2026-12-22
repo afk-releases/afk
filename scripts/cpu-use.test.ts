@@ -44,6 +44,15 @@ describe("cpu-use.sh", () => {
     expect(Number(m[2])).toBeGreaterThanOrEqual(Number(m[1]));
   });
 
+  it("runs the command with core dumps off, so a crash leaves no core in the checkout (AFK-14815)", () => {
+    // From the defect's state: the soft limit raised to the hard one, as the checks' pods had it when a guard's crash left a core in /work.
+    const r = spawnSync("sh", ["-c", `ulimit -S -c "$(ulimit -H -c)" 2>/dev/null; ulimit -c; sh ${SCRIPT} 'ulimit -c'`], { cwd: tmpdir(), encoding: "utf8" });
+    expect(r.status).toBe(0);
+    const [before, inside] = r.stdout.split("\n");
+    if (before === "0") return; // a place whose hard limit is 0 writes no core either way, so has nothing to show
+    expect(inside).toBe("0");
+  });
+
   it("runs the command, keeps its output and prints one cpu line after it", () => {
     const r = run("echo hello && echo there");
     expect(r.status).toBe(0);

@@ -41,7 +41,7 @@
  * One dependency-free file, run by node's type stripping, like the agent.
  */
 import { constants as bufferConstants } from "node:buffer";
-import { spawn, execFile } from "node:child_process";
+import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { copyFileSync, mkdirSync, realpathSync, rmSync, symlinkSync, readlinkSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
@@ -275,11 +275,19 @@ async function exec(argv: string[]): Promise<void> {
 /** What `simctl` passes a signal it is sent on as: SIGTERM, the one sudo relays, as the SIGINT that ends a recording whole (AFK-2687). */
 export const SIMCTL_SIGNALS = { SIGTERM: "SIGINT", SIGINT: "SIGINT", SIGHUP: "SIGHUP" } as const satisfies Record<string, NodeJS.Signals>;
 
-/** `xcrun simctl <args>` as this user, its stdio this one's. `xcrun` is the suite's to stand in for. */
+/**
+ * `xcrun simctl <args>` as this user, its stdio this one's. `xcrun` is the
+ * suite's to stand in for. The relay is listening before xcrun starts
+ * (AFK-14823): a stop sent once xcrun is up but before the relay listened
+ * killed this process outright, leaving xcrun recording with the agent's
+ * pipe held open, so the agent's stop never ended. Node runs a handler only
+ * once this function returns, by which time `child` is set.
+ */
 export function simctl(argv: string[], xcrun = "/usr/bin/xcrun"): void {
   if (argv.length === 0) throw new Error("simctl takes simctl's arguments");
-  const child = spawn(xcrun, ["simctl", ...argv], { stdio: "inherit" });
-  for (const [sig, as] of Object.entries(SIMCTL_SIGNALS)) process.on(sig, () => child.kill(as));
+  let child: ChildProcess | null = null;
+  for (const [sig, as] of Object.entries(SIMCTL_SIGNALS)) process.on(sig, () => child?.kill(as));
+  child = spawn(xcrun, ["simctl", ...argv], { stdio: "inherit" });
   child.on("error", (e) => {
     process.stderr.write(`${e.message}\n`);
     process.exit(127);

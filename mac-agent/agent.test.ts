@@ -894,6 +894,76 @@ describe("a recording across afk restarting (AFK-928)", async () => {
 });
 
 /**
+ * A stand-in xcrun in `dir`, as lease-run's `simctl` runs it (AFK-2687): its
+ * recording writes its file only on SIGINT, trapping before it says it
+ * started, as simctl is ready for its SIGINT once it says so, and leaves its
+ * pid beside the file for a test to end it by. Its log stream ends on SIGINT.
+ */
+function standInXcrun(dir: string): string {
+  const xcrun = path.join(dir, "xcrun");
+  writeFileSync(
+    xcrun,
+    [
+      "#!/bin/sh",
+      'for a; do last="$a"; done',
+      'case "$*" in',
+      '  *recordVideo*) trap \'printf clip-bytes > "$last"; exit 0\' INT; echo $$ > "$last.pid"; echo "Recording started" >&2; while :; do sleep 0.05; done ;;',
+      "  *\"log stream\"*) echo Filtering >&2; trap 'exit 0' INT; while :; do sleep 0.05; done ;;",
+      "  *) exit 0 ;;",
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return xcrun;
+}
+
+/**
+ * lease-run held between spawning xcrun and the line after, and sent the
+ * stop there (AFK-14823): its relay must already listen, or it dies and
+ * leaves xcrun recording, holding the agent's pipe, so the stop never ends.
+ */
+describe("lease-run's simctl (AFK-14823)", () => {
+  it("relays a stop that comes the moment xcrun is up, so the clip is written whole", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "afk-14823-"));
+    const xcrun = standInXcrun(root);
+    const clip = path.join(root, "held.mp4");
+    const held = path.join(root, "held-lease-run.mjs");
+    writeFileSync(
+      held,
+      `import { createRequire, syncBuiltinESMExports } from "node:module";
+import { existsSync } from "node:fs";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.spawn;
+cp.spawn = (...a) => {
+  const child = real(...a);
+  const tick = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 500 && !existsSync(${JSON.stringify(clip + ".pid")}); i++) Atomics.wait(tick, 0, 0, 10);
+  process.kill(process.pid, "SIGTERM");
+  return child;
+};
+syncBuiltinESMExports();
+const { simctl } = await import(${JSON.stringify(new URL("./lease-run.mts", import.meta.url).href)});
+simctl(["io", "UDID", "recordVideo", ${JSON.stringify(clip)}], ${JSON.stringify(xcrun)});
+`,
+    );
+    const child = spawn(process.execPath, [held], { stdio: "ignore" });
+    try {
+      // On exit, not close: a lease-run that died leaves xcrun holding what it inherited.
+      const ended = await Promise.race([once(child, "exit"), new Promise((r) => setTimeout(() => r("still running"), 5000))]);
+      expect(ended).toEqual([0, null]);
+      expect(readFileSync(clip, "utf8")).toBe("clip-bytes");
+    } finally {
+      child.kill("SIGKILL");
+      try {
+        process.kill(Number(readFileSync(clip + ".pid", "utf8")), "SIGKILL");
+      } catch {}
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
  * A lease user's recording stopping whole (AFK-2687). The stand-in sudo
  * drops a SIGINT and relays a SIGTERM to its command, as sudo with no pty
  * does on a Mac with the root helper, and runs lease-run's own `simctl` verb
@@ -907,21 +977,7 @@ describe("a lease user's recording (AFK-2687)", async () => {
   const { buildTools } = await import("./agent.mts");
 
   const root = mkdtempSync(path.join(tmpdir(), "afk-2687-"));
-  const xcrun = path.join(root, "xcrun");
-  writeFileSync(
-    xcrun,
-    [
-      "#!/bin/sh",
-      'for a; do last="$a"; done',
-      'case "$*" in',
-      '  *recordVideo*) echo "Recording started" >&2; trap \'printf clip-bytes > "$last"; exit 0\' INT; while :; do sleep 0.05; done ;;',
-      "  *\"log stream\"*) echo Filtering >&2; trap 'exit 0' INT; while :; do sleep 0.05; done ;;",
-      "  *) exit 0 ;;",
-      "esac",
-      "",
-    ].join("\n"),
-  );
-  chmodSync(xcrun, 0o755);
+  const xcrun = standInXcrun(root);
   const leaseRun = path.join(root, "lease-run.mjs");
   writeFileSync(leaseRun, `const { simctl } = await import(${JSON.stringify(new URL("./lease-run.mts", import.meta.url).href)});\nconst [verb, ...rest] = process.argv.slice(2);\nif (verb !== "simctl") process.exit(64);\nsimctl(rest, ${JSON.stringify(xcrun)});\n`);
   const log = path.join(root, "sudo.log");
@@ -934,10 +990,11 @@ import { appendFileSync } from "node:fs";
 const [n, u, user, h, file, ...args] = process.argv.slice(2);
 if (n !== "-n" || u !== "-u" || h !== "-H") process.exit(64);
 appendFileSync(${JSON.stringify(log)}, user + " " + [file, ...args].join(" ") + "\\n");
-const child = file === ${JSON.stringify(leaseRun)} ? spawn(process.execPath, [file, ...args], { stdio: "inherit" }) : spawn(file === "/usr/bin/xcrun" ? ${JSON.stringify(xcrun)} : file, args, { stdio: "inherit" });
-// sudo with no pty relays no SIGINT to its command, but relays SIGTERM.
+// sudo with no pty relays no SIGINT to its command, but relays SIGTERM, from before its command starts.
+let child;
 process.on("SIGINT", () => {});
-process.on("SIGTERM", () => child.kill("SIGTERM"));
+process.on("SIGTERM", () => child?.kill("SIGTERM"));
+child = file === ${JSON.stringify(leaseRun)} ? spawn(process.execPath, [file, ...args], { stdio: "inherit" }) : spawn(file === "/usr/bin/xcrun" ? ${JSON.stringify(xcrun)} : file, args, { stdio: "inherit" });
 child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 `,
   );

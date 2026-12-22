@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -54,9 +54,10 @@ const GHCR_PATCH_MAX = 4 << 20;
 const TOKEN = "ghp_standintoken0000000000000000000000";
 
 /**
- * The bound of every case that runs the copy's process: each forks git a
- * dozen times and starts scripts/registry-copy.mts through tsx three
- * times, about 2 s a start in a check pod.
+ * The bound of every case that runs the copy's process: each starts
+ * scripts/registry-copy.mts through tsx three times, about 2 s a start in a
+ * check pod, and the first of a world's shape forks git a few dozen times
+ * to build its template.
  */
 const COPY_BOUND = 60_000;
 
@@ -139,32 +140,52 @@ function release(zot: StandInRegistry, key: KeyObject, commit: string, big?: Buf
   return { ...out, pkg: pkg.digest, short };
 }
 
+/** What changes a world's repos or its hub's Zot: the rest of a world's options touch only the outside registry. */
+type Shape = { chartIn?: boolean; big?: Buffer; k3s?: boolean };
+
 /**
- * afk and afk-deploy, a release in the hub's Zot, and three targets: `hub`,
- * the helm target installing the hub; `ghcr`, copying its release to the
- * outside registry; and `public-repo`, whose mirror has published the
- * release's afk commit. `chartIn` puts the chart in the release file, else
- * the hub's values name it alone, as a release that didn't move the chart.
- * `patchMax` has the outside registry refuse a PATCH body over it, as
- * ghcr.io does, and gives the hub image a layer of `big` bytes.
+ * afk and afk-deploy as a world of `shape` holds them, their bares as
+ * `prepareBare` makes them with public-repo's mirror cut in afk's, and the
+ * release signed in the hub's Zot: built once a file for each shape, under
+ * `dir`, since git forked for every test was most of a test's own time
+ * (AFK-14728). A world copies them to its own paths and its own Zot.
  */
-async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?: number; big?: Buffer; k3s?: boolean } = {}) {
-  const p = await db.createProduct(`registry ${Math.random().toString(36).slice(2)}`);
-  const afkRepo = await db.createProductRepo(p.id, "afk");
-  const deployRepo = await db.createProductRepo(p.id, "afk-deploy");
+interface Template {
+  dir: string;
+  afk: string[];
+  pub: string;
+  version: string;
+  later: string;
+  zot: StandInRegistry;
+  rel: ReturnType<typeof release>;
+  pem: string;
+  publicKey: KeyObject;
+}
+
+const templates = new Map<string, Promise<Template>>();
+function template(o: Shape): Promise<Template> {
+  const key = JSON.stringify([o.chartIn === true, o.k3s === true, o.big ? sha(o.big) : null]);
+  let t = templates.get(key);
+  if (!t) templates.set(key, (t = buildTemplate(o)));
+  return t;
+}
+
+async function buildTemplate(o: Shape): Promise<Template> {
+  const dir = mkdtempSync(path.join(sandbox.home, "template-"));
+  const afkPath = path.join(dir, "afk");
+  const deployPath = path.join(dir, "afk-deploy");
   // afk: three commits, the release built at the second.
-  mkdirSync(afkRepo.localPath, { recursive: true });
-  git(afkRepo.localPath, "init", "-q", "-b", "main");
+  mkdirSync(afkPath, { recursive: true });
+  git(afkPath, "init", "-q", "-b", "main");
   const afk: string[] = [];
   for (const n of [1, 2, 3]) {
-    writeFileSync(path.join(afkRepo.localPath, "CHANGES.md"), `change ${n}\n`);
-    git(afkRepo.localPath, "add", ".");
-    git(afkRepo.localPath, "commit", "-qm", `change ${n}`);
-    afk.push(git(afkRepo.localPath, "rev-parse", "HEAD"));
+    writeFileSync(path.join(afkPath, "CHANGES.md"), `change ${n}\n`);
+    git(afkPath, "add", ".");
+    git(afkPath, "commit", "-qm", `change ${n}`);
+    afk.push(git(afkPath, "rev-parse", "HEAD"));
   }
-  const product = (await db.getProduct(p.id))!;
-  const afkBare = bareRepoPath(product.slug, "afk");
-  await prepareBare(afkBare, afkRepo.localPath);
+  const afkBare = path.join(dir, "afk.git");
+  await prepareBare(afkBare, afkPath);
   // public-repo's mirror: one root commit cut at afk's second commit, as publish.ts writes it.
   const pub = git(afkBare, "commit-tree", `${afk[1]}^{tree}`, "-m", `afk, published from one clean root\n\nPublished-from: ${afk[1]}\n`);
   git(afkBare, "update-ref", "refs/afk/published/public-repo", pub);
@@ -174,11 +195,11 @@ async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?
   const zot = new StandInRegistry();
   const rel = release(zot, privateKey, afk[1], o.big);
   const entry = (name: "hub" | "runner" | "agent", tag = rel.short) => ({ from: `release/${name}`, digest: rel[name].digest, to: `afk/${name}`, tag, signature: rel[name].signature });
-  mkdirSync(path.join(deployRepo.localPath, "hub"), { recursive: true });
-  git(deployRepo.localPath, "init", "-q", "-b", "main");
-  writeFileSync(path.join(deployRepo.localPath, "afk.commit"), `${afk[1]}\n`);
+  mkdirSync(path.join(deployPath, "hub"), { recursive: true });
+  git(deployPath, "init", "-q", "-b", "main");
+  writeFileSync(path.join(deployPath, "afk.commit"), `${afk[1]}\n`);
   writeFileSync(
-    path.join(deployRepo.localPath, "hub/release.json"),
+    path.join(deployPath, "hub/release.json"),
     JSON.stringify({
       commit: afk[1],
       cell: "example",
@@ -187,16 +208,50 @@ async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?
       chart: o.chartIn ? { from: "release/charts/afk-cell", digest: rel.chart.digest, to: "afk/charts/afk-cell", tag: "0.3.7", signature: rel.chart.signature } : null,
     }),
   );
-  writeFileSync(path.join(deployRepo.localPath, "hub/values.yaml"), `cells:\n  chart:\n    version: 0.3.7\n    digest: ${rel.pkg}\n    agentImage: afk/agent:${rel.short}@${rel.agent.digest}\n`);
-  git(deployRepo.localPath, "add", ".");
-  git(deployRepo.localPath, "commit", "-qm", "the hub runs afk's second change");
-  const version = git(deployRepo.localPath, "rev-parse", "HEAD");
+  writeFileSync(path.join(deployPath, "hub/values.yaml"), `cells:\n  chart:\n    version: 0.3.7\n    digest: ${rel.pkg}\n    agentImage: afk/agent:${rel.short}@${rel.agent.digest}\n`);
+  git(deployPath, "add", ".");
+  git(deployPath, "commit", "-qm", "the hub runs afk's second change");
+  const version = git(deployPath, "rev-parse", "HEAD");
   // A later version, whose release file names afk's third change, which public-repo hasn't published.
-  const named = JSON.parse(readFileSync(path.join(deployRepo.localPath, "hub/release.json"), "utf8"));
-  writeFileSync(path.join(deployRepo.localPath, "hub/release.json"), JSON.stringify({ ...named, commit: afk[2] }));
-  git(deployRepo.localPath, "commit", "-qam", "the hub runs afk's third change");
-  const later = git(deployRepo.localPath, "rev-parse", "HEAD");
-  await prepareBare(bareRepoPath(product.slug, "afk-deploy"), deployRepo.localPath);
+  const named = JSON.parse(readFileSync(path.join(deployPath, "hub/release.json"), "utf8"));
+  writeFileSync(path.join(deployPath, "hub/release.json"), JSON.stringify({ ...named, commit: afk[2] }));
+  git(deployPath, "commit", "-qam", "the hub runs afk's third change");
+  const later = git(deployPath, "rev-parse", "HEAD");
+  await prepareBare(path.join(dir, "afk-deploy.git"), deployPath);
+  return { dir, afk, pub, version, later, zot, rel, pem, publicKey };
+}
+
+/** A stand-in registry holding what `r` holds, in maps of its own, so a test's deletes stay its own; with nothing seen yet. */
+function zotCopy(r: StandInRegistry): StandInRegistry {
+  const copy = new StandInRegistry();
+  for (const [repo, held] of r.blobs) copy.blobs.set(repo, new Map(held));
+  for (const [repo, held] of r.manifests) copy.manifests.set(repo, new Map(held));
+  return copy;
+}
+
+/**
+ * afk and afk-deploy, a release in the hub's Zot, and three targets: `hub`,
+ * the helm target installing the hub; `ghcr`, copying its release to the
+ * outside registry; and `public-repo`, whose mirror has published the
+ * release's afk commit. `chartIn` puts the chart in the release file, else
+ * the hub's values name it alone, as a release that didn't move the chart.
+ * `patchMax` has the outside registry refuse a PATCH body over it, as
+ * ghcr.io does, and gives the hub image a layer of `big` bytes. Each world is
+ * a product of its own, with its own checkouts, bares and Zot, copied from
+ * its shape's template.
+ */
+async function world(o: Shape & { anonymousReads?: boolean; patchMax?: number } = {}) {
+  const t = await template(o);
+  const p = await db.createProduct(`registry ${Math.random().toString(36).slice(2)}`);
+  const afkRepo = await db.createProductRepo(p.id, "afk");
+  const deployRepo = await db.createProductRepo(p.id, "afk-deploy");
+  const product = (await db.getProduct(p.id))!;
+  cpSync(path.join(t.dir, "afk"), afkRepo.localPath, { recursive: true });
+  cpSync(path.join(t.dir, "afk-deploy"), deployRepo.localPath, { recursive: true });
+  cpSync(path.join(t.dir, "afk.git"), bareRepoPath(product.slug, "afk"), { recursive: true });
+  cpSync(path.join(t.dir, "afk-deploy.git"), bareRepoPath(product.slug, "afk-deploy"), { recursive: true });
+  const { afk, pub, version, later, rel, pem, publicKey } = t;
+  const zot = zotCopy(t.zot);
 
   const outside = new StandInRegistry({ login: { user: "afk-releases-push", token: TOKEN }, anonymousReads: o.anonymousReads ?? true, base: () => `http://127.0.0.1:${outsidePort}`, patchMax: o.patchMax });
   const outsidePort = await listen(createServer(outside.handler));

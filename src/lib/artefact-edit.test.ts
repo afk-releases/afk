@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asSent, editParts, merge3, takeIn, withDiagrams } from "./artefact-edit";
+import { asSent, editParts, merge3, pageAsRead, takeIn, withDiagrams } from "./artefact-edit";
 import { lineRuns } from "./doc-delta";
 import { diagramFile } from "./connections/confluence-markdown";
 
@@ -39,6 +39,48 @@ describe("an edit made in Confluence, set beside the published version (AFK-1449
       ["del", "Customers get an email when an order is placed."],
       ["add", "Customers get an email when an order is placed or dispatched."],
     ]);
+  });
+});
+
+describe("a diagram Confluence's editor lost (AFK-14755)", () => {
+  const LOST = "[image: UNKNOWN_ATTACHMENT]";
+  const lost = (page: string) => page.replace(`[image: ${diagramFile(FLOW)}]`, LOST);
+  const changed = (page: string) =>
+    editParts(PUBLISHED, page).parts.flatMap((p) => (p.kind === "hunk" ? p.lines.filter((l) => l.kind !== "same").map((l) => [l.kind, l.text]) : []));
+
+  it("reads as no change on its own", () => {
+    expect(editParts(PUBLISHED, lost(asSent(PUBLISHED))).parts).toEqual([]);
+  });
+
+  it("leaves the person's line alone in the same change as the diagram", () => {
+    const page = lost(asSent(PUBLISHED)).replace(`${LOST}\n`, `${LOST}\n\nIt fans out to SMS.\n`);
+    expect(lineRuns(asSent(PUBLISHED), page).filter((r) => r.kind === "change")).toHaveLength(1);
+    expect(changed(page)).toEqual([
+      ["add", "It fans out to SMS."],
+      ["add", ""],
+    ]);
+  });
+
+  it("pairs with the diagram, never with a line the person removed beside it", () => {
+    const page = lost(asSent(PUBLISHED)).replace(`- Notifier\n\n${LOST}`, LOST);
+    expect(lineRuns(asSent(PUBLISHED), page).filter((r) => r.kind === "change")).toHaveLength(1);
+    expect(changed(page)).toEqual([
+      ["del", "- Notifier"],
+      ["del", ""],
+    ]);
+  });
+
+  it("is taken in as afk's own diagram", () => {
+    const taken = takeIn(PUBLISHED, lost(edited("placed.", "placed or dispatched.")), PUBLISHED);
+    if (!("text" in taken)) throw new Error(taken.clashes.join("; "));
+    expect(taken.text).toContain(`\`\`\`mermaid\n${FLOW}\n\`\`\``);
+    expect(taken.text).not.toContain("UNKNOWN_ATTACHMENT");
+  });
+
+  it("stays as the page has it where the published version had no diagram there", () => {
+    const page = asSent(PUBLISHED).replace("placed.\n", `placed.\n\n${LOST}\n`);
+    expect(page).toContain(LOST);
+    expect(pageAsRead(PUBLISHED, page)).toBe(page);
   });
 });
 

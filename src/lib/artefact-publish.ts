@@ -100,10 +100,12 @@ async function diagramsOf(run: PublishRun): Promise<{ name: string; bytes: Uint8
 /**
  * Writes the version as the artefact's page and ends the claim: published
  * with the page and its version, or refused in afk's words or Confluence's.
- * A page is recorded the moment Confluence hands back its id or its new
- * version, before its files go, so a publish that stops after it writes that
- * page next time; and read again once they have gone, so a version the
- * files made is the one afk last wrote.
+ * Every file goes on the page before the body that names it (AFK-14755):
+ * Confluence's editor reads a file the body named before it was attached as
+ * `UNKNOWN_ATTACHMENT` for good. So a new page with diagrams is made with a
+ * body naming none and recorded the moment Confluence hands back its id, so
+ * a publish that stops after it writes that page next time; its files go,
+ * and then the version's body at the page's next version.
  */
 export async function runPublish(run: PublishRun): Promise<ArtefactPublish | null> {
   try {
@@ -164,11 +166,16 @@ async function writePage(run: PublishRun): Promise<{ id: string; version: number
   return made ? await updatePage(run, w, made) : await createPage(run, w);
 }
 
-/** A new page under the parent, recorded at once, then its files, then recorded with the version. */
+/** What a new page with diagrams holds until its files are on it: a body that names none. */
+export const HOLDING_BODY = "<p></p>";
+
+/** A new page under the parent, recorded at once; where the version has diagrams, made with a body naming none, then its files, then the body. */
 async function createPage(run: PublishRun, w: Writing): Promise<{ id: string; version: number }> {
-  const created = await w.port.create(w.ctx, { ...run.place, title: run.version.title, body: w.body });
-  await w.record(created.id, created.url, created.version, null);
-  return await filed(run, w, created.id, created);
+  const holding = w.files.length > 0;
+  const created = await w.port.create(w.ctx, { ...run.place, title: run.version.title, body: holding ? HOLDING_BODY : w.body });
+  await w.record(created.id, created.url, created.version, holding ? null : run.version.version);
+  if (!holding) return { id: created.id, version: created.version };
+  return await filed(run, w, created.id, created.version);
 }
 
 /** The artefact's own page written again, refused where it has moved on from the version afk last wrote. */
@@ -176,17 +183,20 @@ async function updatePage(run: PublishRun, w: Writing, made: ArtefactPage): Prom
   const stands = await w.port.page(w.ctx, made.pageId);
   if (!stands) throw new ConnectionRefused(`The page afk published this artefact as, page ${made.pageId}, is gone from Confluence, and afk makes no page in its place`);
   if (made.pageVersion !== null && stands.version !== made.pageVersion) await overEdit(run, w, made, stands);
-  const written = await w.port.update(w.ctx, { id: made.pageId, ...run.place, title: run.version.title, body: w.body, version: stands.version + 1 });
-  await w.record(made.pageId, written.url, written.version, null);
-  return await filed(run, w, made.pageId, written);
+  return await filed(run, w, made.pageId, stands.version);
 }
 
-/** The page's files sent, then the page read again, so a version the files made is the one afk last wrote, and recorded with the artefact's version. */
-async function filed(run: PublishRun, w: Writing, pageId: string, wrote: { version: number; url: string }): Promise<{ id: string; version: number }> {
+/**
+ * The page's files sent, then the body that names them written at the
+ * version after `read`, the one afk read the page at before the files went,
+ * so Confluence refuses the body where anyone changed the page meanwhile;
+ * recorded with the artefact's version.
+ */
+async function filed(run: PublishRun, w: Writing, pageId: string, read: number): Promise<{ id: string; version: number }> {
   for (const f of w.files) await w.port.attach(w.ctx, pageId, f);
-  const now = (await w.port.page(w.ctx, pageId)) ?? wrote;
-  await w.record(pageId, now.url, now.version, run.version.version);
-  return { id: pageId, version: now.version };
+  const written = await w.port.update(w.ctx, { id: pageId, ...run.place, title: run.version.title, body: w.body, version: read + 1 });
+  await w.record(pageId, written.url, written.version, run.version.version);
+  return { id: pageId, version: written.version };
 }
 
 /**

@@ -24,9 +24,38 @@ export function asSent(markdown: string): string {
   return storageMarkdown(markdownStorage(markdown));
 }
 
-/** The edit as History draws one version against another: the published version as sent, against the page. */
+/** Confluence's editor's name for an image whose file it couldn't find when it first read the page. */
+const LOST = "[image: UNKNOWN_ATTACHMENT]";
+
+/** A diagram's line as afk sends it, `[image: <hash>.png]`. */
+const DIAGRAM = /^\[image: [0-9a-f]{64}\.png\]$/;
+
+/**
+ * The page read back with each diagram Confluence's editor lost named again
+ * (AFK-14755): a `[image: UNKNOWN_ATTACHMENT]` line where the published
+ * version as sent had a diagram, in the same change of the line diff, is
+ * read as that diagram, in order, so the loss is never part of the edit.
+ */
+export function pageAsRead(published: string, page: string): string {
+  const out: string[] = [];
+  for (const run of lineRuns(asSent(published), page)) {
+    if (run.kind === "same") {
+      out.push(...run.lines);
+      continue;
+    }
+    const diagrams = run.removed.filter((line) => DIAGRAM.test(line.trim()));
+    let k = 0;
+    for (const line of run.added) {
+      if (line.trim() !== LOST || k >= diagrams.length) out.push(line);
+      else out.push(diagrams[k++].trimEnd() + (line.endsWith("\n") ? "\n" : ""));
+    }
+  }
+  return out.join("");
+}
+
+/** The edit as History draws one version against another: the published version as sent, against the page as read. */
 export function editParts(published: string, page: string) {
-  return diffParts(asSent(published), page);
+  return diffParts(asSent(published), pageAsRead(published, page));
 }
 
 /** One side's change to the base: base lines `[start, end)` become `lines`. */
@@ -210,7 +239,7 @@ function withSource(merged: string, newest: string, published: string): string {
  * same lines, naming them.
  */
 export function takeIn(published: string, page: string, newest: string): { text: string } | { clashes: string[] } {
-  const merged = merge3(ended(asSent(published)), ended(page), ended(asSent(newest)));
+  const merged = merge3(ended(asSent(published)), ended(pageAsRead(published, page)), ended(asSent(newest)));
   if ("clashes" in merged) return merged;
   const plain = withDiagrams(merged.text, [newest, published]).trimEnd() + "\n";
   const sourced = withSource(merged.text, newest, published).trimEnd() + "\n";

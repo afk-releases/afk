@@ -119,8 +119,8 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
   it("reads the page back, a person takes it in, and the version sent for review publishes over the page holding both", async () => {
     const { product, doc } = await anEditedWorld();
     // The refusal read the page back, beside the version afk published.
-    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 2, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", base: 1, decision: null, body: expect.stringContaining("a reviewer's sentence") });
-    expect((await row(doc.id)).edit).toEqual({ pageVersion: 2, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", read: true, decision: null });
+    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 3, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", base: 1, decision: null, body: expect.stringContaining("a reviewer's sentence") });
+    expect((await row(doc.id)).edit).toEqual({ pageVersion: 3, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", read: true, decision: null });
     const { edit } = await shown(doc.id);
     const hunks = edit.parts.filter((p: { kind: string }) => p.kind === "hunk") as { lines: { kind: string; text: string }[] }[];
     const changed = hunks.flatMap((p) => p.lines.filter((l) => l.kind !== "same").map((l) => [l.kind, l.text]));
@@ -131,7 +131,7 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
     // Undecided, Publish stays refused.
     expect((await published(doc.id, 2)).status).toBe(422);
 
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id)))).toMatchObject({
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id)))).toMatchObject({
       status: 201,
       body: { edit: { decision: { kind: "taken", by: "Sam Hill", version: 3 } } },
     });
@@ -145,28 +145,38 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
       status: 422,
       body: { error: "Priya Shah's edit of the page was taken in as version 3, and version 2 doesn't hold it, so afk left the page as it is. Send version 3 or later for review, then publish" },
     });
-    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 2, decision: { kind: "taken", version: 3 } });
+    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 3, decision: { kind: "taken", version: 3 } });
     await sendIt(doc.id, 3, taken);
     expect((await row(doc.id)).target).toMatchObject({ version: 3 });
     expect((await published(doc.id, 3)).status).toBe(201);
     const page = publishedPage("confluence", SITE, "90001")!;
-    expect({ ...holds(page.body), diagram: true, page: await artefactPageOf(doc.id) }).toMatchObject({ edit: true, newest: true, page: { documentVersion: 3, pageVersion: 3 } });
+    expect({ ...holds(page.body), diagram: true, page: await artefactPageOf(doc.id) }).toMatchObject({ edit: true, newest: true, page: { documentVersion: 3, pageVersion: 4 } });
     // Published since the edit, the row no longer shows it.
     expect((await row(doc.id)).edit).toBeNull();
+  });
+
+  it("reads a diagram Confluence's editor lost as no change, beside the person's line, and takes it in as afk's own (AFK-14755)", async () => {
+    const lost = (b: string) => b.replace(/ri:filename="[^"]+"/, 'ri:filename="UNKNOWN_ATTACHMENT"').replace("</ac:image></p>", "</ac:image></p><p>A reviewer's line.</p>");
+    const { product, doc } = await anEditedWorld({ edit: lost });
+    const hunks = (await shown(doc.id)).edit.parts.filter((p: { kind: string }) => p.kind === "hunk") as { lines: { kind: string; text: string }[] }[];
+    expect(hunks.flatMap((p) => p.lines.filter((l) => l.kind !== "same" && l.text !== "").map((l) => [l.kind, l.text]))).toEqual([["add", "A reviewer's line."]]);
+    expect((await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id))).status).toBe(201);
+    const taken = (await getDoc(doc.id))!.content;
+    expect({ line: taken.includes("A reviewer's line."), diagram: taken.includes(`\`\`\`mermaid\n${FLOW}\n\`\`\``), lost: taken.includes("UNKNOWN_ATTACHMENT") }).toEqual({ line: true, diagram: true, lost: false });
   });
 
   it("writes the take as the newest version's own markdown, but for the line the person edited (AFK-14651)", async () => {
     const second = `${BODY}\nSee [the runbook](./runbook.md) for _who_ is paged.\n\n* Order service\n* Notifier\n`;
     const { product, doc } = await anEditedWorld({ second });
-    expect((await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id))).status).toBe(201);
+    expect((await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id))).status).toBe(201);
     const runs = lineRuns((await getDocVersion(doc.id, 2))!.content, (await getDocVersion(doc.id, 3))!.content);
     expect(runs.filter((r) => r.kind === "change")).toEqual([{ kind: "change", removed: ["Plain words.\n"], added: ["Plain words, and a reviewer's sentence.\n"] }]);
   });
 
   it("turned down, lets the version sent for review publish over the page, and the dialog's view names who decided", async () => {
     const { product, doc } = await anEditedWorld();
-    expect((await decide(doc.id, { pageVersion: 2, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
-    expect((await row(doc.id)).edit).toMatchObject({ pageVersion: 2, by: "Priya Shah", decision: { kind: "turned_down", by: "Sam Hill", version: null } });
+    expect((await decide(doc.id, { pageVersion: 3, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
+    expect((await row(doc.id)).edit).toMatchObject({ pageVersion: 3, by: "Priya Shah", decision: { kind: "turned_down", by: "Sam Hill", version: null } });
     expect(await latestDocVersion(doc.id)).toMatchObject({ version: 2 });
     expect((await published(doc.id, 2)).status).toBe(201);
     const { body } = publishedPage("confluence", SITE, "90001")!;
@@ -175,23 +185,23 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
 
   it("refuses a publish over a page edited again after the decision, reading the new edit back", async () => {
     const { product, doc } = await anEditedWorld();
-    expect((await decide(doc.id, { pageVersion: 2, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
+    expect((await decide(doc.id, { pageVersion: 3, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
     playWikiEdit("confluence", SITE, "90001", { by: "Ravi Nair", at: "2026-12-21T09:00:00.000Z", body: (b) => b.replace("One queue.", "One queue, by Ravi.") });
     expect(await said(await published(doc.id, 2))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/^Ravi Nair edited the page/) } });
-    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 3, by: "Ravi Nair", decision: null });
-    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 3, by: "Ravi Nair" });
+    expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 4, by: "Ravi Nair", decision: null });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 4, by: "Ravi Nair" });
   });
 
   it("refuses every machine and session, and a Viewer, deciding nothing", async () => {
     const { product, doc } = await anEditedWorld();
     for (const who of ["runner:abc", "driver:somehost", "mac:m1", "cell:c1"]) {
-      expect([who, await said(await decide(doc.id, { pageVersion: 2, decision: "turn_down" }, { [PERSON_HEADER]: who }))]).toEqual([
+      expect([who, await said(await decide(doc.id, { pageVersion: 3, decision: "turn_down" }, { [PERSON_HEADER]: who }))]).toEqual([
         who,
         { status: 403, body: { error: expect.stringMatching(/a person's press alone, never a session's, a driver's or a machine's/) } },
       ]);
     }
-    expect((await decide(doc.id, { pageVersion: 2, decision: "take" }, {})).status).toBe(403);
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id, "viewer")))).toEqual({
+    expect((await decide(doc.id, { pageVersion: 3, decision: "take" }, {})).status).toBe(403);
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id, "viewer")))).toEqual({
       status: 403,
       body: { error: "Only a Member or an Admin of the product decides an edit made in Confluence" },
     });
@@ -201,14 +211,14 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
 
   it("refuses a press naming a page version the page has moved on from, and a second decision", async () => {
     const { product, doc } = await anEditedWorld();
-    expect(await said(await decide(doc.id, { pageVersion: 1, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/moved on to Confluence's version 2/) } });
-    expect((await decide(doc.id, { pageVersion: 2, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, admin))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/was decided already, by Sam Hill/) } });
+    expect(await said(await decide(doc.id, { pageVersion: 1, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/moved on to Confluence's version 3/) } });
+    expect((await decide(doc.id, { pageVersion: 3, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, admin))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/was decided already, by Sam Hill/) } });
   });
 
   it("refuses a take where the edit and the newest version changed the same line, naming it, and leaves the edit undecided", async () => {
     const { product, doc } = await anEditedWorld({ edit: (b) => b.replace("One queue.", "One queue, said Priya.") });
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id)))).toMatchObject({
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id)))).toMatchObject({
       status: 409,
       body: { error: expect.stringMatching(/^Priya Shah's edit of 20 Dec 2026 at 14:05 UTC and version 2 both change line \d+ \("One queue\."\) of version 1, so nothing was taken in/) },
     });
@@ -218,13 +228,13 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
 
   it("refuses a take the artefact's write check or the secret scan refuses, writing nothing", async () => {
     const refs = await anEditedWorld({ edit: (b) => b.replace("Plain words.", "Plain words, as doc:0a1b2c3d-0000-4000-8000-000000000000 says.") });
-    expect(await said(await decide(refs.doc.id, { pageVersion: 2, decision: "take" }, memberOf(refs.product.id)))).toMatchObject({
+    expect(await said(await decide(refs.doc.id, { pageVersion: 3, decision: "take" }, memberOf(refs.product.id)))).toMatchObject({
       status: 422,
       body: { error: expect.stringMatching(/^taken in, the artefact would hold what a reader outside afk can't follow: line \d+: doc:0a1b2c3d/) },
     });
     const secret = await anEditedWorld();
     scan.found = true;
-    expect(await said(await decide(secret.doc.id, { pageVersion: 2, decision: "take" }, memberOf(secret.product.id)))).toMatchObject({
+    expect(await said(await decide(secret.doc.id, { pageVersion: 3, decision: "take" }, memberOf(secret.product.id)))).toMatchObject({
       status: 422,
       body: { error: expect.stringMatching(/^gitleaks found a secret in .*, so nothing was taken in\.$/) },
     });
@@ -236,9 +246,9 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
 
   it("keeps an edit it couldn't read back, past the read's cap: Take it in is refused, and Turn it down stands", async () => {
     const { product, doc } = await anEditedWorld({ pageBody: `<p>${"x".repeat(PAGE_READ_MAX)}</p>` });
-    expect({ edit: await confluenceEditOf(doc.id), row: (await row(doc.id)).edit }).toMatchObject({ edit: { pageVersion: 2, by: "Priya Shah", body: null }, row: { read: false } });
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/couldn't read the page back/) } });
-    expect((await decide(doc.id, { pageVersion: 2, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
+    expect({ edit: await confluenceEditOf(doc.id), row: (await row(doc.id)).edit }).toMatchObject({ edit: { pageVersion: 3, by: "Priya Shah", body: null }, row: { read: false } });
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/couldn't read the page back/) } });
+    expect((await decide(doc.id, { pageVersion: 3, decision: "turn_down" }, memberOf(product.id))).status).toBe(201);
     expect((await published(doc.id, 2)).status).toBe(201);
   });
 
@@ -246,11 +256,11 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
     const { product, doc } = await anEditedWorld();
     const v2 = (await getDocVersion(doc.id, 2))!.content;
     const moved = vi.spyOn(await import("@/lib/store/bound/docs"), "updateDoc").mockResolvedValueOnce(null);
-    expect(await said(await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/moved on past version 2, or couldn't be written/) } });
+    expect(await said(await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id)))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/moved on past version 2, or couldn't be written/) } });
     moved.mockRestore();
     expect((await confluenceEditOf(doc.id))!.decision).toBeNull();
     expect((await getDoc(doc.id))!.content).toBe(v2);
     // The decision was put back, so the next press takes it in.
-    expect((await decide(doc.id, { pageVersion: 2, decision: "take" }, memberOf(product.id))).status).toBe(201);
+    expect((await decide(doc.id, { pageVersion: 3, decision: "take" }, memberOf(product.id))).status).toBe(201);
   });
 });

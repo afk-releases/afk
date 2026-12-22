@@ -35,8 +35,8 @@ async function aWorld() {
 
 const ARCH = { space: "ARCH", parent: "123456" };
 
-async function anArtefact(w: Awaited<ReturnType<typeof aWorld>>, confluence?: unknown) {
-  const out = JSON.parse(await run(w.tools, "create_doc", { title: "High-level design: orders", content: "## Context\n\nClean.\n", product_id: w.product.id, artefact: true, confluence }));
+async function anArtefact(w: Awaited<ReturnType<typeof aWorld>>, confluence?: unknown, content = "## Context\n\nClean.\n") {
+  const out = JSON.parse(await run(w.tools, "create_doc", { title: "High-level design: orders", content, product_id: w.product.id, artefact: true, confluence }));
   return out.id as string;
 }
 
@@ -88,9 +88,9 @@ describe("an artefact's place in Confluence at write", () => {
 
 describe("an edit made in Confluence, as read_doc gives it (AFK-14492)", () => {
   /** A refused press of version 2 that read the page back with someone's edit of version 1. */
-  async function refusedBy(id: string, at: string) {
+  async function refusedBy(id: string, at: string, content = "## Context\n\nClean.\n") {
     const claim = (await claimPublish({ documentId: id, version: 2, place: ARCH, by: null }))!;
-    const body = asSent("## Context\n\nClean.\n").replace("Clean.", "Clean, said Priya.");
+    const body = asSent(content).replace("Clean.", "Clean, said Priya.").replace(/\[image: [0-9a-f]{64}\.png\]/, "[image: UNKNOWN_ATTACHMENT]");
     return (await endPublish(claim.id, { state: "refused", words: "edited", edit: { pageVersion: 2, by: "Priya Shah", at, base: 1, body } }))!;
   }
 
@@ -104,6 +104,14 @@ describe("an edit made in Confluence, as read_doc gives it (AFK-14492)", () => {
     expect(read.diff).toMatch(/^@@ \d+\n\+ Clean, said Priya\.\n- Clean\.$/);
     await decideEdit(refused.edit!.publishId, "turned_down", { id: "sam", name: "Sam Hill" });
     expect(JSON.parse(await run(w.tools, "read_doc", { doc_id: id })).confluence_edit.decision).toMatchObject({ kind: "turned_down", by: "Sam Hill" });
+  });
+
+  it("reads a diagram Confluence's editor lost as no change, leaving the person's line alone (AFK-14755)", async () => {
+    const w = await aWorld();
+    const content = "## Context\n\nClean.\n\n```mermaid\nflowchart LR\n  a --> b\n```\n";
+    const id = await anArtefact(w, ARCH, content);
+    await refusedBy(id, "2026-12-20T14:05:00.000Z", content);
+    expect(JSON.parse(await run(w.tools, "read_doc", { doc_id: id })).confluence_edit.diff).toMatch(/^@@ \d+\n\+ Clean, said Priya\.\n- Clean\.$/);
   });
 
   it("leaves the edit out once a publish has written over it", async () => {

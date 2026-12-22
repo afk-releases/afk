@@ -2,7 +2,7 @@ import { z } from "zod";
 import { artefactPlaceOf } from "../store/bound/doc-versions";
 import { artefactPageOf, confluenceEditOf } from "../store/bound/artefact-publishes";
 import { getDocVersion } from "../store/bound/doc-versions";
-import { asSent } from "../artefact-edit";
+import { asSent, pageAsRead } from "../artefact-edit";
 import { lineDiff } from "../text-diff";
 import { PAGE_ID, SPACE_KEY } from "../connections/confluence";
 import { movedRefusal, spaceOfPage } from "../artefact-publish";
@@ -106,5 +106,5 @@ function decisionRead(d: EditDecision | null) {
 async function editDiff(id: string, edit: ConfluenceEdit): Promise<string> {
   const published = edit.base === null ? null : await getDocVersion(id, edit.base);
   if (!published || edit.body === null) return "afk couldn't read the page back from Confluence.";
-  return lineDiff(asSent(published.content), edit.body, 12_000);
+  return lineDiff(asSent(published.content), pageAsRead(published.content, edit.body), 12_000);
 }

@@ -48,6 +48,8 @@ const { runPublish } = await import("@/lib/artefact-publish");
 const { getDocVersion } = await import("@/lib/store/bound/doc-versions");
 const { publishUseOf } = await import("@/lib/store/bound/connections");
 const { connection } = await import("@/lib/store/bound/connection");
+const check = await import("@/lib/connections/check");
+const { adapterFor } = check;
 
 // The Admin who presses, as the proxy names a person signed in.
 const jo = await signInPerson({ issuer: "test", subject: `jo-${Math.random()}`, name: "Jo Bloggs" });
@@ -112,14 +114,72 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     const res = await pressed(doc.id, at());
     expect(await said(res)).toMatchObject({ status: 201, body: { publish: { version: 1, by: "Jo Bloggs" } } });
     const page = (await artefactPageOf(doc.id))!;
-    expect(page).toMatchObject({ pageId: "90001", place: `${SITE}/ARCH`, parent: "123456", parentTitle: "Solution designs", title: doc.title, documentVersion: 1, pageVersion: 1 });
+    expect(page).toMatchObject({ pageId: "90001", place: `${SITE}/ARCH`, parent: "123456", parentTitle: "Solution designs", title: doc.title, documentVersion: 1, pageVersion: 2 });
     const held = publishedPage("confluence", SITE, page.pageId)!;
     expect({ space: held.space, parent: held.parent, files: [...held.files.keys()] }).toEqual({ space: "ARCH", parent: "123456", files: [`${reviewFences(BODY)[0].hash}.png`] });
     expect(held.body).toContain(`ri:filename="${reviewFences(BODY)[0].hash}.png"`);
     const { latest } = await artefactPublishes(doc.id);
-    expect(latest).toMatchObject({ state: "published", version: 1, place: ARCH, pageId: "90001", pageVersion: 1, by: { name: "Jo Bloggs" } });
+    expect(latest).toMatchObject({ state: "published", version: 1, place: ARCH, pageId: "90001", pageVersion: 2, by: { name: "Jo Bloggs" } });
     // Published, nothing newer sent: no press is offered, and the row names the page.
     expect(await read(doc.id)).toMatchObject({ target: null, published: { version: 1, by: "Jo Bloggs", place: ARCH, parentTitle: "Solution designs", url: expect.stringContaining("/pages/90001") } });
+  });
+
+  it("puts each diagram on a new page before the body that names it, so a person's edit in Confluence's editor keeps them (AFK-14755)", async () => {
+    const two = `${BODY}\n\`\`\`mermaid\nflowchart TD\n  c --> d\n\`\`\`\n`;
+    const { doc } = await aWorld();
+    await updateDoc(doc.id, { content: two });
+    await sendIt(doc.id, 2, two);
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
+    playWikiEdit("confluence", SITE, "90001", { by: "Priya Shah", body: (b) => b.replace("Plain words.", "Plain words, edited.") });
+    const held = publishedPage("confluence", SITE, "90001")!;
+    expect(held.body).toContain("Plain words, edited.");
+    expect(held.body).not.toContain("UNKNOWN_ATTACHMENT");
+    expect([...held.body.matchAll(/ri:filename="([^"]+)"/g)].map((m) => m[1])).toEqual(reviewFences(two).map((f) => `${f.hash}.png`));
+  });
+
+  it("writes a later version's new diagram onto the page before the body that names it (AFK-14755)", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    const two = `${BODY}\n\`\`\`mermaid\nflowchart TD\n  c --> d\n\`\`\`\n`;
+    await nextVersion(doc.id, 2, two);
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
+    playWikiEdit("confluence", SITE, "90001", { by: "Priya Shah" });
+    const held = publishedPage("confluence", SITE, "90001")!;
+    expect({ version: held.version, unknown: held.body.includes("UNKNOWN_ATTACHMENT"), files: [...held.files.keys()].sort() }).toEqual({ version: 4, unknown: false, files: reviewFences(two).map((f) => `${f.hash}.png`).sort() });
+  });
+
+  it("makes a page of a version with no diagrams in one write (AFK-14755)", async () => {
+    const plain = "## Context\n\nPlain words.\n";
+    const { doc } = await aWorld();
+    await updateDoc(doc.id, { content: plain });
+    await sendIt(doc.id, 2, plain);
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
+    expect(await artefactPageOf(doc.id)).toMatchObject({ documentVersion: 2, pageVersion: 1 });
+    expect(publishedPage("confluence", SITE, "90001")!.body).toContain("Plain words.");
+  });
+
+  it("refuses the body where someone edits the page while its files go, leaving their edit (AFK-14755)", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    await nextVersion(doc.id, 2);
+    // Priya saves her edit the moment afk's first file lands.
+    let edited = false;
+    const spy = vi.spyOn(check, "adapterFor").mockImplementation((tool) => {
+      const a = adapterFor(tool)!;
+      const port = a.publish!;
+      const attach: typeof port.attach = async (ctx, pageId, file) => {
+        await port.attach(ctx, pageId, file);
+        if (!edited) playWikiEdit("confluence", SITE, pageId, { by: "Priya Shah", body: (b) => b.replace("Plain words.", "Plain words, Priya's.") });
+        edited = true;
+      };
+      return { ...a, publish: { ...port, attach } };
+    });
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(422);
+    spy.mockRestore();
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 3, by: "Priya Shah", body: expect.stringContaining("Plain words, Priya's.") });
+    expect(await artefactPageOf(doc.id)).toMatchObject({ documentVersion: 1, pageVersion: 2 });
   });
 
   it("refuses every machine and session, and a Member, before anything is read or sent", async () => {
@@ -176,8 +236,8 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     await updateDoc(doc.id, { title: "High-level design, retitled", content: `${BODY}\nMore.\n` });
     await sendIt(doc.id, 2, `${BODY}\nMore.\n`);
     expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
-    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", title: "High-level design, retitled", documentVersion: 2, pageVersion: 2 });
-    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ title: "High-level design, retitled", version: 2 });
+    expect(await artefactPageOf(doc.id)).toMatchObject({ pageId: "90001", title: "High-level design, retitled", documentVersion: 2, pageVersion: 3 });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ title: "High-level design, retitled", version: 3 });
     expect(publishedPage("confluence", SITE, "90002")).toBeUndefined();
   });
 
@@ -193,7 +253,7 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
       status: 422,
       body: { error: "Priya Shah edited the page in Confluence on 20 Dec 2026 at 14:05 UTC, after afk published version 1, so afk left the page as it is" },
     });
-    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 2, by: "Priya Shah", body: before });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ version: 3, by: "Priya Shah", body: before });
     expect(await read(doc.id)).toMatchObject({ refusal: { version: 2, by: "Jo Bloggs", words: expect.stringMatching(/^Priya Shah edited the page/) }, published: { version: 1 }, target: { version: 2 } });
   });
 
@@ -239,7 +299,7 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
       connection: (await publishUseOf(product.id))!.connection,
     });
     expect(ended).toMatchObject({ state: "refused", words: expect.stringMatching(/^afk published this artefact as page 90001, under page 123456 in space ARCH, and a published page stays where it is/) });
-    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ space: "ARCH", parent: "123456", version: 1 });
+    expect(publishedPage("confluence", SITE, "90001")).toMatchObject({ space: "ARCH", parent: "123456", version: 2 });
   });
 
   it("refuses a press while another holds the artefact's claim, and takes one that lapsed", async () => {

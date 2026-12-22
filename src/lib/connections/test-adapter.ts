@@ -73,7 +73,8 @@ import { PAGE_ID, checkPlace, searchCql } from "./confluence";
  * one afk made. `attaching: <words>` has it refuse each file in those words,
  * as a space without the permission does. `playWikiEdit` plays a person's
  * edit of such a page in Confluence, which moves its version on under their
- * name.
+ * name; their editor names each file the body named before it was on the
+ * page `UNKNOWN_ATTACHMENT`, as Confluence's does (AFK-14755).
  */
 
 interface Played {
@@ -106,7 +107,16 @@ interface PlayedPage {
   by: string;
   at: string;
   files: Map<string, number>;
+  /**
+   * Each file a body named before it was on the page, which Confluence's
+   * editor can't find: kept for good, the stricter reading, since staging
+   * hasn't shown whether a later body naming it clears it (AFK-14755).
+   */
+  unfound: Set<string>;
 }
+
+/** The files a storage body names, as its images' `ri:filename`s. */
+const filesNamed = (body: string) => [...body.matchAll(/ri:filename="([^"]*)"/g)].map((m) => m[1]);
 
 const g = globalThis as unknown as {
   __afkTestConnections?: Map<string, Played>;
@@ -169,7 +179,9 @@ export function publishedPage(tool: ConnectionTool, site: string, id: string): R
 export function playWikiEdit(tool: ConnectionTool, site: string, id: string, edit: { by: string; at?: string; body?: string | ((before: string) => string) }): void {
   const page = publishedPage(tool, site, id) as PlayedPage | undefined;
   if (!page) throw new Error(`no page ${id} afk published at ${tool} ${site}`);
-  const body = typeof edit.body === "function" ? edit.body(page.body) : (edit.body ?? page.body);
+  // The editor opens the page as Confluence first read it: a file it found no file for stays unfound.
+  const opened = [...page.unfound].reduce((b, name) => b.replaceAll(`ri:filename="${name}"`, 'ri:filename="UNKNOWN_ATTACHMENT"'), page.body);
+  const body = typeof edit.body === "function" ? edit.body(opened) : (edit.body ?? opened);
   Object.assign(page, { version: page.version + 1, by: edit.by, at: edit.at ?? new Date().toISOString(), body });
 }
 
@@ -455,7 +467,7 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
         if (mine.some((p) => p.space === page.space && p.title === page.title) || pagesSaid(ctx.credential).some((p) => p.space === page.space && p.title === page.title)) {
           throw new Error(`Making the page ${page.title} in ${page.space}: Confluence said 400 A page with this title already exists: A page already exists with the same TITLE in this space`);
         }
-        const made: PlayedPage = { ...page, id: String(90001 + mine.length), version: 1, by: selfOf(ctx.credential), at: new Date().toISOString(), files: new Map() };
+        const made: PlayedPage = { ...page, id: String(90001 + mine.length), version: 1, by: selfOf(ctx.credential), at: new Date().toISOString(), files: new Map(), unfound: new Set(filesNamed(page.body)) };
         mine.push(made);
         return { id: made.id, version: 1, url: publishedAddress(ctx, made) };
       },
@@ -464,6 +476,7 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
         if (!held) throw new Error(`Writing page ${page.id}: Confluence said 404`);
         // Confluence takes only the version after the one a page stands at.
         if (page.version !== held.version + 1) throw new Error(`Writing page ${page.id}: Confluence said 409 Version must be incremented on update. Current version is: ${held.version}`);
+        for (const name of filesNamed(page.body)) if (!held.files.has(name)) held.unfound.add(name);
         Object.assign(held, { space: page.space, parent: page.parent, title: page.title, body: page.body, version: page.version, by: selfOf(ctx.credential), at: new Date().toISOString() });
         return { version: held.version, url: publishedAddress(ctx, held) };
       },

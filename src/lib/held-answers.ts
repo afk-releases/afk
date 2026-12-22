@@ -7,12 +7,13 @@ import { COMMAND_ANSWERS, type DeferredQuestion, designPinLink, HELD_FOR_ORIGIN 
 import type { SessionEvent } from "./domain/chrome-status";
 import { JOB_PROFILE } from "./job-profiles";
 import type { RoleJob } from "./domain/jobs";
-import { isRoleJob, isLiveStatus, backstopRest, type SessionStatus } from "./domain/sessions";
+import { isRoleJob, isLiveStatus, backstopRest, type HarnessSession, type SessionStatus } from "./domain/sessions";
 import { type TodoWait, BY_PLATFORM, type Todo } from "./domain/todos";
 import { mayJoinEpics, FOUND_WORK_EPIC_REFUSAL } from "./found-work";
 import { answerText } from "./grill";
 import type { LiveSessionFace } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
+import { keptForLostAsk } from "./lost-call-tells";
 import { log } from "./log";
 import { type HeldDraftFate, isDraftCard, draftCard, madeDraft, settleHeldDraft } from "./loose-end-drafts";
 import { planSettle, questionName, resolveRoutedName, routedNames, NOTHING_APPLIED, type SettleApply, type SettleForward, type SettleNotApplied } from "./origin-settle";
@@ -843,6 +844,7 @@ export class HeldAnswers {
     const asFiler = items.every((item) => out.some((q) => q.question === item.question && q.filer));
     const filedAs = asFiler && holder?.altitude === "product" && holder.job && isRoleJob(holder.job) ? ROLE_COPY[holder.job].self : undefined;
     await appendSessionEvent(asker.id, "origin_answer_kept", { originSessionId: originId, todo: todo.ref, items, ...(filedAs ? { filedAs } : {}) });
+    const told = await keptToLostAsk(asker.id, holder, items, out);
     // The Do may have asked again and parked on this holder since it was
     // judged away: then its park has already read what was kept, so it
     // applies this now.
@@ -858,7 +860,9 @@ export class HeldAnswers {
       answered: items.filter((item) => !item.forward).map((item) => item.question),
       forwarded: items.filter((item) => item.forward).map((item) => item.question),
       notApplied: [],
-      kept: `${todo.ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`,
+      kept: told
+        ? `${todo.ref}'s Do lost the call that asked this, so afk tells it this answer as that call's; it is kept on the Do's log too, and applies if the Do asks the same questions again.`
+        : `${todo.ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`,
     };
   }
 
@@ -963,6 +967,17 @@ export class HeldAnswers {
 }
 
 export const heldAnswers = new HeldAnswers();
+
+/**
+ * Tell the asker's lost `ask_questions` what its holder answered while the
+ * asker was away (AFK-14810), naming what is still out with the holder.
+ * Whether a lost ask was there to tell.
+ */
+async function keptToLostAsk(askerId: string, holder: HarnessSession | null, items: OriginAnswerItem[], out: { question: string }[]): Promise<boolean> {
+  const label = holder?.job && isRoleJob(holder.job) ? `the ${ROLE_COPY[holder.job].self}` : ((await originRef(holder)) ?? holder?.title ?? "the session holding them");
+  const unanswered = out.map((q) => q.question).filter((q) => !items.some((item) => item.question === q));
+  return keptForLostAsk(askerId, label, items, unanswered);
+}
 
 /**
  * The epic each of an origin's forwards names for a drafted loose end

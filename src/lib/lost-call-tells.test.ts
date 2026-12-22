@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { LOST_CALL_TEXT_MAX, lostCallText } from "./lost-call-tells";
+import { LOST_CALL_TEXT_MAX, keptForLostAsk, lostCallText } from "./lost-call-tells";
+import { type LostCall, noteCall, putBackLostCalls, takeLostCalls } from "./lost-calls";
 import { platformText } from "./platform-text";
-import { CUT_OFF_CALL, lostCallsWords, withLostCalls } from "./wakes";
+import { CUT_OFF_CALL, keptAnswerWords, lostCallMessage, lostCallsWords, withLostCalls } from "./wakes";
 
 /** An MCP answer of one text block. */
 const answer = (text: string, isError = false) => ({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }], isError } });
@@ -54,5 +55,66 @@ describe("a lost call's words (AFK-14080)", () => {
     expect(String(withLostCalls(loss, "LOST."))).toBe(`Your pod went. LOST. ${CUT_OFF_CALL}`);
     expect(String(withLostCalls(platformText("Your background task went."), "LOST."))).toBe("Your background task went.\n\nLOST.");
     expect(withLostCalls(loss, "")).toBe(loss);
+  });
+});
+
+/** A holder's answer kept while the session was away, told as its lost ask_questions' (AFK-14810). */
+describe("a lost ask_questions given its holder's kept answer (AFK-14810)", () => {
+  const ITEM = { question: "Columns?", labels: ["Columns"], why: "they compare" };
+
+  it("finishes only an ask_questions still running on a gone life, and tells it once", () => {
+    const told: LostCall[] = [];
+    noteCall("s-kept", "ask-gone", "mcp__harness__ask_questions", { gone: true });
+    const live = { gone: false };
+    noteCall("s-kept", "ask-live", "mcp__harness__ask_questions", live);
+    noteCall("s-kept", "read-gone", "mcp__harness__read_todo", { gone: true });
+    expect(takeLostCalls("s-kept", (c) => told.push(c)).running).toEqual(["mcp__harness__ask_questions", "mcp__harness__read_todo"]);
+    expect(keptForLostAsk("s-kept", "the UX manager", [ITEM], [])).toBe(true);
+    expect(told).toMatchObject([{ name: "mcp__harness__ask_questions", parked: false, kept: true }]);
+    // Told, it is gone; the live one and the read are left alone.
+    expect(keptForLostAsk("s-kept", "the UX manager", [ITEM], [])).toBe(false);
+    expect(told).toHaveLength(1);
+    // The call on the life still live was never finished: once that life goes, it is still running.
+    live.gone = true;
+    expect(takeLostCalls("s-kept", () => {}).running).toEqual(["mcp__harness__ask_questions", "mcp__harness__read_todo"]);
+  });
+
+  it("is carried by the revive still to come, among the finished calls", async () => {
+    noteCall("s-later", "ask-1", "mcp__harness__ask_questions", { gone: true });
+    expect(keptForLostAsk("s-later", "the UX manager", [ITEM], [])).toBe(true);
+    // Finished once: a second answer finds nothing still running.
+    expect(keptForLostAsk("s-later", "someone else", [ITEM], [])).toBe(false);
+    const taken = takeLostCalls("s-later", () => {});
+    // A revive that never came up puts it back, still kept, for the next.
+    putBackLostCalls("s-later", taken.finished);
+    const { finished, running } = takeLostCalls("s-later", () => {});
+    expect(finished).toMatchObject([{ kept: true }]);
+    expect(running).toEqual([]);
+    const text = await lostCallText(finished[0]);
+    expect(text).toMatchObject({ kept: true, error: false, parked: false });
+    expect(lostCallsWords([text], [])).toBe(
+      "Your call to mcp__harness__ask_questions, which was running when your session was lost, will never finish on afk's server, so here is what the session holding its questions answered while you were away, as that call would have returned it.\n\n" +
+        `Answered by the UX manager:\n- "Columns?": Columns (they compare)\n\nThat is the call's whole answer: don't ask these questions again.\n\n` +
+        "The rule that follows is for every other call.",
+    );
+    expect(String(lostCallMessage(text))).not.toContain("took effect");
+  });
+
+  it("says what was taken over, typed, sent on and not yet answered, and what to ask again", () => {
+    const words = keptAnswerWords(
+      "the tech lead",
+      [
+        { question: "A?", labels: ["Yes"], other: "and soon", why: "w1" },
+        { question: "B?", mine: true, why: "w2" },
+        { question: "C?", forward: true, why: "w3" },
+      ],
+      ["D?"],
+    );
+    expect(words).toBe(
+      `Answered by the tech lead:\n- "A?": Yes; and soon (w1)\n- "B?": taken over by the tech lead as its own work, so no longer yours (w2)\n- "C?": sent on by the tech lead rather than answered (w3)\nNot answered by the tech lead yet: "D?".\n\n` +
+        `Ask only "C?", "D?" again with ask_questions, in the same words: the call asked again sends on what was sent on and waits on the tech lead for the rest.`,
+    );
+    expect(keptAnswerWords("x", [{ question: "C?", forward: true, why: "w" }], [])).toMatch(/: the call asked again sends on what was sent on\.$/);
+    expect(keptAnswerWords("x", [ITEM], ["D?"])).toMatch(/: the call asked again waits on x for the rest\.$/);
   });
 });

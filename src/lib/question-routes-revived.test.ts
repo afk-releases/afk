@@ -11,6 +11,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldAnswers } from "@/lib/held-answers";
 import { LiveSession } from "@/lib/live-session";
+import { LOST_CALL_EVENT } from "@/lib/lost-call-tells";
+import { type CallLife, noteCall } from "@/lib/lost-calls";
 import { sessionManager } from "@/lib/session-manager";
 import { sessionRevives } from "@/lib/session-revives";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
@@ -68,6 +70,8 @@ describe("a question out with a role session when its Do's runner is lost", () =
   let n = 0;
   let doOf: { askerId: string; todo: { id: string; productId: string; creatorSessionId: string | null } } | null;
   const realFactory = sessionManager.liveSession;
+  /** Each session's scripted CLI as the factory made it, the revived Do's among them. */
+  const clis = new Map<string, ScriptedCli>();
 
   // A revive builds the Do as a server would, route and all; any other
   // session it starts is a role.
@@ -75,6 +79,7 @@ describe("a question out with a role session when its Do's runner is lost", () =
     doOf = null;
     sessionManager.liveSession = (id) => {
       const cli = new ScriptedCli();
+      clis.set(id, cli);
       return new LiveSession(
         id,
         async () => (doOf?.askerId === id ? { ...testSpec(), ...(await doRouteOf(id, doOf.todo)) } : testSpec()),
@@ -102,7 +107,7 @@ describe("a question out with a role session when its Do's runner is lost", () =
   }
 
   /** The UX manager on and live, and a Do on a todo nobody filed, its question out with the UX manager. */
-  async function outWithTheRole() {
+  async function outWithTheRole(ask: { questions: unknown[] } = ASK) {
     const product = await createProduct(`A product whose Do is moved ${++n}`, { clientId: PERSONAL_CLIENT_ID });
     await setProductRole(product.id, "ux_manager", true);
     const uxRow = await createSession("product", product.id, "A role", "ux_manager");
@@ -118,7 +123,7 @@ describe("a question out with a role session when its Do's runner is lost", () =
     });
     live.set(askerRow.id, before);
     await running(cli, before);
-    void before.askQuestions(ASK as never);
+    void before.askQuestions(ask as never);
     await drain();
     expect(await until(() => before.routedTo === uxRow.id)).toBe(true);
     const uxRows = async () => (await listSessionsFor("product", product.id)).filter((s) => s.job === "ux_manager").map((s) => s.id);
@@ -162,7 +167,8 @@ describe("a question out with a role session when its Do's runner is lost", () =
     // for the Do rather than applied to the dead session or refused.
     const said = JSON.parse(await heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, ANSWER));
     expect(said.answered).toEqual([QUESTION.question]);
-    expect(said.kept).toContain("kept");
+    // No lost call of the Do's was there to tell it (AFK-14810).
+    expect(said.kept).toBe(`${world.todo.ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`);
     expect(await payloads(world.askerRow.id, "origin_answered")).toEqual([]);
     (world.holder as unknown as { status: string }).status = "idle";
 
@@ -273,5 +279,75 @@ describe("a question out with a role session when its Do's runner is lost", () =
     expect(await until(() => world.before.routedTo === null)).toBe(true);
     await lost(world.before, world.askerRow.id);
     await expect(heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, ANSWER)).rejects.toThrow(/nothing from/);
+  });
+
+  /* AFK-14810. The ask_questions call the Do's runner had out went with its
+     pod and never finished, yet its revive said its answer would come as a
+     message; the holder's answer was kept for a call asked again, which the
+     Do had been told not to make. */
+  describe("the Do's own ask_questions call, lost with its runner", () => {
+    const ASK_CALL = "mcp__harness__ask_questions";
+    const SECOND = { question: "Light or dark?", header: "Theme", kind: "ux", options: [{ label: "Light", recommended: true }, { label: "Dark" }] };
+
+    /** The question out with the role, through a call its runner holds on a life that goes with the pod. */
+    async function outThroughALostCall(ask: { questions: unknown[] } = ASK) {
+      const life: CallLife & { gone: boolean } = { gone: false };
+      const world = await outWithTheRole(ask);
+      noteCall(world.askerRow.id, "ask-1", ASK_CALL, life);
+      await lost(world.before, world.askerRow.id);
+      life.gone = true;
+      return world;
+    }
+    const prompts = (id: string) => clis.get(id)?.prompts ?? [];
+    const reviveWords = (id: string) => prompts(id).find((p) => p.includes(ASK_CALL)) ?? "";
+
+    it("tells a revived Do the holder's answer as its lost call's, and the holder that it was told", async () => {
+      const world = await outThroughALostCall();
+      const after = await revived(world.askerRow.id, world.before);
+      expect(reviveWords(world.askerRow.id)).toContain(`afk's server is still running ${ASK_CALL}`);
+
+      const said = JSON.parse(await heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, ANSWER));
+      expect(said.kept).toBe(`${world.todo.ref}'s Do lost the call that asked this, so afk tells it this answer as that call's; it is kept on the Do's log too, and applies if the Do asks the same questions again.`);
+      expect(await until(async () => (await payloads(world.askerRow.id, LOST_CALL_EVENT)).length > 0)).toBe(true);
+      expect(await payloads(world.askerRow.id, LOST_CALL_EVENT)).toMatchObject([{ name: ASK_CALL, parked: false }]);
+      const told = prompts(world.askerRow.id).find((p) => p.includes("will never finish on afk's server"));
+      expect(told).toContain(
+        `Your call to ${ASK_CALL}, which was running when your session was lost, will never finish on afk's server, so here is what the session holding its questions answered while you were away, as that call would have returned it.\n\n` +
+          `Answered by the UX manager:\n- "Columns or stacks?": Columns (columns compare better)\n\nThat is the call's whole answer: don't ask these questions again.`,
+      );
+      expect(told).not.toContain("took effect");
+      // Nobody else was asked, and the Do stays live.
+      expect(await payloads(world.uxRow.id, "questions_routed")).toHaveLength(1);
+      expect(after.status).toBe("running");
+    });
+
+    it("carries in the revive's words an answer the holder gave before the revive", async () => {
+      const world = await outThroughALostCall();
+      await heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, ANSWER);
+      (world.holder as unknown as { status: string }).status = "idle";
+      await revived(world.askerRow.id, world.before);
+      const words = reviveWords(world.askerRow.id);
+      expect(words).toContain(`will never finish on afk's server, so here is what the session holding its questions answered while you were away`);
+      expect(words).toContain(`- "Columns or stacks?": Columns (columns compare better)`);
+      expect(words).not.toContain("still running");
+      expect(await payloads(world.askerRow.id, LOST_CALL_EVENT)).toEqual([]);
+    });
+
+    it("says to ask again what the holder sent on or has not answered, and the call asked again applies what was kept", async () => {
+      const world = await outThroughALostCall({ questions: [QUESTION, SECOND] });
+      const after = await revived(world.askerRow.id, world.before);
+      await heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, [{ question: QUESTION.question, forward: true, why: "the user's call" }]);
+      expect(await until(async () => (await payloads(world.askerRow.id, LOST_CALL_EVENT)).length > 0)).toBe(true);
+      const told = prompts(world.askerRow.id).find((p) => p.includes("will never finish on afk's server"));
+      expect(told).toContain(
+        `Answered by the UX manager:\n- "Columns or stacks?": sent on by the UX manager rather than answered (the user's call)\nNot answered by the UX manager yet: "Light or dark?".\n\n` +
+          `Ask only "Columns or stacks?", "Light or dark?" again with ask_questions, in the same words: the call asked again sends on what was sent on and waits on the UX manager for the rest.`,
+      );
+
+      void after.askQuestions({ questions: [QUESTION, SECOND], remaining_estimate: 0 } as never);
+      await drain();
+      expect(await until(async () => (await payloads(world.askerRow.id, "origin_forwarded")).length > 0)).toBe(true);
+      expect(await payloads(world.askerRow.id, "origin_forwarded")).toMatchObject([{ questions: [QUESTION.question] }]);
+    });
   });
 });

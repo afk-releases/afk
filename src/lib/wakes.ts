@@ -4224,6 +4224,8 @@ export interface LostCallText {
   error: boolean;
   parked: boolean;
   round: boolean;
+  /** A lost `ask_questions` given its holder's answer kept while the session was away (AFK-14810). */
+  kept?: boolean;
 }
 
 /** What a lost call that parked the session says of the park: a Verify round's, or any other wait's or rest's. */
@@ -4247,7 +4249,8 @@ function lostCallLine(call: LostCallText): string {
  * there are none.
  */
 export function lostCallsWords(finished: readonly LostCallText[], running: readonly string[]): string {
-  const words = [finishedCallsWords(finished), runningCallsWords(running)].filter(Boolean);
+  const kept = finished.filter((c) => c.kept);
+  const words = [finishedCallsWords(finished.filter((c) => !c.kept)), ...kept.map(keptAskWords), runningCallsWords(running)].filter(Boolean);
   if (words.length === 0) return "";
   return `${words.join("\n\n")}\n\nThe rule that follows is for every other call.`;
 }
@@ -4262,6 +4265,51 @@ function runningCallsWords(running: readonly string[]): string {
   if (running.length === 0) return "";
   const one = running.length === 1;
   return `afk's server is still running ${running.join(", ")}, which your session had running when it was lost: ${one ? "its answer comes" : "each answer comes"} to you as a message once it finishes, so don't make ${one ? "it" : "them"} again.`;
+}
+
+/**
+ * What a session hears of its lost `ask_questions` once the holder answers
+ * while it is away (AFK-14810): the call itself never finishes, so the
+ * answer comes here instead, and `call.text` (from {@link keptAnswerWords})
+ * says what of it is settled and what to ask again.
+ */
+function keptAskWords(call: LostCallText): string {
+  return `Your call to ${call.name}, which was running when your session was lost, will never finish on afk's server, so here is what the session holding its questions answered while you were away, as that call would have returned it.\n\n${call.text}`;
+}
+
+/** One of a holder's answers kept for a session away (AFK-14810), as {@link keptAnswerWords} reads it. */
+export interface KeptAnswer {
+  question: string;
+  labels?: string[];
+  other?: string;
+  forward?: boolean;
+  mine?: boolean;
+  why: string;
+}
+
+function keptAnswerLine(holder: string, item: KeptAnswer): string {
+  const picked = [...(item.labels ?? []), ...(item.other ? [item.other] : [])].join("; ");
+  if (item.mine) return `- ${JSON.stringify(item.question)}: taken over by ${holder} as its own work, so no longer yours (${item.why})`;
+  if (item.forward) return `- ${JSON.stringify(item.question)}: sent on by ${holder} rather than answered (${item.why})`;
+  return `- ${JSON.stringify(item.question)}: ${picked || "answered"} (${item.why})`;
+}
+
+/**
+ * The answer a holder gave while the session that asked was away
+ * (AFK-14810), as its lost `ask_questions` is told it: each item, then
+ * what is to be asked again. A question sent on goes on only when the call
+ * is asked again, which applies what was kept, and one not yet answered
+ * stays out with the holder and comes back from the call asked again.
+ */
+export function keptAnswerWords(holder: string, items: readonly KeptAnswer[], unanswered: readonly string[]): string {
+  const quoted = (qs: readonly string[]) => qs.map((q) => JSON.stringify(q)).join(", ");
+  const sentOn = items.filter((i) => i.forward && !i.mine).map((i) => i.question);
+  const lines = [`Answered by ${holder}:`, ...items.map((i) => keptAnswerLine(holder, i))];
+  if (unanswered.length > 0) lines.push(`Not answered by ${holder} yet: ${quoted(unanswered)}.`);
+  const head = lines.join("\n");
+  if (sentOn.length + unanswered.length === 0) return `${head}\n\nThat is the call's whole answer: don't ask these questions again.`;
+  const does = [sentOn.length > 0 ? "sends on what was sent on" : "", unanswered.length > 0 ? `waits on ${holder} for the rest` : ""].filter(Boolean).join(" and ");
+  return `${head}\n\nAsk only ${quoted([...sentOn, ...unanswered])} again with ask_questions, in the same words: the call asked again ${does}.`;
 }
 
 /**
@@ -4283,6 +4331,7 @@ export function withLostCalls(message: PlatformText, words: string): PlatformTex
  * and, where it parked the session, that this session ends at this turn's end.
  */
 export function lostCallMessage(call: LostCallText): PlatformText {
+  if (call.kept) return platformText(keptAskWords(call));
   return platformText(
     `Your call to ${call.name}, which was running when your session was lost, has now finished on afk's server, so it took effect: don't make it again.\n\n${lostCallLine(call)}`,
   );

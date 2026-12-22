@@ -1,9 +1,11 @@
 import { type HarnessSession, isLiveStatus } from "./domain/sessions";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
-import { type LostCall, putBackLostCalls, takeLostCalls } from "./lost-calls";
+import { outsideCall } from "./call-via";
+import { answerLostAsks, type LostCall, putBackLostCalls, takeLostCalls } from "./lost-calls";
 import { toldInFor } from "./owed-answers";
 import { reachRun } from "./reach-run";
+import { outsideRequest } from "./request-note";
 import { redactText } from "./redaction";
 import { currentRules } from "./redaction-rules";
 import { isReviving } from "./revives-in-flight";
@@ -12,7 +14,7 @@ import { getTodo } from "./store/bound/products";
 import { getSession } from "./store/bound/sessions";
 import type { DoMessage } from "./store/do-messages";
 import type { PlatformText } from "./platform-text";
-import { type LostCallText, lostCallMessage, lostCallsWords, savedDoMessage } from "./wakes";
+import { type KeptAnswer, keptAnswerWords, type LostCallText, lostCallMessage, lostCallsWords, savedDoMessage } from "./wakes";
 
 /**
  * Telling a revived session what the calls to afk's own tools its loss cut
@@ -63,7 +65,19 @@ export async function lostCallText(call: LostCall): Promise<LostCallText> {
   const { text, error } = answerText(call.answer);
   const redacted = redactText(text, await currentRules()).text;
   const capped = redacted.length <= LOST_CALL_TEXT_MAX ? redacted : `${redacted.slice(0, LOST_CALL_TEXT_MAX)}… (cut at ${LOST_CALL_TEXT_MAX} characters of ${redacted.length})`;
-  return { name: call.name, text: capped, error, parked: call.parked, round: opensRound(call, text) };
+  return { name: call.name, text: capped, error, parked: call.parked, round: opensRound(call, text), ...(call.kept ? { kept: true } : {}) };
+}
+
+/**
+ * A holder's answer, kept for a session away (AFK-14810), told as what the
+ * session's lost `ask_questions` came to: by the revive's words where the
+ * revive is still to come, and as a message where it took the call.
+ * Outside the holder's own call and request (rule 2.44), since the tell is
+ * the asker's. Whether a lost ask was there to take it.
+ */
+export function keptForLostAsk(sessionId: string, holder: string, items: readonly KeptAnswer[], unanswered: readonly string[]): boolean {
+  const answer = { jsonrpc: "2.0", result: { content: [{ type: "text", text: keptAnswerWords(holder, items, unanswered) }] } };
+  return outsideCall(() => outsideRequest(() => answerLostAsks(sessionId, answer)));
 }
 
 /**

@@ -146,6 +146,8 @@ const LANDS = ["do", ...ORIGINS];
 export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: string }> = {
   // An epic's creator: an exploration, a pass, or a role's own session or stand-in (AFK-2929).
   foundWorkOfferMessage: { seats: ORIGINS },
+  // A Do's lost ask_questions, told what its holder answered while it was away (`keepAway`, AFK-14810).
+  keptAnswerWords: { seats: ["do"] },
   // Every finding wake's words end with it (AFK-4688): the ops manager's, the tech lead's, the UX manager's, the Security lead's and the work review's.
   ROLL_UP_RULE: { seats: ["ops", "tech", "ux", "security", "pm"] },
   ALERT_WAKE_TASK: { seats: ["ops"] },

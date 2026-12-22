@@ -24,11 +24,17 @@ export interface CallLife {
   readonly gone: boolean;
 }
 
-/** A lost call as the revive tells it: its name as the session knows it, the answer the hub gave it, and whether it parked the session. */
+/**
+ * A lost call as the revive tells it: its name as the session knows it, the
+ * answer the hub gave it, and whether it parked the session. `kept` marks a
+ * lost `ask_questions` that never finished, given its holder's answer kept
+ * while the session was away (AFK-14810) rather than a result of its own.
+ */
 export interface LostCall {
   name: string;
   answer: unknown;
   parked: boolean;
+  kept?: true;
 }
 
 interface Held {
@@ -37,6 +43,7 @@ interface Held {
   done: boolean;
   answer: unknown;
   parked: boolean;
+  kept?: true;
   /** Set by a revive that took the call while it still ran: told once it finishes. */
   then: ((call: LostCall) => void) | null;
   drop: ReturnType<typeof setTimeout> | null;
@@ -84,16 +91,43 @@ export function noteCall(sessionId: string, callId: string, name: string, life: 
  */
 export function callAnswered(sessionId: string, callId: string, answer: unknown, parked: boolean): void {
   const call = held.get(sessionId)?.get(callId);
-  if (!call) return;
-  Object.assign(call, { done: true, answer, parked });
+  if (call) finish(sessionId, callId, call, { name: call.name, answer, parked });
+}
+
+function finish(sessionId: string, callId: string, call: Held, told: LostCall): void {
+  Object.assign(call, { done: true, answer: told.answer, parked: told.parked, kept: told.kept });
   if (call.then) {
     const tell = call.then;
     forget(sessionId, callId);
-    tell({ name: call.name, answer, parked });
+    tell(told);
     return;
   }
   call.drop = setTimeout(() => forget(sessionId, callId), LOST_CALL_KEEP_MS.ms);
   call.drop.unref?.();
+}
+
+/**
+ * Finish with `answer` each `ask_questions` still running on a gone life of
+ * the session (AFK-14810): its route died with the life that asked, so it
+ * never finishes by itself, and the answer its holder gave while the session
+ * was away is what it came to. Taken as `callAnswered` takes a finish, with
+ * no await, so a revive that took it tells it, and one still to come carries
+ * it in its words. Whether any was there to finish.
+ */
+export function answerLostAsks(sessionId: string, answer: unknown): boolean {
+  let any = false;
+  for (const [callId, call] of [...(held.get(sessionId) ?? [])]) {
+    if (!lostAsk(call)) continue;
+    finish(sessionId, callId, call, { name: call.name, answer, parked: false, kept: true });
+    any = true;
+  }
+  return any;
+}
+
+/** An `ask_questions` a gone life left running. */
+function lostAsk(call: Held): boolean {
+  if (call.done || !call.life.gone) return false;
+  return call.name.endsWith("__ask_questions");
 }
 
 /** A request for the call returned its answer to a runner still asking: nothing is owed of it. */
@@ -125,7 +159,7 @@ export function takeLostCalls(sessionId: string, tell: (call: LostCall) => void)
   for (const [callId, call] of [...(held.get(sessionId) ?? [])]) {
     if (!call.life.gone) continue;
     if (call.done) {
-      finished.push({ name: call.name, answer: call.answer, parked: call.parked });
+      finished.push({ name: call.name, answer: call.answer, parked: call.parked, ...(call.kept ? { kept: true as const } : {}) });
       forget(sessionId, callId);
     } else {
       call.then = tell;
@@ -143,7 +177,8 @@ export function putBackLostCalls(sessionId: string, calls: readonly LostCall[]):
   for (const call of calls) {
     const callId = `put-back-${randomUUID()}`;
     noteCall(sessionId, callId, call.name, GONE);
-    callAnswered(sessionId, callId, call.answer, call.parked);
+    const put = held.get(sessionId)!.get(callId)!;
+    finish(sessionId, callId, put, call);
   }
 }
 

@@ -310,9 +310,10 @@ cell agent's tag is the commit that last changed the chart, which can be
 one you built), the pull fetches the release's over it. Nothing is built
 from then on, so the builder `afk-local` and its cache (up to
 `AFK_LOCAL_BUILD_CACHE_GIB`) sit unused: `docker buildx rm afk-local` gives
-their disk back. Either way it
-runs afk's own install scripts where a hub on Azure
-would: `deploy/cluster-base/install.sh`, `deploy/hub/install.sh`, OpenBao's
+their disk back.
+
+Whether it pulls or builds, `up.sh` runs afk's own install scripts where a
+hub on Azure would: `deploy/cluster-base/install.sh`, `deploy/hub/install.sh`, OpenBao's
 `init.py`, `board.py` and `cells.py`, and `deploy/cell/install.sh`, all against the hub
 directory [`deploy/local/hub`](../deploy/local/README.md). Around them it does
 what a cloud gives a hub and a laptop doesn't:

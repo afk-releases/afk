@@ -2,6 +2,7 @@ import { isLiveStatus } from "./domain/sessions";
 import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type Team, type TeamChoices, type TeamConversation, type TeamSeat, type TeamPayload, type TeamRecordView, type TeamsPayload } from "./domain/teams";
 import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
 import type { ClockSpec } from "./clock";
+import type { RoleWorld } from "./roles";
 import type { StoredTeam } from "./store/teams";
 
 /**
@@ -66,8 +67,8 @@ type ClientOf = { id: string; slug: string; name: string; productsApart: boolean
  * products' Working agreements, which the list doesn't draw.
  */
 export async function teamsPayload(client: ClientOf): Promise<TeamsPayload> {
-  const [{ listTeams }, { loadRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
-  const [stored, world] = await Promise.all([listTeams(client.id), loadRoleWorld()]);
+  const [{ listTeams }, { keptRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
+  const [stored, world] = await Promise.all([listTeams(client.id), keptRoleWorld()]);
   const teams = stored.map((t) => wholeTeam(t, undefined, (id, at) => holdsUnder(world, id, at)));
   return { client: { id: client.id, slug: client.slug, name: client.name }, teams, apart: client.productsApart, steers: true, admin: true };
 }
@@ -80,8 +81,10 @@ export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
 
 /** A team's record as its answers carry it: the team, its products' Working agreements, and a page of its notes, the newest or those before the note `before`. */
 export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
-  const [{ teamNotes, teamConversations }, { loadRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
-  const [agreements, page, conversations, seats, world] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN), teamSeats(team), loadRoleWorld()]);
+  const [{ teamNotes, teamConversations }, { keptRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
+  // One role world a look, the one the gate keeps (AFK-3913): the seats and the holder's flag both read it.
+  const world = await keptRoleWorld();
+  const [agreements, page, conversations, seats] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN), teamSeats(team, world)]);
   return { ...wholeTeam(team, agreements, (id, at) => holdsUnder(world, id, at)), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations), seats };
 }
 
@@ -113,9 +116,9 @@ export async function liveReaders(ids: readonly (string | null | undefined)[]): 
  * Guest at its client, then each entry an Admin made for it before a first
  * sign-in, by name alone.
  */
-export async function teamSeats(team: Pick<StoredTeam, "id" | "clientId">): Promise<TeamSeat[]> {
-  const [{ loadRoleWorld, teamGuests }, { pendingGuestsOfTeams }, { listPeople }] = await Promise.all([import("./roles"), import("./store/bound/roles"), import("./store/bound/people")]);
-  const [world, pending, people] = await Promise.all([loadRoleWorld(), pendingGuestsOfTeams([team.id]), listPeople()]);
+export async function teamSeats(team: Pick<StoredTeam, "id" | "clientId">, world: RoleWorld): Promise<TeamSeat[]> {
+  const [{ teamGuests }, { pendingGuestsOfTeams }, { listPeople }] = await Promise.all([import("./roles"), import("./store/bound/roles"), import("./store/bound/people")]);
+  const [pending, people] = await Promise.all([pendingGuestsOfTeams([team.id]), listPeople()]);
   const names = new Map(people.map((p) => [p.id, p.name]));
   const guests = new Set(teamGuests(world, team));
   const linked = (world.guestLinks ?? []).filter((l) => l.teamId === team.id && guests.has(l.personId));

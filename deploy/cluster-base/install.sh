@@ -341,12 +341,23 @@ if [ "$CLOUD" = aws ]; then
   echo "✓ the Cluster Autoscaler (chart $CLUSTER_AUTOSCALER_CHART)"
 fi
 
+# Where afk-image-mirror rewrites afk-pg's pods (AFK-2149), the operator
+# and the plugin name their images through the same cache: the operator
+# remakes an instance whose bootstrap image isn't its own, and would remake
+# afk-pg-1 without end.
+MIRROR_CNPG=() MIRROR_BARMAN=()
+if [ -n "${AFK_IMAGE_MIRROR:-}" ]; then
+  MIRROR_CNPG=(--set "image.repository=$AFK_IMAGE_MIRROR/github/cloudnative-pg/cloudnative-pg")
+  MIRROR_BARMAN=(--set "image.registry=$AFK_IMAGE_MIRROR/github" --set "sidecarImage.registry=$AFK_IMAGE_MIRROR/github")
+fi
 chart cnpg/cloudnative-pg "$CNPG_CHART_VERSION" "cloudnative-pg-$CNPG_CHART_VERSION.tgz"
 release cnpg cnpg-system "${CHART[@]}" --server-side=false \
-  --create-namespace -f "$DIR/digests/cloudnative-pg.yaml" --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
+  --create-namespace -f "$DIR/digests/cloudnative-pg.yaml" ${MIRROR_CNPG[@]+"${MIRROR_CNPG[@]}"} \
+  --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
 chart cnpg/plugin-barman-cloud "$BARMAN_CLOUD_CHART_VERSION" "plugin-barman-cloud-$BARMAN_CLOUD_CHART_VERSION.tgz"
 release barman-cloud cnpg-system "${CHART[@]}" --server-side=false \
-  -f "$DIR/digests/plugin-barman-cloud.yaml" --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
+  -f "$DIR/digests/plugin-barman-cloud.yaml" ${MIRROR_BARMAN[@]+"${MIRROR_BARMAN[@]}"} \
+  --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
 echo "✓ CloudNativePG and its Barman Cloud plugin"
 
 # No --wait: its CRDs read InProgress to Helm long after they're served (seen

@@ -168,6 +168,7 @@ export const CHART_TESTS = [
   "src/lib/delivery/hub-azure-reader-chart.test.ts",
   "src/lib/delivery/hub-backups-chart.test.ts",
   "src/lib/delivery/hub-cell-wildcards-chart.test.ts",
+  "src/lib/delivery/hub-image-mirror-chart.test.ts",
   "src/lib/delivery/hub-chart-sizes.test.ts",
   "src/lib/delivery/hub-door-body-caps.test.ts",
   "src/lib/delivery/hub-door-changes-download.test.ts",

@@ -74,6 +74,11 @@ issuer:
   # volume. Then `documents` names no path of those two.
   own: false
 
+# The account's pull-through cache, a registry host, which install.sh sets
+# from hub.env's AFK_IMAGE_MIRROR (AFK-2149): afk-pg's Cluster then names its
+# image through it, as cluster-base's afk-image-mirror rewrites the pods'.
+imageMirror: ""
+
 # The hub's own image, pulled from its own Zot by digest.
 image:
   repository: afk/hub

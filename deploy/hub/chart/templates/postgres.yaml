@@ -173,7 +173,7 @@ metadata:
   {{- end }}
 spec:
   instances: {{ .Values.postgres.instances }}
-  imageName: {{ .Values.postgres.imageName }}
+  imageName: {{ include "afk-hub.mirrored" (list . .Values.postgres.imageName) }}
   primaryUpdateStrategy: unsupervised
   # How the operator updates the primary once it has remade each replica
   # (AFK-12325). With a replica, a roll goes replica first, then a

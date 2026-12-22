@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -20,7 +20,8 @@ const MIRROR = "444455556666.dkr.ecr.eu-west-2.amazonaws.com";
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-mirror-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", "exit 0\n"], ["curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n"]]) {
+const HELM_LOG = path.join(dir, "helm.log");
+for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", `echo "$*" >> ${HELM_LOG}\n`], ["curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n"]]) {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
   chmodSync(path.join(dir, name), 0o755);
 }
@@ -56,6 +57,24 @@ describe("the hub bundle's image mirror (AFK-2149)", () => {
     expect(policy.spec.failurePolicy).toBe("Fail");
     // A cell's clients' namespaces keep their own policies, which hold every image to the cell's Zot.
     expect(policy.spec.matchConstraints.namespaceSelector.matchExpressions).toEqual([{ key: "afk.dev-squad.com/client", operator: "DoesNotExist" }]);
+  });
+
+  it("names CloudNativePG's and its plugin's images through the mirror, which afk-pg's pods are rewritten to", () => {
+    const helmCalls = () => {
+      const lines = readFileSync(HELM_LOG, "utf8").split("\n");
+      writeFileSync(HELM_LOG, "");
+      return (chart: string) => lines.filter((l) => l.includes(" template ") && l.includes(` ${chart} `)).join("\n");
+    };
+    writeFileSync(HELM_LOG, "");
+    expect(install("").status).toBe(0);
+    const plain = helmCalls();
+    expect(plain("cnpg/cloudnative-pg")).not.toContain("image.repository=");
+    expect(plain("cnpg/plugin-barman-cloud")).not.toContain("sidecarImage.registry=");
+
+    expect(install(`AFK_IMAGE_MIRROR=${MIRROR}\n`).status).toBe(0);
+    const mirrored = helmCalls();
+    expect(mirrored("cnpg/cloudnative-pg")).toContain(`--set image.repository=${MIRROR}/github/cloudnative-pg/cloudnative-pg`);
+    expect(mirrored("cnpg/plugin-barman-cloud")).toContain(`--set image.registry=${MIRROR}/github --set sidecarImage.registry=${MIRROR}/github`);
   });
 
   it("refuses a mirror that isn't a registry host", () => {

@@ -71,6 +71,13 @@ VALUES=(-f "$INST/$AFK_HUB_VALUES" --set-string "kubeContext=$CTX")
 if [ -n "${AFK_HUB_ENVIRONMENT_KEY:-}" ]; then
   VALUES+=(--set "driver.key=$AFK_HUB_ENVIRONMENT_KEY")
 fi
+# The account's pull-through cache (AFK-2149), where hub.env names
+# AFK_IMAGE_MIRROR: afk-pg's Cluster names its image as cluster-base's
+# afk-image-mirror rewrites its pods', or CloudNativePG remakes them without end.
+if [ -n "${AFK_IMAGE_MIRROR:-}" ]; then
+  [[ "$AFK_IMAGE_MIRROR" =~ ^[a-z0-9.-]+(:[0-9]+)?$ ]] || { echo "hub.env: AFK_IMAGE_MIRROR is a registry host, not $AFK_IMAGE_MIRROR" >&2; exit 2; }
+  VALUES+=(--set-string "imageMirror=$AFK_IMAGE_MIRROR")
+fi
 
 # A hub rebuilt against a bucket that outlives it (the AWS rehearsal,
 # AFK-2148) needs a new afk-pg archive folder at each rebuild, since

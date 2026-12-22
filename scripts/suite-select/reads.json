@@ -895,6 +895,7 @@
   "src/lib/delivery/hub-backup-folder.test.ts",
   "src/lib/delivery/hub-backup-reach.test.ts",
   "src/lib/delivery/hub-export-keys.test.ts",
+  "src/lib/delivery/hub-image-mirror-chart.test.ts",
   "src/lib/delivery/hub-internal-ca.test.ts",
   "src/lib/delivery/hub-lead-last.test.ts",
   "src/lib/delivery/hub-openbao-grow.test.ts",
@@ -3096,6 +3097,7 @@
   "src/lib/delivery/hub-history-chart.test.ts",
   "src/lib/delivery/hub-home-dirs-chart.test.ts",
   "src/lib/delivery/hub-home-snapshots-chart.test.ts",
+  "src/lib/delivery/hub-image-mirror-chart.test.ts",
   "src/lib/delivery/hub-internal-ca.test.ts",
   "src/lib/delivery/hub-lead-last.test.ts",
   "src/lib/delivery/hub-local-shells-chart.test.ts",
@@ -3755,6 +3757,7 @@
   "src/lib/question-routes-subject.test.ts",
   "src/lib/question-routes-unanswered.test.ts",
   "src/lib/question-routes-verify-filer.test.ts",
+  "src/lib/queue-read.test.ts",
   "src/lib/queued-lines.test.ts",
   "src/lib/quiet-report.test.ts",
   "src/lib/quiet-stream.test.ts",
@@ -3778,6 +3781,7 @@
   "src/lib/ready-sweep-nudge.test.ts",
   "src/lib/ready-sweep-promise-throws.test.ts",
   "src/lib/ready-sweep-queued.test.ts",
+  "src/lib/ready-sweep-resumed-rests.test.ts",
   "src/lib/ready-sweep-revive-room.test.ts",
   "src/lib/ready-sweep-room-kept.test.ts",
   "src/lib/ready-sweep-start-error.test.ts",
@@ -3847,6 +3851,7 @@
   "src/lib/requests/signal.test.ts",
   "src/lib/requests/team-issues.test.ts",
   "src/lib/requests/team-item.test.ts",
+  "src/lib/requests/team-press-removal.test.ts",
   "src/lib/requests/tidy.test.ts",
   "src/lib/research/research.test.ts",
   "src/lib/research/view.test.ts",
@@ -4286,6 +4291,7 @@
   "src/lib/tools/propose.test.ts",
   "src/lib/tools/public-words.test.ts",
   "src/lib/tools/questions.test.ts",
+  "src/lib/tools/queue.test.ts",
   "src/lib/tools/reach.test.ts",
   "src/lib/tools/read-session.test.ts",
   "src/lib/tools/readings.test.ts",
@@ -7032,109 +7038,142 @@
    "src/test-shards.test.ts"
   ],
   "deploy/hub/chart": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/hub/chart/Chart.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/_fence.tpl": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts",
    "src/lib/door-idle.test.ts"
   ],
   "deploy/hub/chart/templates/_helpers.tpl": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/hub/chart/templates/aws-reader.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/azure-reader.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/backups-rbac.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/backups.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/deliverer.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/door.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts",
    "src/lib/mac-service/http-hold.test.ts",
    "src/lib/stream-door.test.ts"
   ],
   "deploy/hub/chart/templates/down.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/export.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/history.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/home-anchor.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/home-snapshots-rbac.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/home-snapshots.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/network-policy.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/pg-disk-rbac.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/pg-disk.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/postgres.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/prepull.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/seed-secrets.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/server-rbac.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/server.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/shells-rbac.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/shells.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/storage-class.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/terraform-job.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/zot.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/values.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/cnpg-webhook.test.ts": [
@@ -8365,6 +8404,9 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "examples/aws/hub/values.yaml": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts"
+  ],
   "examples/aws/terraform/*": [
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
@@ -9222,6 +9264,9 @@
   ],
   "postcss.config.ts": [
    "src/test-shards.test.ts"
+  ],
+  "postgres.imageName=registry.example.com/postgresql:18@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts"
   ],
   "public": [
    "scripts/github-stand-in/no-image.test.ts",
@@ -14823,6 +14868,9 @@
   "src/lib/delivery/__snapshots__/hub-export-keys.test.ts.snap": [
    "src/lib/delivery/hub-export-keys.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/hub-image-mirror-chart.test.ts.snap": [
+   "src/lib/delivery/hub-image-mirror-chart.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/hub-internal-ca.test.ts.snap": [
    "src/lib/delivery/hub-internal-ca.test.ts"
   ],
@@ -16371,7 +16419,6 @@
    "src/lib/delivery/checkout-room.test.ts",
    "src/lib/delivery/cluster-base-example-env.test.ts",
    "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
-   "src/lib/delivery/cluster-base-image-mirror.test.ts",
    "src/lib/delivery/cluster-base-staging-reader.test.ts",
    "src/lib/delivery/cluster-base-staging-restarter.test.ts",
    "src/lib/delivery/cluster-base-terraform-prune.test.ts",
@@ -18126,6 +18173,7 @@
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-sandbox.test.ts": [
@@ -18227,6 +18275,12 @@
   "src/lib/delivery/hub-export-keys.test.ts": [
    "",
    "deploy/hub"
+  ],
+  "src/lib/delivery/hub-image-mirror-chart.test.ts": [
+   "",
+   "deploy/hub/chart",
+   "docs",
+   "examples/aws/hub"
   ],
   "src/lib/delivery/hub-internal-ca.test.ts": [
    "",

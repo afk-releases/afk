@@ -4,6 +4,22 @@
 {{- required (printf "%s.digest is required" $img.repository) $img.digest | printf "%s/%s@%s" $.Values.hostnames.zot $img.repository -}}
 {{- end -}}
 
+{{/*
+An image through the installation's pull-through cache where imageMirror
+names one (AFK-2149), as cluster-base's afk-image-mirror rewrites a pod's
+image on a registry with a host of its own. Others pass as they are.
+*/}}
+{{- define "afk-hub.mirrored" -}}
+{{- $ := index . 0 -}}{{- $img := index . 1 -}}
+{{- $prefix := dict "ghcr.io" "github" "quay.io" "quay" "registry.k8s.io" "kubernetes" "public.ecr.aws" "ecr-public" -}}
+{{- $host := first (splitList "/" $img) -}}
+{{- if and $.Values.imageMirror (hasKey $prefix $host) -}}
+{{- printf "%s/%s/%s" $.Values.imageMirror (get $prefix $host) (trimPrefix (printf "%s/" $host) $img) -}}
+{{- else -}}
+{{- $img -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The images this chart runs, as a cell's Zot names them (AFK-1196): afk's own by digest, the rest as pinned. */}}
 {{- define "afk-hub.images" -}}
 {{- $images := dict "hub" (printf "%s@%s" .Values.image.repository .Values.image.digest) "zot" .Values.zot.image "postgres" .Values.postgres.imageName -}}

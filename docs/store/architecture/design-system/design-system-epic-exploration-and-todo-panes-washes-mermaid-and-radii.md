@@ -249,7 +249,7 @@ docs and artefacts part of that count, without the designs. Where a product
 holds artefacts and no tree document, the tree's empty words say the tree is
 empty and point to the artefacts below. An artefact's byline reads
 `Artefact · updated …` with no writer, and on paper `Artefact · version n ·
-d MMM yyyy`. From the `hub` delivery that carried AFK-14486's change at 10:47 UTC on 22 Dec 2026, a
+d MMM yyyy`. Since 10:47 UTC on 22 Dec 2026 (AFK-14486), a
 person who steers at the product has *Send for review…* after *Print or save
 as PDF* (below `lg` a 44px icon named *Send for review*), which opens
 `ArtefactReviewDialog`, a copy of `DesignShareDialog` with *Print for review*
@@ -266,13 +266,13 @@ to Confluence*), only while a version sent for review is newer than the one
 published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
 page, the page title and the version in a `dl`, and *Publish* reads
 *Publishing…* or *Checking for secrets…* until afk answers, a refusal in
-afk's words or Confluence's as `role="alert"`. From the `hub` delivery that carried AFK-14528's change at 10:47 UTC on 22 Dec 2026, the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. From the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, the facts' *Confluence* row,
+afk's words or Confluence's as `role="alert"`. Since 10:47 UTC on 22 Dec 2026 (AFK-14528), the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. Since 10:47 UTC on 22 Dec 2026 (AFK-14487), the facts' *Confluence* row,
 after Review on every artefact, reads "Not published yet. It goes under page
 ⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
 "Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."
-with *Open in Confluence*; from the `hub` delivery that carried AFK-14528's change at 10:47 UTC on 22 Dec 2026, that line names the parent by the title the publish read ("under ⟨title⟩, in space ⟨key⟩"), and by "page ⟨id⟩" only where no publish has read it. From the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, a newest press that was refused shows above the
+with *Open in Confluence*; since 10:47 UTC on 22 Dec 2026 (AFK-14528), that line names the parent by the title the publish read ("under ⟨title⟩, in space ⟨key⟩"), and by "page ⟨id⟩" only where no publish has read it. Since 10:47 UTC on 22 Dec 2026 (AFK-14487), a newest press that was refused shows above the
 facts as a `role="alert"` box on `bg-destructive-soft` with a `CircleAlert`:
-"**Version n wasn't published.** ⟨why⟩", until a later press. From the `hub` delivery that carried AFK-14492's change at 10:47 UTC on 22 Dec 2026, where that refusal read back an edit someone made in Confluence, a *Confluence edit* row follows the Confluence row until a publish writes the page (`ArtefactConfluenceEdit.tsx`): "⟨person⟩'s edit of ⟨day⟩, read back from Confluence." with *Show the edit*, and *Take it in* and *Turn it down* for a person who steers on the product, as links in the line as *Copy link* is, joined by " · "; once decided, "⟨person⟩'s edit of ⟨day⟩, taken in as version n by ⟨person⟩ on ⟨day⟩." (or "turned down by …") "The next Publish writes over the page." *Show the edit* opens a dialog drawing it with History's `Diff`, the presses in its footer. The publish dialog then says in `text-warning` whose edit it writes over and who decided it. From the `hub` delivery that carried AFK-14485's change at 10:47 UTC on 22 Dec 2026, an
+"**Version n wasn't published.** ⟨why⟩", until a later press. Since 10:47 UTC on 22 Dec 2026 (AFK-14492), where that refusal read back an edit someone made in Confluence, a *Confluence edit* row follows the Confluence row until a publish writes the page (`ArtefactConfluenceEdit.tsx`): "⟨person⟩'s edit of ⟨day⟩, read back from Confluence." with *Show the edit*, and *Take it in* and *Turn it down* for a person who steers on the product, as links in the line as *Copy link* is, joined by " · "; once decided, "⟨person⟩'s edit of ⟨day⟩, taken in as version n by ⟨person⟩ on ⟨day⟩." (or "turned down by …") "The next Publish writes over the page." *Show the edit* opens a dialog drawing it with History's `Diff`, the presses in its footer. The publish dialog then says in `text-warning` whose edit it writes over and who decided it. Since 10:47 UTC on 22 Dec 2026 (AFK-14485), an
 artefact that names sources shows its facts under the byline row and above the
 tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
 label in a `lg:w-28` column beside its line, the label over the line below

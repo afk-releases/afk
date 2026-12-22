@@ -36,7 +36,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 6 | `src/lib/store/products.ts` | 20 functions | 53 | *when touched* |
 | 7 | `src/lib/proposed-deliveries.ts` | 17 functions, read at afk 914b2ba after AFK-14389 moved six into `proposed-deliveries-prepare.ts` (its rank is read again at the next pass) | 40 | *when touched* |
 | 8 | `mac-agent/agent.mts` | 70 functions | 13 | *when touched* |
-| 9 | `src/lib/tools/side-door.ts` | 18 functions; average complexity 4.1 (limit 3.9) | 45 | *when touched* |
+| 9 | `src/lib/tools/side-door.ts` | 18 functions; average complexity 4.0 (limit 3.9) | 45 | *when touched* |
 | 10 | `src/lib/releases-read.ts` | 12 functions, read at a commit carrying AFK-14614, which moved `shortLabel`, `soakShort` and `floorShort` into `releases-gates.ts` (three functions, with file complexity 205 and average complexity 6.5, below this list's seven) | 54 | *when touched* |
 | 11 | `src/lib/transcript.ts` | 18 functions; average complexity 7.7 (limit 3.9) | 42 | *when touched* |
 | 12 | `src/lib/ready-sweep.ts` | 14 functions | 56 | *when touched* |
@@ -54,7 +54,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 24 | `src/components/SessionPanel.tsx` | 16 functions | 28 | *when touched* |
 | 25 | `src/lib/delivery/helm.ts` | 14 functions | 29 | *when touched* |
 | 26 | `src/lib/checks.ts` | 14 functions; average complexity 5.1 (limit 3.9) | 26 | *when touched* |
-| 27 | `src/lib/session-runner.ts` | 8 functions; average complexity 4.0 (limit 3.9) | 43 | *when touched* |
+| 27 | `src/lib/session-runner.ts` | 9 functions, read at a commit carrying AFK-14707, which added `opening` (complexity 10) and left the file's average under its limit | 43 | *when touched* |
 | 28 | `src/lib/cells/checks.ts` | 13 functions; average complexity 4.1 (limit 3.9) | 27 | *when touched* |
 | 29 | `src/lib/session-revives.ts` | 18 functions; average complexity 4.2 (limit 3.9) | 18 | *when touched* |
 | 30 | `src/lib/kiro-engine.ts` | 15 functions | 22 | *when touched* |

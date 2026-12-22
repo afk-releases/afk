@@ -20,6 +20,7 @@ import {
   mutate,
   POLL_MS,
   pressFailure,
+  reread,
   singleFlight,
   useAgainWhile,
   useDetail,
@@ -377,6 +378,29 @@ describe("the keep", () => {
     cleanup();
     keepFor("p-2");
     expect(firstRender("/api/back")).toBeNull();
+  });
+});
+
+// AFK-14736: a write re-reads another view on the page, and nothing it isn't showing.
+describe("reread", () => {
+  it("reads a URL again for every hook showing it", async () => {
+    const one = renderHook(() => useDetail<{ n: number }>("/api/view", { pollMs: null }));
+    const two = renderHook(() => useDetail<{ n: number }>("/api/view", { pollMs: null }));
+    await answer(0, 200, { n: 1 });
+    act(() => void reread("/api/view"));
+    expect(pending.map((p) => p.url)).toEqual(["/api/view", "/api/view"]);
+    await answer(1, 200, { n: 2 });
+    expect(one.result.current.data).toEqual({ n: 2 });
+    expect(two.result.current.data).toEqual({ n: 2 });
+  });
+
+  it("reads nothing for a URL never read, nor for one only kept", async () => {
+    await reread("/api/never");
+    const left = renderHook(() => useDetail<unknown>("/api/left", { pollMs: null }));
+    await answer(0, 200, { n: 1 });
+    left.unmount();
+    await reread("/api/left");
+    expect(pending.map((p) => p.url)).toEqual(["/api/left"]);
   });
 });
 

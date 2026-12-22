@@ -201,6 +201,16 @@ export function forgetKept(): void {
   for (const url of [...kept]) drop(url);
 }
 
+/**
+ * Read one URL again for every hook showing it, as its own `refresh` does: a
+ * write that changes another view on the page re-reads that view too
+ * (AFK-14736). A URL nothing shows, kept or never read, is left unread.
+ */
+export function reread(url: string): Promise<void> {
+  const entry = entries.get(url);
+  return entry && entry.refs > 0 ? entry.refresh() : Promise.resolve();
+}
+
 // The suite's setup empties the keep after every test of a file that loaded
 // this module (`test-setup.ts`), so no test draws another's answer.
 (globalThis as { __afkClientDataLoaded?: boolean }).__afkClientDataLoaded = true;

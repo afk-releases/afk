@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { format } from "date-fns/format";
 import { Send } from "lucide-react";
-import { useDetail } from "@/lib/client-data";
+import { reread, useDetail } from "@/lib/client-data";
 import { Button } from "./ui/button";
 import { mayWrite } from "@/lib/write-gate";
 import ArtefactReviewDialog, { reviewsOf, type ArtefactReviewView } from "./ArtefactReviewDialog";
+import { publishOf } from "./ArtefactPublish";
 import { useSight } from "./SightProvider";
 
 const day = (at: string) => format(new Date(at), "d MMM yyyy");
@@ -23,13 +24,16 @@ export function SendForReviewPress({ docId, productId }: { docId: string; produc
   const { refresh } = useDetail<ArtefactReviewView>(reviewsOf(docId), { pollMs: null });
   const [open, setOpen] = useState(false);
   if (!may) return null;
+  // A send makes a newer version the one Publish would publish, so the
+  // publish read beside this press is read again too (AFK-14736).
+  const sent = () => void Promise.all([refresh(), reread(publishOf(docId))]);
   return (
     <>
       <Button variant="outline" className="shrink-0 max-lg:size-11 max-lg:px-0 print:hidden" aria-label="Send for review" title="Send for review" onClick={() => setOpen(true)}>
         <Send aria-hidden data-icon="inline-start" />
         <span className="max-lg:hidden">Send for review…</span>
       </Button>
-      {open && <ArtefactReviewDialog docId={docId} productId={productId} onClose={() => setOpen(false)} onSent={() => void refresh()} />}
+      {open && <ArtefactReviewDialog docId={docId} productId={productId} onClose={() => setOpen(false)} onSent={sent} />}
     </>
   );
 }

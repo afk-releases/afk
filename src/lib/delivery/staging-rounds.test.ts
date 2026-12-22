@@ -31,6 +31,11 @@ const sandbox = vi.hoisted(() => {
   };
 });
 
+// The subject's git (a clone and its removal for each attempt, prepareBare's mirror) and the worlds' own start
+// from small processes of the file's own (AFK-6046, AFK-7735), since a fork of a worker holding PGlite costs
+// several times one from a bare node: about 670 of them a run (AFK-14730). The worlds' commits are written in
+// process (git-objects-testing.ts).
+vi.mock("node:child_process", async (actual) => (await import("../exec-relay-testing")).execFileStandIn(await actual()));
 vi.mock("../hub", () => ({ onHub: () => sandbox.hub }));
 vi.mock("../quality-targets", async (orig) => ({
   ...(await orig<typeof import("../quality-targets")>()),
@@ -65,6 +70,7 @@ const db = {
   ...(await import("../store/bound/products")),
 };
 const { bareRepoPath, prepareBare } = await import("../git-remote");
+const { commitFiles, initRepo } = await import("../git-objects-testing");
 const { replaysSettled, podStagingRun, roomWaitsIn, UNREACHED_EXIT } = await import("../journey-replay");
 const { stagingFixLine } = await import("../journey-fixes");
 const { createTodo } = await import("../store/bound/todo-writes");
@@ -89,19 +95,14 @@ const helm = { kind: "helm", repo: "app", script: "deploy/install.sh", context: 
 async function world(url: string | null = URL_, files: { journeys: (ref: string) => string; checks: string } = { journeys: FILE, checks: CHECKS }) {
   const p = await db.createProduct(`rounds ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "app");
-  mkdirSync(path.join(repo.localPath, ".afk"), { recursive: true });
-  git(repo.localPath, "init", "-q", "-b", "main");
+  initRepo(repo.localPath);
   await db.setProductRole(p.id, "ops_manager", true);
   const product = (await db.getProduct(p.id))!;
   const pays = await db.addJourney({ productId: product.id, title: "A guest pays", roles: ["Guest"], why: "Money." });
-  writeFileSync(path.join(repo.localPath, ".afk/journeys.yaml"), files.journeys(pays.ref));
-  writeFileSync(path.join(repo.localPath, ".afk/checks.yaml"), files.checks);
-  git(repo.localPath, "add", ".");
-  git(repo.localPath, ...AUTHOR, "commit", "-qm", "Declare the journey");
+  const head = commitFiles(repo.localPath, { ".afk/journeys.yaml": files.journeys(pays.ref), ".afk/checks.yaml": files.checks }, "Declare the journey");
   const bare = bareRepoPath(product.slug, "app");
   await prepareBare(bare, repo.localPath);
   await db.completeJourneys(product.id, [pays.ref]);
-  const head = git(bare, "rev-parse", "main");
   await db.putDeliveryTarget(product.id, "stg", { ...helm, place: { installation: "Acme's staging", rung: "staging", group: "acme", url } } as never);
   await db.putDeliveryTarget(product.id, "prd", { ...helm, place: { installation: "Acme's live", rung: "production", group: "acme" } } as never);
   await db.putDeliveryChain(product.id, "app", { artefact: "app", steps: [{ target: "stg", gates: [] }, { target: "prd", gates: [{ gate: "journeys-replayed" }] }] }, "app", head);
@@ -477,12 +478,8 @@ describe("rounds on a staging place (AFK-5510)", () => {
     it("tells a hold on a new commit once, though its reasons are the same", async () => {
       const w = await world();
       await holdRound(w, same);
-      writeFileSync(path.join(w.repoPath, "next.txt"), "next\n");
-      git(w.repoPath, "add", ".");
-      git(w.repoPath, ...AUTHOR, "commit", "-qm", "Next");
-      const bare = bareRepoPath(w.product.slug, "app");
-      await prepareBare(bare, w.repoPath);
-      const next = git(bare, "rev-parse", "main");
+      const next = commitFiles(w.repoPath, { "next.txt": "next\n" }, "Next");
+      await prepareBare(bareRepoPath(w.product.slug, "app"), w.repoPath);
       await w.deliver("stg", next);
       const rows = () => db.roundRows("stg", [w.pays.id], [next]);
       await holdRound(w, same, rows);

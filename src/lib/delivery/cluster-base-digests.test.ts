@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { CLUSTER_BASE_EKS_IMAGES, CLUSTER_BASE_IMAGES } from "../cluster-base-images";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * The images OpenBao and the cluster-base bundle run, by digest beside their
@@ -49,8 +50,8 @@ describe("images by digest (AFK-14146)", () => {
       expect(install.split(`-f "$DIR/digests/${f}"`).length - 1, `install.sh passes ${f}`).toBe(1);
       expect(images.split(`$(digest "$DIR/digests/${f}")`).length - 1, `images.sh passes ${f}`).toBe(1);
     }
-    // agent-sandbox's manifest goes through the one pin on both of install.sh's paths.
-    expect(install.split("| sandbox_digest)").length - 1).toBe(2);
+    // agent-sandbox's manifest goes through the one pin, from the file install.sh fetched and checked (AFK-14793).
+    expect(install.split("| sandbox_digest)").length - 1).toBe(1);
   });
 });
 
@@ -141,11 +142,13 @@ describe("install.sh's agent-sandbox pin (AFK-14146)", () => {
   };
   stand("kubectl", `case "$*" in *" -f -"*) cat >/dev/null ;; esac\nexit 0\n`);
   stand("helm", "exit 0\n");
-  stand("curl", `for a; do :; done; v=\${a#*/download/}; echo "        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:\${FAKE_SANDBOX:-\${v%%/*}}"\n`);
   writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
   writeFileSync(path.join(dir, "hub.env"), "AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n");
-  const diff = (env: Record<string, string> = {}) =>
-    spawnSync("bash", [path.join(BASE, "install.sh"), dir], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", ...env } });
+  /** A diff run from a tree whose manifest names the controller at `sandboxTag`, listed at its own sha256, as after a version bump digests/agent-sandbox.sh hasn't followed. */
+  const diff = (sandboxTag?: string) => {
+    const tree = bundleTree(mkdtempSync(path.join(dir, "tree-")), { sandboxTag });
+    return spawnSync("bash", [tree.install, dir], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...tree.env, AFK_DELIVERY_MODE: "diff" } });
+  };
 
   it("renders the controller by its pinned digest", () => {
     const r = diff();
@@ -155,7 +158,7 @@ describe("install.sh's agent-sandbox pin (AFK-14146)", () => {
   });
 
   it("stops, with nothing of agent-sandbox's manifest rendered, where the manifest names a controller its pin is not for", () => {
-    const r = diff({ FAKE_SANDBOX: "v0.0.1" });
+    const r = diff("v0.0.1");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("agent-sandbox's manifest names 0 controller images");
     expect(r.stdout).not.toContain("agent-sandbox-controller");

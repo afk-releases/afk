@@ -1,3 +1,4 @@
 [
+  { "name": "aws-load-balancer-controller-3.6.2.tgz", "url": "https://aws.github.io/eks-charts/aws-load-balancer-controller-3.6.2.tgz", "sha256": "9255bf39873b6cb31106dbe61dc87c3617bff4197783b5b94381811a13f99c3c" },
   { "name": "cluster-autoscaler-9.59.0.tgz", "url": "https://github.com/kubernetes/autoscaler/releases/download/cluster-autoscaler-chart-9.59.0/cluster-autoscaler-9.59.0.tgz", "sha256": "90276dafe65cf5d4328ef8313baf6cfb9d130683e0c9f3c28a03b4d8a9ed8f6e" }
 ]

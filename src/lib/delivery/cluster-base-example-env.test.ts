@@ -6,19 +6,20 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { DELIVERER, exactly, KUBECTL } from "./cluster-base-kubectl.fixture";
 import { parseInstallOutput } from "./helm";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * The Azure install example's hub.env gives its Terraform jobs their place
  * (AFK-10813): deploy/cluster-base/install.sh, run with a copy of
- * examples/azure/hub/hub.env against stand-ins for kubectl, helm and curl,
+ * examples/azure/hub/hub.env against stand-ins for kubectl and helm,
  * renders the terraform deliverer's Role in each root's job namespace, and
  * its check mode's check reads the bootstrap's state namespace (AFK-10839).
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 const EXAMPLE = path.join(ROOT, "examples/azure/hub/hub.env");
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-example-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (name: string, body: string) => {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
@@ -26,7 +27,6 @@ const stand = (name: string, body: string) => {
 };
 stand("kubectl", KUBECTL);
 stand("helm", "exit 0\n");
-stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 copyFileSync(EXAMPLE, path.join(dir, "hub.env"));
 writeFileSync(path.join(dir, "yes"), exactly(["afk-terraform", "afk-bootstrap"]));
 
@@ -37,7 +37,7 @@ function install(mode: "diff" | "check") {
   const r = spawnSync("bash", [INSTALL, dir], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_YES: path.join(dir, "yes"), FAKE_LIVE: "", FAKE_FAIL: "", AFK_DELIVERY_MODE: mode, AFK_DELIVERY_ID: "hub-bundle@test" },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, FAKE_LOG: log, FAKE_YES: path.join(dir, "yes"), FAKE_LIVE: "", FAKE_FAIL: "", AFK_DELIVERY_MODE: mode, AFK_DELIVERY_ID: "hub-bundle@test" },
   });
   return { ...r, calls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
 }

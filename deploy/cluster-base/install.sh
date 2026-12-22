@@ -234,6 +234,37 @@ if [ -n "${AFK_IMAGE_MIRROR:-}" ] && ! [[ "$AFK_IMAGE_MIRROR" =~ ^[a-z0-9.-]+(:[
   exit 2
 fi
 
+# Each chart and agent-sandbox's manifest, fetched before anything is applied
+# by ../copy/sources.sh's fetch_source: from AFK_CHARTS_DIR where it names a
+# directory, so a full copy's install (AFK-3161), which reaches its own
+# cluster alone, fetches nothing, and otherwise from where a sources list
+# names it (../copy/sources.json, or sources.json here for the charts only an
+# EKS hub runs), each refused unless it hashes to the sha256 its list names
+# (AFK-14793). The rest runs in the directory they were fetched into, so
+# chart() sets CHART to the fetched file by its name alone, which a
+# delivery's change set prints the same on every run, with the version its
+# release's line names.
+# shellcheck source=../copy/sources.sh
+. "$DIR/../copy/sources.sh"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+fetch() { fetch_source "$WORK" "$1" "$DIR/../copy/sources.json" "$DIR/sources.json"; }
+chart() { # VERSION FILE
+  CHART=("$2" --version "$1")
+}
+fetch "cert-manager-$CERT_MANAGER_VERSION.tgz"
+fetch "cloudnative-pg-$CNPG_CHART_VERSION.tgz"
+fetch "plugin-barman-cloud-$BARMAN_CLOUD_CHART_VERSION.tgz"
+fetch "external-secrets-$EXTERNAL_SECRETS_CHART_VERSION.tgz"
+fetch "sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml"
+fetch "gateway-crds-helm-$ENVOY_GATEWAY_VERSION.tgz"
+fetch "gateway-helm-$ENVOY_GATEWAY_VERSION.tgz"
+if [ "$CLOUD" = aws ]; then
+  fetch "aws-load-balancer-controller-$AWS_LB_CONTROLLER_CHART.tgz"
+  fetch "cluster-autoscaler-$CLUSTER_AUTOSCALER_CHART.tgz"
+fi
+cd "$WORK"
+
 # The hub's own parts' PriorityClass (AFK-2626), before anything names it.
 manifest < "$DIR/priority-class.yaml"
 echo "✓ PriorityClass afk-platform"
@@ -258,25 +289,6 @@ sandbox_class() {
   awk '{ print } /^      serviceAccountName: agent-sandbox-controller$/ { print "      priorityClassName: afk-platform" }'
 }
 
-# Each chart from its repository, or, where AFK_CHARTS_DIR names a directory,
-# from its packed file there, so nothing is fetched: a full copy's install
-# (AFK-3161) runs where it reaches its own cluster alone. chart() sets CHART
-# to the arguments that name it.
-chart() { # REFERENCE VERSION FILE
-  if [ -n "${AFK_CHARTS_DIR:-}" ]; then CHART=("$AFK_CHARTS_DIR/$3"); else CHART=("$1" --version "$2"); fi
-}
-if [ -z "${AFK_CHARTS_DIR:-}" ]; then
-  h repo add jetstack https://charts.jetstack.io >/dev/null 2>&1 || true
-  h repo add cnpg https://cloudnative-pg.github.io/charts >/dev/null 2>&1 || true
-  h repo add external-secrets https://charts.external-secrets.io >/dev/null 2>&1 || true
-  h repo update jetstack cnpg external-secrets >/dev/null
-fi
-if [ "$CLOUD" = aws ]; then
-  h repo add eks https://aws.github.io/eks-charts >/dev/null 2>&1 || true
-  h repo add autoscaler https://kubernetes.github.io/autoscaler >/dev/null 2>&1 || true
-  h repo update eks autoscaler >/dev/null
-fi
-
 # cert-manager, federated to its identity: the pod label asks the webhook for
 # the token, and the issuer names the identity's client id.
 # Every release here upgrades client-side (--server-side=false), as a cell's
@@ -285,7 +297,7 @@ fi
 # and fails, as hub-bundle's first applying delivery did (AFK-962, 18 Oct).
 CERT_MANAGER_VALUES="$DIR/cert-manager-values.yaml"
 [ "$CLOUD" = aws ] && CERT_MANAGER_VALUES="$DIR/cert-manager-values-aws.yaml"
-chart jetstack/cert-manager "$CERT_MANAGER_VERSION" "cert-manager-$CERT_MANAGER_VERSION.tgz"
+chart "$CERT_MANAGER_VERSION" "cert-manager-$CERT_MANAGER_VERSION.tgz"
 release cert-manager cert-manager "${CHART[@]}" --server-side=false \
   --create-namespace -f "$CERT_MANAGER_VALUES" -f "$DIR/digests/cert-manager.yaml" --wait \
   ${CLASS_CERT_MANAGER[@]+"${CLASS_CERT_MANAGER[@]}"}
@@ -316,10 +328,10 @@ fi
 # makes no IngressClass: the hub has no ALB Ingress, and the chart renders
 # the class as one `kind: List`, which the cluster never holds.
 if [ "$CLOUD" = aws ]; then
-  h show crds eks/aws-load-balancer-controller --version "$AWS_LB_CONTROLLER_CHART" \
-    | manifest --server-side --force-conflicts
-  release aws-load-balancer-controller kube-system eks/aws-load-balancer-controller --lookup --server-side=false \
-    --version "$AWS_LB_CONTROLLER_CHART" --skip-crds --wait \
+  chart "$AWS_LB_CONTROLLER_CHART" "aws-load-balancer-controller-$AWS_LB_CONTROLLER_CHART.tgz"
+  h show crds "${CHART[0]}" | manifest --server-side --force-conflicts
+  release aws-load-balancer-controller kube-system "${CHART[@]}" --lookup --server-side=false \
+    --skip-crds --wait \
     --set clusterName="$EKS_CLUSTER" --set region="$AWS_REGION" --set vpcId="$VPC_ID" \
     --set serviceAccount.name=aws-load-balancer-controller \
     --set keepTLSSecret=true --set createIngressClassResource=false \
@@ -333,8 +345,8 @@ if [ "$CLOUD" = aws ]; then
   # k8s.io/cluster-autoscaler/<cluster>), with the node templates a scale from
   # zero reads. As kube-system/cluster-autoscaler, whose Pod Identity
   # association the installation's Terraform makes, so nothing here names a role.
-  release cluster-autoscaler kube-system autoscaler/cluster-autoscaler --server-side=false \
-    --version "$CLUSTER_AUTOSCALER_CHART" --wait \
+  chart "$CLUSTER_AUTOSCALER_CHART" "cluster-autoscaler-$CLUSTER_AUTOSCALER_CHART.tgz"
+  release cluster-autoscaler kube-system "${CHART[@]}" --server-side=false --wait \
     --set fullnameOverride=cluster-autoscaler --set rbac.serviceAccount.name=cluster-autoscaler \
     --set autoDiscovery.clusterName="$EKS_CLUSTER" --set awsRegion="$AWS_REGION" \
     -f "$DIR/digests/cluster-autoscaler.yaml"
@@ -350,11 +362,11 @@ if [ -n "${AFK_IMAGE_MIRROR:-}" ]; then
   MIRROR_CNPG=(--set "image.repository=$AFK_IMAGE_MIRROR/github/cloudnative-pg/cloudnative-pg")
   MIRROR_BARMAN=(--set "image.registry=$AFK_IMAGE_MIRROR/github" --set "sidecarImage.registry=$AFK_IMAGE_MIRROR/github")
 fi
-chart cnpg/cloudnative-pg "$CNPG_CHART_VERSION" "cloudnative-pg-$CNPG_CHART_VERSION.tgz"
+chart "$CNPG_CHART_VERSION" "cloudnative-pg-$CNPG_CHART_VERSION.tgz"
 release cnpg cnpg-system "${CHART[@]}" --server-side=false \
   --create-namespace -f "$DIR/digests/cloudnative-pg.yaml" ${MIRROR_CNPG[@]+"${MIRROR_CNPG[@]}"} \
   --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
-chart cnpg/plugin-barman-cloud "$BARMAN_CLOUD_CHART_VERSION" "plugin-barman-cloud-$BARMAN_CLOUD_CHART_VERSION.tgz"
+chart "$BARMAN_CLOUD_CHART_VERSION" "plugin-barman-cloud-$BARMAN_CLOUD_CHART_VERSION.tgz"
 release barman-cloud cnpg-system "${CHART[@]}" --server-side=false \
   -f "$DIR/digests/plugin-barman-cloud.yaml" ${MIRROR_BARMAN[@]+"${MIRROR_BARMAN[@]}"} \
   --wait ${CLASS_CNPG[@]+"${CLASS_CNPG[@]}"}
@@ -362,7 +374,7 @@ echo "✓ CloudNativePG and its Barman Cloud plugin"
 
 # No --wait: its CRDs read InProgress to Helm long after they're served (seen
 # on the M5, 11 Oct), so wait on the deployment instead.
-chart external-secrets/external-secrets "$EXTERNAL_SECRETS_CHART_VERSION" "external-secrets-$EXTERNAL_SECRETS_CHART_VERSION.tgz"
+chart "$EXTERNAL_SECRETS_CHART_VERSION" "external-secrets-$EXTERNAL_SECRETS_CHART_VERSION.tgz"
 release external-secrets external-secrets "${CHART[@]}" --server-side=false \
   --create-namespace --set installCRDs=true -f "$DIR/digests/external-secrets.yaml" \
   ${CLASS_EXTERNAL_SECRETS[@]+"${CLASS_EXTERNAL_SECRETS[@]}"}
@@ -373,12 +385,7 @@ echo "✓ External Secrets $EXTERNAL_SECRETS_CHART_VERSION"
 # server-side apply's field ownership.
 # Pinned whole before anything is applied, so a manifest its pin isn't for
 # stops the install with nothing of it applied (AFK-14146).
-if [ -n "${AFK_CHARTS_DIR:-}" ]; then
-  SANDBOX=$(sandbox_class < "$AFK_CHARTS_DIR/sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml" | sandbox_digest)
-else
-  SANDBOX=$(curl -fsSL "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$AGENT_SANDBOX_VERSION/sandbox-with-extensions.yaml" \
-    | sandbox_class | sandbox_digest)
-fi
+SANDBOX=$(sandbox_class < "sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml" | sandbox_digest)
 manifest --server-side <<<"$SANDBOX"
 # The label domains a SandboxClaim may put on its pod (AFK-962): a cell's
 # agent labels a claimed warm pod with afk.dev-squad.com/session, which the
@@ -411,11 +418,11 @@ echo "✓ agent-sandbox $AGENT_SANDBOX_VERSION"
 # which a delivery's diff couldn't see. So they come from Envoy's
 # gateway-crds-helm at the same version, applied server-side as a manifest,
 # and the release skips its own (AFK-906).
-chart oci://docker.io/envoyproxy/gateway-crds-helm "$ENVOY_GATEWAY_VERSION" "gateway-crds-helm-$ENVOY_GATEWAY_VERSION.tgz"
+chart "$ENVOY_GATEWAY_VERSION" "gateway-crds-helm-$ENVOY_GATEWAY_VERSION.tgz"
 h template eg-crds "${CHART[@]}" \
   --set crds.gatewayAPI.enabled=true --set crds.envoyGateway.enabled=true \
   | manifest --server-side --force-conflicts
-chart oci://docker.io/envoyproxy/gateway-helm "$ENVOY_GATEWAY_VERSION" "gateway-helm-$ENVOY_GATEWAY_VERSION.tgz"
+chart "$ENVOY_GATEWAY_VERSION" "gateway-helm-$ENVOY_GATEWAY_VERSION.tgz"
 release envoy-gateway envoy-gateway-system "${CHART[@]}" --server-side=false \
   --create-namespace --skip-crds -f "$DIR/digests/gateway-helm.yaml" --wait ${CLASS_ENVOY[@]+"${CLASS_ENVOY[@]}"}
 manifest < "$DIR/gateway-class.yaml"

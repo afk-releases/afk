@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "./helm";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * deploy/cluster-base/install.sh renders the soak's restarter on staging's
@@ -13,13 +14,13 @@ import { parseInstallOutput } from "./helm";
  * prints its kubeconfig; and deploy/cluster-base/staging-restarter-check.sh,
  * which install.sh's check mode runs after every delivery, an empty one
  * included (AFK-10839), prints every can-i answer. The real scripts run
- * against stand-ins for kubectl, helm and curl, and the test reads the bundle's manifests as a delivery's
+ * against stand-ins for kubectl and helm, and the test reads the bundle's manifests as a delivery's
  * change set does (`parseInstallOutput`).
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-restarter-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (at: string, name: string, body: string) => {
   writeFileSync(path.join(at, name), `#!/usr/bin/env bash\n${body}`);
@@ -27,7 +28,6 @@ const stand = (at: string, name: string, body: string) => {
 };
 stand(dir, "kubectl", "exit 0\n");
 stand(dir, "helm", "exit 0\n");
-stand(dir, "curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 let runs = 0;
 function rendered(env: string) {
@@ -38,7 +38,7 @@ function rendered(env: string) {
   const r = spawnSync("bash", [INSTALL, inst], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "stg-hub-bundle@test" },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "stg-hub-bundle@test" },
   });
   expect(r.status, r.stderr).toBe(0);
   return parseInstallOutput(r.stdout).blocks.flatMap((b) => parseAllDocuments(b.stream).map((d) => d.toJS())).filter(Boolean) as any[];

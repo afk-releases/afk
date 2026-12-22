@@ -1,8 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { fixtureSources } from "./cluster-base-tree.fixture";
 import { JOB_SOURCES, jobSourcePaths, NO_JOB_SCRIPTS, parseJobSources } from "./job-source";
 
 /**
@@ -77,7 +78,9 @@ const NO_PIN_REACHES: Record<string, string> = {
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/base.sh: DIGESTS="$DIR/../cluster-base/digests"':
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
-  'deploy/cell/base.sh: SOURCES=("$DIR/../copy/sources.json" "$DIR/sources.json")':
+  'deploy/cell/base.sh: . "$DIR/../copy/sources.sh"':
+    "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
+  'deploy/cell/base.sh: fetch() { fetch_source "$WORK" "$1" "$DIR/../copy/sources.json" "$DIR/../cluster-base/sources.json"; }':
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/install.sh:     TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the take-down's package, which package.sh has just written into dist/, the set's own output; nothing at the pin",
   'deploy/cell/install.sh:   [ "$AFK_CELL_CHART" -ef "$DIR/dist/afk-cell-$VERSION.tgz" ] || cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"': "copies the package handed in as AFK_CELL_CHART into dist/, the set's own output; nothing at the pin",
@@ -190,10 +193,9 @@ function reachesIn(file: string, text: string, exists = (p: string) => existsSyn
 }
 
 /**
- * Stand-ins for kubectl, helm and curl. kubectl finds no internal CA issued
- * yet, helm renders one ConfigMap per release and openbao-0's image, memory
- * limit and data claim, and curl agent-sandbox's controller image. Each fails, as the real one
- * does, on a file it is handed that isn't there (kubectl's `-f`,
+ * Stand-ins for kubectl and helm. kubectl finds no internal CA issued yet,
+ * and helm renders one ConfigMap per release and openbao-0's image, memory
+ * limit and data claim. Each fails, as the real one does, on a file it is handed that isn't there (kubectl's `-f`,
  * `--filename` and `--from-file`, helm's absolute chart and `-f`/`--values`),
  * and logs every one under STAND_TREE.
  */
@@ -240,7 +242,6 @@ esac
 exit 0
 `,
 );
-stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 /** The ids a hub on Azure names in hub.env, as fixtures. */
 const AZURE = {
@@ -302,7 +303,25 @@ function setTree(script: string, paths: string[], name: string, drop: string[] =
   const source = path.join(dir, `work-${name}`, "source");
   mkdirSync(source, { recursive: true });
   execFileSync("tar", ["-xzf", tgz, "-C", source], { cwd: dir, timeout: SPAWN_MS });
+  if (script === BUNDLE) fixtureSources(source, CHARTS);
   return source;
+}
+
+/**
+ * The whole checkout as a bundle's run reads it (AFK-14793): deploy/
+ * copied, with fixtureSources' lists, and every other top-level entry
+ * linked, so its sources lists name the files CHARTS holds, as the set's do.
+ */
+function wholeTree(): string {
+  const whole = path.join(dir, "whole");
+  if (existsSync(whole)) return whole;
+  mkdirSync(whole);
+  for (const entry of readdirSync(ROOT).filter((e) => e !== ".git")) {
+    if (entry === "deploy") cpSync(path.join(ROOT, entry), path.join(whole, entry), { recursive: true });
+    else symlinkSync(path.join(ROOT, entry), path.join(whole, entry));
+  }
+  fixtureSources(whole, CHARTS);
+  return whole;
 }
 
 /**
@@ -322,13 +341,24 @@ function diffFrom(tree: string, job: (typeof JOBS)[number], name: string, bins =
     cwd: repo,
     encoding: "utf8",
     timeout: SPAWN_MS,
-    env: { ...process.env, PATH: `${bins}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: `${job.target}@test`, STAND_TREE: tree, STAND_LOG: log },
+    env: {
+      ...process.env,
+      PATH: `${bins}:${process.env.PATH}`,
+      ...(job.script === BUNDLE ? { AFK_CHARTS_DIR: CHARTS } : {}),
+      AFK_DELIVERY_MODE: "diff",
+      AFK_DELIVERY_ID: `${job.target}@test`,
+      STAND_TREE: tree,
+      STAND_LOG: log,
+    },
   });
   const plain = (s: string) => s.split(tree).join("<tree>").split(repo).join("<repo>");
   return { status: r.status, stdout: plain(r.stdout), stderr: plain(r.stderr), handed: readFileSync(log, "utf8") };
 }
 
 const setOf = (script: string) => SETS.find(([s]) => s === script)![1];
+/** The bundle's script, whose runs take their charts from CHARTS, the fixture files both trees' sources lists name (AFK-14793). */
+const BUNDLE = "deploy/cluster-base/install.sh";
+const CHARTS = path.join(dir, "charts");
 
 describe("what a helm target's Job carries of afk (AFK-11016)", () => {
   it("names, for each script a Job runs and each no Job packs, paths the checkout has, the script's own among them", () => {
@@ -360,7 +390,7 @@ describe("what a helm target's Job carries of afk (AFK-11016)", () => {
   for (const job of JOBS) {
     it(`runs ${job.script} for ${job.target} from its set as from the whole checkout`, () => {
       const tree = setTree(job.script, setOf(job.script), job.target);
-      const whole = diffFrom(ROOT, job, `${job.target}-whole`);
+      const whole = diffFrom(job.script === BUNDLE ? wholeTree() : ROOT, job, `${job.target}-whole`);
       expect(whole.status, whole.stderr).toBe(0);
       expect(whole.handed).not.toBe("");
       const set = diffFrom(tree, job, `${job.target}-set`);
@@ -380,7 +410,7 @@ describe("what a helm target's Job carries of afk (AFK-11016)", () => {
     expect(r.stderr).toContain(`error: the path "<tree>/${drop[0]}" does not exist`);
     const lax = path.join(dir, "lax");
     mkdirSync(lax);
-    for (const name of ["kubectl", "helm", "curl"]) cpSync(path.join(bin, name), path.join(lax, name));
+    for (const name of ["kubectl", "helm"]) cpSync(path.join(bin, name), path.join(lax, name));
     writeFileSync(path.join(lax, "helm"), readFileSync(path.join(bin, "helm"), "utf8").replace(/^need\(\) \{$/m, "need() { return 0\n"));
     expect(diffFrom(tree, job, "short-lax", lax).status).toBe(0);
   }, 3 * SPAWN_MS);

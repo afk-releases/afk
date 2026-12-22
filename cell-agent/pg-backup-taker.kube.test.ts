@@ -7,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "../src/lib/delivery/install-output";
 import type { Kube } from "./agent.mts";
 import { startKubeApi, type KubeApi } from "./kube-api.fixture.ts";
+import { bundleTree } from "../src/lib/delivery/cluster-base-tree.fixture";
 
 // afk-pg's backup taker (AFK-12382) under its Role and its own admission
 // policy, as deploy/cluster-base/install.sh renders them for hub-bundle,
@@ -17,14 +18,13 @@ import { startKubeApi, type KubeApi } from "./kube-api.fixture.ts";
 // prunes what the real one prunes; no operator runs, so a Backup is only
 // stored.
 
-const ROOT = path.join(__dirname, "..");
 const RULE = "afk-pg's backup taker may only create afk-pg-taken-";
 const BACKUPS = "/apis/postgresql.cnpg.io/v1/namespaces/afk/backups";
 const TAKER = "afk-pg-backup-taker";
 
 type Doc = { apiVersion: string; kind: string; metadata: { name: string; namespace?: string }; rules?: unknown[]; subjects?: unknown[] };
 
-/** What install.sh renders for `env`, run against stand-ins for kubectl, helm and curl. */
+/** What install.sh renders for `env`, run against stand-ins for kubectl and helm, from a tree of its own. */
 function rendered(env: string): Doc[] {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-pg-backup-taker-"));
   try {
@@ -34,14 +34,14 @@ function rendered(env: string): Doc[] {
     };
     stand("kubectl", "exit 0\n");
     stand("helm", "exit 0\n");
-    stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
+    const tree = bundleTree(dir);
     const inst = path.join(dir, "hub");
     mkdirSync(inst);
     writeFileSync(path.join(inst, "issuers.yaml"), "# the installation's own issuers\n");
     writeFileSync(path.join(inst, "hub.env"), `AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n${env}`);
-    const r = spawnSync("bash", [path.join(ROOT, "deploy/cluster-base/install.sh"), inst], {
+    const r = spawnSync("bash", [tree.install, inst], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...tree.env, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
     });
     if (r.status !== 0) throw new Error(`install.sh exited ${r.status}: ${r.stderr}`);
     return parseInstallOutput(r.stdout).blocks.flatMap((b) => parseAllDocuments(b.stream).map((d) => d.toJS() as Doc)).filter(Boolean);

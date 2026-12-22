@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { DELIVERER, exactly, KUBECTL } from "./cluster-base-kubectl.fixture";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * The terraform deliverer's check (AFK-7826): deploy/cluster-base/install.sh
@@ -12,16 +13,16 @@ import { DELIVERER, exactly, KUBECTL } from "./cluster-base-kubectl.fixture";
  * deliverer, after every delivery, one that changed nothing included
  * (AFK-10839), and the check reads by `kubectl auth can-i --as` what the
  * deliverer and the hub's server reach. The real scripts run against
- * stand-ins for kubectl, helm and curl, the kubectl answering can-i as the
+ * stand-ins for kubectl and helm, the kubectl answering can-i as the
  * lines a case gives it and a denial in AKS's words.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 const CHECK = path.join(ROOT, "deploy/cluster-base/terraform-deliverer-check.sh");
 const HUB = "system:serviceaccount:afk:afk-hub";
 const JOBS = ["afk-terraform", "afk-sandbox"];
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-terraform-check-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (name: string, body: string) => {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
@@ -29,7 +30,6 @@ const stand = (name: string, body: string) => {
 };
 stand("kubectl", KUBECTL);
 stand("helm", "exit 0\n");
-stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
 
 const env = (lines: Record<string, string>) =>
@@ -56,7 +56,7 @@ function run(script: string, hubEnv: string, yes: string, args: string[] = [], e
   const r = spawnSync("bash", [script, dir, ...args], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_YES: path.join(dir, `yes-${n}`), FAKE_LIVE: "", FAKE_FAIL: "", FAKE_HUB_NS: "", AFK_DELIVERY_ID: "hub-bundle@test", ...extra },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, FAKE_LOG: log, FAKE_YES: path.join(dir, `yes-${n}`), FAKE_LIVE: "", FAKE_FAIL: "", FAKE_HUB_NS: "", AFK_DELIVERY_ID: "hub-bundle@test", ...extra },
   });
   return { ...r, calls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
 }

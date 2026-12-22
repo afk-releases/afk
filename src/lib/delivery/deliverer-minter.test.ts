@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "./helm";
 import { helmTemplate } from "./helm-template.fixture";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * The deliverers' minter and their token Secrets (AFK-2443). The cluster-base
@@ -16,9 +17,9 @@ import { helmTemplate } from "./helm-template.fixture";
  * the cluster through the judged change set.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "deliverer-minter-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (name: string, body: string) => {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
@@ -27,7 +28,6 @@ const stand = (name: string, body: string) => {
 // kubectl answers that each deliverer's token Secret is still there.
 stand("kubectl", 'case "$*" in *"get secret "*"-token --ignore-not-found -o name"*) echo "secret/x-token" ;; esac\nexit 0\n');
 stand("helm", "exit 0\n");
-stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 
 let runs = 0;
 function bundle(env: string): { docs: any[]; removals: { namespace: string; what: string }[]; status: number | null; stderr: string } {
@@ -37,7 +37,7 @@ function bundle(env: string): { docs: any[]; removals: { namespace: string; what
   writeFileSync(path.join(inst, "hub.env"), `AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\nAFK_CELL_DELIVERER=true\n${env}`);
   const r = spawnSync("bash", [INSTALL, inst], {
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
   });
   if (r.status !== 0) return { docs: [], removals: [], status: r.status, stderr: r.stderr };
   const out = parseInstallOutput(r.stdout);

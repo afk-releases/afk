@@ -5,23 +5,23 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "./helm";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * deploy/cluster-base/install.sh renders the image mirror (AFK-2149) where
  * hub.env names AFK_IMAGE_MIRROR, first of all its manifests, and nowhere
- * else. The real script runs in diff mode against stand-ins for kubectl,
- * helm and curl, read as a delivery's change set reads it. What the policy
+ * else. The real script runs in diff mode against stand-ins for kubectl and helm, read as a delivery's change set reads it. What the policy
  * does to a pod was driven through a real 1.36 API server (envtest), with
  * the cases AFK-2149's record names.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 const MIRROR = "444455556666.dkr.ecr.eu-west-2.amazonaws.com";
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-mirror-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const HELM_LOG = path.join(dir, "helm.log");
-for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", `echo "$*" >> ${HELM_LOG}\n`], ["curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n"]]) {
+for (const [name, body] of [["kubectl", "exit 0\n"], ["helm", `echo "$*" >> ${HELM_LOG}\n`]]) {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
   chmodSync(path.join(dir, name), 0o755);
 }
@@ -35,7 +35,7 @@ function install(env: string) {
   return spawnSync("bash", [INSTALL, inst], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
   });
 }
 const docsOf = (stdout: string) => parseInstallOutput(stdout).blocks.flatMap((b) => parseAllDocuments(b.stream).map((d) => d.toJS())).filter(Boolean) as any[];
@@ -64,18 +64,19 @@ describe("the hub bundle's image mirror (AFK-2149)", () => {
     const helmCalls = () => {
       const lines = readFileSync(HELM_LOG, "utf8").split("\n");
       writeFileSync(HELM_LOG, "");
-      return (chart: string) => lines.filter((l) => l.includes(" template ") && l.includes(` ${chart} `)).join("\n");
+      return (release: string) => lines.filter((l) => l.includes(` template ${release} `)).join("\n");
     };
     writeFileSync(HELM_LOG, "");
     expect(install("").status).toBe(0);
     const plain = helmCalls();
-    expect(plain("cnpg/cloudnative-pg")).not.toContain("image.repository=");
-    expect(plain("cnpg/plugin-barman-cloud")).not.toContain("sidecarImage.registry=");
+    expect(plain("cnpg")).toContain(" cloudnative-pg-");
+    expect(plain("cnpg")).not.toContain("image.repository=");
+    expect(plain("barman-cloud")).not.toContain("sidecarImage.registry=");
 
     expect(install(`AFK_IMAGE_MIRROR=${MIRROR}\n`).status).toBe(0);
     const mirrored = helmCalls();
-    expect(mirrored("cnpg/cloudnative-pg")).toContain(`--set image.repository=${MIRROR}/github/cloudnative-pg/cloudnative-pg`);
-    expect(mirrored("cnpg/plugin-barman-cloud")).toContain(`--set image.registry=${MIRROR}/github --set sidecarImage.registry=${MIRROR}/github`);
+    expect(mirrored("cnpg")).toContain(`--set image.repository=${MIRROR}/github/cloudnative-pg/cloudnative-pg`);
+    expect(mirrored("barman-cloud")).toContain(`--set image.registry=${MIRROR}/github --set sidecarImage.registry=${MIRROR}/github`);
   });
 
   it("refuses a mirror that isn't a registry host", () => {

@@ -214,7 +214,7 @@ describe("a landing proposes the targets whose files it changed", () => {
     await db.putDeliveryTarget(w.product.id, "rehearsal-hub-bundle", { ...hub.spec, script: "deploy/cluster-base/install.sh rehearsal-hub" } as HelmTargetSpec);
     const both = ["hub-bundle", "rehearsal-hub-bundle"];
     await w.landDeploy({ "afk.commit": `${await w.land("afk", { [JOB_SOURCES]: LIST })}\n` });
-    for (const file of ["deploy/cluster-base/install.sh", "deploy/delivery.sh", "deploy/cell/deliverer.yaml", "deploy/terraform/throwaway/providers.json"]) {
+    for (const file of ["deploy/cluster-base/install.sh", "deploy/delivery.sh", "deploy/copy/sources.sh", "deploy/copy/sources.json", "deploy/cell/deliverer.yaml", "deploy/terraform/throwaway/providers.json"]) {
       const afk = await w.land("afk", { [file]: `# ${file}, changed` });
       // deploy/cell is the fence's own directory at the pin, and the fence sources deploy/delivery.sh (AFK-11046).
       expect((await w.landDeploy({ "afk.commit": `${afk}\n` })).proposed).toEqual(file.startsWith("deploy/cell/") || file === "deploy/delivery.sh" ? ["fence", ...both] : both);

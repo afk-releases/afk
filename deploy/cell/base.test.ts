@@ -47,12 +47,13 @@ function run(cellEnv: string, opts: { served?: Record<string, string>; relist?: 
   mkdirSync(path.join(tree, "cell"), { recursive: true });
   mkdirSync(path.join(tree, "copy"), { recursive: true });
   cpSync(path.join(DEPLOY, "cell", "base.sh"), path.join(tree, "cell", "base.sh"));
+  cpSync(path.join(DEPLOY, "copy", "sources.sh"), path.join(tree, "copy", "sources.sh"));
   cpSync(path.join(DEPLOY, "cluster-base"), path.join(tree, "cluster-base"), { recursive: true });
   const serve = (name: string) => opts.served?.[name] ?? body(name);
   const list = (keys: (keyof typeof FETCHED)[]) =>
     JSON.stringify(keys.map((k) => FETCHED[k]).filter(([name]) => name !== opts.unlisted).map(([name, url]) => ({ name, url, sha256: sha256(opts.relist ? serve(name) : body(name)) })));
   writeFileSync(path.join(tree, "copy", "sources.json"), list(["certManager", "externalSecrets", "sandbox"]));
-  writeFileSync(path.join(tree, "cell", "sources.json"), list(["autoscaler"]));
+  writeFileSync(path.join(tree, "cluster-base", "sources.json"), list(["autoscaler"]));
   for (const [name] of Object.values(FETCHED)) writeFileSync(path.join(served, name), serve(name));
   const stand = (tool: string, script: string) => {
     const file = path.join(dir, "bin", tool);
@@ -140,10 +141,10 @@ describe("deploy/cell/base.sh", () => {
   });
 
   it("names each file it fetches in a sources list at cluster-base's pins (AFK-14781)", () => {
-    const listed = ["copy/sources.json", "cell/sources.json"].flatMap((f) => (JSON.parse(readFileSync(path.join(DEPLOY, f), "utf8")) as { name: string; url: string; sha256: string }[]).map((s) => [s.name, s]));
+    const listed = ["copy/sources.json", "cluster-base/sources.json"].flatMap((f) => (JSON.parse(readFileSync(path.join(DEPLOY, f), "utf8")) as { name: string; url: string; sha256: string }[]).map((s) => [s.name, s]));
     const lists = Object.fromEntries(listed);
     for (const [name] of Object.values(FETCHED)) expect(lists[name]?.sha256, name).toMatch(/^[0-9a-f]{64}$/);
-    expect((JSON.parse(readFileSync(path.join(DEPLOY, "cell/sources.json"), "utf8")) as { name: string }[]).map((s) => s.name)).toEqual([FETCHED.autoscaler[0]]);
+    expect((JSON.parse(readFileSync(path.join(DEPLOY, "cluster-base/sources.json"), "utf8")) as { name: string }[]).map((s) => s.name)).toContain(FETCHED.autoscaler[0]);
   });
 
   it("applies the image mirror for AFK_IMAGE_MIRROR before anything else, and refuses a value that isn't a host (AFK-2149)", () => {

@@ -33,6 +33,7 @@ const ALLOWED = new Map([
   ["src/test-global-tmp.ts", "the suite's first global setup, which deletes the run's TMPDIR once the suite ends, and a killed run's at the next"],
   ["src/lib/lander-testing.ts", "the lander's tests' shared world, which copies a template repo for each case (AFK-3333, AFK-4132)"],
   ["src/lib/proposed-deliveries-testing.ts", "the proposed-deliveries tests' shared world, which copies two template repos for each case (AFK-9052)"],
+  ["src/lib/delivery/cluster-base-tree.fixture.ts", "the bundle's tests' tree, which copies deploy/cluster-base for a run of install.sh (AFK-14793)"],
 ]);
 
 const FS_MODULES = new Set(["fs", "node:fs", "fs/promises", "node:fs/promises"]);

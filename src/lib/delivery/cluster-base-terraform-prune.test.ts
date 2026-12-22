@@ -5,19 +5,20 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { exactly, KUBECTL } from "./cluster-base-kubectl.fixture";
 import { helmJob, parseInstallOutput, removalItem, removesPin } from "./helm";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * deploy/cluster-base/install.sh takes the terraform deliverer's Role and
  * RoleBinding out of a namespace hub.env's AFK_TERRAFORM_JOB_NAMESPACES no
  * longer names (AFK-6204). The real script runs against stand-ins for
- * kubectl, helm and curl, a kubectl that answers the deliverer's live Roles
+ * kubectl and helm, a kubectl that answers the deliverer's live Roles
  * and RoleBindings as the script's jsonpath prints them, and its can-i as
  * a cluster with its Roles exactly where hub.env names them.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-prune-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (name: string, body: string) => {
   writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}`);
@@ -25,7 +26,6 @@ const stand = (name: string, body: string) => {
 };
 stand("kubectl", KUBECTL);
 stand("helm", "exit 0\n");
-stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
 writeFileSync(path.join(dir, "yes"), exactly(["afk-terraform", "afk-gcp-infra"]));
 writeFileSync(path.join(dir, "hub.env"), 'AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\nAFK_TERRAFORM_JOB_NAMESPACES="afk-terraform afk-gcp-infra"\n');
@@ -40,7 +40,7 @@ function install(mode: "diff" | "apply", env: Record<string, string>) {
   const r = spawnSync("bash", [INSTALL, dir], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_YES: path.join(dir, "yes"), FAKE_LIVE: "", FAKE_FAIL: "", AFK_DELIVERY_MODE: mode, AFK_DELIVERY_ID: "hub-bundle@test", ...env },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, FAKE_LOG: log, FAKE_YES: path.join(dir, "yes"), FAKE_LIVE: "", FAKE_FAIL: "", AFK_DELIVERY_MODE: mode, AFK_DELIVERY_ID: "hub-bundle@test", ...env },
   });
   return { ...r, calls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
 }

@@ -7,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "../src/lib/delivery/install-output";
 import type { Kube } from "./agent.mts";
 import { startKubeApi, type KubeApi } from "./kube-api.fixture.ts";
+import { bundleTree } from "../src/lib/delivery/cluster-base-tree.fixture";
 
 // The soak's restarter on staging's cluster (AFK-5517) under its own
 // admission policy (AFK-9138), as deploy/cluster-base/install.sh renders
@@ -16,14 +17,13 @@ import { startKubeApi, type KubeApi } from "./kube-api.fixture.ts";
 // restart` is the strategic merge patch below, the one write the policy
 // lets through. No controller runs, so afk-hub's Deployment is only stored.
 
-const ROOT = path.join(__dirname, "..");
 const RULE = "the soak's restarter may only restart afk-hub";
 const HUB = "/apis/apps/v1/namespaces/afk/deployments/afk-hub";
 const RESTARTED = "kubectl.kubernetes.io/restartedAt";
 
 type Doc = { apiVersion: string; kind: string; metadata: { name: string; namespace?: string } };
 
-/** What install.sh renders where hub.env says AFK_STAGING_READER=true, run against stand-ins for kubectl, helm and curl. */
+/** What install.sh renders where hub.env says AFK_STAGING_READER=true, run against stand-ins for kubectl and helm, from a tree of its own. */
 function rendered(): Doc[] {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-stg-restarter-"));
   try {
@@ -33,14 +33,14 @@ function rendered(): Doc[] {
     };
     stand("kubectl", "exit 0\n");
     stand("helm", "exit 0\n");
-    stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
+    const tree = bundleTree(dir);
     const inst = path.join(dir, "hub");
     mkdirSync(inst);
     writeFileSync(path.join(inst, "issuers.yaml"), "# the installation's own issuers\n");
     writeFileSync(path.join(inst, "hub.env"), "AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\nAFK_STAGING_READER=true\n");
-    const r = spawnSync("bash", [path.join(ROOT, "deploy/cluster-base/install.sh"), inst], {
+    const r = spawnSync("bash", [tree.install, inst], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "stg-hub-bundle@test" },
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...tree.env, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "stg-hub-bundle@test" },
     });
     if (r.status !== 0) throw new Error(`install.sh exited ${r.status}: ${r.stderr}`);
     return parseInstallOutput(r.stdout).blocks.flatMap((b) => parseAllDocuments(b.stream).map((d) => d.toJS() as Doc)).filter(Boolean);

@@ -865,6 +865,7 @@
   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
   "src/lib/delivery/cluster-base-image-mirror.test.ts",
   "src/lib/delivery/cluster-base-sandbox.test.ts",
+  "src/lib/delivery/cluster-base-sources.test.ts",
   "src/lib/delivery/cluster-base-staging-reader.test.ts",
   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
   "src/lib/delivery/cluster-base-terraform-check.test.ts",
@@ -3049,6 +3050,7 @@
   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
   "src/lib/delivery/cluster-base-image-mirror.test.ts",
   "src/lib/delivery/cluster-base-sandbox.test.ts",
+  "src/lib/delivery/cluster-base-sources.test.ts",
   "src/lib/delivery/cluster-base-staging-reader.test.ts",
   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
   "src/lib/delivery/cluster-base-terraform-check.test.ts",
@@ -3505,6 +3507,8 @@
   "src/lib/lander-cell.test.ts",
   "src/lib/lander-checks.test.ts",
   "src/lib/lander-code-health.test.ts",
+  "src/lib/lander-git.global.test.ts",
+  "src/lib/lander-git.test.ts",
   "src/lib/lander-images.test.ts",
   "src/lib/lander-landing.test.ts",
   "src/lib/lander-published.test.ts",
@@ -3521,6 +3525,7 @@
   "src/lib/lander-record.test.ts",
   "src/lib/lander-roles.test.ts",
   "src/lib/lander-scans.test.ts",
+  "src/lib/lander-starts.test.ts",
   "src/lib/lander-takeover-kept.test.ts",
   "src/lib/lander-takeover-train.test.ts",
   "src/lib/lander-takeover.test.ts",
@@ -3529,6 +3534,7 @@
   "src/lib/landing-attempts.test.ts",
   "src/lib/landing-change.test.ts",
   "src/lib/landing-checks.test.ts",
+  "src/lib/landing-findings.files-at.test.ts",
   "src/lib/landing-findings.long-files.test.ts",
   "src/lib/landing-findings.test.ts",
   "src/lib/landing-graph.test.ts",
@@ -4214,6 +4220,7 @@
   "src/lib/takeover.test.ts",
   "src/lib/target-holds.test.ts",
   "src/lib/target-words.test.ts",
+  "src/lib/team-holder.test.ts",
   "src/lib/team-input.test.ts",
   "src/lib/terminal-cast.test.ts",
   "src/lib/terminal-note-words.test.ts",
@@ -4496,6 +4503,7 @@
   "*": [
    "scripts/check-reach.test.ts",
    "scripts/github-stand-in/no-image.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
    "src/test-shards.test.ts"
   ],
   "AGENTS.md": [
@@ -6099,7 +6107,8 @@
   ],
   "deploy": [
    "scripts/github-stand-in/no-image.test.ts",
-   "src/lib/delivery/hub-switch-gap.test.ts"
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
   ],
   "deploy/*": [
    "deploy/local/up.test.ts",
@@ -6110,7 +6119,8 @@
    "src/test-shards.test.ts"
   ],
   "deploy/**": [
-   "src/lib/delivery/hub-switch-gap.test.ts"
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
   ],
   "deploy/breakglass": [
    "src/lib/delivery/hub-switch-gap.test.ts"
@@ -6382,6 +6392,17 @@
   ],
   "deploy/cell/deliverer.yaml": [
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6445,9 +6466,6 @@
    "deploy/local/up.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
-  "deploy/cell/sources.json": [
-   "deploy/cell/base.test.ts"
-  ],
   "deploy/cell/state-read.py": [
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6467,7 +6485,17 @@
   ],
   "deploy/cluster-base": [
    "deploy/cell/base.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -6482,7 +6510,17 @@
   ],
   "deploy/cluster-base/**": [
    "deploy/cell/base.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base/cert-manager-values-aws.yaml": [
@@ -6653,7 +6691,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-fetch.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
-   "src/lib/delivery/cluster-base-terraform-check.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -6721,6 +6758,22 @@
    "src/lib/delivery/throwaway.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/cluster-base/sources.json": [
+   "deploy/cell/base.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
   "deploy/cluster-base/staging-reader.yaml": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6777,6 +6830,7 @@
   "deploy/copy/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6916,19 +6970,57 @@
   "deploy/copy/sources.json": [
    "deploy/cell/base.test.ts",
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/sources.sh": [
+   "deploy/cell/base.test.ts",
    "deploy/copy/kind.test.ts",
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/delivery.sh": [
    "deploy/cell/install-direct.test.ts",
    "deploy/local/up.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
    "src/lib/delivery/cell-down.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
+   "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -7939,7 +8031,17 @@
   "deploy/terraform/throwaway/providers.json": [
    "deploy/local/up.test.ts",
    "src/lib/afk-tools/throwaway.test.ts",
+   "src/lib/delivery/cell-deliverer.test.ts",
+   "src/lib/delivery/cluster-base-digests.test.ts",
+   "src/lib/delivery/cluster-base-example-env.test.ts",
+   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
+   "src/lib/delivery/cluster-base-image-mirror.test.ts",
+   "src/lib/delivery/cluster-base-sandbox.test.ts",
+   "src/lib/delivery/cluster-base-sources.test.ts",
+   "src/lib/delivery/cluster-base-staging-reader.test.ts",
+   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
    "src/lib/delivery/cluster-base-terraform-check.test.ts",
+   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -14780,6 +14882,9 @@
   "src/lib/delivery/__snapshots__/cluster-base-sandbox.test.ts.snap": [
    "src/lib/delivery/cluster-base-sandbox.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/cluster-base-sources.test.ts.snap": [
+   "src/lib/delivery/cluster-base-sources.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/cluster-base-staging-reader.test.ts.snap": [
    "src/lib/delivery/cluster-base-staging-reader.test.ts"
   ],
@@ -17742,10 +17847,7 @@
    "deploy/cell",
    "src/lib"
   ],
-  "deploy/cell/base.test.ts": [
-   "deploy/cell",
-   "deploy/cluster-base"
-  ],
+  "deploy/cell/base.test.ts": [],
   "deploy/cell/check-environment-dns.test.ts": [
    "cell-agent",
    "deploy/cell",
@@ -17997,11 +18099,7 @@
    "examples/azure"
   ],
   "src/lib/delivery/cell-deliverer.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
+   "deploy/cell"
   ],
   "src/lib/delivery/cell-down.test.ts": [
    "deploy/cell"
@@ -18036,69 +18134,21 @@
   ],
   "src/lib/delivery/chain.test.ts": [],
   "src/lib/delivery/checkout-room.test.ts": [],
-  "src/lib/delivery/cluster-base-digests.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
-  "src/lib/delivery/cluster-base-example-env.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
-  "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
-  "src/lib/delivery/cluster-base-image-mirror.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
-  "src/lib/delivery/cluster-base-sandbox.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
-  "src/lib/delivery/cluster-base-staging-reader.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
+  "src/lib/delivery/cluster-base-digests.test.ts": [],
+  "src/lib/delivery/cluster-base-example-env.test.ts": [],
+  "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts": [],
+  "src/lib/delivery/cluster-base-image-mirror.test.ts": [],
+  "src/lib/delivery/cluster-base-sandbox.test.ts": [],
+  "src/lib/delivery/cluster-base-sources.test.ts": [],
+  "src/lib/delivery/cluster-base-staging-reader.test.ts": [],
   "src/lib/delivery/cluster-base-staging-restarter.test.ts": [
-   "deploy",
-   "deploy/cell",
    "deploy/cluster-base",
-   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-terraform-check.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
+   "deploy/cluster-base"
   ],
-  "src/lib/delivery/cluster-base-terraform-prune.test.ts": [
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
-   "deploy/hub"
-  ],
+  "src/lib/delivery/cluster-base-terraform-prune.test.ts": [],
   "src/lib/delivery/context.global.test.ts": [],
   "src/lib/delivery/context.test.ts": [],
   "src/lib/delivery/cross-repo.test.ts": [],
@@ -18227,9 +18277,6 @@
   "src/lib/delivery/job-sources.test.ts": [
    "",
    "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/cluster-base/digests",
    "deploy/hub",
    "deploy/hub/chart",
    "deploy/hub/chart/templates",

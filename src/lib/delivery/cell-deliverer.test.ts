@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { bundleTree } from "./cluster-base-tree.fixture";
 
 /**
  * The cell fence targets' deliverer (AFK-3584): deploy/cluster-base/install.sh
@@ -10,9 +11,9 @@ import { afterAll, describe, expect, it } from "vitest";
  * deploy/cell/deliverer-kubeconfig.sh prints its kubeconfig.
  */
 const ROOT = path.join(__dirname, "../../..");
-const INSTALL = path.join(ROOT, "deploy/cluster-base/install.sh");
 
 const dir = mkdtempSync(path.join(tmpdir(), "cell-deliverer-"));
+const { install: INSTALL, env: CHARTS } = bundleTree(dir);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const stand = (at: string, name: string, body: string) => {
   writeFileSync(path.join(at, name), `#!/usr/bin/env bash\n${body}`);
@@ -20,7 +21,6 @@ const stand = (at: string, name: string, body: string) => {
 };
 stand(dir, "kubectl", "exit 0\n");
 stand(dir, "helm", "exit 0\n");
-stand(dir, "curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: registry.k8s.io/agent-sandbox/agent-sandbox-controller:${v%%/*}\"\n");
 writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
 
 /** What the bundle's diff prints for a hub.env with `extra` added. */
@@ -31,7 +31,7 @@ function diff(extra: string): string {
   const r = spawnSync("bash", [INSTALL, hub], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" },
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...CHARTS, AFK_DELIVERY_MODE: "diff" },
   });
   expect(r.status, r.stderr).toBe(0);
   return r.stdout;

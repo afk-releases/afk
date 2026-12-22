@@ -34,10 +34,11 @@
 # version moves; it installs or upgrades idempotently. The versions are
 # cluster-base's, read from its install.sh, so a hub and its cells run one
 # set and an afk commit names both. Each chart and agent-sandbox's manifest
-# is fetched first, from where a copy's sources list names it
-# (deploy/copy/sources.json, or deploy/cell/sources.json for the Cluster
-# Autoscaler, which no copy runs), and checked against the sha256 that list
-# names before anything is applied (AFK-14781). Every image runs by digest:
+# is fetched first by ../copy/sources.sh's fetch_source, from where a copy's
+# sources list names it (deploy/copy/sources.json, or
+# deploy/cluster-base/sources.json for the Cluster Autoscaler, which no copy
+# runs), and checked against the sha256 that list names before anything is
+# applied (AFK-14781, AFK-14793). Every image runs by digest:
 # each chart with its values in cluster-base's digests/, and the controller
 # through digests/agent-sandbox.sh's pin, as the bundle installs them.
 set -euo pipefail
@@ -73,35 +74,11 @@ DIGESTS="$DIR/../cluster-base/digests"
 h() { helm --kube-context "$CTX" "$@"; }
 k() { kubectl --context "$CTX" "$@"; }
 
-SOURCES=("$DIR/../copy/sources.json" "$DIR/sources.json")
+# shellcheck source=../copy/sources.sh
+. "$DIR/../copy/sources.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-# fetch NAME: the file a sources list names NAME, from its URL into $WORK/NAME,
-# refused unless it hashes to the sha256 the list names. NAME carries the
-# version, so a version moved with no entry for it is refused too.
-fetch() {
-  local name=$1 entry url sha got
-  entry=$(python3 -I - "$name" "${SOURCES[@]}" <<'PY'
-import json, sys
-for listed in sys.argv[2:]:
-    for s in json.load(open(listed)):
-        if s["name"] == sys.argv[1]:
-            print(s["url"], s["sha256"])
-            sys.exit()
-sys.exit(f"✗ no sources list names {sys.argv[1]}: pin its sha256 in deploy/copy/sources.json or deploy/cell/sources.json (AFK-14781)")
-PY
-  )
-  url=${entry% *} sha=${entry#* }
-  case "$url" in
-    oci://*)
-      mkdir "$WORK/pull"
-      helm pull "${url%:*}" --version "${url##*:}" -d "$WORK/pull" >/dev/null
-      mv "$WORK"/pull/*.tgz "$WORK/$name" && rmdir "$WORK/pull" ;;
-    *) curl -fsSL -o "$WORK/$name" "$url" ;;
-  esac
-  got=$( (if command -v sha256sum >/dev/null; then sha256sum "$WORK/$name"; else shasum -a 256 "$WORK/$name"; fi) | cut -d' ' -f1)
-  [ "$got" = "$sha" ] || { echo "✗ $name hashes $got, not the $sha its sources list names (AFK-14781)" >&2; exit 1; }
-}
+fetch() { fetch_source "$WORK" "$1" "$DIR/../copy/sources.json" "$DIR/../cluster-base/sources.json"; }
 fetch "cert-manager-$CERT_MANAGER_VERSION.tgz"
 fetch "external-secrets-$EXTERNAL_SECRETS_CHART_VERSION.tgz"
 fetch "sandbox-with-extensions-$AGENT_SANDBOX_VERSION.yaml"

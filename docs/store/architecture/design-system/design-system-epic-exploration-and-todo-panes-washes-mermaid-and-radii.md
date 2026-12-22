@@ -486,11 +486,11 @@ the desk detail on Activity, where the session region beside it shows that Verif
 (`sessionBeside` hides the link at `lg`, AFK-2289). The per-session
 figure is on each session row of the foot's **Work** section, on the row's
 second line at the title's end (`ReferenceRow` keeps such a row on two lines at
-every width, because one line left the title nothing in a 184px pane) — a
-session's own turns, so the rows can sum to less than the headline — and on the
+every width, since one line starved a 184px pane's title; from the `hub`
+delivery carrying AFK-14739's change its meta wraps beside the token) — a
+session's own turns, so rows can sum to less than the headline — and on the
 rows of the session history dropdown (`SessionHeader`). The filed-by and epic
-chips that shared the header until then drew over each other on a phone and
-lost their names on a desktop pane.
+chips that shared the header overlapped on a phone.
 
 **Who filed it** is `FiledBy` (`FiledBy.tsx`), in the byline's register:
 the session's ref as the prose pill in place of the Claude asterisk (AFK-1836;

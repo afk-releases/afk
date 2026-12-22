@@ -84,7 +84,9 @@ mkdirSync(cell, { recursive: true });
 writeFileSync(path.join(cell, "values.yaml"), "cell: fixture\n");
 writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_KUBE_CONTEXT=fixture-cell\nHUB_KUBE_CONTEXT=fixture-hub\nCELL_VALUES=values.yaml\n");
 
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** The clock install.sh's python reads, the real one: a moved `Date` would put every age days in the future. */
+const scriptNow = () => performance.timeOrigin + performance.now();
+const ago = (minutes: number) => new Date(scriptNow() - minutes * 60_000).toISOString();
 type Pod = { ready?: boolean; restarts?: number; initRestarts?: number; madeAgo?: number; endedAgo?: number };
 const pod = ({ ready = false, restarts = 0, initRestarts, madeAgo = 1, endedAgo }: Pod) => ({
   metadata: { name: "afk-cell-agent-6d9f-x2k4p", creationTimestamp: ago(madeAgo) },

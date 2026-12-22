@@ -739,8 +739,8 @@ Todos tab, went with AFK-833):**
 - The extension's classifier ported verbatim into `src/lib/attachments.ts`
   (`classifyAttachment`), same media-type lists and same 125-entry
   extension set, and the same three block shapes with the typed text
-  pushed last. No size cap, and text still required to send — both the
-  extension's own behaviour. Until AFK-14763, unsupported files raised its
+  pushed last. No size cap on the extension's kinds, and text still required to send — both the
+  extension's own behaviour; from the `hub` delivery that carries AFK-14763's change, a Word, Excel or PowerPoint file past 32 MB is refused (`OFFICE_MAX_BYTES` in `attachments.ts`). Until AFK-14763, unsupported files raised its
   exact sentence; from the `hub` delivery that carries AFK-14763's change,
   the classifier has a fourth kind and the sentence is adapted (below).
 - Chips per the pill above: thumbnail, filename, `W×H` on images,

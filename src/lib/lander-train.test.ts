@@ -84,6 +84,12 @@ function train() {
   const seats = new Map<string, TrainSeat>();
   /** Whether its cell's agent said it has a checks pool (AFK-5387), as Dev Squad's does. */
   const pool = { said: true };
+  /** What each run begun tells: the waits of `begun`, each looking again (AFK-14724). */
+  const heard = new Set<() => void>();
+  const began = (run: (typeof runs)[number]) => {
+    runs.push(run);
+    for (const look of [...heard]) look();
+  };
   const place: CheckPlace = {
     ...fakePlace(),
     where: "cell",
@@ -98,7 +104,7 @@ function train() {
         const room = rooms.get(ctx.landingId!) ?? "placed";
         for (const c of checks) ctx.train.pod(c.name, room === "silent" ? "asked" : room);
       }
-      if (mine) runs.push({ id: ctx.landingId!, sha: ctx.sha, on: ctx.mainSha, checks: checks.map((c) => c.name), changed: ctx.changed, release });
+      if (mine) began({ id: ctx.landingId!, sha: ctx.sha, on: ctx.mainSha, checks: checks.map((c) => c.name), changed: ctx.changed, release });
       if (mine) await held;
       if (mine) for (const c of checks) ctx.train?.pod(c.name, "ended");
       return await Promise.all(
@@ -117,8 +123,25 @@ function train() {
     },
   };
   const runsOf = (id: string) => runs.filter((r) => r.id === id);
-  /** Until `n` runs of the landing have begun. */
-  const begun = async (id: string, n = 1) => await vi.waitFor(() => expect(runsOf(id).length).toBeGreaterThanOrEqual(n), { timeout: 30_000 });
+  /**
+   * Until `n` runs of the landing have begun, told by the run as it begins
+   * rather than polled, whose 50 ms turns cost the file about 1.4 s (AFK-14724).
+   */
+  const begun = async (id: string, n = 1) =>
+    await new Promise<void>((resolve, reject) => {
+      const look = () => {
+        if (runsOf(id).length < n) return;
+        heard.delete(look);
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        heard.delete(look);
+        reject(new Error(`${runsOf(id).length} of ${n} runs of ${id} began in 30 s`));
+      }, 30_000);
+      heard.add(look);
+      look();
+    });
   return { runs, runsOf, fails, handsBack, reports, rooms, seats, pool, begun, place };
 }
 

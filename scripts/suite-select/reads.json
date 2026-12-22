@@ -1280,6 +1280,7 @@
   "src/lib/line-labels.test.ts",
   "src/lib/line-speed-parts.test.ts",
   "src/lib/line-speed.test.ts",
+  "src/lib/listed-times.test.ts",
   "src/lib/live-delivery-items.global.test.ts",
   "src/lib/live-evals.global.test.ts",
   "src/lib/live.test.ts",
@@ -3551,6 +3552,7 @@
   "src/lib/line-labels.test.ts",
   "src/lib/line-speed-parts.test.ts",
   "src/lib/line-speed.test.ts",
+  "src/lib/listed-times.test.ts",
   "src/lib/live-delivery-items.global.test.ts",
   "src/lib/live-evals.global.test.ts",
   "src/lib/live-heap.global.test.ts",
@@ -12610,6 +12612,9 @@
   "src/lib/__snapshots__/line-speed.test.ts.snap": [
    "src/lib/line-speed.test.ts"
   ],
+  "src/lib/__snapshots__/listed-times.test.ts.snap": [
+   "src/lib/listed-times.test.ts"
+  ],
   "src/lib/__snapshots__/live-delivery-items.global.test.ts.snap": [
    "src/lib/live-delivery-items.global.test.ts"
   ],
@@ -18587,6 +18592,7 @@
   "src/lib/landing-change.test.ts": [],
   "src/lib/landing-findings.long-files.test.ts": [],
   "src/lib/landing-speed.test.ts": [],
+  "src/lib/listed-times.test.ts": [],
   "src/lib/mac-service/coordinator.test.ts": [],
   "src/lib/mac-service/mac-mjs.test.ts": [
    ""

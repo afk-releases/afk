@@ -1,5 +1,6 @@
 import { branchCheckRunAt, checkRunsOfLandings, landingsLandedAt } from "./store/bound/landings";
 import { TEST_TIMES_CHECK } from "./test-times";
+import { listedLinesOf } from "./listed-times";
 import { EVAL_CASES_CHECK, NO_CASE_CHANGED } from "./eval-cases";
 import { CODE_HEALTH_CHECK, endedWords } from "./code-health/record";
 import type { CheckRun } from "./domain/chrome-status";
@@ -179,8 +180,15 @@ export async function askedHealth(productId: string, repo: string, head: string)
 export async function askedTestTimes(productId: string, repo: string, head: string): Promise<string | null> {
   const run = await branchCheckRunAt(productId, repo, TEST_TIMES_CHECK, head);
   if (!run) return null;
-  if (run.state === "passed") return run.output ?? "";
+  // Its listed files' lines go beside their rows, in the Test shape line (AFK-14731).
+  if (run.state === "passed") return listedLinesOf(run.output ?? "").rest;
   return `the run gave no times (it ended ${run.state.replace("_", " ")}), so ask the Do for the times of the tests it added`;
+}
+
+/** Each listed file's figures the test-time run took over `head` at both ends (AFK-14731), by its path at the merge base. */
+export async function askedListedFigures(productId: string, repo: string, head: string): Promise<Map<string, string>> {
+  const run = await branchCheckRunAt(productId, repo, TEST_TIMES_CHECK, head);
+  return run?.state === "passed" ? listedLinesOf(run.output ?? "").figures : new Map();
 }
 
 /** Whether the gate's run read the head and found no case's briefing changed there. */

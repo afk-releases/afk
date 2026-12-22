@@ -134,6 +134,26 @@ function timedTest(file: string, title: string, a: Record<string, unknown>): Tim
   return { file, title, name, ms: typeof a.duration === "number" ? Math.round(a.duration) : 0, state };
 }
 
+/** A listed file the branch changes: its path at the merge base, as its row names it, and at the head. */
+export interface ListedFile {
+  path: string;
+  headPath: string;
+}
+
+/** One end of a listed file: its time and its count of tests. */
+export interface ListedEnd {
+  ms: number;
+  tests: number;
+}
+
+/** A listed file's two ends, or why it went unjudged. */
+export interface ListedTime extends ListedFile {
+  base: ListedEnd | null;
+  head: ListedEnd | null;
+  /** Why the run judges nothing of it, where it doesn't. */
+  unjudged: string | null;
+}
+
 /** What a branch's test-time run found, read against its merge base. */
 export interface TestTimes {
   /** Each passing test past the bound whose title the base's copy of its file doesn't hold. */
@@ -144,13 +164,15 @@ export interface TestTimes {
   untimed: string[];
   /** Each changed test file whose path the run couldn't pass. */
   unsafe: string[];
+  /** Each listed file the branch changes, timed at both ends (AFK-14731). */
+  listed: ListedTime[];
 }
 
 /** What a branch's run came to: its findings and the branch's commit messages, why it couldn't run, or null where it had nothing to run. */
 export type TestTimesRun = (TestTimes & { messages: string[] }) | { failed: string } | null;
 
-/** A branch's test-time run, stopped by `signal`: `testTimesOfBranch` in test-times-run.ts, handed to `askVerify` from above. */
-export type TestTimesScan = (product: Product, repo: ProductRepo, head: string, signal: AbortSignal) => Promise<TestTimesRun>;
+/** A branch's test-time run, stopped by `signal`, timing `listed` at both ends too: `testTimesOfBranch` in test-times-run.ts, handed to `askVerify` from above. */
+export type TestTimesScan = (product: Product, repo: ProductRepo, head: string, run: { signal: AbortSignal; listed: readonly ListedFile[] }) => Promise<TestTimesRun>;
 
 /** A title as a message or a file is searched for it: each run of whitespace one space. */
 const spaced = (text: string) => text.replace(/\s+/g, " ");
@@ -161,7 +183,7 @@ const spaced = (text: string) => text.replace(/\s+/g, " ");
  * text of its file's copy at the base (`baseText`, that of the path it was
  * renamed from where it was), or where the base had no such file.
  */
-export function judgeTimes(tests: readonly TimedTest[], listed: readonly string[], baseText: (file: string) => string | null, bound = TEST_TIME_BOUND_MS): Omit<TestTimes, "unsafe"> {
+export function judgeTimes(tests: readonly TimedTest[], listed: readonly string[], baseText: (file: string) => string | null, bound = TEST_TIME_BOUND_MS): Omit<TestTimes, "unsafe" | "listed"> {
   const mine = tests.filter((t) => listed.includes(t.file));
   const held = (t: TimedTest) => {
     const text = baseText(t.file);

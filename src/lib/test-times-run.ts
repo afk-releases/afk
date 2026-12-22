@@ -10,7 +10,9 @@ import { bareRepoPath, prepareBare } from "./git-remote";
 import { removeTree } from "./remove-tree";
 import { LANDER_ROOT, repoDirName } from "./repo-path";
 import { restartCheckRunClock } from "./store/bound/landings";
-import { judgeTimes, TEST_TIMES_CHECK, testFilesOf, testsChecks, testsRunCheck, testTimesWords, timedTests, type TestTimesRun } from "./test-times";
+import { LISTED_BASE_ROOT, listedLine, listedRunCheck, listedTimes, readEnd, reportEnds } from "./listed-times";
+import { parseTestReport } from "./test-report";
+import { judgeTimes, SAFE_TEST_PATH, TEST_TIMES_CHECK, testFilesOf, testsChecks, testsRunCheck, testTimesWords, timedTests, type ListedFile, type ListedTime, type TestTimesRun } from "./test-times";
 
 /**
  * The test-time run over a Do's branch before its Verify round (AFK-11679):
@@ -48,12 +50,31 @@ async function changedFrom(clone: string, base: string, head: string): Promise<M
   return at;
 }
 
-/** What a run is given: the check place's context, main's checks file, the check that declares `tests:` and the files it runs. */
+/** What a run is given: the check place's context, main's checks file, the check that declares `tests:`, the files it runs, and the listed files among them it runs at the merge base too. */
 interface TestsRunAt {
   ctx: CheckContext;
   file: ChecksFile;
   check: Check & { tests: CheckTests };
   files: string[];
+  listed: { base: string; files: ListedFile[] };
+}
+
+/** What a run judged: its slow and flaky tests and its untimed files, and its listed files at both ends. */
+type Judged = ReturnType<typeof judgeTimes> & { listed: ListedTime[] };
+
+/** The check its pod runs: the `tests:` run, and where listed files are touched, the merge base run after it (AFK-14731). */
+function podCheck(at: TestsRunAt): Check {
+  const run = testsRunCheck(at.check, at.files);
+  return at.listed.files.length ? listedRunCheck(run, at.check.tests, { repo: at.ctx.repo.name, base: at.listed.base, files: at.listed.files }) : run;
+}
+
+/** A report's tests judged against the base, and its listed files at both ends; null where the head's end is no report the run reads. */
+function judgeReport(text: string, at: TestsRunAt, judge: TestsJudge): Judged | null {
+  const ends = reportEnds(text);
+  const timed = timedTests(ends.head);
+  if (!timed) return null;
+  const listed = at.listed.files.length ? listedTimes(at.listed.files, parseTestReport(ends.head), readEnd(ends.base, LISTED_BASE_ROOT)) : [];
+  return { ...judgeTimes(timed, at.files, judge.base), listed };
 }
 
 /** What a run's tests are judged against: each listed file's text at the base, and the branch's commit messages. */
@@ -68,21 +89,22 @@ interface TestsJudge {
  * output is what the Verify's brief reads: each slow new test, and whether a
  * message explains it. Why it couldn't judge, otherwise.
  */
-async function runTests(at: TestsRunAt, judge: TestsJudge): Promise<{ judged: ReturnType<typeof judgeTimes> } | { failed: string }> {
-  const { ctx, file, check, files } = at;
-  let judged: ReturnType<typeof judgeTimes> | null = null;
+async function runTests(at: TestsRunAt, judge: TestsJudge): Promise<{ judged: Judged } | { failed: string }> {
+  const { ctx, file } = at;
+  let judged: Judged | null = null;
   let why = "";
   await recorded(ctx, { name: TEST_TIMES_CHECK, needs: [], readings: null }, async (rec, progress) => {
-    const out = await placeFor(ctx.product).readReport(ctx, file, testsRunCheck(check, files), { signal: judge.signal, row: { id: rec.id, progress, admitted: (t) => restartCheckRunClock(rec.id, t) } });
-    const timed = out.report && "text" in out.report ? timedTests(out.report.text) : null;
-    if (!timed) {
+    const out = await placeFor(ctx.product).readReport(ctx, file, podCheck(at), { signal: judge.signal, row: { id: rec.id, progress, admitted: (t) => restartCheckRunClock(rec.id, t) } });
+    judged = out.report && "text" in out.report ? judgeReport(out.report.text, at, judge) : null;
+    if (!judged) {
       why = `its pod ${out.state.replace("_", " ")} with no report it reads${out.report && "missing" in out.report ? ` (${out.report.missing})` : ""}`;
       return { name: TEST_TIMES_CHECK, state: out.state === "passed" ? "error" : out.state, output: out.output };
     }
-    judged = judgeTimes(timed, files, judge.base);
-    return { name: TEST_TIMES_CHECK, state: "passed", output: testTimesWords(judged.slow, judge.messages) };
+    // Each listed file's line follows the slow tests', for the brief to read back beside its row.
+    const output = [testTimesWords(judged.slow, judge.messages), ...judged.listed.map(listedLine)].join("\n");
+    return { name: TEST_TIMES_CHECK, state: "passed", output };
   });
-  const found = judged as ReturnType<typeof judgeTimes> | null;
+  const found = judged as Judged | null;
   return found ? { judged: found } : { failed: why };
 }
 
@@ -102,7 +124,7 @@ export async function branchAt(clone: string, bare: string, head: string): Promi
  * `tests:`, one run a branch so its brief reads one recorded run, and the
  * changed paths its files match; null where no check declares one.
  */
-function planOf(file: ChecksFile | null, changed: Map<string, string>): (Omit<TestsRunAt, "ctx"> & { unsafe: string[] }) | null {
+function planOf(file: ChecksFile | null, changed: Map<string, string>): (Omit<TestsRunAt, "ctx" | "listed"> & { unsafe: string[] }) | null {
   const check = file ? testsChecks(file)[0] : undefined;
   return file && check ? { file, check, ...testFilesOf(check.tests, [...changed.keys()]) } : null;
 }
@@ -122,7 +144,8 @@ async function judgeOf(at: { clone: string; base: string; head: string; changed:
  * is in the base's copy of its file, under the name it had there. Its pod
  * evicts no Do, the one that asked included (AFK-14079).
  */
-export async function testTimesOfBranch(product: Product, repo: ProductRepo, head: string, signal: AbortSignal): Promise<TestTimesRun> {
+export async function testTimesOfBranch(product: Product, repo: ProductRepo, head: string, run: { signal: AbortSignal; listed: readonly ListedFile[] }): Promise<TestTimesRun> {
+  const { signal, listed } = run;
   const bare = bareRepoPath(product.slug, repo.name);
   await prepareBare(bare, repo.localPath);
   const trees = path.join(/*turbopackIgnore: true*/ LANDER_ROOT, product.slug, ".trees");
@@ -134,11 +157,13 @@ export async function testTimesOfBranch(product: Product, repo: ProductRepo, hea
     if ("failed" in at) return at;
     const changed = await changedFrom(clone, at.base, head);
     const plan = planOf(at.file, changed);
-    if (!plan || plan.files.length === 0) return plan && plan.unsafe.length ? { slow: [], flaky: [], untimed: [], unsafe: plan.unsafe, messages: [] } : null;
+    if (!plan || plan.files.length === 0) return plan && plan.unsafe.length ? { slow: [], flaky: [], untimed: [], unsafe: plan.unsafe, listed: [], messages: [] } : null;
     const { file, check, files, unsafe } = plan;
     const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: at.mainSha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell(), evictsNoDo: true };
     const judge = await judgeOf({ clone, base: at.base, head, changed, signal }, files);
-    const ran = await runTests({ ctx, file, check, files }, judge);
+    // A listed file runs at the base only where its run at the head does, and its base path is one the run can pass.
+    const both = listed.filter((f) => files.includes(f.headPath) && SAFE_TEST_PATH.test(f.path));
+    const ran = await runTests({ ctx, file, check, files, listed: { base: at.base, files: both } }, judge);
     return "failed" in ran ? ran : { ...ran.judged, unsafe, messages: judge.messages };
   } finally {
     await removeTree(clone);

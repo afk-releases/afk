@@ -41,6 +41,7 @@ import { landingLine } from "./context";
 import { requestNote, withRequestNote } from "./request-note";
 import { countStatements, inCountedCall } from "./store/connection";
 import { CALLS_ASSERTED, CALLS_RISE } from "./test-shape-gate";
+import { LISTED_RISE } from "./listed-times";
 
 // A secrets directory of this file's own, since a test here writes the App where afk reads it (AFK-8984).
 vi.hoisted(() => {
@@ -557,10 +558,10 @@ describe("the landing line", () => {
     expect(landingLine({ autoPush: true }, "own")).not.toContain("Code health");
   });
 
-  // A Verify ask refuses a rise in the calls a listed test file asserts, so every lander repo's line says how a commit explains one (AFK-11532).
-  it("names the Test shape refusal, in the words the gate shares, on every lander repo", () => {
+  // A Verify ask refuses a rise in the calls a listed test file asserts (AFK-11532), or in its time (AFK-14731), so every lander repo's line says how a commit explains each.
+  it("names the Test shape refusals, in the words the gates share, on every lander repo", () => {
     for (const repo of [{ autoPush: false, lander: true }, { autoPush: true, lander: true }, { autoPush: true, lander: true, pullRequests: { merge: "checks" as const, method: "rebase" as const } }]) {
-      expect(landingLine(repo, "own")).toContain(`\`wait_for\`'s \`verify\` also refuses a branch that ${CALLS_RISE}.`);
+      expect(landingLine(repo, "own")).toContain(`\`wait_for\`'s \`verify\` also refuses a branch that ${CALLS_RISE}, ${LISTED_RISE}.`);
     }
     expect(landingLine({ autoPush: true }, "own")).not.toContain(CALLS_ASSERTED);
   });

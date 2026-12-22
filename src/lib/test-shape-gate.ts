@@ -114,11 +114,14 @@ export function testShapeRefusal(touches: readonly ListedTouch[]): string | null
   ].join("\n");
 }
 
-/** The brief's line: each listed file the change touches with its row, and any rise with its counts and what explains it. */
-export function testShapeLine(touches: readonly ListedTouch[]): string | null {
+/** The brief's line: each listed file the change touches with its row, any rise with its counts and what explains it, and its times at both ends where the test-time run took them (AFK-14731), by its path at the base. */
+export function testShapeLine(touches: readonly ListedTouch[], times: ReadonlyMap<string, string> = new Map()): string | null {
   if (touches.length === 0) return null;
-  const each = touches.map((t) => `${touchWords(t)}${t.explainedBy ? `, a rise commit ${t.explainedBy} explains as the Do's claim` : ""}`);
-  return `- The ${TEST_SHAPE_LIST_TITLE}'s rows for the listed files this change touches (rule 5.7: a listed file is never made worse, and its proof gives its time and count of tests at the merge base and the head), weighed as the afk:verify skill says: ${each.join("; ")}.`;
+  const each = touches.map((t) => {
+    const timed = times.get(t.row.path);
+    return `${touchWords(t)}${t.explainedBy ? `, a rise commit ${t.explainedBy} explains as the Do's claim` : ""}${timed ? `, afk's test-time run reading ${timed}` : ""}`;
+  });
+  return `- The ${TEST_SHAPE_LIST_TITLE}'s rows for the listed files this change touches (rule 5.7: a listed file is never made worse, and its time and count of tests at the merge base and the head are afk's test-time run's where it took them, the proof's where it didn't), weighed as the afk:verify skill says: ${each.join("; ")}.`;
 }
 
 /** The rename each deleted path took from `base` to `head`, by its old path, as `git diff -M` reads it. */

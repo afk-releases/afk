@@ -37,7 +37,20 @@ const pod = vi.hoisted(() => ({
   /** Called as the pod is asked for, so a case can wait for it before moving the clock. */
   started: null as null | (() => void),
   noReport: false,
+  /** Each listed file's whole time at each end, by its path at the base: its tests are those its text at that end holds (AFK-14731). */
+  listed: {} as Record<string, { base: number; head: number }>,
+  /** Where the base's run wrote no report. */
+  noBase: false,
+  /** The base each run with listed files mounted, and the base paths it passed. */
+  bases: [] as { ref: string; files: string }[],
 }));
+
+/** A test file's json entry from its text at `sha` on the bare: each `it("…")` it holds, passed, sharing the file's whole time. */
+function fileFrom(at: { bare: string; sha: string }, file: string, ms: number, root: string) {
+  const text = require("node:child_process").execFileSync("git", ["show", `${at.sha}:${file}`], { cwd: at.bare, encoding: "utf8" }) as string;
+  const titles = [...text.matchAll(/it\("([^"]+)"/g)].map((m) => m[1]);
+  return { name: `${root}/${file}`, startTime: 0, endTime: ms, assertionResults: titles.map((title) => ({ title, ancestorTitles: ["the a file"], status: "passed", duration: ms / titles.length })) };
+}
 vi.mock("./check-place", async (orig) => {
   const real = await orig<typeof import("./check-place")>();
   const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check, mounts) => {
@@ -67,7 +80,18 @@ vi.mock("./check-place", async (orig) => {
           ...(pod.flaky.includes(title) ? { retryReasons: ["boom"] } : {}),
         })),
       }));
-    return { state: "passed", output: "ran", report: { text: JSON.stringify({ testResults }) } };
+    const baseFiles = check.env.AFK_BASE_TEST_FILES;
+    if (baseFiles === undefined) return { state: "passed", output: "ran", report: { text: JSON.stringify({ testResults }) } };
+    // The run with listed files: the head's listed files from their text there, and the base's from the mount it was given.
+    const mount = check.repos.find((m) => m.name === ctx.repo.name)!;
+    pod.bases.push({ ref: mount.ref, files: baseFiles });
+    const head = testResults.map((r) => {
+      const f = r.name.slice("/work/".length);
+      return pod.listed[f] ? fileFrom({ bare: ctx.bare, sha: ctx.sha }, f, pod.listed[f].head, "/work") : r;
+    });
+    const base = baseFiles.split(" ").map((f) => fileFrom({ bare: ctx.bare, sha: mount.ref }, f, pod.listed[f].base, check.env.AFK_BASE_ROOT));
+    const both = `{"afkHead":${JSON.stringify({ testResults: head, fileTimes: "whole" })},"afkBase":${pod.noBase ? "null" : JSON.stringify({ testResults: base, fileTimes: "whole" })}}`;
+    return { state: "passed", output: "ran", report: { text: both } };
   };
   const scan: import("./check-place").CheckPlace["run"] = async (_ctx, _file, checks) => checks.map((c) => ({ name: c.name, state: "passed" as const, output: "no leaks found" }));
   return { ...real, placeFor: () => ({ ...real.placeFor(null), where: "cell", run: scan, readReport }) };
@@ -80,6 +104,7 @@ const { codeHealthOfBranch, secretsOfBranch } = await import("./lander");
 const { testTimesOfBranch } = await import("./test-times-run");
 const { bareOf } = await import("./delivery/verdicts");
 const { GITLEAKS_FOUND_EXIT } = await import("./public-guard");
+const docs = await import("./store/bound/docs");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -119,6 +144,9 @@ async function world(checks = CHECKS) {
   pod.stopped = [];
   pod.untimed = [];
   pod.noReport = false;
+  pod.listed = {};
+  pod.noBase = false;
+  pod.bases = [];
   return { product, bare, work, todo, doSession };
 }
 
@@ -251,5 +279,66 @@ describe("the test-time run before the round (AFK-11679)", () => {
     expect(asked.verification.round).toBe(1);
     expect(asked.notice).toBe("afk's test-time run over your branch couldn't run: its pod failed with no report it reads (the check wrote no report at test-results/vitest.json). This round opened with no test's time read: give your Verify the times of the tests you added.");
     expect((await briefOf(asked.verification))!.findings.testTimes).toBe("the run gave no times (it ended failed), so ask the Do for the times of the tests it added");
+  });
+});
+
+describe("a listed file's time at both ends (AFK-14731)", () => {
+  const LIST = "| File | Minutes a landing | What breaks | Home |\n|---|---|---|---|\n| `src/a.test.ts` | 0.010 | store (1) | *when touched* |\n";
+  /** A world whose product lists src/a.test.ts, which holds one test at main. */
+  async function listedWorld() {
+    const w = await world();
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list", LIST);
+    return w;
+  }
+  const base = async (w: World) => git(w.bare, "rev-parse", "main");
+
+  it("refuses a listed file the branch makes dearer than its base's time a test, naming both ends, and runs the base from its mount in the same pod", async () => {
+    const w = await listedWorld();
+    // 0.5 s a test at the base; three tests at the head in 2.7 s, against 1.5 s expected.
+    pod.listed = { "src/a.test.ts": { base: 500, head: 2_700 } };
+    push(w, "The a file seeds a store", { "src/a.test.ts": NEW });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toMatch(/^afk's test-time run found a file the Test shape files list names made dearer by this branch/);
+    expect(refused).toContain("- `src/a.test.ts`: 1 test in 0.50 s (0.50 s a test) at the merge base and 3 tests in 2.70 s (0.90 s a test) at the head, against 1.50 s expected at the base's time a test.");
+    expect(pod.bases).toEqual([{ ref: await base(w), files: "src/a.test.ts" }]);
+    expect((await db.verifyAsksOf(w.todo.id)).map((a) => [a.outcome, a.refusedBy])).toEqual([["refused", ["test_times"]]]);
+  });
+
+  it("opens the round once a commit paragraph names the file and test time, quoting both ends beside its row in the brief", async () => {
+    const w = await listedWorld();
+    pod.listed = { "src/a.test.ts": { base: 500, head: 2_700 } };
+    push(w, "The a file seeds a store", { "src/a.test.ts": NEW });
+    git(w.work, ...AUTHOR, "commit", "-q", "--amend", "-m", "The a file seeds a store\n\n- src/a.test.ts: its test time rises, as each case now seeds the store it reads.");
+    git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBeUndefined();
+    const brief = (await briefOf(asked.verification))!;
+    expect(brief.findings.testShape).toContain("`src/a.test.ts`, whose row reads \"store (1)\"");
+    expect(brief.findings.testShape).toContain(", afk's test-time run reading 1 test in 0.50 s (0.50 s a test) at the merge base and 3 tests in 2.70 s (0.90 s a test) at the head, against 1.50 s expected at the base's time a test, dearer");
+    // The test-time line keeps to the slow new tests.
+    expect(brief.findings.testTimes).toBe("no test this branch adds runs past 1.00 s");
+  });
+
+  it("passes a rise from tests the branch adds at the file's own time a test, quoting both ends in the brief", async () => {
+    const w = await listedWorld();
+    pod.listed = { "src/a.test.ts": { base: 500, head: 1_600 } };
+    push(w, "The a file grows", { "src/a.test.ts": NEW });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBeUndefined();
+    expect((await briefOf(asked.verification))!.findings.testShape).toContain(", afk's test-time run reading 1 test in 0.50 s (0.50 s a test) at the merge base and 3 tests in 1.60 s (0.53 s a test) at the head, against 1.50 s expected at the base's time a test.");
+  });
+
+  it("opens the round with a notice naming a listed file it couldn't time at the base, and the brief says so beside its row", async () => {
+    const w = await listedWorld();
+    pod.listed = { "src/a.test.ts": { base: 500, head: 2_700 } };
+    pod.noBase = true;
+    push(w, "The a file grows", { "src/a.test.ts": NEW });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBe("afk's test-time run couldn't judge `src/a.test.ts` (the run at the merge base wrote no report), which the Test shape files list names: give your Verify each one's time and count of tests at the merge base and the head (rule 5.7).");
+    expect((await briefOf(asked.verification))!.findings.testShape).toContain(", afk's test-time run reading unjudged, as the run at the merge base wrote no report");
   });
 });

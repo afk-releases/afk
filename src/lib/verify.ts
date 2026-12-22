@@ -26,8 +26,8 @@ import type { RulingAsk, Verification, VerifyCriterion, VerifyDispute, VerifyFin
 import type { Product, ProductRepo } from "./domain/products";
 import type { UnexplainedCounts, VerifyAskOutcome, VerifyGate } from "./domain/verify-asks";
 import { type Todo, type TodoWait, type VerificationOutcome } from "./domain/todos";
-import { askedEvalCases, askedHealth, askedTestTimes, branchFindings, type ChangeFindings } from "./verify-findings";
-import { slowTestsRefusal, testTimesNotes, unexplainedTests, type TestTimesRun, type TestTimesScan } from "./test-times";
+import { askedEvalCases, askedHealth, askedListedFigures, askedTestTimes, branchFindings, type ChangeFindings } from "./verify-findings";
+import { slowTestsRefusal, testTimesNotes, unexplainedTests, type ListedFile, type TestTimesRun, type TestTimesScan } from "./test-times";
 import { endedWords, unexplainedRefusal } from "./code-health/record";
 import { adoptsCodeHealth } from "./code-health/policies";
 import { journeysRow } from "./journeys-gate";
@@ -43,7 +43,8 @@ import { shapeNotice } from "./shape-notice";
 import type { VerifyVerdict } from "./verify-types";
 import { goneNote } from "./verify-idle";
 import { removedNamesBefore } from "./removed-names";
-import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal } from "./test-shape-gate";
+import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal, type ListedTouch } from "./test-shape-gate";
+import { listedNotes, listedRefusal, unexplainedListed } from "./listed-times";
 import { run as runCommand } from "./run-command";
 import { docAnchorsBefore } from "./doc-anchors/gate";
 import { evalCasesRefusal, type UncoveredCase } from "./eval-cases";
@@ -255,7 +256,7 @@ async function beforeTheRound(
     const notice = [...[first.shape, first.anchored].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
     return notice ? { notice, settled } : { settled };
   }
-  const pods = await podGates({ product, todo, repo, head }, runs, asked);
+  const pods = await podGates({ product, todo, repo, head, listed: listedFilesOf(first.shape) }, runs, asked);
   if (pods.why.length > 0) return refusedBy(pods.why);
   const { secrets, reading, evals, times } = pods.said;
   const notice = [...[secrets, reading, first.shape, first.anchored, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
@@ -339,17 +340,17 @@ async function subjectRefusals(product: Product, ref: string, at: { git: string;
  * stopped and opens the round with a notice.
  */
 async function podGates(
-  at: { product: Product; todo: Todo; repo: ProductRepo; head: string },
+  at: { product: Product; todo: Todo; repo: ProductRepo; head: string; listed: ListedFile[] },
   runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan },
   asked: { branch: string; uncovered?: UncoveredCase[] },
 ) {
-  const { product, todo, repo, head } = at;
+  const { product, todo, repo, head, listed } = at;
   const why: Refusal[] = [];
   const scanned = scanBefore(product, repo, head, runs.scan);
   const read = healthBefore(product, repo, head, runs.health);
   const cases = casesBefore({ product, repo, head, todoId: todo.id, uncovered: asked.uncovered }, asked.branch);
   const stop = new AbortController();
-  const timed = testsBefore({ product, repo, head }, runs.tests, stop);
+  const timed = testsBefore({ product, repo, head, listed }, runs.tests, stop);
   const [secrets, reading, evals] = await Promise.all([scanned, read, cases]);
   if ("refused" in secrets) why.push({ gate: "secrets", words: secrets.refused });
   if ("refused" in reading) why.push({ gate: "code_health", words: reading.refused, unexplained: reading.unexplained });
@@ -494,25 +495,29 @@ async function healthBefore(product: Product, repo: ProductRepo, head: string, h
  * pod spent 45 to 74 s before its command on 3 to 5 Nov 2026 and 27 to 28%
  * of suite pods waited 3.5 to 7 minutes for the checks quota on 26 and 27
  * Nov, then setup's install runs, so past this the round opens with a
- * notice and the pod is stopped. It protects the Do's `wait_for` call.
+ * notice and the pod is stopped. It protects the Do's `wait_for` call. A
+ * listed file the branch touches runs at the merge base too (AFK-14731),
+ * which adds the base's fetch and a second run of those files: 13 to 15 s
+ * for two listed files, under the `tests:` command at 2 CPUs on 22 Dec 2026.
  */
 export const TESTS_BEFORE_ROUND_MS = 6 * 60_000;
 
 /**
  * The test-time run over the branch (`tests`, AFK-11679), before its round,
  * within its own bound: a slow new test no commit message explains refuses
- * the ask; one a message explains goes to the Verify, which judges it from
+ * the ask, and so does a listed file it makes dearer at both ends that none
+ * explains (AFK-14731); one a message explains goes to the Verify, which judges it from
  * the run's record. One that gave no answer in time, or couldn't run, opens
  * the round with a notice, and past the bound `stop` ends its pod. A dev
  * server runs nothing.
  */
-async function testsBefore(at: { product: Product; repo: ProductRepo; head: string }, tests: TestTimesScan | undefined, stop: AbortController): Promise<{ refused: string } | { notice?: string }> {
+async function testsBefore(at: { product: Product; repo: ProductRepo; head: string; listed: ListedFile[] }, tests: TestTimesScan | undefined, stop: AbortController): Promise<{ refused: string } | { notice?: string }> {
   if (!tests || placeFor(at.product).where === "none") return {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bound = new Promise<"bound">((resolve) => {
     timer = setTimeout(() => resolve("bound"), TESTS_BEFORE_ROUND_MS);
   });
-  const run = tests(at.product, at.repo, at.head, stop.signal).catch((e: unknown) => ({ failed: e instanceof Error ? e.message : String(e) }));
+  const run = tests(at.product, at.repo, at.head, { signal: stop.signal, listed: at.listed }).catch((e: unknown) => ({ failed: e instanceof Error ? e.message : String(e) }));
   const out = await Promise.race([run, bound]).finally(() => clearTimeout(timer));
   // Past its bound its pod is stopped, so it holds no room after its notice.
   if (out === "bound") stop.abort("past its bound before the round");
@@ -525,7 +530,16 @@ function testsSaid(out: TestTimesRun | "bound"): { refused: string } | { notice?
   if (out === null) return {};
   if ("failed" in out) return { notice: `afk's test-time run over your branch couldn't run: ${out.failed.slice(0, 500)}. This round opened with no test's time read: give your Verify the times of the tests you added.` };
   const left = unexplainedTests(out.slow, out.messages);
-  return left.length > 0 ? { refused: slowTestsRefusal(left) } : { notice: testTimesNotes(out) };
+  const dearer = unexplainedListed(out.listed, out.messages);
+  const refused = [left.length > 0 ? slowTestsRefusal(left) : null, dearer.length > 0 ? listedRefusal(dearer) : null].filter((r): r is string => r !== null);
+  if (refused.length > 0) return { refused: refused.join("\n\n") };
+  const notice = [testTimesNotes(out), listedNotes(out.listed)].filter(Boolean).join("\n\n");
+  return notice ? { notice } : {};
+}
+
+/** The listed files a change touches and keeps, by their paths at the merge base and the head, for the test-time run to time at both ends (AFK-14731). */
+function listedFilesOf(shape: { touches?: ListedTouch[] }): ListedFile[] {
+  return (shape.touches ?? []).flatMap((t) => (t.headPath ? [{ path: t.row.path, headPath: t.headPath }] : []));
 }
 
 /**
@@ -623,12 +637,14 @@ async function touchesOfChange(productId: string, git: string, base: string, hea
  * the change adds to the calls a listed test file asserts and no commit
  * message on the branch explains it, the ask is refused, naming each file,
  * its row and both counts. A list that can't be read opens the round with
- * a notice.
+ * a notice. It hands on the listed files the change touches, which the
+ * test-time run times at both ends (AFK-14731).
  */
-async function testShapeBefore(product: Product, git: string, base: string, head: string): Promise<{ refused: string } | { notice?: string }> {
+async function testShapeBefore(product: Product, git: string, base: string, head: string): Promise<({ refused: string } | { notice?: string }) & { touches?: ListedTouch[] }> {
   try {
-    const refused = testShapeRefusal((await touchesOfChange(product.id, git, base, head)) ?? []);
-    return refused ? { refused } : {};
+    const touches = (await touchesOfChange(product.id, git, base, head)) ?? [];
+    const refused = testShapeRefusal(touches);
+    return refused ? { refused, touches } : { touches };
   } catch (e) {
     return { notice: `The ${TEST_SHAPE_LIST_TITLE} over your branch couldn't be read (${e instanceof Error ? e.message : String(e)}), so this round opened without its guard on asserted calls. Your Verify reads the list all the same.` };
   }
@@ -641,7 +657,7 @@ async function testShapeOfRound(product: Product, v: Verification): Promise<stri
   const mb = main ? await runCommand("git", ["merge-base", main, v.headSha], git) : null;
   if (!mb?.ok || !mb.stdout) throw new Error(main ? `${v.headSha.slice(0, 7)} shares no history with main` : MAIN_UNREAD);
   const touches = await touchesOfChange(product.id, git, mb.stdout, v.headSha);
-  return (touches && testShapeLine(touches)) ?? undefined;
+  return (touches && testShapeLine(touches, await askedListedFigures(product.id, v.repoName, v.headSha))) ?? undefined;
 }
 
 /**

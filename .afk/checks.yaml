@@ -1324,6 +1324,7 @@ checks:
       - src/lib/cells/kube.ts
       - src/lib/child-output.ts
       - src/lib/client-data.ts
+      - src/lib/delivery/cluster-base-tree.fixture.ts
       - src/lib/delivery/delivery-job.ts
       - src/lib/delivery/eks-aws.mjs
       - src/lib/delivery/eks.ts
@@ -1375,8 +1376,12 @@ checks:
       - scripts/vitest-json-report.mts
       - deploy/cell/chart
       - deploy/cluster-base
+      - deploy/cell/deliverer.yaml
+      - deploy/copy/sources.json
+      - deploy/copy/sources.sh
       - deploy/delivery.sh
       - deploy/integration/chart/values.yaml
+      - deploy/terraform/throwaway/providers.json
       - examples/vm/system/admission.yaml
       - examples/vm/system/admission.kube.test.ts
   # What `kube` starts (AFK-7448): scripts/kube-api.sh fetches kube-apiserver

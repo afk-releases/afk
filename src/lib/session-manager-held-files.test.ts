@@ -45,6 +45,9 @@ const sam = { id: "p-sam", name: "Sam Okafor" };
 const PDF = { name: "report.pdf", mediaType: "application/pdf", data: Buffer.from("%PDF-1.4 the phrase only the PDF holds").toString("base64") };
 const NOTES = { name: "notes.txt", mediaType: "text/plain", data: Buffer.from("a text file's words").toString("base64") };
 const PNG = { name: "shot.png", mediaType: "image/png", data: Buffer.from("png bytes").toString("base64") };
+/** A deck as the message route hands it on (AFK-14763): its text read at send, beside bytes no reader could read again, an OLE file's. */
+const LOCKED = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]).toString("base64");
+const DECK = { name: "deck.pptx", mediaType: "", data: LOCKED, text: "## Slide 1\n\nWords read at send" };
 
 const typesOf = (blocks: unknown[]) => blocks.map((b) => (b as { type: string }).type);
 const textsOf = (blocks: unknown[]) => blocks.filter((b) => (b as { type: string }).type === "text").map((b) => (b as { text: string }).text);
@@ -85,6 +88,17 @@ describe("a file sent mid-turn (AFK-13833)", () => {
     expect({ sent: await payloads(id, "held_sent"), state: row.state, untold: await untoldHeldOf(id) }).toEqual({ sent: [{ seqs: [row.seq], how: "turn" }], state: { state: "sent", how: "turn" }, untold: [] });
     // It opened the next turn, a person's.
     expect({ status: session.status, person: session.turn.person }).toEqual({ status: "running", person: sam });
+  });
+
+  it("holds a Word, Excel or PowerPoint file as a PDF, names it in the held line, and sends the text read at send when the turn ends (AFK-14763)", async () => {
+    const { cli, id, session } = await midTurn();
+    await session.sendUserMessage("What does it say?", [DECK], sam);
+    expect(cli.contents).toHaveLength(1);
+    expect((await folded(id))[1].held?.names).toEqual(["deck.pptx"]);
+    cli.push(resultMessage());
+    expect(await until(() => cli.contents.length === 2)).toBe(true);
+    // The bytes are locked, so a read at the turn's end would have refused: the text is the one stored at send.
+    expect(cli.contents[1][0]).toEqual({ type: "document", source: { type: "text", media_type: "text/plain", data: DECK.text }, title: "deck.pptx" });
   });
 
   it("leaves text alone, and text with images, which go in mid-turn as before", async () => {
@@ -146,11 +160,11 @@ describe("a file sent mid-turn (AFK-13833)", () => {
 
 describe("a held message at a start (AFK-13833)", () => {
   /** A session whose last life ended holding `files`: a row and its `user_input`, as a hold leaves them. */
-  async function holding(files = [PDF]) {
+  async function holding(files: { name: string; mediaType: string; data: string; text?: string }[] = [PDF]) {
     const cli = new ScriptedCli();
     const { id, session } = await makeSession(cli);
     const { addSessionAttachment } = await import("@/lib/store/bound/sessions");
-    const refs = await Promise.all(files.map((f) => addSessionAttachment(id, { name: f.name, mediaType: f.mediaType, bytes: Buffer.from(f.data, "base64") })));
+    const refs = await Promise.all(files.map((f) => addSessionAttachment(id, { name: f.name, mediaType: f.mediaType, bytes: Buffer.from(f.data, "base64"), ...(f.text ? { text: f.text } : {}) })));
     const typed = await appendSessionEvent(id, "user_input", { text: "Read this", attachments: refs, person: sam, held: true });
     await holdMessage(id, typed.seq);
     return { cli, id, session, seq: typed.seq };
@@ -165,6 +179,32 @@ describe("a held message at a start (AFK-13833)", () => {
       texts: [expect.stringContaining("carry on"), expect.stringContaining("Read this"), expect.stringMatching(/sent as this session started\)$/)],
     });
     expect((await folded(id))[0].held?.state).toEqual({ state: "sent", how: "start" });
+  });
+
+  it("sends a held Office file's stored text at a revive, never reading its bytes again (AFK-14763)", async () => {
+    const { cli, session } = await holding([DECK]);
+    await session.start({ text: "", speaker: sam });
+    expect(await until(() => cli.contents.length === 1)).toBe(true);
+    expect(cli.contents[0][0]).toEqual({ type: "document", source: { type: "text", media_type: "text/plain", data: DECK.text }, title: "deck.pptx" });
+  });
+
+  it("reads a PDF and a text file stored before the text column as it did, their blocks from their bytes (AFK-14763)", async () => {
+    const cli = new ScriptedCli();
+    const { id, session } = await makeSession(cli);
+    const { connection } = await import("@/lib/store/bound/connection");
+    // As the release before writes a row: no text column named.
+    const refs = [];
+    for (const [n, f] of [PDF, NOTES].entries()) {
+      const bytes = Buffer.from(f.data, "base64");
+      await connection.db.prepare("INSERT INTO session_attachments (id, session_id, name, media_type, size, bytes) VALUES (?, ?, ?, ?, ?, ?)").run(`old-${id}-${n}`, id, f.name, f.mediaType, bytes.length, bytes);
+      refs.push({ id: `old-${id}-${n}`, name: f.name, mediaType: f.mediaType, size: bytes.length });
+    }
+    const typed = await appendSessionEvent(id, "user_input", { text: "Read this", attachments: refs, person: sam, held: true });
+    await holdMessage(id, typed.seq);
+    await session.start({ text: "", speaker: sam });
+    expect(await until(() => cli.contents.length === 1)).toBe(true);
+    const { attachmentBlock } = await import("@/lib/attachments");
+    expect(cli.contents[0].slice(0, 2)).toEqual([attachmentBlock(PDF), attachmentBlock(NOTES)]);
   });
 
   it("is the first message of a revive that has no words of its own", async () => {

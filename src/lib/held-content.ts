@@ -58,7 +58,8 @@ export async function heldBlocks(sessionId: string, refs: readonly AttachmentRef
   const blocks: AttachmentBlock[] = [];
   for (const ref of refs) {
     const stored = await getSessionAttachment(sessionId, ref.id);
-    const block = stored ? attachmentBlock({ name: stored.name, mediaType: stored.mediaType, data: stored.bytes.toString("base64") }) : null;
+    // An Office file's text read at send goes as it was read (AFK-14763), never read again.
+    const block = stored ? attachmentBlock({ name: stored.name, mediaType: stored.mediaType, data: stored.bytes.toString("base64"), text: stored.text }) : null;
     if (block) blocks.push(block);
   }
   return blocks;

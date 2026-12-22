@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import {
   classifyAttachment,
   isSupportedAttachment,
-  unsupportedFilesMessage,
+  officeSizeRefusal,
+  unsupportedTypesMessage,
   type AttachmentRef,
   type AttachmentUpload,
 } from "@/lib/attachments";
@@ -39,6 +40,17 @@ function readFile(file: File): Promise<string> {
 }
 
 let nextKey = 0;
+
+/** Why a Word, Excel or PowerPoint file past what the hub reads never leaves the browser (AFK-14763), or null where it may. */
+function tooBigWords(file: File, mediaType: string): string | null {
+  return classifyAttachment(mediaType, file.name) === "office" ? officeSizeRefusal(file.name, file.size) : null;
+}
+
+/** The composer's line on the files it turned away, or null where it took them all. */
+function turnedAwayWords(unsupported: string[], tooBig: string[]): string | null {
+  const said = unsupported.length > 0 ? [unsupportedTypesMessage(unsupported), ...tooBig] : tooBig;
+  return said.length > 0 ? said.join(" ") : null;
+}
 
 /**
  * The composer's attachment state: what is held, what was turned away, and
@@ -85,10 +97,16 @@ export function useAttachments(draftKey: string | null = null) {
   const addFiles = useCallback(async (files: FileList | File[]) => {
     const accepted: AttachmentDraft[] = [];
     const rejected: string[] = [];
+    const tooBig: string[] = [];
     for (const file of Array.from(files)) {
       const mediaType = file.type.toLowerCase() || "application/octet-stream";
       if (!isSupportedAttachment(mediaType, file.name)) {
         rejected.push(file.name);
+        continue;
+      }
+      const big = tooBigWords(file, mediaType);
+      if (big) {
+        tooBig.push(big);
         continue;
       }
       try {
@@ -108,7 +126,7 @@ export function useAttachments(draftKey: string | null = null) {
       touched.current = dirty.current = true;
       setDrafts((d) => [...d, ...accepted]);
     }
-    setError(rejected.length > 0 ? unsupportedFilesMessage(rejected) : null);
+    setError(turnedAwayWords(rejected, tooBig));
   }, []);
 
   const remove = useCallback((key: string) => {

@@ -3661,12 +3661,13 @@ export function makeSessions(db: PgDb, identity: Identity) {
    */
   async function addSessionAttachment(
     sessionId: string,
-    file: { name: string; mediaType: string; bytes: Buffer },
+    file: { name: string; mediaType: string; bytes: Buffer; text?: string },
   ): Promise<AttachmentRef> {
     const id = randomUUID();
+    // An Office file's text, as read at send (AFK-14763), kept beside its bytes so a held message or Start again sends it without reading the file again.
     await db.prepare(
-      "INSERT INTO session_attachments (id, session_id, name, media_type, size, bytes) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, sessionId, file.name, file.mediaType, file.bytes.length, file.bytes);
+      "INSERT INTO session_attachments (id, session_id, name, media_type, size, bytes, text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, sessionId, file.name, file.mediaType, file.bytes.length, file.bytes, file.text ?? null);
     return { id, name: file.name, mediaType: file.mediaType, size: file.bytes.length };
   }
 
@@ -3678,13 +3679,13 @@ export function makeSessions(db: PgDb, identity: Identity) {
   async function getSessionAttachment(
     sessionId: string,
     id: string,
-  ): Promise<(AttachmentRef & { bytes: Buffer }) | null> {
+  ): Promise<(AttachmentRef & { bytes: Buffer; text?: string }) | null> {
     const row = (await db
       .prepare(
-        "SELECT id, name, media_type, size, bytes FROM session_attachments WHERE session_id = ? AND id = ?",
+        "SELECT id, name, media_type, size, bytes, text FROM session_attachments WHERE session_id = ? AND id = ?",
       )
       .get(sessionId, id)) as
-      | { id: string; name: string; media_type: string; size: number; bytes: Buffer }
+      | { id: string; name: string; media_type: string; size: number; bytes: Buffer; text: string | null }
       | undefined;
     if (!row) return null;
     return {
@@ -3693,6 +3694,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
       mediaType: row.media_type,
       size: row.size,
       bytes: row.bytes,
+      text: row.text ?? undefined,
     };
   }
 

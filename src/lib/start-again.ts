@@ -43,7 +43,7 @@ export async function firstWordsOf(record: HarnessSession): Promise<UserInput | 
   const files = await Promise.all((said.attachments ?? []).map(async (a) => await getSessionAttachment(record.id, a.id)));
   return {
     text: said.text,
-    attachments: files.filter((f) => f !== null).map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.bytes.toString("base64") })),
+    attachments: files.filter((f) => f !== null).map((f) => ({ name: f.name, mediaType: f.mediaType, data: f.bytes.toString("base64"), text: f.text })),
     ...(said.person ? { speaker: { id: said.person.id, name: said.person.name } } : {}),
   };
 }

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct, setProductRole } from "@/lib/store/bound/products";
@@ -100,6 +102,34 @@ describe("POST /api/explorations by a driver", () => {
     expect((await firstPromptOf("person:nobody-known")).driven).toBeUndefined();
     expect((await firstPromptOf("runner:s-9", { driven: true })).driven).toBeUndefined();
     expect((await firstPromptOf(null, { driven: true })).driven).toBeUndefined();
+  });
+});
+
+/** A new exploration started with Word, Excel or PowerPoint files reads them as a message does (AFK-14763). */
+describe("POST /api/explorations with Office files", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const fixture = (name: string) => readFileSync(path.join(process.cwd(), "src/lib/connections/wiki-fixtures", name)).toString("base64");
+
+  async function started(files: string[]): Promise<{ status: number; body: unknown; first: UserInput | null }> {
+    const product = await createProduct(`Briefs ${tag()}`, { clientId: (await createClient(`Fixtures ${tag()}`)).id });
+    let first: UserInput | null = null;
+    vi.spyOn(sessionStarts, "startProductSession").mockImplementation(async (_id, given) => {
+      first = given;
+      return { id: "s-1", firstSaid: Promise.resolve() } as Awaited<ReturnType<typeof sessionStarts.startProductSession>>;
+    });
+    const headers = { "content-type": "application/json", [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: {}, products: {} }) };
+    const attachments = files.map((name) => ({ name, mediaType: "", data: fixture(name) }));
+    const res = await POST(new Request("http://x/api/explorations", { method: "POST", headers, body: JSON.stringify({ altitude: "product", attachId: product.id, prompt: "What does the brief say?", attachments }) }));
+    return { status: res.status, body: await res.json(), first };
+  }
+
+  it("starts it with each file's text read in", async () => {
+    const { status, first } = await started(["brief.docx"]);
+    expect({ status, name: first!.attachments![0].name, start: first!.attachments![0].text?.split("\n")[0] }).toEqual({ status: 201, name: "brief.docx", start: "Spring launch brief" });
+  });
+
+  it("starts nothing where a file can't be read, and answers in the reader's words", async () => {
+    expect(await started(["brief.docx", "plan.docx"])).toEqual({ status: 422, body: { error: "afk couldn't read plan.docx: it is locked with a password." }, first: null });
   });
 });
 

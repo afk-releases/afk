@@ -11,7 +11,7 @@
  * which is the server's alone.
  */
 
-import { classifyAttachment, unsupportedTypesMessage } from "./attachments";
+import { classifyAttachment, OFFICE_MAX_BYTES, unsupportedTypesMessage } from "./attachments";
 export type { AssetRef, AssetOwner } from "./store/assets";
 
 /**
@@ -33,7 +33,7 @@ export const ASSET_URL_PREFIX = "asset:";
  * downscaled on the way in (ADR 0009) — a 20 MB retina PNG is the case this
  * feature exists for, and it comes out the other side small.
  */
-export const MAX_ASSET_BYTES = 32 * 1024 * 1024;
+export const MAX_ASSET_BYTES = OFFICE_MAX_BYTES;
 
 /** Bytes as a person reads them: `41.2 MB`, `18.4 KB`, `840 bytes`. */
 export function readableSize(bytes: number): string {
@@ -45,9 +45,9 @@ export function readableSize(bytes: number): string {
 /**
  * Why this file cannot be stored, or null if it can.
  *
- * The unsupported sentence is the composer's own minus its final clause: that
- * clause tells you to put an absolute path in your prompt, and neither a todo
- * body nor a document has a prompt.
+ * The unsupported sentence is the composer's own, one string for both
+ * (AFK-14763). A Word, Excel or PowerPoint file is stored as it is, under the
+ * same cap as a PDF, and `read_asset` reads its text.
  */
 export function assetRefusal(
   mediaType: string,

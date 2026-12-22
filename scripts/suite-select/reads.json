@@ -1346,6 +1346,7 @@
   "src/lib/node-disk.test.ts",
   "src/lib/notices.test.ts",
   "src/lib/occurrence-wait.test.ts",
+  "src/lib/office-read.test.ts",
   "src/lib/one-turn-callers.test.ts",
   "src/lib/one-turn-calls.test.ts",
   "src/lib/one-turn-claude.test.ts",
@@ -3630,6 +3631,7 @@
   "src/lib/node-disk.test.ts",
   "src/lib/notices.test.ts",
   "src/lib/occurrence-wait.test.ts",
+  "src/lib/office-read.test.ts",
   "src/lib/one-turn-callers.test.ts",
   "src/lib/one-turn-calls.test.ts",
   "src/lib/one-turn-claude.test.ts",
@@ -12716,6 +12718,9 @@
   "src/lib/__snapshots__/occurrence-wait.test.ts.snap": [
    "src/lib/occurrence-wait.test.ts"
   ],
+  "src/lib/__snapshots__/office-read.test.ts.snap": [
+   "src/lib/office-read.test.ts"
+  ],
   "src/lib/__snapshots__/one-turn-callers.test.ts.snap": [
    "src/lib/one-turn-callers.test.ts"
   ],
@@ -14630,7 +14635,23 @@
    "scripts/check-reach.test.ts",
    "src/lib/tools/wiki.test.ts"
   ],
+  "src/lib/connections/wiki-fixtures/brief.docx": [
+   "src/app/api/explorations/route.test.ts",
+   "src/lib/message-route.test.ts",
+   "src/lib/office-read.test.ts"
+  ],
   "src/lib/connections/wiki-fixtures/budget.xlsx": [
+   "src/lib/message-route.test.ts",
+   "src/lib/office-read.test.ts",
+   "src/lib/tools/assets.test.ts",
+   "src/lib/tools/wiki.test.ts",
+   "src/lib/wiki-attachments/read.test.ts",
+   "src/lib/wiki-attachments/text.test.ts"
+  ],
+  "src/lib/connections/wiki-fixtures/deck.pptx": [
+   "src/lib/message-route.test.ts",
+   "src/lib/office-read.test.ts",
+   "src/lib/tools/assets.test.ts",
    "src/lib/tools/wiki.test.ts",
    "src/lib/wiki-attachments/read.test.ts",
    "src/lib/wiki-attachments/text.test.ts"
@@ -14649,7 +14670,18 @@
    "src/lib/tools/wiki.test.ts",
    "src/lib/wiki-attachments/pdf.test.ts"
   ],
+  "src/lib/connections/wiki-fixtures/notes.doc": [
+   "src/lib/tools/assets.test.ts"
+  ],
   "src/lib/connections/wiki-fixtures/notes.txt": [
+   "src/lib/wiki-attachments/text.test.ts"
+  ],
+  "src/lib/connections/wiki-fixtures/plan.docx": [
+   "src/app/api/explorations/route.test.ts",
+   "src/lib/message-route.test.ts",
+   "src/lib/office-read.test.ts",
+   "src/lib/tools/assets.test.ts",
+   "src/lib/tools/wiki.test.ts",
    "src/lib/wiki-attachments/text.test.ts"
   ],
   "src/lib/connections/wiki-fixtures/rota.csv": [

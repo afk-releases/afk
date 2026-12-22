@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as postMessage } from "@/app/api/sessions/[id]/message/route";
 import { LiveSession } from "./live-session";
 import { createDeck, getDeck, joinAssembly, settleAssemblyOnRest } from "./store/bound/decks";
 import { createProduct } from "./store/bound/products";
-import { createSession, listSessionEvents, mintSessionRef, setSessionCliId } from "./store/bound/sessions";
+import { createSession, getSessionAttachment, listSessionEvents, mintSessionRef, setSessionCliId } from "./store/bound/sessions";
 import { connection } from "./store/bound/connection";
 import { countStatements } from "./store/connection";
 import type { Driver } from "./store/driver-types";
@@ -79,6 +81,38 @@ describe("a person's message to a live session", () => {
     await post(id, "Still here.");
     const joins = (await listSessionEvents(id)).filter((e) => e.type === "demo_joined");
     expect(joins).toHaveLength(1);
+  });
+});
+
+describe("a person's message carrying Word, Excel or PowerPoint files (AFK-14763)", () => {
+  const fixture = (name: string) => readFileSync(path.join(__dirname, "connections", "wiki-fixtures", name)).toString("base64");
+  const postFiles = (id: string, text: string, files: string[]) =>
+    postMessage(new Request(`http://x/api/sessions/${id}/message`, { method: "POST", body: JSON.stringify({ text, attachments: files.map((name) => ({ name, mediaType: "", data: fixture(name) })) }) }), {
+      params: Promise.resolve({ id }),
+    });
+
+  it("reads each file's text before the message goes, and keeps it beside the bytes the sent chip serves", async () => {
+    const { id } = await liveExploration();
+    const res = await postFiles(id, "What does each say?", ["brief.docx", "budget.xlsx", "deck.pptx"]);
+    expect(res.status).toBe(200);
+    const typed = (await listSessionEvents(id)).find((e) => e.type === "user_input" && JSON.stringify(e.payload).includes("What does each say?"))!;
+    const refs = (typed.payload as { attachments: { id: string; name: string }[] }).attachments;
+    const stored = await Promise.all(refs.map(async (r) => (await getSessionAttachment(id, r.id))!));
+    expect(stored.map((f) => ({ name: f.name, bytes: f.bytes.toString("base64") === fixture(f.name), start: f.text?.split("\n")[0] }))).toEqual([
+      { name: "brief.docx", bytes: true, start: "Spring launch brief" },
+      { name: "budget.xlsx", bytes: true, start: "## Budget" },
+      { name: "deck.pptx", bytes: true, start: "## Slide 1" },
+    ]);
+  });
+
+  it("refuses the whole send in the reader's words where one file can't be read, and says nothing", async () => {
+    const { id } = await liveExploration();
+    const res = await postFiles(id, "And this one?", ["brief.docx", "plan.docx"]);
+    expect({ status: res.status, body: await res.json(), said: await said(id, "And this one?") }).toEqual({
+      status: 422,
+      body: { error: "afk couldn't read plan.docx: it is locked with a password." },
+      said: false,
+    });
   });
 });
 

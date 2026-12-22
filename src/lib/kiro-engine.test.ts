@@ -690,13 +690,16 @@ describe("files a person attaches to a message on a Kiro session (AFK-10000)", (
   const PDF = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n");
   const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const NOTES = "line one of the notes\nzażółć — the whole text\n";
+  const DECK = "## Slide 1\n\nQuarterly review";
   const attached = [
     attachmentBlock({ name: "quote.pdf", mediaType: "application/pdf", data: PDF.toString("base64") }),
     attachmentBlock({ name: "notes.txt", mediaType: "text/plain", data: Buffer.from(NOTES).toString("base64") }),
     attachmentBlock({ name: "shot.png", mediaType: "image/png", data: PNG.toString("base64") }),
+    // A Word, Excel or PowerPoint file goes as the text read at send (AFK-14763).
+    attachmentBlock({ name: "deck.pptx", mediaType: "", data: "UEsD", text: DECK }),
   ];
 
-  it("passes a PDF as a resource blob, a text file as a resource with its text, and an image as an image block", async () => {
+  it("passes a PDF as a resource blob, a text file and an Office file's text as a resource with its text, and an image as an image block", async () => {
     const { home, cwd } = place();
     const { messages, error } = await drive({
       options: { cwd, env: { HOME: home, PATH: process.env.PATH ?? "" }, systemPrompt: script([[{ say: "read them" }]]) },
@@ -711,10 +714,11 @@ describe("files a person attaches to a message on a Kiro session (AFK-10000)", (
       { kind: "document", name: "quote.pdf", mimeType: "application/pdf", bytes: PDF.length },
       { kind: "text", name: "notes.txt", mimeType: "text/plain", text: NOTES },
       { kind: "image", mimeType: "image/png", bytes: PNG.length },
+      { kind: "text", name: "deck.pptx", mimeType: "text/plain", text: DECK },
     ]);
     // The stand-in names what kiro-cli received, as a person reads it in the session's next turn.
     const said = of(messages, "assistant").flatMap((m) => ((m.message as Msg).content as Msg[]).map((b) => String(b.text ?? ""))).join("");
-    expect(said).toContain(`quote.pdf (application/pdf, ${PDF.length} bytes), notes.txt (text/plain, ${NOTES.length} characters), an image (image/png, ${PNG.length} bytes)`);
+    expect(said).toContain(`quote.pdf (application/pdf, ${PDF.length} bytes), notes.txt (text/plain, ${NOTES.length} characters), an image (image/png, ${PNG.length} bytes), deck.pptx (text/plain, ${DECK.length} characters)`);
   });
 
   it("names a file it can't pass to Kiro in a line, never dropping it in silence", async () => {

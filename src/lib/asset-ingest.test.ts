@@ -168,8 +168,7 @@ describe("ingestAsset", () => {
     expect(await getAsset(asset.id)).toMatchObject({ name: "notes.md", size: 4 });
   });
 
-  /* The composer's own sentence minus its final clause — that clause tells you
-     to put an absolute path in your prompt, and a todo body has no prompt. */
+  /* The composer's own sentence, one string for both (AFK-14763). */
   it("refuses an unsupported type with the composer's sentence", async () => {
     const todo = await aTodo();
     await expect(
@@ -178,7 +177,7 @@ describe("ingestAsset", () => {
         { name: "walkthrough.mp4", mediaType: "video/mp4", bytes: Buffer.from("x") },
       ),
     ).rejects.toThrow(
-      "Unsupported file type: walkthrough.mp4. Supported types: images (PNG, JPG, GIF, WebP), text files, and PDFs.",
+      "Unsupported file type: walkthrough.mp4. Supported types: images (PNG, JPG, GIF, WebP), text files, PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX).",
     );
   });
 

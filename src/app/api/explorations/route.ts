@@ -9,6 +9,7 @@ import { getProduct } from "@/lib/store/bound/products";
 import { sessionStarts } from "@/lib/session-starts";
 import { livePresence } from "@/lib/live-presence";
 import { parseAttachments, type AttachmentUpload } from "@/lib/attachments";
+import { readOrRefusal } from "@/lib/office-read";
 import { parseEffort } from "@/lib/domain/effort";
 import { ALTITUDE_JOBS } from "@/lib/domain/jobs";
 import { isRoleJob, type AltitudeJob } from "@/lib/domain/sessions";
@@ -119,8 +120,8 @@ export async function POST(req: Request) {
   if (!prompt) {
     return NextResponse.json({ error: "prompt required" }, { status: 400 });
   }
-  const attachments = attachmentsOf(req, body.attachments);
-  if (attachments instanceof NextResponse) return attachments;
+  const attachments = await attachmentsOf(req, body.attachments);
+  if (attachments instanceof Response) return attachments;
   const model = typeof body.model === "string" && body.model ? body.model : undefined;
   const effort = parseEffort(body.effort);
   if (effort === "bad") {
@@ -195,9 +196,11 @@ async function roleOff(job: unknown, altitude: "product" | "client", attachId: s
  * A start's attachments, or why it is refused. A proof's steps start a
  * session as Proof session alone (AFK-12497): the proxy names it, with the
  * leasing session's ref, only where the steps' token carries one, and a steps
- * start without it would be nobody's words.
+ * start without it would be nobody's words. Word, Excel and PowerPoint files
+ * are read as text before anything starts (AFK-14763), and one the hub can't
+ * read refuses the start in the reader's words.
  */
-function attachmentsOf(req: Request, value: unknown): AttachmentUpload[] | NextResponse {
+async function attachmentsOf(req: Request, value: unknown): Promise<AttachmentUpload[] | Response> {
   const attachments = parseAttachments(value);
   if (!attachments) {
     return NextResponse.json({ error: "malformed attachments" }, { status: 400 });
@@ -209,7 +212,7 @@ function attachmentsOf(req: Request, value: unknown): AttachmentUpload[] | NextR
   if (pressedBy && attachments.length > 0) {
     return NextResponse.json({ error: `${PROOF_SESSION_NAME}'s first words reach a session as a peer's message, with no attachment` }, { status: 400 });
   }
-  return attachments;
+  return await readOrRefusal(attachments);
 }
 
 /**

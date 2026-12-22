@@ -406,6 +406,7 @@ export class SessionMessages {
         name: p.upload.name,
         mediaType: p.upload.mediaType,
         bytes: Buffer.from(p.upload.data, "base64"),
+        text: p.upload.text,
       }),
     ));
     return { blocks: kept.map((p) => p.block!), refs };
@@ -437,7 +438,8 @@ export class SessionMessages {
 
   /**
    * Whether these blocks wait for the turn's end (AFK-13833): a `document`
-   * among them, the block `attachmentBlock` makes of a PDF or a text file,
+   * among them, the block `attachmentBlock` makes of a PDF, a text file or
+   * a Word, Excel or PowerPoint file's text,
    * while the CLI is in a turn, or starting with something already said
    * ahead of them. Claude Code 2.1.296 builds a message queued mid-turn from
    * its text and image blocks alone and drops the rest unsaid.

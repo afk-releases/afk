@@ -12,6 +12,7 @@ import { assetOwnerOf } from "../store/bound/reach";
 import { callerFor, placeOf, placeOfRow, requireEdit, requireRead, type Place } from "../reach";
 import { assertHostPath } from "../uploads";
 import { defTool, type HarnessTool, type ToolContent } from "../harness-tool";
+import { kindOf } from "../wiki-attachments/text";
 
 /**
  * A session's two hands on the asset store: one to put a picture where a
@@ -44,6 +45,23 @@ export function textPart(bytes: Uint8Array, offset: number): { text: string; nex
 }
 
 /**
+ * A Word, Excel or PowerPoint file's text from character `offset`, at most
+ * `TEXT_LIMIT` characters, read in the wiki tools' worker under their bounds
+ * (AFK-14763), with the line a cut ends in. Refused in the reader's words.
+ */
+async function officePart(asset: { bytes: Buffer; name: string; mediaType: string }, offset: number): Promise<string> {
+  const { bytes, name } = asset;
+  const { inSlot, readAttachmentText } = await import("../wiki-attachments/read");
+  // The sorter's Office extensions and media types are each one of the reader's kinds.
+  const kind = kindOf(name, asset.mediaType)!;
+  const read = await inSlot(() => readAttachmentText({ bytes: new Uint8Array(bytes), kind, file: name, from: offset, most: TEXT_LIMIT }));
+  const next = offset + read.text.length;
+  return next < read.length
+    ? `${read.text}\n\n[cut at character ${next.toLocaleString("en-GB")} of ${name}'s ${read.length.toLocaleString("en-GB")}: read_asset with offset ${next} reads on]`
+    : read.text;
+}
+
+/**
  * The nudge, and the only one there is.
  *
  * Nothing is added to a briefing, `read_todo` and `read_doc` return no image
@@ -53,14 +71,14 @@ export function textPart(bytes: Uint8Array, offset: number): { text: string; nex
  * reading one hands you the picture.
  */
 const READ_ASSET_DESC =
-  "Look at a file stored in afk. A todo body or a document may contain a reference like ![a screenshot](asset:2f9c…) — that is a real file someone attached to that piece of prose, most often a screenshot of the thing being described, and this is how you see it. Pass the id from inside the asset: link. An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the `offset` that reads the next part; a PDF comes back as the document itself. Read one when the prose points at it — for a bug report saying 'the spacing is wrong here', the picture shows what the sentence can't.";
+  `Look at a file stored in afk. A todo body or a document may contain a reference like ![a screenshot](asset:2f9c…) — that is a real file someone attached to that piece of prose, most often a screenshot of the thing being described, and this is how you see it. Pass the id from inside the asset: link. An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the \`offset\` that reads the next part; a PDF comes back as the document itself; a Word, Excel or PowerPoint file comes back as its text (paragraphs and tables, each sheet's rows, each slide's text and notes), ${TEXT_LIMIT.toLocaleString("en-GB")} characters at a time, read on with \`offset\` in the same way. Read one when the prose points at it — for a bug report saying 'the spacing is wrong here', the picture shows what the sentence can't.`;
 
 function ADD_ASSET_DESC(defaultTodo: string | null): string {
   return (
     "Store a file — a screenshot you just took, a diagram, a log — against a todo, a document or a slide, and get back the markdown reference that renders it there (a slide's still is read off it directly, not from a reference). " +
     "Takes an absolute path to a file on this machine; the server reads it (never paste base64 into a tool call). " +
     "The reference it returns is ordinary markdown: write it into a todo body with update_todo, or into a document with edit_doc / update_doc, at the point in the prose it belongs. Nothing renders until you do — except a slide's still, which renders as soon as it is attached. " +
-    "Images (PNG, JPG, GIF, WebP), PDFs and text files only. An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. " +
+    "Images (PNG, JPG, GIF, WebP), PDFs, text files, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) only. An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. " +
     (defaultTodo
       ? `Owner defaults to this session's own todo (${defaultTodo}); name todo_id, doc_id or slide_id for another.`
       : "Name exactly one of todo_id, doc_id or slide_id.")
@@ -190,6 +208,45 @@ export function addAssetTool(
 }
 
 /**
+ * What `read_asset` hands back for a stored file, by its kind: an image as an
+ * `image` block, a PDF as an embedded resource carrying its bytes, a Word,
+ * Excel or PowerPoint file as its text (AFK-14763), and anything else as text
+ * from `offset`, each cut naming the offset that reads on.
+ */
+async function assetContent(asset: { id: string; name: string; mediaType: string; bytes: Buffer }, offset: number): Promise<ToolContent[]> {
+  switch (classifyAttachment(asset.mediaType, asset.name)) {
+    case "image":
+      return [
+        { type: "image", data: asset.bytes.toString("base64"), mimeType: asset.mediaType },
+      ];
+    case "pdf":
+      return [
+        {
+          type: "resource",
+          resource: {
+            uri: assetHref(asset.id),
+            mimeType: asset.mediaType,
+            blob: asset.bytes.toString("base64"),
+          },
+        },
+      ];
+    case "office":
+      return [{ type: "text", text: await officePart(asset, offset) }];
+    default: {
+      const { text, next } = textPart(asset.bytes, offset);
+      return [
+        {
+          type: "text",
+          text: next !== null
+            ? `${text}\n\n[cut at byte ${next.toLocaleString("en-GB")} of ${asset.name}'s ${asset.bytes.length.toLocaleString("en-GB")}: read_asset with offset ${next} reads on]`
+            : text,
+        },
+      ];
+    }
+  }
+}
+
+/**
  * `read_asset` — the id out of an `asset:` link, and back comes the thing
  * itself.
  *
@@ -208,7 +265,7 @@ export function readAssetTool(reader: string | null = null): HarnessTool {
         .string()
         .min(1)
         .describe(`The id inside an ${ASSET_URL_PREFIX}<id> link — the whole store, not just this todo`),
-      offset: z.number().int().min(0).optional().describe("A text file's byte to read on from, as a cut names it (0)"),
+      offset: z.number().int().min(0).optional().describe("A text file's byte, or a Word, Excel or PowerPoint file's character, to read on from, as a cut names it (0)"),
     },
     async ({ asset_id, offset }): Promise<ToolContent[]> => {
       const id = asset_id.startsWith(ASSET_URL_PREFIX)
@@ -222,34 +279,7 @@ export function readAssetTool(reader: string | null = null): HarnessTool {
       }
       const hangs = await assetOwnerOf(id);
       await requireRead(await callerFor(reader), hangs ? await assetPlace(hangs) : null, { what: `Read asset ${asset.name}` });
-      switch (classifyAttachment(asset.mediaType, asset.name)) {
-        case "image":
-          return [
-            { type: "image", data: asset.bytes.toString("base64"), mimeType: asset.mediaType },
-          ];
-        case "pdf":
-          return [
-            {
-              type: "resource",
-              resource: {
-                uri: assetHref(asset.id),
-                mimeType: asset.mediaType,
-                blob: asset.bytes.toString("base64"),
-              },
-            },
-          ];
-        default: {
-          const { text, next } = textPart(asset.bytes, offset ?? 0);
-          return [
-            {
-              type: "text",
-              text: next !== null
-                ? `${text}\n\n[cut at byte ${next.toLocaleString("en-GB")} of ${asset.name}'s ${asset.bytes.length.toLocaleString("en-GB")}: read_asset with offset ${next} reads on]`
-                : text,
-            },
-          ];
-        }
-      }
+      return await assetContent(asset, offset ?? 0);
     },
   );
 }

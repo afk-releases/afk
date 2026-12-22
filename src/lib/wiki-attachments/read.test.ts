@@ -26,6 +26,7 @@ describe("the worker (criterion 7)", () => {
     expect(tail).toEqual({ text: whole.text.slice(10, 30), length: whole.length });
     expect((await readAttachmentText({ bytes: fixture("design.drawio"), kind: "drawio", file: "d", from: 0, most: 100_000 })).text).toContain("- Hub -> afk-pg (reads and writes)");
     expect((await readAttachmentText({ bytes: fixture("budget.xlsx"), kind: "xlsx", file: "b", from: 0, most: 100_000 })).text).toContain("Item | Cost");
+    expect((await readAttachmentText({ bytes: fixture("deck.pptx"), kind: "pptx", file: "deck.pptx", from: 0, most: 100_000 })).text).toContain("## Slide 2\n\nWhat shipped");
   });
 
   it("answers a refusal from the worker in its words", async () => {
@@ -41,6 +42,8 @@ describe("the worker (criterion 7)", () => {
   it("terminates the worker at its cap", async () => {
     await expect(readAttachmentText({ bytes: fixture("budget.xlsx"), kind: "xlsx", file: "budget.xlsx", from: 0, most: 10 }, 1)).rejects.toThrow(parseCapWords("budget.xlsx", 1));
     expect(parseCapWords("budget.xlsx")).toBe("afk stopped reading budget.xlsx after 20 s.");
+    // A cap that is what is left of a longer bound names that bound (AFK-14763).
+    await expect(readAttachmentText({ bytes: fixture("budget.xlsx"), kind: "xlsx", file: "budget.xlsx", from: 0, most: 10 }, 1, 256, 6_000)).rejects.toThrow("afk stopped reading budget.xlsx after 6 s.");
   });
 
   it("ends a worker that outgrows its heap in the memory words", async () => {

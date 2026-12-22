@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionComposer } from "./SessionChrome";
-import { unsupportedFilesMessage } from "@/lib/attachments";
+import { unsupportedTypesMessage } from "@/lib/attachments";
 
 const catalogue = {
   models: [{ value: "opus", displayName: "Opus", description: "", supportsEffort: true, supportedEffortLevels: ["low", "high"] }],
@@ -94,6 +94,35 @@ describe("the composer refusing a file", () => {
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
     await act(async () => fireEvent.change(input, { target: { files: [new File(["x"], "tool.exe", { type: "application/x-msdownload" })] } }));
     const line = await screen.findByRole("alert");
-    expect({ line: line.textContent, alerted: alerted.mock.calls.length }).toEqual({ line: unsupportedFilesMessage(["tool.exe"]), alerted: 0 });
+    expect({ line: line.textContent, alerted: alerted.mock.calls.length }).toEqual({ line: unsupportedTypesMessage(["tool.exe"]), alerted: 0 });
+  });
+
+  it("refuses an older Word file in the one shared sentence (AFK-14763)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok(catalogue)));
+    const { container } = render(<SessionComposer placeholder="Ask anything" starting={false} onStart={() => {}} seedFor={scope()} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await act(async () => fireEvent.change(input, { target: { files: [new File(["x"], "notes.doc", { type: "application/msword" })] } }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Unsupported file type: notes.doc. Supported types: images (PNG, JPG, GIF, WebP), text files, PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX).",
+    );
+  });
+
+  it("holds a Word, Excel and PowerPoint file as chips drawn as a PDF's, and refuses one past the cap before reading it (AFK-14763)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok(catalogue)));
+    const { container } = render(<SessionComposer placeholder="Ask anything" starting={false} onStart={() => {}} seedFor={scope()} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const office = ["brief.docx", "budget.xlsx", "deck.pptx"].map((name) => new File(["PK"], name, { type: "" }));
+    await act(async () => fireEvent.change(input, { target: { files: [...office, new File(["%PDF"], "spec.pdf", { type: "application/pdf" })] } }));
+    await screen.findByTitle("spec.pdf");
+    const chip = (name: string) => screen.getByTitle(name).parentElement!;
+    // Each chip carries the document glyph and no thumbnail, as the PDF's does.
+    const drawn = (name: string) => ({ glyph: chip(name).querySelectorAll("svg").length > 0, thumb: chip(name).querySelector("img") !== null });
+    expect(["brief.docx", "budget.xlsx", "deck.pptx"].map(drawn)).toEqual(Array(3).fill(drawn("spec.pdf")));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    const big = new File(["PK"], "huge.pptx", { type: "" });
+    Object.defineProperty(big, "size", { value: 40 * 2 ** 20 });
+    await act(async () => fireEvent.change(input, { target: { files: [big] } }));
+    expect({ line: (await screen.findByRole("alert")).textContent, chip: screen.queryByTitle("huge.pptx") }).toEqual({ line: "huge.pptx is 40 MB, more than the 32 MB afk reads.", chip: null });
   });
 });

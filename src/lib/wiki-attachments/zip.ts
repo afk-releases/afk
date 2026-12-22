@@ -1,11 +1,11 @@
 import { inflateRawSync } from "node:zlib";
 
 /**
- * A zip read in memory for a wiki attachment (AFK-10338): a Word or Excel
- * file's parts, each inflated with `node:zlib` within caps on the entry and
+ * A zip read in memory for a wiki attachment (AFK-10338): a Word, Excel or
+ * PowerPoint file's parts, each inflated with `node:zlib` within caps on the entry and
  * on the whole file, so a zip bomb stops at its cap rather than growing the
- * worker's memory. Nothing is written to disk. Only what `.docx` and `.xlsx`
- * use is read: stored and deflated entries, with no encryption and no zip64.
+ * worker's memory. Nothing is written to disk. Only what `.docx`, `.xlsx` and
+ * `.pptx` use is read: stored and deflated entries, with no encryption and no zip64.
  */
 
 /**

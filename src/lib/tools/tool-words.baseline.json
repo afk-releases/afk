@@ -19,7 +19,7 @@
           "Takes an absolute path to a file on this machine; the server reads it (never paste base64 into a tool call). ",
           "The reference it returns is ordinary markdown: write it into a todo body with update_todo, or into a document with edit_doc / update_doc, at the point in the prose it belongs. ",
           "Nothing renders until you do — except a slide's still, which renders as soon as it is attached. ",
-          "Images (PNG, JPG, GIF, WebP), PDFs and text files only. ",
+          "Images (PNG, JPG, GIF, WebP), PDFs, text files, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) only. ",
           "An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. ",
           "Name exactly one of todo_id, doc_id or slide_id."
         ],
@@ -52,7 +52,7 @@
           "Takes an absolute path to a file on this machine; the server reads it (never paste base64 into a tool call). ",
           "The reference it returns is ordinary markdown: write it into a todo body with update_todo, or into a document with edit_doc / update_doc, at the point in the prose it belongs. ",
           "Nothing renders until you do — except a slide's still, which renders as soon as it is attached. ",
-          "Images (PNG, JPG, GIF, WebP), PDFs and text files only. ",
+          "Images (PNG, JPG, GIF, WebP), PDFs, text files, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) only. ",
           "An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. ",
           "Owner defaults to this session's own todo (probe-todo); name todo_id, doc_id or slide_id for another."
         ],
@@ -6147,14 +6147,14 @@
           "Look at a file stored in afk. ",
           "A todo body or a document may contain a reference like ![a screenshot](asset:2f9c…) — that is a real file someone attached to that piece of prose, most often a screenshot of the thing being described, and this is how you see it. ",
           "Pass the id from inside the asset: link. ",
-          "An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the `offset` that reads the next part; a PDF comes back as the document itself. ",
+          "An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the `offset` that reads the next part; a PDF comes back as the document itself; a Word, Excel or PowerPoint file comes back as its text (paragraphs and tables, each sheet's rows, each slide's text and notes), 262,144 characters at a time, read on with `offset` in the same way. ",
           "Read one when the prose points at it — for a bug report saying 'the spacing is wrong here', the picture shows what the sentence can't."
         ],
         "$.asset_id": [
           "The id inside an asset:<id> link — the whole store, not just this todo"
         ],
         "$.offset": [
-          "A text file's byte to read on from, as a cut names it (0)"
+          "A text file's byte, or a Word, Excel or PowerPoint file's character, to read on from, as a cut names it (0)"
         ]
       }
     }
@@ -7296,7 +7296,7 @@
         "": [
           "Read a file attached to a page of this client's Confluence as text, held to the spaces its sessions read: PAY and OPS on acme.atlassian.net. ",
           "Name it by its id, as read_wiki_page lists a page's attachments, or by the id of the page it hangs on and its name. ",
-          "A draw.io diagram reads as each page's shapes and connections, a Word document as its paragraphs and tables, an Excel workbook as each sheet's rows (the first 1,000 a sheet), a PDF as each page's text (the first 200 pages, then a line saying how many it has), and a .txt, .csv, .md, .json, .yaml, .yml or .log file as it is. ",
+          "A draw.io diagram reads as each page's shapes and connections, a Word document as its paragraphs and tables, an Excel workbook as each sheet's rows (the first 1,000 a sheet), a PowerPoint presentation as each slide's text and notes, a PDF as each page's text (the first 200 pages, then a line saying how many it has), and a .txt, .csv, .md, .json, .yaml, .yml or .log file as it is. ",
           "Any other type is refused by name, and so is a file over 50 MB. ",
           "The text comes 100,000 characters at a time: where it is cut, the answer's nextFrom field is the `from` to read on with. ",
           "Name its site too only where the sessions read more than one. ",

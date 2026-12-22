@@ -52,12 +52,14 @@ export const SLOTS_BUSY = "afk is reading two other attachments; try again in a 
 /**
  * The text of `bytes` read as `kind`, from character `from`, at most `most`
  * characters, with the whole text's length. Refused in words where the
- * worker refuses the file, runs out of memory or passes its cap.
+ * worker refuses the file, runs out of memory or passes its cap; the words
+ * name `saidMs`, where a caller's cap is what is left of a longer bound.
  */
 export function readAttachmentText(
   o: { bytes: Uint8Array; kind: AttachmentKind; file: string; from: number; most: number },
   capMs = PARSE_CAP_MS,
   heapMb = WORKER_HEAP_MB,
+  saidMs = capMs,
 ): Promise<{ text: string; length: number }> {
   // The worker takes the bytes' buffer whole, so a view onto a larger buffer is copied into one of its own first.
   const own = o.bytes.byteOffset === 0 && o.bytes.byteLength === o.bytes.buffer.byteLength && o.bytes.buffer instanceof ArrayBuffer ? o.bytes : new Uint8Array(o.bytes);
@@ -80,7 +82,7 @@ export function readAttachmentText(
       worker.terminate().catch(() => {});
       f();
     };
-    const timer = setTimeout(() => end(() => reject(new ConnectionRefused(parseCapWords(o.file, capMs)))), capMs);
+    const timer = setTimeout(() => end(() => reject(new ConnectionRefused(parseCapWords(o.file, saidMs)))), capMs);
     worker.on("message", (m: { text?: string; length?: number; refused?: string }) =>
       end(() => (m.refused !== undefined ? reject(new ConnectionRefused(m.refused)) : resolve({ text: m.text ?? "", length: m.length ?? 0 }))),
     );

@@ -9056,7 +9056,7 @@
     },
     {
       "name": "add_asset",
-      "description": "Store a file — a screenshot you just took, a diagram, a log — against a todo, a document or a slide, and get back the markdown reference that renders it there (a slide's still is read off it directly, not from a reference). Takes an absolute path to a file on this machine; the server reads it (never paste base64 into a tool call). The reference it returns is ordinary markdown: write it into a todo body with update_todo, or into a document with edit_doc / update_doc, at the point in the prose it belongs. Nothing renders until you do — except a slide's still, which renders as soon as it is attached. Images (PNG, JPG, GIF, WebP), PDFs and text files only. An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. Owner defaults to this session's own todo (DOVE-6); name todo_id, doc_id or slide_id for another.",
+      "description": "Store a file — a screenshot you just took, a diagram, a log — against a todo, a document or a slide, and get back the markdown reference that renders it there (a slide's still is read off it directly, not from a reference). Takes an absolute path to a file on this machine; the server reads it (never paste base64 into a tool call). The reference it returns is ordinary markdown: write it into a todo body with update_todo, or into a document with edit_doc / update_doc, at the point in the prose it belongs. Nothing renders until you do — except a slide's still, which renders as soon as it is attached. Images (PNG, JPG, GIF, WebP), PDFs, text files, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX) only. An image is downscaled on the way in to what a session can actually be handed, so what a reader sees is what a reader's session sees. Owner defaults to this session's own todo (DOVE-6); name todo_id, doc_id or slide_id for another.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9096,7 +9096,7 @@
     },
     {
       "name": "read_asset",
-      "description": "Look at a file stored in afk. A todo body or a document may contain a reference like ![a screenshot](asset:2f9c…) — that is a real file someone attached to that piece of prose, most often a screenshot of the thing being described, and this is how you see it. Pass the id from inside the asset: link. An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the `offset` that reads the next part; a PDF comes back as the document itself. Read one when the prose points at it — for a bug report saying 'the spacing is wrong here', the picture shows what the sentence can't.",
+      "description": "Look at a file stored in afk. A todo body or a document may contain a reference like ![a screenshot](asset:2f9c…) — that is a real file someone attached to that piece of prose, most often a screenshot of the thing being described, and this is how you see it. Pass the id from inside the asset: link. An image comes back as a picture you can actually look at; a text file comes back as its text, 256 KB at a time, and where it runs on the cut names the `offset` that reads the next part; a PDF comes back as the document itself; a Word, Excel or PowerPoint file comes back as its text (paragraphs and tables, each sheet's rows, each slide's text and notes), 262,144 characters at a time, read on with `offset` in the same way. Read one when the prose points at it — for a bug report saying 'the spacing is wrong here', the picture shows what the sentence can't.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -9107,7 +9107,7 @@
             "description": "The id inside an asset:<id> link — the whole store, not just this todo"
           },
           "offset": {
-            "description": "A text file's byte to read on from, as a cut names it (0)",
+            "description": "A text file's byte, or a Word, Excel or PowerPoint file's character, to read on from, as a cut names it (0)",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991

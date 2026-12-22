@@ -18,6 +18,9 @@
   "scripts/suite-select/select.test.ts": [
    "plugin/afk/skills/improve-codebase-architecture/reach.mjs"
   ],
+  "src/app/api/explorations/route.test.ts": [
+   "src/lib/wiki-attachments/worker.mts"
+  ],
   "src/lib/action-budgets/clients.test.ts": [
    "src/app/api/clients/[id]/connections/[connectionId]/host-key/route.ts",
    "src/app/api/clients/[id]/connections/[connectionId]/land/route.ts",
@@ -398,6 +401,12 @@
    "src/lib/mac-service/held-acts.ts",
    "src/lib/mac-service/printers.ts",
    "src/lib/mac-service/sim-ops.ts"
+  ],
+  "src/lib/message-route.test.ts": [
+   "src/lib/wiki-attachments/worker.mts"
+  ],
+  "src/lib/office-read.test.ts": [
+   "src/lib/wiki-attachments/worker.mts"
   ],
   "src/lib/order.migration.test.ts": [
    "src/lib/order.afk-17oct.json"
@@ -1145,6 +1154,9 @@
   ],
   "src/lib/subject-form.test.ts": [
    "src/lib/subject-form.cases.json"
+  ],
+  "src/lib/tools/assets.test.ts": [
+   "src/lib/wiki-attachments/worker.mts"
   ],
   "src/lib/tools/wiki.test.ts": [
    "src/lib/wiki-attachments/worker.mts"

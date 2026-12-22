@@ -51,6 +51,9 @@ const WIKI = [
   "attachment: 200 | att8 | dump.txt | text/plain | 62914560 | -",
   "attachment: 200 | att10 | runbook.pdf | application/pdf | - | runbook.pdf",
   "attachment: 200 | att11 | handbook.pdf | application/pdf | - | handbook.pdf",
+  "attachment: 200 | att12 | deck.pptx | application/vnd.openxmlformats-officedocument.presentationml.presentation | - | deck.pptx",
+  "attachment: 200 | att13 | slides.pptx | application/vnd.openxmlformats-officedocument.presentationml.presentation | - | design.docx",
+  "attachment: 200 | att14 | plan.docx | application/vnd.openxmlformats-officedocument.wordprocessingml.document | - | plan.docx",
   "attachment: 300 | att9 | pay.xlsx | application/vnd.openxmlformats-officedocument.spreadsheetml.sheet | - | budget.xlsx",
 ].join("\n");
 
@@ -389,7 +392,7 @@ describe("a page's attachments (AFK-10338)", () => {
   it("lists each file on a page with its id, name, media type and size (criterion 1)", async () => {
     const { tools: t } = await tools();
     const page = JSON.parse(await run(t, "read_wiki_page", { id: "200" }));
-    expect(page.attachments.map((a: { id: string }) => a.id)).toEqual(["att1", "att2", "att3", "att4", "att5", "att6", "att8", "att10", "att11"]);
+    expect(page.attachments.map((a: { id: string }) => a.id)).toEqual(["att1", "att2", "att3", "att4", "att5", "att6", "att8", "att10", "att11", "att12", "att13", "att14"]);
     expect(page.attachments[0]).toEqual({ id: "att1", name: "design.drawio", mediaType: "application/vnd.jgraph.mxfile", size: readFileSync(`${fixturesDir()}/design.drawio`).byteLength });
     expect(page.attachments[4]).toMatchObject({ name: "recording.zip", size: 62914560 });
     expect(page.moreAttachments).toBe(false);
@@ -405,6 +408,14 @@ describe("a page's attachments (AFK-10338)", () => {
     const doc = JSON.parse(await run(t, "read_wiki_attachment", { page: "200", name: "design.docx" }));
     expect(doc.text).toContain("| Part | Runs in |");
     expect(JSON.parse(await run(t, "read_wiki_attachment", { id: "att3" })).text).toContain("Item | Cost");
+  });
+
+  it("reads a presentation's slides and notes, and refuses a zip without slides and a locked file in the reader's words (AFK-14763)", async () => {
+    const { tools: t } = await tools();
+    const deck = JSON.parse(await run(t, "read_wiki_attachment", { id: "att12" }));
+    expect(deck.text).toMatch(/^## Slide 1\n\nQuarterly review\nOrders up a fifth on the quarter\n\nNotes:\n\nOpen with the headline figure\./);
+    await expect(run(t, "read_wiki_attachment", { id: "att13" })).rejects.toThrow("afk couldn't read slides.pptx: it isn't a PowerPoint presentation.");
+    await expect(run(t, "read_wiki_attachment", { page: "200", name: "plan.docx" })).rejects.toThrow("afk couldn't read plan.docx: it is locked with a password.");
   });
 
   it("reads a PDF page by page, and a PDF past the page cap as its first 200 pages and how many it has (AFK-10339, criteria 1, 3 and 5)", async () => {

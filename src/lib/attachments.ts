@@ -58,12 +58,32 @@ const TEXT_EXTENSIONS = new Set([
   "npmrc", "nvmrc", "yarnrc",
 ]);
 
+/**
+ * Word, Excel and PowerPoint files (AFK-14763), which the hub reads as text
+ * at send, since the model takes no block for them: by extension, or by the
+ * media type a browser reports. Their older binary formats and OpenDocument
+ * stay refused.
+ */
+const OFFICE_EXTENSIONS = new Set(["docx", "xlsx", "pptx"]);
+const OFFICE_MEDIA_TYPES = [
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
+
+/**
+ * The largest Word, Excel or PowerPoint file the hub reads at send, refused
+ * in the composer before upload and again on the server: the asset store's
+ * cap too, which `assets.ts` takes from here (`MAX_ASSET_BYTES`).
+ */
+export const OFFICE_MAX_BYTES = 32 * 1024 * 1024;
+
 /** Extensionless filenames that mean text. */
 const TEXT_BASENAMES = new Set([
   "license", "readme", "changelog", "authors", "contributors", "copying",
 ]);
 
-export type AttachmentKind = "image" | "pdf" | "text" | "unsupported";
+export type AttachmentKind = "image" | "pdf" | "office" | "text" | "unsupported";
 
 /** A file on its way in: bytes as base64, as the browser read them. */
 export interface AttachmentUpload {
@@ -71,6 +91,12 @@ export interface AttachmentUpload {
   mediaType: string;
   /** base64, without the `data:` prefix */
   data: string;
+  /**
+   * A Word, Excel or PowerPoint file's text, as the hub read it at send
+   * (`readOfficeUploads`), cut and closed as the model reads it. Never taken
+   * from a request's body: only the read sets it.
+   */
+  text?: string;
 }
 
 function isTextFile(mediaType: string, name: string): boolean {
@@ -82,11 +108,18 @@ function isTextFile(mediaType: string, name: string): boolean {
   return TEXT_EXTENSIONS.has(lower) || TEXT_BASENAMES.has(lower);
 }
 
+function isOfficeFile(mediaType: string, name: string): boolean {
+  if (OFFICE_MEDIA_TYPES.includes(mediaType)) return true;
+  const ext = /\.([^.]+)$/.exec(name.trim())?.[1].toLowerCase();
+  return !!ext && OFFICE_EXTENSIONS.has(ext);
+}
+
 /** Which block shape a file becomes, or that it becomes nothing. */
 export function classifyAttachment(mediaType: string, name: string): AttachmentKind {
   const type = mediaType.toLowerCase();
   if (IMAGE_MEDIA_TYPES.includes(type)) return "image";
   if (type === "application/pdf") return "pdf";
+  if (isOfficeFile(type, name)) return "office";
   if (isTextFile(type, name)) return "text";
   return "unsupported";
 }
@@ -96,29 +129,31 @@ export function isSupportedAttachment(mediaType: string, name: string): boolean 
 }
 
 /**
- * What the composer says about files it turned away — the extension's
- * sentence, kept word for word because it is the one piece of this the user
- * actually reads.
- */
-export function unsupportedFilesMessage(names: string[]): string {
-  return (
-    `${unsupportedTypesMessage(names)} ` +
-    "To reference unsupported files, please include its absolute file path in your prompt."
-  );
-}
-
-/**
- * The same sentence without its final clause, for the surfaces that have no
- * prompt to put a path in — a todo body and a document (`assetRefusal`).
- * Split out rather than trimmed at the call site so the composer's wording
- * stays one string with one owner.
+ * What the composer and `add_asset` say about files they turned away: the
+ * extension's sentence, its list grown by the Office files afk reads, and
+ * without its clause about a path in the prompt, which neither a todo body
+ * nor a document has (AFK-14763). One string for both, with one owner.
  */
 export function unsupportedTypesMessage(names: string[]): string {
   const plural = names.length > 1 ? "s" : "";
   return (
     `Unsupported file type${plural}: ${names.join(", ")}. ` +
-    "Supported types: images (PNG, JPG, GIF, WebP), text files, and PDFs."
+    "Supported types: images (PNG, JPG, GIF, WebP), text files, PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX)."
   );
+}
+
+/**
+ * Why the hub won't read this Office file for its size, or null where it
+ * will: `deck.pptx is 40.1 MB, more than the 32 MB afk reads.`, in the words
+ * a wiki file past its cap gets (`sizeWords`), a part of a MB rounded up so
+ * it never reads as the cap. Worded here rather than taken from `sizeWords`,
+ * since the Mac agent's suite reads this module and `limits.ts` is outside
+ * its paths: a change to either sentence changes both.
+ */
+export function officeSizeRefusal(name: string, size: number): string | null {
+  if (size <= OFFICE_MAX_BYTES) return null;
+  const mb = Math.ceil((size / 2 ** 20) * 10) / 10;
+  return `${name} is ${mb.toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB, more than the ${OFFICE_MAX_BYTES / 2 ** 20} MB afk reads.`;
 }
 
 /* ---------- content blocks ---------- */
@@ -152,7 +187,8 @@ function decodeUtf8(base64: string): string {
  *
  * A text file goes as a `document` with a text source rather than as prose in
  * the message: it keeps its filename as the block's title, and it keeps the
- * model from mistaking a pasted config for something the human wrote.
+ * model from mistaking a pasted config for something the human wrote. A Word,
+ * Excel or PowerPoint file goes the same way, as the text read at send.
  */
 export function attachmentBlock(upload: AttachmentUpload): AttachmentBlock | null {
   const mediaType = upload.mediaType.toLowerCase();
@@ -174,16 +210,29 @@ export function attachmentBlock(upload: AttachmentUpload): AttachmentBlock | nul
         source: { type: "text", media_type: "text/plain", data: decodeUtf8(upload.data) },
         title: upload.name,
       };
+    case "office":
+      return officeBlock(upload);
     case "unsupported":
       return null;
   }
 }
 
 /**
+ * A Word, Excel or PowerPoint file's block: the text the route that took it
+ * read at send. One with no text was never read, and is refused rather than
+ * sent without it.
+ */
+function officeBlock(upload: AttachmentUpload): AttachmentBlock {
+  if (upload.text === undefined) throw new Error(`afk couldn't read ${upload.name}: it reached the session unread.`);
+  return { type: "document", source: { type: "text", media_type: "text/plain", data: upload.text }, title: upload.name };
+}
+
+/**
  * Read the `attachments` field off a request body. Anything malformed is a
  * `null` — the route answers 400 rather than storing half a message — but an
  * *unsupported* file is not malformed, and is dropped here the way the
- * composer would have dropped it before posting.
+ * composer would have dropped it before posting. Only the name, type and
+ * bytes are taken: an Office file's `text` is the hub's own read.
  */
 export function parseAttachments(value: unknown): AttachmentUpload[] | null {
   if (value === undefined || value === null) return [];

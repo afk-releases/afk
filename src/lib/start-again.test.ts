@@ -20,7 +20,7 @@ import {
 } from "@/lib/store/bound/sessions";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
 import { Transcript } from "@/lib/transcript";
-import { startAgain, startAgainRefusal, startLostConversations } from "./start-again";
+import { firstWordsOf, startAgain, startAgainRefusal, startLostConversations } from "./start-again";
 import { ScriptedCli, initMessage, testSpec, until } from "./session-manager-testing";
 
 vi.mock("@/lib/push", async (real) => ({
@@ -105,6 +105,18 @@ describe("a conversation a restart took before its first turn", () => {
     expect(said[1]).toMatchObject({ text: "Why is the queue slow?", person: laurence, attachments: [expect.objectContaining({ name: "queue.png" })] });
     const items = await fold(opened.id);
     expect(items).toContainEqual(expect.objectContaining({ kind: "info", text: "a restart took the first turn · afk started the session again from the first message" }));
+  });
+
+  it("starts again with an Office file's text as it was read at the first send, and a PDF's bytes as they were (AFK-14763)", async () => {
+    const product = await createProduct(`Lost first turns ${++n}`, { clientId: PERSONAL_CLIENT_ID });
+    const row = await createSession("product", product.id, "What do these say?");
+    const deck = await addSessionAttachment(row.id, { name: "deck.pptx", mediaType: "", bytes: Buffer.from("PK"), text: "## Slide 1\n\nQueue figures" });
+    const pdf = await addSessionAttachment(row.id, { name: "spec.pdf", mediaType: "application/pdf", bytes: Buffer.from("%PDF") });
+    await appendSessionEvent(row.id, "user_input", { text: "What do these say?", person: laurence, attachments: [deck, pdf] });
+    expect((await firstWordsOf((await getSession(row.id))!))!.attachments).toEqual([
+      { name: "deck.pptx", mediaType: "", data: Buffer.from("PK").toString("base64"), text: "## Slide 1\n\nQueue figures" },
+      { name: "spec.pdf", mediaType: "application/pdf", data: Buffer.from("%PDF").toString("base64") },
+    ]);
   });
 
   it("leaves a wake's session, a Verify's, and one that reached its first turn, as the sweep left them", async () => {

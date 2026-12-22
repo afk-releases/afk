@@ -3,7 +3,8 @@ import { CompactionPending } from "@/lib/session-messages";
 import { sessionRevives } from "@/lib/session-revives";
 import { liveSessions } from "@/lib/live-sessions";
 import { livePresence } from "@/lib/live-presence";
-import { parseAttachments } from "@/lib/attachments";
+import { parseAttachments, type AttachmentUpload } from "@/lib/attachments";
+import { readOrRefusal } from "@/lib/office-read";
 import { briefBeforeMessage } from "@/lib/sitting";
 import { actorFrom } from "@/lib/actor";
 import { isReviveHeld } from "@/lib/revive-hold";
@@ -45,10 +46,8 @@ export async function POST(req: Request, { params }: Params) {
   // alongside them — the extension will not send a bare attachment either,
   // and a message that is only a screenshot says nothing about what to do
   // with it.
-  const attachments = parseAttachments(body.attachments);
-  if (!attachments) {
-    return NextResponse.json({ error: "malformed attachments" }, { status: 400 });
-  }
+  const attachments = await uploadsOf(body.attachments);
+  if (attachments instanceof Response) return attachments;
   const live = liveSessions.get(id);
   const revived = !live || live.status === "ended" || live.status === "error";
   // Proof session's message on a fixture board (AFK-9601): a peer session's, to a live session alone, never a person's.
@@ -86,4 +85,18 @@ export async function POST(req: Request, { params }: Params) {
     );
   }
   return NextResponse.json({ ok: true, revived });
+}
+
+/**
+ * A message's files, its Word, Excel and PowerPoint files read as text
+ * before anything is sent (AFK-14763), or why it is refused: malformed, or
+ * a file the hub can't read, in the reader's words, so the whole send is
+ * refused and the composer keeps the draft.
+ */
+async function uploadsOf(value: unknown): Promise<AttachmentUpload[] | Response> {
+  const attachments = parseAttachments(value);
+  if (!attachments) {
+    return NextResponse.json({ error: "malformed attachments" }, { status: 400 });
+  }
+  return await readOrRefusal(attachments);
 }

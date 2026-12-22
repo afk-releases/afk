@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   attachmentBlock,
   classifyAttachment,
+  officeSizeRefusal,
+  OFFICE_MAX_BYTES,
   parseAttachments,
-  unsupportedFilesMessage,
+  unsupportedTypesMessage,
 } from "./attachments";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
@@ -30,6 +32,15 @@ describe("classifyAttachment", () => {
     expect(classifyAttachment("application/octet-stream", "server.log")).toBe("text");
     expect(classifyAttachment("", "LICENSE")).toBe("text");
     expect(classifyAttachment("", "Dockerfile")).toBe("text");
+  });
+
+  it("takes Word, Excel and PowerPoint files by their extension or media type, and none of their older or OpenDocument formats (AFK-14763)", () => {
+    for (const name of ["brief.docx", "budget.XLSX", "deck.pptx"]) expect(classifyAttachment("application/octet-stream", name)).toBe("office");
+    expect(classifyAttachment("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "brief")).toBe("office");
+    expect(classifyAttachment("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "budget")).toBe("office");
+    expect(classifyAttachment("application/vnd.openxmlformats-officedocument.presentationml.presentation", "deck")).toBe("office");
+    for (const name of ["notes.doc", "budget.xls", "deck.ppt", "brief.odt", "budget.ods", "deck.odp", "docx"]) expect(classifyAttachment("application/octet-stream", name)).toBe("unsupported");
+    expect(classifyAttachment("application/msword", "notes.doc")).toBe("unsupported");
   });
 
   it("turns away everything else", () => {
@@ -67,6 +78,18 @@ describe("attachmentBlock", () => {
     });
   });
 
+  it("sends a Word, Excel or PowerPoint file as a text-source document block of the text read at send, titled with its filename (AFK-14763)", () => {
+    expect(attachmentBlock({ name: "brief.docx", mediaType: "", data: "UEsD", text: "Spring launch brief" })).toEqual({
+      type: "document",
+      source: { type: "text", media_type: "text/plain", data: "Spring launch brief" },
+      title: "brief.docx",
+    });
+  });
+
+  it("refuses an Office file that was never read, rather than sending its message without it", () => {
+    expect(() => attachmentBlock({ name: "brief.docx", mediaType: "", data: "UEsD" })).toThrow("afk couldn't read brief.docx: it reached the session unread.");
+  });
+
   it("makes nothing of an unsupported file", () => {
     expect(
       attachmentBlock({ name: "demo.mov", mediaType: "video/quicktime", data: "AAA=" }),
@@ -94,14 +117,30 @@ describe("parseAttachments", () => {
       ]),
     ).toEqual([{ name: "shot.png", mediaType: "image/png", data: "AA" }]);
   });
+
+  it("takes an Office file's name, type and bytes alone: a `text` posted in the body never reaches a block (AFK-14763)", () => {
+    const parsed = parseAttachments([{ name: "brief.docx", mediaType: "", data: "UEsD", text: "made up by hand" }])!;
+    expect(parsed).toEqual([{ name: "brief.docx", mediaType: "", data: "UEsD" }]);
+    expect(() => attachmentBlock(parsed[0])).toThrow("it reached the session unread");
+  });
 });
 
-describe("unsupportedFilesMessage", () => {
-  it("pluralises, and says what to do instead", () => {
-    expect(unsupportedFilesMessage(["a.mov"])).toContain("Unsupported file type: a.mov.");
-    expect(unsupportedFilesMessage(["a.mov", "b.zip"])).toContain(
-      "Unsupported file types: a.mov, b.zip.",
+describe("unsupportedTypesMessage", () => {
+  it("is one sentence for the composer and add_asset, naming the Office files afk reads, and pluralises (AFK-14763)", () => {
+    expect(unsupportedTypesMessage(["notes.doc"])).toBe(
+      "Unsupported file type: notes.doc. Supported types: images (PNG, JPG, GIF, WebP), text files, PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX).",
     );
-    expect(unsupportedFilesMessage(["a.mov"])).toContain("absolute file path");
+    expect(unsupportedTypesMessage(["a.mov", "b.zip"])).toBe(
+      "Unsupported file types: a.mov, b.zip. Supported types: images (PNG, JPG, GIF, WebP), text files, PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX).",
+    );
+  });
+});
+
+describe("officeSizeRefusal", () => {
+  it("refuses an Office file past the cap in the size words, a part of a MB rounded up, and passes one at it", () => {
+    expect(OFFICE_MAX_BYTES).toBe(32 * 2 ** 20);
+    expect(officeSizeRefusal("deck.pptx", OFFICE_MAX_BYTES)).toBeNull();
+    expect(officeSizeRefusal("deck.pptx", OFFICE_MAX_BYTES + 1)).toBe("deck.pptx is 32.1 MB, more than the 32 MB afk reads.");
+    expect(officeSizeRefusal("deck.pptx", 40 * 2 ** 20)).toBe("deck.pptx is 40 MB, more than the 32 MB afk reads.");
   });
 });

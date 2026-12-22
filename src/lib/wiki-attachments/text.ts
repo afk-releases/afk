@@ -4,7 +4,8 @@ import { AttachmentRefused, Zip, budget, inflateCapped, memoryWords, type Budget
 /**
  * A wiki attachment read as text (AFK-10338), in the worker `read.ts`
  * starts: a draw.io diagram's shape labels and connections, a Word file's
- * paragraphs and tables, an Excel file's rows, and a text file as it is. A
+ * paragraphs and tables, an Excel file's rows, a PowerPoint file's slides and
+ * notes (AFK-14763), and a text file as it is. A
  * PDF is read by `pdf.ts` (AFK-10339), which the worker calls itself.
  * XML is read with the storage format's tokenizer (AFK-10318), which expands
  * no entity a document declares: XML declaring a DTD or an entity is refused
@@ -15,10 +16,11 @@ import { AttachmentRefused, Zip, budget, inflateCapped, memoryWords, type Budget
  * import names its file's extension.
  */
 
-export type AttachmentKind = "drawio" | "docx" | "xlsx" | "text" | "pdf";
+export type AttachmentKind = "drawio" | "docx" | "xlsx" | "pptx" | "text" | "pdf";
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const DRAWIO = "application/vnd.jgraph.mxfile";
 const PDF = "application/pdf";
 const TEXT_EXTENSIONS = new Set(["txt", "csv", "md", "json", "yaml", "yml", "log", "vtt", "srt"]);
@@ -35,16 +37,22 @@ function typeOf(mediaType: string): string {
   return mediaType.split(";")[0].trim().toLowerCase();
 }
 
+/** Each kind by its extensions and media types, in the order a file that names two is read as the first. */
+const KINDS: readonly { kind: AttachmentKind; extensions: ReadonlySet<string>; types: ReadonlySet<string> }[] = [
+  { kind: "drawio", extensions: new Set(["drawio"]), types: new Set([DRAWIO]) },
+  { kind: "docx", extensions: new Set(["docx"]), types: new Set([DOCX]) },
+  { kind: "xlsx", extensions: new Set(["xlsx"]), types: new Set([XLSX]) },
+  { kind: "pptx", extensions: new Set(["pptx"]), types: new Set([PPTX]) },
+  { kind: "pdf", extensions: new Set(["pdf"]), types: new Set([PDF]) },
+  { kind: "text", extensions: TEXT_EXTENSIONS, types: TEXT_TYPES },
+];
+
 /** How afk reads a file by its name and media type, or null where it reads it as none of them. */
 export function kindOf(name: string, mediaType: string): AttachmentKind | null {
+  if (/\.drawio\.xml$/i.test(name.trim())) return "drawio";
   const ext = extensionOf(name);
   const type = typeOf(mediaType);
-  if (type === DRAWIO || ext === "drawio" || /\.drawio\.xml$/i.test(name.trim())) return "drawio";
-  if (ext === "docx" || type === DOCX) return "docx";
-  if (ext === "xlsx" || type === XLSX) return "xlsx";
-  if (ext === "pdf" || type === PDF) return "pdf";
-  if (TEXT_EXTENSIONS.has(ext) || TEXT_TYPES.has(type)) return "text";
-  return null;
+  return KINDS.find((k) => k.extensions.has(ext) || k.types.has(type))?.kind ?? null;
 }
 
 /** The refusal of a type afk doesn't read: `photo.png is a PNG file, which afk can't read as text.` */
@@ -185,6 +193,17 @@ export function drawioText(bytes: Uint8Array, file: string, left: Budget = budge
   return diagrams.map((d, i) => pageText(d.attrs.name || `Page ${i + 1}`, modelOf(d, file, left))).join("\n\n");
 }
 
+// --- Office
+
+/** The first bytes of an OLE compound file, which is how Office saves a file locked with a password. */
+const OLE_HEADER = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+/** A Word, Excel or PowerPoint file's zip, refused in the words a locked PDF gets where it is an OLE compound file instead. */
+function officeZip(bytes: Uint8Array, file: string): Zip {
+  if (OLE_HEADER.every((b, i) => bytes[i] === b)) throw new AttachmentRefused(`afk couldn't read ${file}: it is locked with a password.`);
+  return new Zip(bytes, file, budget());
+}
+
 // --- Word
 
 function docxBlocks(nodes: StorageNode[], out: string[]): void {
@@ -207,7 +226,7 @@ function docxBlocks(nodes: StorageNode[], out: string[]): void {
 }
 
 export function docxText(bytes: Uint8Array, file: string): string {
-  const zip = new Zip(bytes, file, budget());
+  const zip = officeZip(bytes, file);
   const doc = zip.text("word/document.xml");
   if (doc === null) throw new AttachmentRefused(`afk couldn't read ${file}: it isn't a Word document.`);
   const out: string[] = [];
@@ -237,7 +256,7 @@ function firstRows(xml: string): { xml: string; rows: number } {
 }
 
 export function xlsxText(bytes: Uint8Array, file: string): string {
-  const zip = new Zip(bytes, file, budget());
+  const zip = officeZip(bytes, file);
   const book = zip.text("xl/workbook.xml");
   if (book === null) throw new AttachmentRefused(`afk couldn't read ${file}: it isn't an Excel workbook.`);
   const rels = new Map(all(xmlOf(zip.text("xl/_rels/workbook.xml.rels") ?? "", file), "relationship").map((r) => [r.attrs.id, r.attrs.target ?? ""]));
@@ -273,6 +292,85 @@ export function xlsxText(bytes: Uint8Array, file: string): string {
   return out.join("\n").trim();
 }
 
+// --- PowerPoint
+
+/** A part's path in the zip, from the folder of the part that names it and the target it names. */
+function partAt(folder: string, target: string): string {
+  if (target.startsWith("/")) return target.slice(1);
+  const parts = folder.split("/").filter(Boolean);
+  for (const step of target.split("/")) {
+    if (step === "..") parts.pop();
+    else if (step && step !== ".") parts.push(step);
+  }
+  return parts.join("/");
+}
+
+/** A part's relationships, by id, each with its type and target. */
+function relsOf(zip: Zip, rels: string, file: string): Map<string, { type: string; target: string }> {
+  return new Map(all(xmlOf(zip.text(rels) ?? "", file), "relationship").map((r) => [r.attrs.id, { type: r.attrs.type ?? "", target: r.attrs.target ?? "" }]));
+}
+
+/** A paragraph's words, as PowerPoint keeps them in `a:t` runs, with a line break where it has one. */
+function slideParagraph(p: Element): string {
+  let out = "";
+  const walk = (nodes: StorageNode[]) => {
+    for (const n of nodes) {
+      if (!isEl(n)) continue;
+      if (n.name === "a:t") out += n.children.map((c) => (c.kind === "element" ? "" : c.text)).join("");
+      else if (n.name === "a:br") out += "\n";
+      else walk(n.children);
+    }
+  };
+  walk(p.children);
+  return out;
+}
+
+/** The lines of a slide's shapes, in order: each paragraph, and each table's rows as Word's are. */
+function slideLines(nodes: StorageNode[], out: string[]): void {
+  for (const n of nodes) {
+    if (!isEl(n)) continue;
+    if (n.name === "a:p") out.push(slideParagraph(n));
+    else if (n.name === "a:tbl") {
+      for (const row of all(n.children, "a:tr")) {
+        const cells = row.children.filter((c): c is Element => isEl(c, "a:tc")).map((tc) => all(tc.children, "a:p").map(slideParagraph).map((s) => s.trim()).filter(Boolean).join(" "));
+        out.push(`| ${cells.join(" | ")} |`);
+      }
+    } else slideLines(n.children, out);
+  }
+}
+
+const tidy = (lines: string[]) => lines.map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+/** A notes slide's own words: its body placeholder, never the slide image or number beside it. */
+function notesText(nodes: StorageNode[]): string {
+  const out: string[] = [];
+  for (const sp of all(nodes, "p:sp")) {
+    if (all(sp.children, "p:ph").some((ph) => ph.attrs.type === "body")) slideLines(sp.children, out);
+  }
+  return tidy(out);
+}
+
+export function pptxText(bytes: Uint8Array, file: string): string {
+  const zip = officeZip(bytes, file);
+  const deck = zip.text("ppt/presentation.xml");
+  if (deck === null) throw new AttachmentRefused(`afk couldn't read ${file}: it isn't a PowerPoint presentation.`);
+  const rels = relsOf(zip, "ppt/_rels/presentation.xml.rels", file);
+  const slides = all(xmlOf(deck, file), "p:sldid").map((s) => rels.get(s.attrs["r:id"])?.target ?? "").filter(Boolean).map((t) => partAt("ppt", t));
+  const out: string[] = [];
+  slides.forEach((part, i) => {
+    const xml = zip.text(part);
+    const lines: string[] = [];
+    if (xml !== null) slideLines(xmlOf(xml, file), lines);
+    out.push(`## Slide ${i + 1}`, "", tidy(lines) || "(no text on this slide)", "");
+    const folder = part.slice(0, part.lastIndexOf("/"));
+    const notes = [...relsOf(zip, `${folder}/_rels/${part.slice(folder.length + 1)}.rels`, file).values()].find((r) => r.type.endsWith("/notesSlide"));
+    const notesXml = notes ? zip.text(partAt(folder, notes.target)) : null;
+    const said = notesXml === null ? "" : notesText(xmlOf(notesXml, file));
+    if (said) out.push("Notes:", "", said, "");
+  });
+  return out.join("\n").trim();
+}
+
 // --- text
 
 export function plainText(bytes: Uint8Array): string {
@@ -286,8 +384,8 @@ export function plainText(bytes: Uint8Array): string {
  * text outgrows it ends in the memory words, never cut without a word.
  */
 export function attachmentText(kind: Exclude<AttachmentKind, "pdf">, bytes: Uint8Array, file: string): string {
-  const text = kind === "drawio" ? drawioText(bytes, file) : kind === "docx" ? docxText(bytes, file) : kind === "xlsx" ? xlsxText(bytes, file) : plainText(bytes);
-  return text;
+  const read = { drawio: drawioText, docx: docxText, xlsx: xlsxText, pptx: pptxText, text: plainText }[kind];
+  return read(bytes, file);
 }
 
 export { AttachmentRefused, memoryWords };

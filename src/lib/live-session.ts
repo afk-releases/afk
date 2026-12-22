@@ -492,6 +492,16 @@ export class LiveSession implements LiveSessionFace {
       resolve(outcome);
     };
   });
+  /** Settles `firstSaid`. */
+  settleFirstSaid: () => void = () => {};
+  /**
+   * Whether `start` is past its first words (AFK-14707): stored, or none to
+   * say, or failed before them. A start from a person's prompt answers once
+   * this does, so the page's stream opens on a transcript that holds them.
+   */
+  readonly firstSaid: Promise<void> = new Promise((resolve) => {
+    this.settleFirstSaid = resolve;
+  });
   /** Whether `startOutcome` has settled: up, or failed. */
   startSettled = false;
   /**

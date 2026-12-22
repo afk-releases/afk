@@ -451,48 +451,14 @@ export class SessionRunner {
     effort?: EffortLevel | null,
     resumeFrom?: string,
   ) {
-    // Persist the state the constructor only ever held in memory. A new
-    // session's row is born 'starting' so this changes nothing for it, but a
-    // revived one reuses a row that still says `idle` — and without this it
-    // keeps saying so, green dot and all, until the CLI's init lands a
-    // process spawn and a transcript reload later.
-    await this.session.setStatus("starting");
-    // Whatever card the last process left open died with it (AFK-817).
-    await this.session.card.retire("gone");
-    // And so did its question, before the new process can ask (AFK-13834).
-    await this.asking.closeDeadGrill();
-    // A row an earlier process left says whatever that process last knew of
-    // the user; this one starts from what it holds (AFK-741).
-    this.session.presence.save();
-    // A platform message sent while the spec and process are still coming
-    // up waits behind the first prompt rather than overtaking it (AFK-521):
-    // a sitting's second answer, given while the wake its first answer
-    // started is spawning, would otherwise reach the model ahead of the
-    // rules that wake carries.
-    // Nothing at all, and nothing worth saying, both mean silence: a session
-    // must not be spoken into by an input that turned out to carry
-    // neither words nor files.
-    const saying = !!firstPrompt && !!(firstPrompt.text.trim() || firstPrompt.attachments?.length);
-    this.session.heldBehindFirst = saying ? [] : null;
-    // A person typed what starts it, rather than the platform (AFK-4344), or
-    // a driver standing for one did (AFK-7909).
-    this.personWaits ||= !!(firstPrompt?.speaker || firstPrompt?.driven) && !firstPrompt.wake;
-    // The prompt is said now, before the kill switch, the account pick and
-    // the spawn (AFK-4343): on a hub the spawn waits for room in the cell,
-    // the gateway's route and the runner's hello, minutes on a busy cell, and
-    // the transcript showed nothing of who asked what until then. The input
-    // queue holds it until the runner reads it, so the CLI hears it once,
-    // behind what a revive put there first. The status stays `starting`:
-    // only `idle` moves to `running` on words. A start that then fails or
-    // waits shows its line beneath the prompt.
-    if (firstPrompt && saying) {
-      try {
-        await this.sayFirst(firstPrompt);
-      } catch (e) {
-        await this.failStart(e);
-        return;
-      }
+    // The page a person started this from answers once this settles (AFK-14707), however the opening ends.
+    let opened: boolean;
+    try {
+      opened = await this.opening(firstPrompt);
+    } finally {
+      this.session.settleFirstSaid();
     }
+    if (!opened) return;
     // The kill switch (AFK-1062): whatever path reached here, nothing spawns.
     const stopped = await killSwitchRefusal("Starting a session");
     if (stopped) {
@@ -655,6 +621,53 @@ export class SessionRunner {
       .supportedModels()
       .then((models) => rememberHandshake(account, models))
       .catch(() => {});
+  }
+
+  /** `start`'s opening, up to and including its first words: false where it failed and goes no further. */
+  private async opening(firstPrompt?: UserInput): Promise<boolean> {
+    // Persist the state the constructor only ever held in memory. A new
+    // session's row is born 'starting' so this changes nothing for it, but a
+    // revived one reuses a row that still says `idle` — and without this it
+    // keeps saying so, green dot and all, until the CLI's init lands a
+    // process spawn and a transcript reload later.
+    await this.session.setStatus("starting");
+    // Whatever card the last process left open died with it (AFK-817).
+    await this.session.card.retire("gone");
+    // And so did its question, before the new process can ask (AFK-13834).
+    await this.asking.closeDeadGrill();
+    // A row an earlier process left says whatever that process last knew of
+    // the user; this one starts from what it holds (AFK-741).
+    this.session.presence.save();
+    // A platform message sent while the spec and process are still coming
+    // up waits behind the first prompt rather than overtaking it (AFK-521):
+    // a sitting's second answer, given while the wake its first answer
+    // started is spawning, would otherwise reach the model ahead of the
+    // rules that wake carries.
+    // Nothing at all, and nothing worth saying, both mean silence: a session
+    // must not be spoken into by an input that turned out to carry
+    // neither words nor files.
+    const saying = !!firstPrompt && !!(firstPrompt.text.trim() || firstPrompt.attachments?.length);
+    this.session.heldBehindFirst = saying ? [] : null;
+    // A person typed what starts it, rather than the platform (AFK-4344), or
+    // a driver standing for one did (AFK-7909).
+    this.personWaits ||= !!(firstPrompt?.speaker || firstPrompt?.driven) && !firstPrompt.wake;
+    // The prompt is said now, before the kill switch, the account pick and
+    // the spawn (AFK-4343): on a hub the spawn waits for room in the cell,
+    // the gateway's route and the runner's hello, minutes on a busy cell, and
+    // the transcript showed nothing of who asked what until then. The input
+    // queue holds it until the runner reads it, so the CLI hears it once,
+    // behind what a revive put there first. The status stays `starting`:
+    // only `idle` moves to `running` on words. A start that then fails or
+    // waits shows its line beneath the prompt.
+    if (firstPrompt && saying) {
+      try {
+        await this.sayFirst(firstPrompt);
+      } catch (e) {
+        await this.failStart(e);
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

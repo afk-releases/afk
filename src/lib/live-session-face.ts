@@ -168,6 +168,8 @@ export interface LiveSessionFace {
   forwardRouted(why?: string, backstop?: boolean, named?: { question: string; why?: string }[], open?: boolean): Promise<string[]>;
   // What answer delivery and held answers call on a session (AFK-5222).
   readonly startOutcome: Promise<StartOutcome>;
+  /** Resolves once `start` has stored its first words, or found none to say, or failed before them (AFK-14707); never rejects. */
+  readonly firstSaid: Promise<void>;
   answeredHere(personId?: string | null): void;
   answerFromOrigin(origin: Origin, items: OriginAnswerItem[], onTaken?: (questions: string[]) => void | Promise<void>): Promise<object>;
   noteFindingTaken(todo: string, questions: string[]): Promise<void>;
@@ -233,6 +235,7 @@ export interface LiveSessionFace {
   compactedSinceSaid: boolean;
   lingerTimer: ReturnType<typeof setTimeout> | null;
   settleStart(outcome: StartOutcome): void;
+  settleFirstSaid(): void;
   setStatus(status: SessionStatus): Promise<void>;
   failStart(e: unknown): Promise<void>;
   inPod(): boolean;

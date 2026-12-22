@@ -154,17 +154,8 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  // A standing role only starts where its product has switched it on
-  // (AFK-336) — off, `rolesOn` is empty and this refuses it.
-  if (isRoleJob(job)) {
-    const product = altitude === "product" ? await getProduct(attachId) : null;
-    if (!product?.rolesOn.includes(job)) {
-      return NextResponse.json(
-        { error: `${job} is not switched on for this product` },
-        { status: 400 },
-      );
-    }
-  }
+  const off = await roleOff(job, altitude, attachId);
+  if (off) return off;
   const first = await firstWordsFrom(req, job);
   const stopped = await killSwitchRefusal("Starting an exploration");
   if (stopped) return NextResponse.json({ error: stopped }, { status: 409 });
@@ -178,9 +169,26 @@ export async function POST(req: Request) {
           job as AltitudeJob,
         )
       : await sessionStarts.startClientDocsSession(attachId, { text: prompt, attachments, ...first }, model, effort);
+  // Answered once the prompt is stored (AFK-14707), so the stream the page opens next carries it in its first frame.
+  await session.firstSaid;
   // The user typed this session's first words, so they are in it (AFK-526); Proof session is nobody there.
   if (!("proofSession" in first)) livePresence.markUserPresent(session.id, first.speaker?.id ?? null);
   return NextResponse.json({ id: session.id }, { status: 201 });
+}
+
+/**
+ * A standing role only starts where its product has switched it on
+ * (AFK-336) — off, `rolesOn` is empty and this refuses it. Moved out of
+ * POST by AFK-14707.
+ */
+async function roleOff(job: unknown, altitude: "product" | "client", attachId: string): Promise<NextResponse | null> {
+  if (!isRoleJob(job)) return null;
+  const product = altitude === "product" ? await getProduct(attachId) : null;
+  if (product?.rolesOn.includes(job)) return null;
+  return NextResponse.json(
+    { error: `${job} is not switched on for this product` },
+    { status: 400 },
+  );
 }
 
 /**

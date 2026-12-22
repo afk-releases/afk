@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { pressFailure } from "@/lib/client-data";
 import { Check, CircleAlert, CircleCheck, KeyRound, RotateCcw } from "lucide-react";
-import type { AskField, AskOutput, AskTick, Todo } from "@/lib/domain/todos";
+import type { AskField, AskOutput, AskStep, AskTick, Todo } from "@/lib/domain/todos";
 import { ASK_TICK_BODY_MAX, answersOf, fieldsOf, foldedWords, lineCount, outputMark, outputNames, readStepAnswers, rewriteLine, sentBackWords, standingTicks, stepsOf, stepYoureOn, thenKey, thenOf, tickCount, withWords } from "@/lib/domain/ask-ticks";
 import { PLACEHOLDER_OPEN, placeholderKinds } from "@/lib/redaction-mark";
 import { askStepsOf, doneWhen, isSentBack, keyStep } from "@/lib/holds";
@@ -274,7 +274,8 @@ export function AskFindingBanner({
  * Each step has at most one write out; a press while it is out is drawn
  * too, and sent once it returns where afk then holds otherwise. The steps
  * draw from the todo the tick route answers with until the page's next
- * read, and a refusal puts the step back to what afk holds.
+ * read, and a refusal puts the step back to what afk holds. An untick
+ * opens the step with its answers back in its fields (AFK-14716).
  */
 export function AskSteps({
   todo,
@@ -319,7 +320,7 @@ export function AskSteps({
   const [doneAt, setDoneAt] = useState(0);
   const refused = refusedHere ?? doneRefusal(finding, doneAt);
   const [held, setHeld] = useState<AskDrafts>({});
-  // A tick's answers are saved once afk records it: Done no longer sends them.
+  // A tick's answers are saved once afk records it: Done no longer sends them. A refused untick lets go of what it put back the same way.
   const saved = (n: number) => {
     setHeld(({ [n]: _saved, ...rest }) => (void _saved, rest));
     if (drafts) drafts.current = Object.fromEntries(Object.entries(drafts.current ?? {}).filter(([k]) => Number(k) !== n));
@@ -327,7 +328,7 @@ export function AskSteps({
   // A 413 on a step taking an output is worded as the pane words it (AFK-10868), never as the raw error.
   const refuse = (r: StepRefusal) =>
     setRefused(r.status === 413 ? { ...tickRefusal(steps[r.step - 1], { step: r.step, done: true, answers: stepAnswers(r.step) }, { status: 413, line: r.message }), step: r.step } : r);
-  const { shown, send } = useTickPresses(todo, you, saved, refuse);
+  const { shown, send, outputs: answeredOutputs } = useTickPresses(todo, you, saved, refuse);
   const ticks = plain ? [] : standingTicks(shown);
   const byStep = new Map(ticks.map((t) => [t.step, t]));
   const open = todo.state === "open" && todo.hold === "ask";
@@ -348,7 +349,8 @@ export function AskSteps({
     // Done sends only the steps not yet ticked: a ticked step's answers are already saved.
     if (drafts) drafts.current = Object.fromEntries(Object.entries(next).filter(([n]) => !byStep.has(Number(n))));
   }
-  const printed = (n: number, name: string) => outputs.find((o) => o.step === n && o.name === name)?.text ?? null;
+  // The tick route's outputs, where it answered since the page's last read, stand in for the read's whole (AFK-14716).
+  const printed = (n: number, name: string) => (answeredOutputs ?? outputs).find((o) => o.step === n && o.name === name)?.text ?? null;
   // A saved output shows as afk kept it, its tick holding only the line count; anything else as the pane holds or the tick saved it.
   const shownValue = (n: number, field: AskField, ticked: boolean) => (field.kind === "output" && ticked ? (printed(n, field.name) ?? "") : answerOf(n, field));
   const answerOf = (n: number, field: AskField): string => heldOr(n, field.name);
@@ -378,6 +380,7 @@ export function AskSteps({
     // What a command printed is held to the tick's cap (AFK-10868): said under its box before anything is sent.
     const tooMuch = answers ? outputTooLarge(steps[n - 1], { step: n, done, answers }) : null;
     if (tooMuch) return setRefused({ ...tooMuch, step: n });
+    putBack(n, { tick: byStep.get(n), step: steps[n - 1], printed, held, setHeld, drafts });
     unfold(n, false);
     send(n, { done, at: new Date().toISOString(), answers }, mayTick);
   }
@@ -553,6 +556,31 @@ function DoneWhenLine({ todo }: { todo: Todo }) {
   );
 }
 
+/**
+ * An untick puts the tick's answers back in the step's fields (AFK-14716),
+ * held and in Done's drafts, so they can be changed and ticked again: each
+ * field's answer and its option's words as the tick holds them, and an
+ * output as afk kept it, placeholders and all, never the tick's line count.
+ * They live only in the open pane. A tick, of a step not ticked, finds
+ * nothing to put back.
+ */
+function putBack(
+  n: number,
+  pane: { tick: AskTick | undefined; step: AskStep | undefined; printed: (n: number, name: string) => string | null; held: AskDrafts; setHeld: (next: (was: AskDrafts) => AskDrafts) => void; drafts?: RefObject<AskDrafts> },
+) {
+  const { tick, held, drafts } = pane;
+  if (!tick) return;
+  const outs = outputNames(pane.step);
+  const answers = Object.entries(tick.answers ?? {}).filter(([k]) => !outs.includes(k));
+  const printedOuts = outs.flatMap((name): [string, string][] => {
+    const text = pane.printed(n, name) ?? held[n]?.[name];
+    return text === undefined ? [] : [[name, text]];
+  });
+  const back = { ...held[n], ...Object.fromEntries([...answers, ...printedOuts]) };
+  pane.setHeld((was) => ({ ...was, [n]: back }));
+  if (drafts) drafts.current = { ...drafts.current, [n]: back };
+}
+
 /** Whether an ask's steps take ticks here: open and not sent back, and drawn neither plain nor read only. */
 function ticksTaken(todo: Todo, readsOnly: boolean): boolean {
   if (readsOnly || isSentBack(todo)) return false;
@@ -577,15 +605,19 @@ type StepRefusal = { message: string; step: number; field: string | null; status
  * once and writes it, at most one write out per step, sending the step's
  * latest press again once a write returns where afk then holds otherwise.
  * `shown` is the todo with afk's newest answer over the page's read and
- * each press not yet answered over that. A refusal drops the press, so the
- * step goes back to what afk last answered.
+ * each press not yet answered over that. `outputs` is what the tick route
+ * last answered of the todo's outputs, kept as long as that todo (AFK-14716),
+ * null before. A refusal drops the press, so the step goes back to what afk
+ * last answered, and a refused untick calls `onSaved` too, so the pane lets
+ * go of the answers the untick put back.
  */
 function useTickPresses(todo: Todo, you: You | null, onSaved: (n: number) => void, onRefused: (r: StepRefusal) => void) {
   const [wanted, setWanted] = useState<Record<number, Wanted>>({});
   const wantedNow = useRef(wanted);
   const out = useRef(new Set<number>());
-  // The todo the tick route last answered with, until a page read with no write out.
+  // The todo the tick route last answered with, and its outputs, until a page read with no write out.
   const [answered, setAnswered] = useState<Todo | null>(null);
+  const [answeredOutputs, setAnsweredOutputs] = useState<AskOutput[] | null>(null);
   const want = (next: (was: Record<number, Wanted>) => Record<number, Wanted>) => {
     wantedNow.current = next(wantedNow.current);
     setWanted(wantedNow.current);
@@ -595,15 +627,18 @@ function useTickPresses(todo: Todo, you: You | null, onSaved: (n: number) => voi
   useEffect(() => {
     if (out.current.size > 0) return;
     setAnswered(null);
+    setAnsweredOutputs(null);
     want(() => ({}));
     // Only a read that changes the steps or their ticks, never a render that passes the same todo again.
   }, [read]);
 
   /** Once afk records step n's press `w`: draw its answer, and drop the press where nothing later wants otherwise. */
-  function settle(n: number, w: Wanted, answer: Todo | undefined) {
-    if (w.done) onSaved(n);
+  function settle(n: number, w: Wanted, answer: Todo | undefined, outputs: AskOutput[] | undefined) {
+    // An untick pressed while the tick was out keeps the answers it put back (AFK-14716).
+    if (w.done && wantedNow.current[n]?.done !== false) onSaved(n);
     if (!answer) return; // With no todo in the answer, the press stays drawn until the page's next read.
     setAnswered(answer);
+    if (outputs) setAnsweredOutputs(outputs);
     if (sameWant(wantedNow.current[n], w)) unwant(n);
   }
 
@@ -612,12 +647,13 @@ function useTickPresses(todo: Todo, you: You | null, onSaved: (n: number) => voi
     out.current.add(n);
     try {
       for (let w: Wanted | undefined = wantedNow.current[n]; w; ) {
-        const res = await sender<{ error?: string; field?: string; todo?: Todo }>({ body: { step: n, done: w.done, ...(w.answers ? { answers: w.answers } : {}) } });
+        const res = await sender<{ error?: string; field?: string; todo?: Todo; outputs?: AskOutput[] }>({ body: { step: n, done: w.done, ...(w.answers ? { answers: w.answers } : {}) } });
         if (!res.ok) {
           unwant(n);
+          if (!w.done) onSaved(n); // A refused untick lets go of the answers it put back, so the step reads what afk holds (AFK-14716).
           return onRefused({ message: res.data?.error ?? res.line, step: n, field: res.data?.field ?? null, status: res.status });
         }
-        settle(n, w, res.data?.todo);
+        settle(n, w, res.data?.todo, res.data?.outputs);
         const was: Wanted = w;
         w = sameWant(wantedNow.current[n], was) ? undefined : wantedNow.current[n];
       }
@@ -631,7 +667,7 @@ function useTickPresses(todo: Todo, you: You | null, onSaved: (n: number) => voi
     if (!out.current.has(n)) void write(n, sender);
   };
   const base = answered ? { ...todo, askTicks: answered.askTicks, askTicksRewrite: answered.askTicksRewrite } : todo;
-  return { shown: drawnTicks(base, wanted, you), send };
+  return { shown: drawnTicks(base, wanted, you), send, outputs: answeredOutputs };
 }
 
 /** A press on a step's circle not yet answered (AFK-11179): what it shows, when, and the answers it sends. */

@@ -736,3 +736,191 @@ describe("Can't do this… at a step (AFK-10869)", () => {
     expect(screen.getByRole("status").textContent).toBe(`The ops manager rewrote the steps from step 3 after you sent it back at ${time}.`);
   });
 });
+
+// AFK-14716: an untick opens the step with its answers still in its fields, and an output just ticked shows what the tick route answered.
+describe("an untick of a step holding answers", () => {
+  const you = { id: "person-you", name: "Ada Fixture" };
+  const at = new Date().toISOString();
+  const version = { kind: "text" as const, name: "VERSION_SHOWN", label: "The line it prints" };
+  const page = { kind: "choice" as const, name: "PAGE", label: "The App's page", options: ["As listed", "Differs"], then: { Differs: { label: "What differs", example: "Webhook is active" } } };
+  const log = { kind: "output" as const, name: "LOG", label: "What it printed" };
+  const trace = { kind: "output" as const, name: "TRACE", label: "What the trace printed" };
+  const steps = [
+    { text: "Save the script" },
+    { text: "Read the version and the page", fields: [version, page] },
+    { text: "Run it, and paste all of what it printed", fields: [log] },
+    { text: "Run the trace, and paste what it printed", fields: [trace] },
+  ];
+  const answers2 = { VERSION_SHOWN: "afk c936a87", PAGE: "Differs", "PAGE:then": "Webhook is off" };
+  const printed = ["reading · 26 Nov 2026", "env        ANTHROPIC_API_KEY=[redacted: Anthropic key …e09z]", "done"].join("\n");
+  const tick2 = { step: 2, text: steps[1].text, by: you, at, fields: [version, page], answers: answers2 };
+  const tick3 = { step: 3, text: steps[2].text, by: you, at, fields: [log], answers: { LOG: "3 lines" } };
+  const ticked = ask({ askSteps: steps, askTicks: [tick2, tick3] });
+  const outputs = [{ step: 3, name: "LOG", text: printed }];
+  type Drafts = { current: Record<number, Record<string, string>> };
+  const draw = (todo: Todo, o: { drafts?: Drafts; outputs?: typeof outputs } = {}) =>
+    render(
+      <YouProvider you={{ id: you.id, name: you.name } as never}>
+        <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+          <AskSteps todo={todo} onFinding={() => {}} drafts={o.drafts} outputs={o.outputs} />
+        </SightProvider>
+      </YouProvider>,
+    );
+  /** A fetch whose answers the test gives, one per call, in order. */
+  function held() {
+    const calls: { body: { step: number; done: boolean; answers?: Record<string, string> }; answer: (status: number, data: unknown) => void }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((resolve) => {
+            calls.push({ body: JSON.parse(String(init.body)), answer: (status, data) => resolve(new Response(JSON.stringify(data), { status })) });
+          }),
+      ),
+    );
+    return calls;
+  }
+  const box = (n: number) => screen.getByRole("checkbox", { name: `Step ${n} done` });
+  const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement | HTMLTextAreaElement;
+  const linesUnder = (el: HTMLElement) => document.getElementById(el.getAttribute("aria-describedby")!)!.textContent;
+  const without = (n: number) => ask({ askSteps: steps, askTicks: [tick2, tick3].filter((t) => t.step !== n) });
+
+  it("opens the step at once with its text, its pick and the option's words in fields that take changes (criteria 1 and 2)", async () => {
+    held();
+    draw(ticked, { outputs });
+    fireEvent.click(box(2));
+    const step = () => ({
+      checked: box(2).getAttribute("aria-checked"),
+      text: field("The line it prints").value,
+      picked: screen.getByRole("radio", { name: "Differs" }).getAttribute("aria-checked"),
+      words: field("What differs").value,
+      disabled: field("The line it prints").disabled,
+    });
+    expect(step()).toEqual({ checked: "false", text: "afk c936a87", picked: "true", words: "Webhook is off", disabled: false });
+    fireEvent.change(field("The line it prints"), { target: { value: "afk 51f8173" } });
+    expect(field("The line it prints").value).toBe("afk 51f8173");
+  });
+
+  it("puts what a command printed back in its box as afk kept it, placeholders and all, never the tick's line count (criterion 1)", () => {
+    held();
+    draw(ticked, { outputs });
+    fireEvent.click(box(3));
+    const out = field("What it printed");
+    expect({ tag: out.tagName, value: out.value, disabled: out.disabled, lines: linesUnder(out) }).toEqual({ tag: "TEXTAREA", value: printed, disabled: false, lines: "3 lines" });
+  });
+
+  it("sends the answers as the fields hold them when ticked again, changed or not (criterion 3)", async () => {
+    const calls = held();
+    const drafts: Drafts = { current: {} };
+    draw(ticked, { outputs, drafts });
+    fireEvent.click(box(2));
+    fireEvent.click(box(3));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    calls[0].answer(200, { todo: without(2), outputs });
+    calls[1].answer(200, { todo: ask({ askSteps: steps, askTicks: [] }), outputs: [] });
+    await waitFor(() => expect(screen.getByText("Steps · 4")).toBeTruthy());
+    fireEvent.change(field("The line it prints"), { target: { value: "afk 51f8173" } });
+    fireEvent.click(box(2));
+    fireEvent.click(box(3));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls[2].body).toEqual({ step: 2, done: true, answers: { ...answers2, VERSION_SHOWN: "afk 51f8173" } });
+    expect(calls[3].body).toEqual({ step: 3, done: true, answers: { LOG: printed } });
+  });
+
+  it("holds the step's answers for Done while it is unticked, and drops them where afk refuses the untick (criteria 4 and 5)", async () => {
+    const calls = held();
+    const drafts: Drafts = { current: {} };
+    draw(ticked, { outputs, drafts });
+    fireEvent.click(box(2));
+    expect(drafts.current).toEqual({ 2: answers2 });
+    fireEvent.change(field("What differs"), { target: { value: "Webhook is on" } });
+    await waitFor(() => expect(drafts.current).toEqual({ 2: { ...answers2, "PAGE:then": "Webhook is on" } }));
+    calls[0].answer(409, { error: "AFK-1 is not an open ask" });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("AFK-1 is not an open ask"));
+    const folded = screen.getByRole("button", { name: /^Read the version and the page/ });
+    expect([box(2).getAttribute("aria-checked"), folded.getAttribute("aria-expanded")]).toEqual(["true", "false"]);
+    expect(folded.textContent).toContain("afk c936a87");
+    expect(drafts.current).toEqual({});
+  });
+
+  it("keeps the answers an untick put back while the tick before it was still out (criterion 1)", async () => {
+    const calls = held();
+    const drafts: Drafts = { current: {} };
+    draw(ask({ askSteps: steps }), { drafts });
+    fireEvent.change(field("What the trace printed"), { target: { value: "one\ntwo" } });
+    fireEvent.click(box(4));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    fireEvent.click(box(4));
+    const tick4 = { step: 4, text: steps[3].text, by: you, at, fields: [trace], answers: { TRACE: "2 lines" } };
+    calls[0].answer(200, { todo: ask({ askSteps: steps, askTicks: [tick4] }), outputs: [{ step: 4, name: "TRACE", text: "one\ntwo" }] });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].body).toEqual({ step: 4, done: false });
+    calls[1].answer(200, { todo: ask({ askSteps: steps, askTicks: [] }), outputs: [] });
+    await waitFor(() => expect(screen.getByText("Steps · 4")).toBeTruthy());
+    expect(field("What the trace printed").value).toBe("one\ntwo");
+    expect(drafts.current).toEqual({ 4: { TRACE: "one\ntwo" } });
+  });
+
+  it("shows an output just ticked, opened before the page's next read, as the tick route answered it, its line count the folded line's (criterion 6)", async () => {
+    const calls = held();
+    draw(ticked, { outputs });
+    fireEvent.change(field("What the trace printed"), { target: { value: "alpha\nbeta\ngamma" } });
+    fireEvent.click(box(4));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const tick4 = { step: 4, text: steps[3].text, by: you, at, fields: [trace], answers: { TRACE: "3 lines" } };
+    calls[0].answer(200, { todo: ask({ askSteps: steps, askTicks: [tick2, tick3, tick4] }), outputs: [...outputs, { step: 4, name: "TRACE", text: "alpha\nbeta\ngamma" }] });
+    const folded = await screen.findByRole("button", { name: /^Run the trace/ });
+    await waitFor(() => expect(folded.textContent).toContain("What the trace printed 3 lines"));
+    fireEvent.click(folded);
+    const out = screen.getByRole("textbox", { name: "What the trace printed" });
+    expect(out.textContent).toBe("alpha\nbeta\ngamma");
+    expect(linesUnder(out)).toBe("3 lines");
+  });
+
+  it("draws no output from the page's read once the tick route answered without it (criterion 6)", async () => {
+    const calls = held();
+    draw(ticked, { outputs });
+    fireEvent.click(box(3));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    // The untick took the saved output away: the route's outputs no longer hold it, though the page's read still does.
+    calls[0].answer(200, { todo: without(3), outputs: [] });
+    await waitFor(() => expect(screen.getByText("Steps · 1 of 4 done")).toBeTruthy());
+    fireEvent.change(field("What it printed"), { target: { value: "x\ny" } });
+    fireEvent.click(box(3));
+    const folded = await screen.findByRole("button", { name: /^Run it, and paste/ });
+    expect(folded.textContent).toContain("What it printed 2 lines");
+    expect(folded.textContent).not.toContain("taken out");
+  });
+
+  it("draws the outputs of the page's next read over those the tick route answered with (criterion 6)", async () => {
+    const calls = held();
+    const view = draw(ticked, { outputs });
+    fireEvent.change(field("What the trace printed"), { target: { value: "alpha\nbeta\ngamma" } });
+    fireEvent.click(box(4));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const tick4 = { step: 4, text: steps[3].text, by: you, at, fields: [trace], answers: { TRACE: "3 lines" } };
+    const read = ask({ askSteps: steps, askTicks: [tick2, tick3, tick4] });
+    calls[0].answer(200, { todo: read, outputs: [...outputs, { step: 4, name: "TRACE", text: "alpha\nbeta\ngamma" }] });
+    await screen.findByRole("button", { name: /^Run the trace/ });
+    // The page's next read brings Bea's later paste of the step.
+    view.rerender(
+      <YouProvider you={{ id: you.id, name: you.name } as never}>
+        <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+          <AskSteps todo={{ ...read, askTicks: [tick2, tick3, { ...tick4, at: new Date(Date.now() + 1000).toISOString() }] }} onFinding={() => {}} outputs={[...outputs, { step: 4, name: "TRACE", text: "delta\nepsilon" }]} />
+        </SightProvider>
+      </YouProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Run the trace/ }).textContent).toContain("What the trace printed 2 lines"));
+  });
+
+  it("writes nothing an untick put back to the browser's storage (criterion 7)", () => {
+    held();
+    localStorage.clear();
+    sessionStorage.clear();
+    draw(ticked, { outputs });
+    fireEvent.click(box(2));
+    fireEvent.click(box(3));
+    expect(field("What it printed").value).toBe(printed);
+    expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+  });
+});

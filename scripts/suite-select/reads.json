@@ -6204,6 +6204,7 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cell/base.sh": [
+   "deploy/cell/base.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6444,6 +6445,9 @@
    "deploy/local/up.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/cell/sources.json": [
+   "deploy/cell/base.test.ts"
+  ],
   "deploy/cell/state-read.py": [
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6462,6 +6466,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cluster-base": [
+   "deploy/cell/base.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/delivery/job-sources.test.ts",
@@ -6476,6 +6481,7 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cluster-base/**": [
+   "deploy/cell/base.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -6542,6 +6548,7 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cluster-base/digests/agent-sandbox.sh": [
+   "deploy/cell/base.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/cluster-base-digests.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6907,6 +6914,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/sources.json": [
+   "deploy/cell/base.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"

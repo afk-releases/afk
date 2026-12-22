@@ -75,6 +75,10 @@ const NO_PIN_REACHES: Record<string, string> = {
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/base.sh:   sed "s/{{mirror}}/$AFK_IMAGE_MIRROR/g" "$DIR/../cluster-base/image-mirror.yaml" | k apply --server-side -f - >/dev/null':
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
+  'deploy/cell/base.sh: DIGESTS="$DIR/../cluster-base/digests"':
+    "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
+  'deploy/cell/base.sh: SOURCES=("$DIR/../copy/sources.json" "$DIR/sources.json")':
+    "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/install.sh:     TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the take-down's package, which package.sh has just written into dist/, the set's own output; nothing at the pin",
   'deploy/cell/install.sh:   [ "$AFK_CELL_CHART" -ef "$DIR/dist/afk-cell-$VERSION.tgz" ] || cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"': "copies the package handed in as AFK_CELL_CHART into dist/, the set's own output; nothing at the pin",
   'deploy/cell/install.sh: TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the package this delivery has just copied or packaged into dist/, the set's own output; nothing at the pin",

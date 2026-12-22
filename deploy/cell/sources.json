@@ -1,0 +1,3 @@
+[
+  { "name": "cluster-autoscaler-9.59.0.tgz", "url": "https://github.com/kubernetes/autoscaler/releases/download/cluster-autoscaler-chart-9.59.0/cluster-autoscaler-9.59.0.tgz", "sha256": "90276dafe65cf5d4328ef8313baf6cfb9d130683e0c9f3c28a03b4d8a9ed8f6e" }
+]

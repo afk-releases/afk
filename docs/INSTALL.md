@@ -227,7 +227,9 @@ to its hub and holds the only link between them.
 3. **Give a cluster of its own its base,** where the cell doesn't share the
    hub's cluster: cert-manager, External Secrets and the agent-sandbox
    controller, and on EKS the Cluster Autoscaler, at the versions the
-   cluster base pins. Its `cell.env` names the cloud (`AFK_CLOUD`):
+   cluster base pins. It fetches each chart and manifest first and refuses
+   one whose sha256 isn't the one afk pins, and runs every image by digest.
+   Its `cell.env` names the cloud (`AFK_CLOUD`):
 
    ```bash
    afk/deploy/cell/base.sh cells/<cell>

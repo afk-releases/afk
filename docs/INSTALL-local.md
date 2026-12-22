@@ -288,7 +288,29 @@ company's proxy, the pull goes through `AFK_PROXY` and trusts
 `AFK_CA_BUNDLE` (*Behind a company's proxy*, below).
 
 From a checkout of afk's own repo, `up.sh` builds from your checkout's
-**HEAD** instead, and ignores anything you haven't committed. Either way it
+**HEAD** instead, and ignores anything you haven't committed.
+
+**To move a sample you built onto afk's releases**, fetch the public repo
+into the same checkout and check out a released commit at or past the one
+the sample runs (`/api/version` shows it), since a release older than that
+would take its store backwards:
+
+```bash
+git fetch https://github.com/afk-releases/afk main
+git checkout --detach <a public commit a release names>
+deploy/local/up.sh
+```
+
+`deploy/local/.state` is ignored by git, so the checkout leaves it, and
+the board, its people, the CA and the backups' keys go on as they were. Commit
+or stash anything you changed first, as `git checkout` asks, and fetch into
+a whole clone, never a shallow one, since the pull reads the public history.
+Where the sample built a layout under the name the release gives it (the
+cell agent's tag is the commit that last changed the chart, which can be
+one you built), the pull fetches the release's over it. Nothing is built
+from then on, so the builder `afk-local` and its cache (up to
+`AFK_LOCAL_BUILD_CACHE_GIB`) sit unused: `docker buildx rm afk-local` gives
+their disk back. Either way it
 runs afk's own install scripts where a hub on Azure
 would: `deploy/cluster-base/install.sh`, `deploy/hub/install.sh`, OpenBao's
 `init.py`, `board.py` and `cells.py`, and `deploy/cell/install.sh`, all against the hub

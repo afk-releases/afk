@@ -740,7 +740,9 @@ Todos tab, went with AFK-833):**
   (`classifyAttachment`), same media-type lists and same 125-entry
   extension set, and the same three block shapes with the typed text
   pushed last. No size cap, and text still required to send — both the
-  extension's own behaviour. Unsupported files raise its exact sentence.
+  extension's own behaviour. Until AFK-14763, unsupported files raised its
+  exact sentence; from the `hub` delivery that carries AFK-14763's change,
+  the classifier has a fourth kind and the sentence is adapted (below).
 - Chips per the pill above: thumbnail, filename, `W×H` on images,
   hover ✕; above the input while composing, inside the sent bubble after.
   Image click opens the full-screen preview (Esc closes, in the capture
@@ -758,8 +760,18 @@ expand-on-click; Monaco diffs → colored old/new blocks + summary;
 contenteditable+mirror → plain textarea (no mention chips yet); model
 picker is a footer popup instead of living in a command menu.
 
-Attachments diverge in three deliberate places, all recorded here because
+Attachments diverge in four deliberate places, all recorded here because
 they are the parts a future reader would otherwise "correct" back:
+
+- **Word, Excel and PowerPoint files go as their text** (AFK-14763). From
+  the `hub` delivery that carries AFK-14763's change, `classifyAttachment`
+  has an `office` kind for `.docx`, `.xlsx` and `.pptx`, which the
+  extension refuses. Both send routes read each in the wiki tools' worker
+  first (`office-read.ts`, 6 s a message), and it goes as a text
+  `document`, kept in `session_attachments.text` for a held message. The
+  refusal sentence drops the path clause and names them (*"…text files,
+  PDFs, and Word, Excel and PowerPoint files (DOCX, XLSX, PPTX)."*), one
+  string for the composer and `add_asset`.
 
 - **Bytes live in a `session_attachments` table**, not in the transcript.
   The extension holds data URLs in webview memory and re-sends them

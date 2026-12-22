@@ -17,6 +17,7 @@ import { TRANSCRIPT_KEPT_SUBTYPE, transcriptKeptWords } from "./transcript-keep"
 import { STARTED_AFRESH_EVENT, startedAfreshLine, type AfreshReason } from "./fresh-start-words";
 import type { AskQuestionSpec } from "./question-types";
 import { PROOF_SESSION_NAME } from "./domain/proof-session";
+import { SETTLED_WORDS } from "./domain/teams";
 import { wikiAddressPath } from "./connections/confluence-url";
 
 /** What afk parked a Do after (AFK-892, AFK-2973), as its parked line and its Inbox item say. */
@@ -330,6 +331,21 @@ function answerItem(a: Record<string, unknown>, at: string | undefined, where?: 
     ...(at ? { at } : {}),
     ...(where ? { where } : {}),
   };
+}
+
+/**
+ * A settled proposal's event as a person's answer (AFK-14771): New team over
+ * the team's name, how it settled, and the changes or the reason as words.
+ */
+function settledAnswer(p: Record<string, unknown>): Record<string, unknown> {
+  const outcome = p.outcome === "changed" || p.outcome === "not_added" ? p.outcome : "added";
+  const typed = outcome === "not_added" ? p.reason : changesSaid(p.changes);
+  return { header: "New team", question: String(p.name ?? ""), labels: [SETTLED_WORDS[outcome]], ...(typeof typed === "string" && typed ? { typed } : {}), ...(isActor(p.by) ? { by: p.by } : {}) };
+}
+
+/** A settled proposal's changes as one run of sentences, each ending in its stop. */
+function changesSaid(changes: unknown): string {
+  return Array.isArray(changes) ? changes.map(String).map((c) => (/[.!?]$/.test(c) ? c : `${c}.`)).join(" ") : "";
 }
 
 /** The classifier's reason when it could not be reached at all. */
@@ -1317,6 +1333,13 @@ export class Transcript {
       case "place_next_redirected":
         this.push({ kind: "info", text: `${proofPressed(p) ? PROOF_SESSION_NAME : "you"} redirected What to place next · ${String(p.note ?? "")}` });
         break;
+      // A team this session proposed, stored for a person to add (AFK-14771), and how it settled: the presser's answer, given in the Inbox.
+      case "team_proposed":
+        this.push({ kind: "info", text: `Proposed a team: ${String(p.name ?? "")} · waiting in ${String(p.waitsIn ?? "the Inbox")}` });
+        break;
+      case "team_proposal_settled":
+        this.push(answerItem(settledAnswer(p), event.createdAt, "inbox"));
+        break;
       // A Do's questions went to the sitting rather than a card (AFK-528),
       // or wait as a stored card rather than holding the session (AFK-588).
       case "questions_deferred": {
@@ -2107,6 +2130,9 @@ export function toolHeaderParts(
     case QUESTIONS_TOOL: {
       // The card asked these and the strip records the answers; the row only
       // has to say which ground the batch covered.
+      // A call that proposes teams (AFK-14771) names them, as a batch names its headers.
+      const teams = asRecord(input).teams;
+      if (Array.isArray(teams)) return { title: "New teams", secondary: teams.map((t) => str(asRecord(t).name)).filter(Boolean).join(" · "), mono: false };
       const qs = asRecord(input).questions;
       const headers = Array.isArray(qs)
         ? qs.map((q) => str(asRecord(q).header) || str(asRecord(q).question)).filter(Boolean)

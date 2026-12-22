@@ -153,7 +153,7 @@ describe("the team Inbox's tabs and counts (AFK-13843)", () => {
 
 describe("assigning a kind an assign only marks, on the Security lead's conditions (AFK-13843)", () => {
   it("marks every kind with no owner to change, and no question, stuck session or ask by that rule", () => {
-    expect([...MARKED_KINDS].sort()).toEqual(["alert", "by_eye", "demo", "guardrail", "journey", "let_through", "limit", "place_next", "proposal", "reset", "still"]);
+    expect([...MARKED_KINDS].sort()).toEqual(["alert", "by_eye", "demo", "guardrail", "journey", "let_through", "limit", "new_team", "place_next", "proposal", "reset", "still"]);
     for (const kind of MARKED_KINDS) {
       const item = { kind, key: `${kind}:x` } as Pick<InboxItem, "kind" | "key" | "question">;
       expect([assignKeyOf(item, "steer"), assignKeyOf(item, "admins"), assignKeyOf(item, "holder"), assignKeyOf(item, "owner")]).toEqual([`${kind}:x`, `${kind}:x`, null, null]);

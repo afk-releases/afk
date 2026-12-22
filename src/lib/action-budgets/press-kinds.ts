@@ -246,6 +246,10 @@ export const SAYS: readonly string[] = [
   "src/components/ConversationDialog.tsx FileConversationDialog POST /api/teams/[id]/conversations",
   "src/components/ConversationDialog.tsx ReadAgain POST /api/teams/[id]/conversations/[conversation]/read",
   "src/components/TeamsView.tsx AddTeam POST /api/clients/[id]/teams",
+  // A proposed team's presses (AFK-14771): Add the team and Don't add it, each through Presses' `press`.
+  "src/components/NewTeamPane.tsx Presses POST /api/clients/[id]/teams",
+  "src/components/NewTeamPane.tsx Presses POST /api/clients/[id]/team-proposals/[proposal]/decline",
+  "src/components/NewTeamPane.tsx Presses send",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider DELETE /api/terminal/[id]",
   "src/components/TerminalDrawer.tsx TerminalDrawerProvider POST /api/terminal",
   "src/components/ToolsLine.tsx ChangeTools send",
@@ -294,6 +298,9 @@ export const UNJUDGED_WORD: Record<string, string> = {
   "src/components/TeamPane.tsx AssignDialog PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/raises": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
+  // A proposed team's presses (AFK-14771).
+  "src/components/NewTeamPane.tsx Presses POST /api/clients/[id]/teams": "Its sender is handed to Presses' `press`, which sets `busy` before it sends and is judged under its own entry; Add the team reads Adding… until afk answers.",
+  "src/components/NewTeamPane.tsx Presses POST /api/clients/[id]/team-proposals/[proposal]/decline": "Its sender is handed to Presses' `press`, which sets `busy` before it sends and is judged under its own entry; Don't add it reads Saving… until afk answers.",
   // Filing a conversation (AFK-14297).
   "src/components/ConversationDialog.tsx FileConversationDialog POST /api/teams/[id]/conversations": "Its sender is handed to useSend, which says the act's word and is judged under its own entry.",
   // Where a person stands on an Ask or a request (AFK-14300): every press goes through useStatePress.

@@ -126,7 +126,7 @@ describe("file_ask's judge (AFK-14303, criteria 1 and 2)", () => {
     const b = await board();
     judged.length = 0;
     const said = await call(b.tools, "file_ask", { title: "Globex's form", steps: FORM, ...WORKING, team: "Globex billing", for: [b.work.ref] }).catch((e: Error) => e.message);
-    expect(said).toMatch(/^Globex billing is not a team of Acme \w+, and an ask names only a team afk knows\. Its teams: Payments platform\. Ask a person to add the team \(ask_questions\), never add it yourself\.$/);
+    expect(said).toMatch(/^Globex billing is not a team of Acme \w+, and an ask names only a team afk knows\. Its teams: Payments platform\. Propose the team with ask_questions' `teams` for a person to add, never add it yourself\.$/);
     expect(judged).toEqual([]);
     expect(await asksTitled(b.shop.id, "Globex's form")).toEqual([]);
   });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { INBOX_SETTLE_MS, sharedInbox } from "@/lib/inbox";
 import { readRoute } from "@/lib/read-memo";
-import { productOwner, seesOwner, seesProduct, type Sight } from "@/lib/sight";
+import { may, productOwner, seesOwner, seesProduct, type Sight } from "@/lib/sight";
 import { inboxItemsFor } from "@/lib/ref-sight";
 import { leanInboxItem, type InboxItem, type InboxPayload, type InboxRead, type LeanInboxPayload } from "@/lib/domain/activity";
 import { inboxFor, itemReaches, itemShows, reachFactsOf } from "@/lib/inbox-address";
@@ -61,7 +61,7 @@ async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sigh
   const placed = inboxFor({ items: items.map((i) => withSeenBy(i, reads.get(i.key))) }, me, mine, (i) => !itemReaches(reachFactsOf(i), me, sight));
   // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131); a question a Guest reads is its words alone (AFK-14304).
   const rules = rulesNow();
-  const cut = (await inboxItemsFor(placed.items, sight)).map((i) => teamCut(i, sight)).map((i) => (reachesAsGuest(i, me) ? guestCut(i, rules, me) : i));
+  const cut = (await inboxItemsFor(placed.items, sight)).map((i) => newTeamCut(teamCut(i, sight), sight)).map((i) => (reachesAsGuest(i, me) ? guestCut(i, rules, me) : i));
   return { ...inbox, items: cut, ...(notices ? { notices } : {}) };
 }
 
@@ -73,6 +73,21 @@ async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sigh
 function teamCut<T extends Pick<InboxItem, "team">>(item: T, sight: Sight): T {
   if (!item.team) return item;
   return { ...item, team: { ...item.team, under: [], places: item.team.places.filter((p) => seesProduct(sight, p)) } };
+}
+
+/**
+ * A proposed team as one reader is sent it (AFK-14771): the document it was
+ * read in is a link only for a reader who reads that document's owner, and
+ * its title alone for anyone else; and whether the reader steers at its
+ * client, which decides whether its pane presses or only reads.
+ */
+function newTeamCut<T extends Pick<InboxItem, "newTeam" | "client">>(item: T, sight: Sight): T {
+  if (!item.newTeam || !item.client) return item;
+  const doc = item.newTeam.draft.source.doc;
+  const source = { ...item.newTeam.draft.source, doc: doc && seesOwner(sight, doc.owner) ? doc : null };
+  const shown = item.newTeam.doc ? { id: item.newTeam.doc.owner && seesOwner(sight, item.newTeam.doc.owner) ? item.newTeam.doc.id : null, title: item.newTeam.doc.title } : null;
+  const steers = may(sight, "steer", { kind: "client", id: item.client.id });
+  return { ...item, newTeam: { ...item.newTeam, draft: { ...item.newTeam.draft, source }, doc: shown, steers } };
 }
 
 /** A shared item nobody is assigned, with who of those it waits on has opened it since it arrived (AFK-13843); any other as it is. */

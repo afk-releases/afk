@@ -828,6 +828,11 @@
           "A Do's loose end that only asks whether to file a todo includes `draft` — `{ title, body, product_id?, tier? ",
           "}`, the todo it would be, with no epic, since found work goes to upkeep, and `tier` the finding's tier under the Balance standard, as `add_todo` takes it, and a title written as the headline of a row on Plan, the work to be done, opening with its verb, and where something is wrong now, what is wrong, as in \"Fix query_history failing on the hub\" — and is never waited on: a batch of drafts, and nothing else, returns at once, handed off, and the platform passes each on, to the session that drew your todo first where one did, and into the user's Inbox as a card whose Accept files the draft as written. ",
           "Not offered where the product manager is on. ",
+          "To propose a team outside afk that your client's work waits on and afk doesn't know, pass `teams` in a call of its own, with no `questions`: at most 4, each `{ name, people: [{ name, role }], holder, source: { where, doc_id? ",
+          "} }` — its people by name and role alone, never an email, a phone or another way to reach them, since afk never contacts them; `holder` someone with a role at the client or at one of its products, by name as Who's who gives it, or null for nobody; and `source` where you read the team, naming the document's id where that is a document of the client or of one of its products. ",
+          "A proposal names no product: tying one to a team stays an Admin's act. ",
+          "Each is stored at once as a New team item in the Inbox of your work's owner where they steer at the client, or else of the client's Admins, and the call returns without waiting; while you are at work you are told whether a person added it, as proposed or changed, or didn't. ",
+          "Never add a team yourself. ",
           "On a product with standing roles, mark `kind` on a question so it reaches whoever is accountable for it rather than the user: `product` (scope, priority, the draw gate), `ux` (how a screen looks and behaves, wording, layout), `verification` (what proves it, how the code is organised), `ops` (a command, an environment, timing, blast radius), `security` (secrets, exposure of data, dependencies, auth) or `architecture` (the product's shape: what it runs, what it talks to, where each part runs). ",
           "Left unmarked it still gets there, guessed by a classifier that can be wrong — except from a standing role, where only a `kind` naming another role that is on goes to that role, and an unmarked question stays yours. ",
           "From a standing role, a question whose `subject` names a todo an exploration filed goes to that exploration first, as a Do's goes to its filer, unless it is marked ops while the ops manager is on, hands an act over, or names a document your role owns; what the exploration forwards goes on by its `kind`. ",
@@ -848,6 +853,9 @@
         ],
         "$.questions": [
           "The question being asked now, then its speculative successors in premise order"
+        ],
+        "$.teams": [
+          "Teams to propose, in a call of their own, each for a person to add"
         ],
         "$.remaining_estimate": [
           "How many more questions you expect AFTER this batch, happy path — 0 closes the count"
@@ -3290,7 +3298,7 @@
           "Before it files, it hands back the team's open requests: add your work to one that already asks the same with `join`, or call again with `checked_open: true`. ",
           "afk's judge reads each request and refuses one that asks for the means rather than the need, that a document or the code already answers, that another team gives, or that is a form their process requires, which is an Ask. ",
           "Search the documents and the code first, and put what you found in `known`. ",
-          "A team afk doesn't know is refused: ask a person to add it, never add it yourself."
+          "A team afk doesn't know is refused: propose it with ask_questions' `teams` for a person to add, never add it yourself."
         ],
         "$.team": [
           "The team's name, as the client's Teams page names it"

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Plus, UserRoundPlus } from "lucide-react";
 import PageHeader from "./PageHeader";
 import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useDetail } from "@/lib/client-data";
 import { useWrite } from "./useWrite";
-import type { Team, TeamChoices, TeamPerson, TeamsPayload } from "@/lib/domain/teams";
+import type { Team, TeamChoices, TeamPerson, TeamProposal, TeamsPayload } from "@/lib/domain/teams";
 import type { Scope } from "@/lib/scope";
 
 /* ---------------------------------------------------------------------------
@@ -33,6 +33,7 @@ import type { Scope } from "@/lib/scope";
 export default function TeamsView({ client }: { client: Extract<Scope, { kind: "client" }> }) {
   const { data, failure } = useDetail<TeamsPayload>(`/api/clients/${encodeURIComponent(client.id)}/teams`);
   const [adding, setAdding] = useState(false);
+  const router = useRouter();
   const n = data?.teams.length ?? 0;
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -49,7 +50,7 @@ export default function TeamsView({ client }: { client: Extract<Scope, { kind: "
         }
       />
       <div className="@container min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6">{data ? <TeamsList data={data} client={client} /> : <Loading failure={failure} name="Teams" />}</div>
-      {adding && data && <AddTeam data={data} onClose={() => setAdding(false)} />}
+      {adding && data && <AddTeam client={data.client} onAdded={(team) => router.push(teamHref(data.client, team))} onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -139,21 +140,34 @@ function TeamBlocks({ teams, client }: { teams: Team[]; client: { slug: string }
   );
 }
 
+/** A team a session proposed, which Add a team opens prefilled (AFK-14771): its id, the line naming it, and what it proposed. */
+export interface AddFromProposal {
+  id: string;
+  /** "As ACME-170 proposed it, from Teams we work with, row 3. What you change here is told to ACME-170." */
+  line: string;
+  name: string;
+  holderId: string | null;
+  people: TeamPerson[];
+}
+
 /**
  * Add a team (the board *Add a team*): its name, who holds it, their
  * people, and, for an Admin, the client's unmanaged products it runs. A
  * holder named before their first sign-in is part I's, so this offers
  * only those who already hold a role at the client or its products.
+ * Opened from a proposed team (AFK-14771), as its Change it…, it starts as
+ * proposed, says so at the top, and adds it with the proposal's id, which
+ * settles the proposal; `onAdded` then stays where it was opened.
  */
-function AddTeam({ data, onClose }: { data: TeamsPayload; onClose: () => void }) {
-  const router = useRouter();
-  const send = useWrite("POST", `/api/clients/${encodeURIComponent(data.client.id)}/teams`, { kind: "client", id: data.client.id });
+export function AddTeam({ client, proposal, onAdded, onClose }: { client: { id: string; name: string }; proposal?: AddFromProposal; onAdded: (team: Team, proposal?: TeamProposal) => void; onClose: () => void }) {
+  const send = useWrite("POST", `/api/clients/${encodeURIComponent(client.id)}/teams`, { kind: "client", id: client.id });
   // Who may hold it, and to an Admin the unmanaged products, read as the dialog opens.
-  const read = useChoices(data.client.id);
+  const read = useChoices(client.id);
   const choices = read.data;
-  const [name, setName] = useState("");
-  const [holder, setHolder] = useState(NOBODY);
-  const [people, setPeople] = useState<TeamPerson[]>([]);
+  const start = startOf(proposal);
+  const [name, setName] = useState(start.name);
+  const [holder, setHolder] = useState(start.holder);
+  const [people, setPeople] = useState<TeamPerson[]>(start.people);
   const [products, setProducts] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,13 +176,14 @@ function AddTeam({ data, onClose }: { data: TeamsPayload; onClose: () => void })
     if (!send) return;
     setSaving(true);
     setError(null);
-    const sent = await send<{ team: Team }>({ body: { name: name.trim(), holderId: holder === NOBODY ? null : holder, people, productIds: products } });
+    const body = { name: name.trim(), holderId: holder === NOBODY ? null : holder, people, productIds: products, proposal: start.proposal };
+    const sent = await send<{ team: Team; proposal?: TeamProposal }>({ body });
     if (!sent.ok) {
       setError(sent.line);
       setSaving(false);
       return;
     }
-    router.push(teamHref(data.client, sent.data.team));
+    onAdded(sent.data.team, sent.data.proposal);
   }
 
   return (
@@ -176,8 +191,9 @@ function AddTeam({ data, onClose }: { data: TeamsPayload; onClose: () => void })
       <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Add a team</DialogTitle>
-          <DialogDescription>A team outside afk that {data.client.name}&apos;s work waits on.</DialogDescription>
+          <DialogDescription>A team outside afk that {client.name}&apos;s work waits on.</DialogDescription>
         </DialogHeader>
+        {proposal && <ProposedLine line={proposal.line} />}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="team-name">Name</Label>
           <Input id="team-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Payments platform" />
@@ -203,6 +219,22 @@ function AddTeam({ data, onClose }: { data: TeamsPayload; onClose: () => void })
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What Add a team starts from: blank, or a proposed team as the session proposed it (AFK-14771), with the proposal its Add settles. */
+function startOf(proposal: AddFromProposal | undefined): { name: string; holder: string; people: TeamPerson[]; proposal?: string } {
+  if (!proposal) return { name: "", holder: NOBODY, people: [] };
+  return { name: proposal.name, holder: proposal.holderId ?? NOBODY, people: proposal.people, proposal: proposal.id };
+}
+
+/** The line Add a team opens with where a session proposed the team (AFK-14771): whose proposal it is, and that what changes is told. */
+function ProposedLine({ line }: { line: string }) {
+  return (
+    <p className="flex items-start gap-2 rounded-md bg-secondary px-3 py-2 text-sm text-muted-foreground">
+      <UserRoundPlus aria-hidden className="mt-0.5 size-3.5 shrink-0 text-person-sky" />
+      {line}
+    </p>
   );
 }
 

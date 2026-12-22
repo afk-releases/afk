@@ -50,7 +50,7 @@ describe("validateAskQuestions", () => {
 
   it("takes `to` in the schema, trimmed", () => {
     const parsed = z.object(askQuestionsSchema).parse({ questions: [{ question: "Q", options: [rec("a"), opt("b")], to: "  Bo Lind " }] });
-    expect(parsed.questions[0].to).toBe("Bo Lind");
+    expect(parsed.questions?.[0].to).toBe("Bo Lind");
   });
 
   it("refuses two recommendations on one question", () => {

@@ -3,6 +3,7 @@ import { TEAM_CONVERSATIONS_SHOWN, TEAM_NOTES_SHOWN, type HolderCandidate, type 
 import { may, ROLE_NAME, seesProduct, type Sight } from "./sight";
 import type { ClockSpec } from "./clock";
 import type { RoleWorld } from "./roles";
+import type { RoleScope } from "./domain/jobs";
 import type { StoredTeam } from "./store/teams";
 
 /**
@@ -169,12 +170,21 @@ export async function writtenRecord(team: StoredTeam, sight: Sight): Promise<Tea
 }
 
 /**
- * The people who may hold a client's team (AFK-14294, Laurence's answer 2):
- * whoever holds a role at the client, or at any of its products, each with
- * the nearest such role. Never Proof session, a fixture identity, which
- * holds no relationship.
+ * What `holderCandidates` reads (AFK-14771): who holds a role, read from the
+ * role world, everyone, and every product's name and client. Read once, it
+ * serves any number of clients with no statement more.
  */
-export async function holderCandidates(clientId: string, clientName: string): Promise<HolderCandidate[]> {
+export interface HolderFacts {
+  people: { id: string; name: string }[];
+  products: { id: string; name: string; clientId: string }[];
+  /** The role a person holds at a scope, the nearest first, as the role world reads it; null for none. */
+  roleAt: (personId: string, at: RoleScope) => { role: keyof typeof ROLE_NAME; scope: RoleScope } | null;
+  /** Whether a person holds any role, and isn't a fixture identity such as Proof session. */
+  holds: (personId: string) => boolean;
+}
+
+/** Read what `holderCandidates` reads, once. */
+export async function holderFacts(): Promise<HolderFacts> {
   const [{ loadRoleWorld, roleAt, isFixtureIdentity }, { peopleOf }, { listPeople }, { listProductNames }] = await Promise.all([
     import("./roles"),
     import("./owners"),
@@ -182,21 +192,40 @@ export async function holderCandidates(clientId: string, clientName: string): Pr
     import("./store/bound/products"),
   ]);
   const [world, people, products] = await Promise.all([loadRoleWorld(), listPeople(), listProductNames()]);
-  const own = products.filter((p) => p.clientId === clientId);
   const ids = new Set(peopleOf(world));
-  const out: HolderCandidate[] = [];
-  for (const person of people) {
-    if (!ids.has(person.id) || isFixtureIdentity(world, person.id)) continue;
-    const atClient = roleAt(world, person.id, { kind: "client", id: clientId });
-    if (atClient) {
-      const where = atClient.scope.kind === "all" ? "All clients" : clientName;
-      out.push({ id: person.id, name: person.name, role: `${ROLE_NAME[atClient.role]} at ${where}` });
-      continue;
-    }
-    const atProduct = own.map((p) => ({ p, held: roleAt(world, person.id, { kind: "product", id: p.id }) })).find((x) => x.held);
-    if (atProduct?.held) out.push({ id: person.id, name: person.name, role: `${ROLE_NAME[atProduct.held.role]} at ${atProduct.p.name}` });
-  }
-  return out;
+  return { people, products, roleAt: (id, at) => roleAt(world, id, at), holds: (id) => ids.has(id) && !isFixtureIdentity(world, id) };
+}
+
+/**
+ * The people who may hold a client's team (AFK-14294, Laurence's answer 2):
+ * whoever holds a role at the client, or at any of its products, each with
+ * the nearest such role. Never Proof session, a fixture identity, which
+ * holds no relationship.
+ */
+export async function holderCandidates(clientId: string, clientName: string): Promise<HolderCandidate[]> {
+  return candidatesIn(await holderFacts(), clientId, clientName);
+}
+
+/** `holderCandidates` from facts already read, which reads nothing more (AFK-14771). */
+export function candidatesIn(facts: HolderFacts, clientId: string, clientName: string): HolderCandidate[] {
+  return facts.people.flatMap((person) => {
+    const role = holderRoleIn(facts, clientId, clientName, person.id);
+    return role ? [{ id: person.id, name: person.name, role }] : [];
+  });
+}
+
+/**
+ * The role that lets a person hold a client's team, as Add a team lists
+ * it ("Member at acme-shop", "Admin at Acme Ltd"), or null where none does:
+ * no role at the client or any of its products, or a fixture identity.
+ */
+export function holderRoleIn(facts: HolderFacts, clientId: string, clientName: string, personId: string): string | null {
+  if (!facts.holds(personId)) return null;
+  const atClient = facts.roleAt(personId, { kind: "client", id: clientId });
+  if (atClient) return `${ROLE_NAME[atClient.role]} at ${atClient.scope.kind === "all" ? "All clients" : clientName}`;
+  const own = facts.products.filter((p) => p.clientId === clientId);
+  const atProduct = own.map((p) => ({ p, held: facts.roleAt(personId, { kind: "product", id: p.id }) })).find((x) => x.held);
+  return atProduct?.held ? `${ROLE_NAME[atProduct.held.role]} at ${atProduct.p.name}` : null;
 }
 
 /** Whether a person may hold a client's team: one of `holderCandidates`, or, where an Admin names them, one of `guestCandidates` (AFK-14304). */

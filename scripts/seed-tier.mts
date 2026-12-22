@@ -2804,6 +2804,16 @@ const STAND_IN_INBOX = 12;
   await fileRequestOf("Split refunds across two cards: is it supported?", "Whether one refund can be paid back to the two cards an order was paid with.");
   await fileRequestOf("How long after a sale can a refund be made?", "How many days after a sale a refund can still be made.");
   await store.createDoc({ clientId: platformStandIn.clientId }, "Refund policy", "Refunds are made up to 90 days after a sale, back to the card that paid.", "", null, { description: "How long after a sale a refund can be made" });
+  // A team a session proposed (AFK-14771): the stand-in's exploration proposes one its client lacks, a New team item for its client's Admins.
+  await store.proposeTeams([
+    {
+      clientId: platformStandIn.clientId,
+      sessionId: explorer.id,
+      todoId: null,
+      productId: platformStandIn.id,
+      draft: { name: "Identity and access", people: [{ name: "Tom Reid", role: "architect" }, { name: "Ines Duarte", role: "product owner" }], holder: null, source: { where: "row 3 of the client's list of teams", doc: null } },
+    },
+  ]);
   // A changed journey (AFK-1862): complete, recorded once with three named steps, and answered by nobody.
   const journey = await store.addJourney({ productId: platformStandIn.id, title: "An idea explored and filed as a todo", roles: ["Admin"], why: "Most of afk's work starts as a conversation." });
   await store.completeJourneys(platformStandIn.id, [journey.ref]);

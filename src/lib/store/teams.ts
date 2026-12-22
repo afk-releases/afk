@@ -8,6 +8,7 @@ import { makeTeamItem } from "./team-item";
 import { makeAskTeams } from "./ask-teams";
 import { lockTeamIn } from "./team-lock";
 import { makePersonStates } from "./person-states";
+import { makeTeamProposals } from "./team-proposals";
 
 /** A team as the store keeps it: its products by name, before a reader's sight decides which open. */
 export interface StoredTeam {
@@ -112,6 +113,7 @@ export function makeTeams(db: PgDb) {
   const requests = makeRequests(db);
   const askTeams = makeAskTeams(db);
   const states = makePersonStates(db);
+  const proposals = makeTeamProposals(db);
   const people = db.prepare("SELECT team_id, name, role FROM team_people WHERE team_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY team_id, position");
   // A team's newest notes, or those before one note, newest first, seeking idx_team_notes_team from the
   // note's (at, seq); and how many there are. A note that isn't the team's is before nothing.
@@ -260,6 +262,8 @@ export function makeTeams(db: PgDb) {
     holderPersonId: string | null;
     productIds: readonly string[];
     by: Actor | null;
+    /** The proposal it adds (AFK-14771), settled in the same transaction, and what the person changed of it; none where none. */
+    proposal?: { id: string; changes: string[] };
   }): Promise<StoredTeam> {
     const id = randomUUID();
     await db.transaction(async () => {
@@ -269,6 +273,7 @@ export function makeTeams(db: PgDb) {
         .run(id, input.clientId, input.name, input.holderPersonId, input.by?.id ?? null);
       await writePeople(id, input.people);
       await tieProducts(id, input.clientId, input.productIds);
+      if (input.proposal) await settleAdded(input.proposal, id, input.clientId, input.by);
     })();
     return (await getTeam(id))!;
   }
@@ -292,6 +297,12 @@ export function makeTeams(db: PgDb) {
       return true;
     })();
     return found ? getTeam(id) : null;
+  }
+
+  /** Settle the proposal a new team adds, or refuse the add where someone settled it first, so no proposal makes two teams (AFK-14771). */
+  async function settleAdded(proposal: { id: string; changes: string[] }, teamId: string, clientId: string, by: Actor | null): Promise<void> {
+    const how = proposal.changes.length > 0 ? { state: "changed" as const, teamId, by, changes: proposal.changes } : { state: "added" as const, teamId, by };
+    if (!(await proposals.settleTeamProposal(proposal.id, clientId, how))) throw new TeamRefused("Someone settled this proposal since you opened it, so nothing was added.");
   }
 
   async function setTeamHolder(id: string, personId: string | null): Promise<StoredTeam | null> {
@@ -477,6 +488,8 @@ export function makeTeams(db: PgDb) {
     ...askTeams,
     // Where a person stands on an Ask or a request (AFK-14300).
     ...states,
+    // Teams a session proposed (AFK-14771).
+    ...proposals,
   };
 }
 

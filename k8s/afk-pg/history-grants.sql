@@ -240,6 +240,9 @@ DECLARE
     'teams',
     'team_notes',
     'team_people',
+    -- Teams a session proposed (AFK-14771): the same fields as a team row,
+    -- waiting on a person's press.
+    'team_proposals',
     -- The team's Inbox item and its conversations (AFK-14296): raises,
     -- answers in an outside team's words, and the lines the daily check put.
     'request_events',

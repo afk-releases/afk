@@ -5,7 +5,7 @@ import { getProduct } from "../store/bound/products";
 import { askTeamIds, getTeam, listTeams, lockTeam } from "../store/bound/teams";
 import type { StoredTeam } from "../store/teams";
 import { askJudgeFor, askRefusal, judgeAsk } from "./ask-judge";
-import { teamNamed } from "./file";
+import { proposedTeam, teamNamed } from "./file";
 
 /**
  * An Ask and its team (AFK-14303), as `file_ask` and `show_ask_working`
@@ -14,17 +14,18 @@ import { teamNamed } from "./file";
  */
 
 /** The client's teams, for the product an Ask is on. */
-async function teamsFor(productId: string): Promise<{ teams: StoredTeam[]; client: string }> {
+async function teamsFor(productId: string): Promise<{ teams: StoredTeam[]; client: string; clientId: string }> {
   const product = await getProduct(productId);
   if (!product) throw new Error(`no product ${productId}`);
-  return { teams: await listTeams(product.clientId), client: (await getClient(product.clientId))?.name ?? "this client" };
+  return { teams: await listTeams(product.clientId), client: (await getClient(product.clientId))?.name ?? "this client", clientId: product.clientId };
 }
 
 /** The team an Ask names, or null where it names none; refused where its product's client has no team of that name, naming the teams it has. */
 export async function askTeamOf(productId: string, name: string | undefined): Promise<StoredTeam | null> {
   if (!name) return null;
-  const { teams, client } = await teamsFor(productId);
-  return teamNamed(teams, name, client, "an ask names only a team afk knows");
+  const { teams, client, clientId } = await teamsFor(productId);
+  const known = teams.some((t) => t.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return teamNamed(teams, name, client, { rule: "an ask names only a team afk knows", proposed: !known && (await proposedTeam(clientId, name)) });
 }
 
 /**

@@ -151,6 +151,9 @@ export function addressOf(item: InboxItem, facts: AddressFacts): Address {
       return { kind: "admins", scope };
     case "ask":
       return askAddress(facts, scope);
+    // A proposed team waits on the asking session's owner where they steer at its client, or else on the client's Admins, as an ask does (AFK-14771).
+    case "new_team":
+      return facts.owner && facts.world && canActOn(facts.world, facts.owner.id, { kind: "steer", scope }) ? { kind: "owner", owner: facts.owner } : { kind: "admins", scope };
     // A team's item waits on whoever holds the relationship, or on its client's Admins while nobody does (AFK-14296).
     case "team":
       return item.team?.holder ? { kind: "holder", holder: item.team.holder, account: TEAM_HELD } : { kind: "admins", scope };

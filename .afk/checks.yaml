@@ -742,6 +742,7 @@ checks:
       - src/lib/domain/search-terms.ts
       - src/lib/domain/session-events.ts
       - src/lib/domain/sessions.ts
+      - src/lib/domain/teams.ts
       - src/lib/domain/todos.ts
       - src/lib/door-idle.ts
       - src/lib/door-traffic.ts
@@ -1014,6 +1015,7 @@ checks:
       - src/lib/store/spend-history.ts
       - src/lib/store/team-item.ts
       - src/lib/store/team-lock.ts
+      - src/lib/store/team-proposals.ts
       - src/lib/store/teams.ts
       - src/lib/store/todo-history.ts
       - src/lib/store/tool-pictures.ts

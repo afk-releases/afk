@@ -10,7 +10,7 @@ import { getDoc, signedDocFor } from "../store/bound/docs";
 import { addTodoNeeds } from "../store/bound/needs";
 import { getProduct, getTodo } from "../store/bound/products";
 import { recordResearchSpend } from "../store/bound/spend";
-import { listTeams, lockTeam, openRequestsOfTeam } from "../store/bound/teams";
+import { listTeams, lockTeam, openRequestsOfTeam, openTeamProposalNamed } from "../store/bound/teams";
 import { fileHold } from "../store/bound/todo-writes";
 import type { StoredRequest } from "../store/requests";
 import type { StoredTeam } from "../store/teams";
@@ -119,12 +119,26 @@ async function worksOf(caller: Caller, refs: readonly string[], forAsk?: string)
   return { works, product };
 }
 
-/** The client's team the name names, or the refusal saying to ask a person, naming the teams it has; `rule` says what afk does only for a team it knows. */
-export function teamNamed(teams: StoredTeam[], name: string, client: string, rule = "afk files a request only to a team it knows"): StoredTeam {
+/**
+ * The client's team the name names, or the refusal naming the teams it has
+ * and saying what to do: propose the team for a person to add (AFK-14771),
+ * or, where it is proposed already and waits on a person's press
+ * (`proposed`), wait for it; `rule` says what afk does only for a team it
+ * knows.
+ */
+export function teamNamed(teams: StoredTeam[], name: string, client: string, { rule = "afk files a request only to a team it knows", proposed = false }: { rule?: string; proposed?: boolean } = {}): StoredTeam {
   const team = teams.find((t) => t.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (team) return team;
   const have = teams.length > 0 ? `Its teams: ${teams.map((t) => t.name).join(", ")}.` : "It has no teams yet.";
-  throw new RequestRefused(`${name} is not a team of ${client}, and ${rule}. ${have} Ask a person to add the team (ask_questions), never add it yourself.`);
+  const next = proposed
+    ? `${name.trim()} is proposed already, and waits in the Inbox as a New team item for a person to add: name it again once it is added, and propose it no more.`
+    : "Propose the team with ask_questions' `teams` for a person to add, never add it yourself.";
+  throw new RequestRefused(`${name} is not a team of ${client}, and ${rule}. ${have} ${next}`);
+}
+
+/** Whether a team of this name is proposed at the client and waits on a person's press (AFK-14771). */
+export async function proposedTeam(clientId: string, name: string): Promise<boolean> {
+  return (await openTeamProposalNamed(clientId, name)) !== null;
 }
 
 /** The unmanaged product `about` names, which the team must run. */
@@ -190,7 +204,8 @@ async function filingOf(input: RequestInput): Promise<Filing> {
   const { works, product } = await worksOf(caller, input.for, input.forAsk);
   if (caller.kind === "session" && !caller.edit.has(product.id)) throw new RequestRefused(`this session files nothing on ${product.name}, the product ${works[0].ref} is on`);
   const teams = await listTeams(product.clientId);
-  const team = teamNamed(teams, input.team, (await clientName(product)) ?? "this client");
+  const known = teams.some((t) => t.name.trim().toLowerCase() === input.team.trim().toLowerCase());
+  const team = teamNamed(teams, input.team, (await clientName(product)) ?? "this client", { proposed: !known && (await proposedTeam(product.clientId, input.team)) });
   return { input, sessionId, by: await sessionName(sessionId), works, product, teams, team, open: await openRequestsOfTeam(team.id) };
 }
 

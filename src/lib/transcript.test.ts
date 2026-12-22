@@ -2232,3 +2232,36 @@ describe("a long fold's tool rows (AFK-11490)", () => {
     expect(restored.items.find((i) => i.kind === "tool")).toMatchObject({ result: "done" });
   });
 });
+
+describe("a session's proposed teams (AFK-14771)", () => {
+  it("names the teams a call proposes on its tool row, as a batch names its headers", () => {
+    expect(toolHeaderParts(QUESTIONS_TOOL, { teams: [{ name: "Payments platform" }, { name: "Identity and access" }] })).toEqual({ title: "New teams", secondary: "Payments platform · Identity and access", mono: false });
+  });
+
+  it("draws each proposal stored as a line, and each settling as the presser's answer in the Inbox", () => {
+    const sam = { id: "p1", name: "Sam Okafor" };
+    const laurence = { id: "p2", name: "Laurence Hartgill" };
+    const t = replay([
+      ev("team_proposed", { proposalId: "a", name: "Identity and access", waitsIn: "Sam Okafor's Inbox" }),
+      ev("team_proposal_settled", { proposalId: "d", name: "Data protection office", outcome: "added", by: sam }),
+      ev("team_proposal_settled", { proposalId: "b", name: "Brand and content", outcome: "not_added", by: sam, reason: "Brand work goes through the agency." }),
+      ev("team_proposal_settled", { proposalId: "a", name: "Identity and access", outcome: "changed", by: laurence, changes: ["Who holds it: Jo Bell, where ACME-170 proposed Sam Okafor", "Their people: Ken Ito, security engineer, added"] }),
+    ]);
+    expect(bare(t.items)).toEqual([
+      { kind: "info", text: "Proposed a team: Identity and access · waiting in Sam Okafor's Inbox" },
+      { kind: "answer", header: "New team", question: "Data protection office", labels: ["Added as proposed"], recommended: false, person: sam, at: "2026-08-25T00:00:00Z", where: "inbox" },
+      { kind: "answer", header: "New team", question: "Brand and content", labels: ["Not added"], typed: "Brand work goes through the agency.", recommended: false, person: sam, at: "2026-08-25T00:00:00Z", where: "inbox" },
+      {
+        kind: "answer",
+        header: "New team",
+        question: "Identity and access",
+        labels: ["Added as changed"],
+        typed: "Who holds it: Jo Bell, where ACME-170 proposed Sam Okafor. Their people: Ken Ito, security engineer, added.",
+        recommended: false,
+        person: laurence,
+        at: "2026-08-25T00:00:00Z",
+        where: "inbox",
+      },
+    ]);
+  });
+});

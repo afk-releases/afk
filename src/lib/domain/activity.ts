@@ -11,6 +11,7 @@ import type { Actor, ReviewerRole, RoleScope, SessionJob } from "./jobs";
 import type { PersonState } from "./person-state";
 import type { Exploration, ExplorationPlace, ExplorationWake, JourneyVerifyRound, LaneReading, PairReading, PartReading, RestState, SessionAltitude, SessionRest, SessionStatus, SessionWake, StoredTodoMode, TodoSessionSummary } from "./sessions";
 import type { ConsultationAsk, Relationship, RelationshipWrite } from "./relationships";
+import type { TeamDraft, TeamProposal, TeamProposalState } from "./teams";
 import type { ActivityCardState, ActivityColumn, ActivityWord, AskCheck, LandingWaitOutcome, ListedTodo, OpenActivityColumn, Todo, TodoAwait, TodoEpic, TodoFiledBySession, TodoHold, TodoNeed, TodoNeeds, TodoPlacing, VerificationOutcome, VerificationState } from "./todos";
 
 /**
@@ -428,6 +429,44 @@ export interface InboxSettled {
   by?: Actor;
 }
 
+/** What a New team item carries (AFK-14771): the proposal, and what its pane and presses read. */
+export interface NewTeamOf {
+  id: string;
+  /** The session that proposed it, and its todo where a Do did: whose owner it is addressed to. */
+  sessionId: string;
+  todoId: string | null;
+  /** The product the session was on, whose people may own its work; null for a client's session. */
+  productId: string | null;
+  /** Its client's slug, for the team's record once added. */
+  clientSlug: string;
+  draft: TeamDraft;
+  /** The holder's role as Add a team lists it, "Admin at Acme Ltd"; null where nobody holds it, or the holder holds no role under the client now. */
+  holderRole: string | null;
+  /** The document the session read it in: its title, and its id only to a reader who opens it, so it is a link for them alone; `owner` stays on the server. */
+  doc: { id: string | null; title: string; owner?: RoleScope } | null;
+  /** The ref of the session that proposed it, which its lines name. */
+  by: string;
+  /** Whether a team of its name is the client's already, which locks Add the team. */
+  taken: boolean;
+  state: TeamProposalState;
+  /** The team it made, once added. */
+  teamId: string | null;
+  changes: string[];
+  reason: string | null;
+  /** Whether the reader steers at its client, so may press it: set for each reader. */
+  steers?: boolean;
+}
+
+/** How a proposed team settled, as History and its pane say it: added as proposed, added as changed, or not added with the reason. */
+export function newTeamSettled(p: Pick<TeamProposal, "state" | "settledBy" | "settledAt" | "reason">): InboxSettled {
+  const by = p.settledBy ?? undefined;
+  const who = by ? { by } : {};
+  if (p.state === "added") return { how: "Added", ...who, at: p.settledAt, then: "" };
+  if (p.state === "changed") return { how: "Added as changed", ...who, at: p.settledAt, then: "" };
+  if (p.state === "not_added") return { how: "Not added", ...who, at: p.settledAt, then: p.reason ? `: ${p.reason}` : "" };
+  return { how: "No longer open", at: null, then: "" };
+}
+
 export interface InboxItem {
   /**
    * Stable across polls: what `?item=` names. `<kind>:<id>`, except a stored
@@ -559,6 +598,13 @@ export interface InboxItem {
     /** "a new request", or the newest stall line's words. */
     news: string;
   };
+  /**
+   * A team a session proposed (AFK-14771): one item per proposed team, its
+   * client's own, addressed to the asking session's owner where they steer
+   * there and otherwise to its Admins. Its pane draws all of it, so it reads
+   * nothing more as it opens.
+   */
+  newTeam?: NewTeamOf;
   /** What to place next (AFK-1952): what its row draws. The pane reads its list from its own route. */
   placeNext?: { id: string; version: number; rows: number; runOutAt: string | null; state: PlaceNextState };
   /**
@@ -864,7 +910,7 @@ function groupAssignKey(item: Pick<InboxItemBase, "kind" | "key" | "question">):
  * an approval and an ask: none of them has an owner to change. A question
  * and a stuck session change their work's owner instead.
  */
-export const MARKED_KINDS: ReadonlySet<InboxKind> = new Set<InboxKind>(["demo", "by_eye", "alert", "guardrail", "limit", "reset", "proposal", "place_next", "journey", "still", "let_through"]);
+export const MARKED_KINDS: ReadonlySet<InboxKind> = new Set<InboxKind>(["demo", "by_eye", "alert", "guardrail", "limit", "reset", "proposal", "place_next", "journey", "still", "let_through", "new_team"]);
 
 /**
  * How each kind assigned under its own key must be addressed for an assign

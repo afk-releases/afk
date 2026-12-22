@@ -1791,7 +1791,7 @@ export interface DeliveryLeadEvents {
   iced: number;
 }
 
-export const INBOX_KINDS = ["ask", "question", "amendment", "stuck", "demo", "by_eye", "alert", "held", "guardrail", "limit", "reset", "proposal", "place_next", "journey", "still", "let_through", "team"] as const;
+export const INBOX_KINDS = ["ask", "question", "amendment", "stuck", "demo", "by_eye", "alert", "held", "guardrail", "limit", "reset", "proposal", "place_next", "journey", "still", "let_through", "team", "new_team"] as const;
 
 export type InboxKind = (typeof INBOX_KINDS)[number];
 

@@ -226,7 +226,7 @@ describe("filing a request (AFK-14295)", () => {
   it("refuses a team the client lacks, naming its teams and the person to ask", async () => {
     const b = await board();
     await expect(call(b.firstTools, "file_request", { ...REQUEST, team: "Billing", for: [b.refunds.ref] })).rejects.toThrow(
-      /Billing is not a team of Acme .*, and afk files a request only to a team it knows\. Its teams: (Identity, Payments platform|Payments platform, Identity)\. Ask a person to add the team \(ask_questions\), never add it yourself\./,
+      /Billing is not a team of Acme .*, and afk files a request only to a team it knows\. Its teams: (Identity, Payments platform|Payments platform, Identity)\. Propose the team with ask_questions' `teams` for a person to add, never add it yourself\./,
     );
   });
 

@@ -37,7 +37,7 @@ import { defTool, type HarnessTool } from "../harness-tool";
 import { researchTools } from "./research";
 import { repoRelocationTools } from "./repos";
 import { agendaTools } from "./agenda";
-import { askQuestionsTool } from "./questions";
+import { askQuestionsTool, sessionProposes } from "./questions";
 import { withdrawQuestionsTools } from "./withdraw-questions";
 import { afkDocsTools } from "./afk-docs";
 import type { AskQuestions } from "../question-types";
@@ -302,6 +302,6 @@ export function clientDocsTools(
     // product's exploration does. Where its person isn't in its turn, its
     // questions are stored at its client (AFK-8606), so it takes back what
     // it stored as a product's session does.
-    ...(sessionId && ask ? [...agendaTools(), askQuestionsTool(ask), ...withdrawQuestionsTools({ clientId }, sessionId)] : []),
+    ...(sessionId && ask ? [...agendaTools(), askQuestionsTool(ask, undefined, sessionProposes(sessionId)), ...withdrawQuestionsTools({ clientId }, sessionId)] : []),
   ];
 }

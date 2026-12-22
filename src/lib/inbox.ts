@@ -48,6 +48,7 @@ import { byEyeReader, journeyReader, letThroughReader, stillReader } from "./inb
 import { proposalReader, placeNextReader } from "./inbox/proposals";
 import { alertReader, limitReader } from "./inbox/alerts";
 import { teamReader } from "./inbox/teams";
+import { newTeamReader } from "./inbox/new-teams";
 
 /**
  * The Inbox (AFK-685, part I3 of AFK-683's plan): everything that needs the
@@ -163,14 +164,20 @@ export const INBOX_READERS: Record<InboxKind, InboxReader> = {
   still: stillReader,
   let_through: letThroughReader,
   team: teamReader,
+  new_team: newTeamReader,
 };
 
 /** Each kind's History reader, by the prefix its items' keys start with. */
 const SETTLED_BY_KEY = new Map(Object.values(INBOX_READERS).flatMap((r) => (r.settled ? [[r.settled.key, r.settled] as const] : [])));
 
-/** The todo whose owner an item waits on: a question's or a stuck session's, or an ask itself (AFK-13838); null for the rest. */
+/** The todo whose owner an item waits on: a question's or a stuck session's, an ask itself (AFK-13838), or a proposed team's asking Do (AFK-14771); null for the rest. */
 function workTodoId(item: InboxItem): string | null {
-  return item.question?.todoId ?? item.stuck?.todoId ?? item.ask?.todo.id ?? null;
+  return item.question?.todoId ?? item.stuck?.todoId ?? item.ask?.todo.id ?? item.newTeam?.todoId ?? null;
+}
+
+/** The session whose owner an item waits on where no todo says: a question's, a stuck session's or a proposed team's (AFK-14771). */
+function workSessionId(item: InboxItem): string | null {
+  return item.question?.sessionId ?? item.stuck?.sessionId ?? item.newTeam?.sessionId ?? null;
 }
 
 /**
@@ -182,12 +189,12 @@ function workTodoId(item: InboxItem): string | null {
 async function addressItems(items: InboxItem[]): Promise<void> {
   const world = await keptRoleWorld();
   const todoIds = items.flatMap((i) => workTodoId(i) ?? []);
-  const sessionIds = items.flatMap((i) => (i.question?.todoId ?? i.stuck?.todoId ? [] : (i.question?.sessionId ?? i.stuck?.sessionId ?? [])));
+  const sessionIds = items.flatMap((i) => (workTodoId(i) ? [] : (workSessionId(i) ?? [])));
   const [todos, sessions, names] = await Promise.all([todosByIds(todoIds), sessionsByIds(sessionIds), peopleNames()]);
   const gated: { item: InboxItem; key: string; group: ApproverGroup; scope: RoleScope }[] = [];
   for (const item of items) {
     const todoId = workTodoId(item);
-    const sessionId = item.question?.sessionId ?? item.stuck?.sessionId ?? null;
+    const sessionId = workSessionId(item);
     const owner = todoId ? (todos.get(todoId)?.owner ?? null) : sessionId ? (sessions.get(sessionId)?.owner ?? null) : null;
     const address = addressOf(item, { owner, world, to: item.question?.toPerson });
     // And who it reaches as a Guest at its client (AFK-14304).

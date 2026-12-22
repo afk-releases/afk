@@ -3880,6 +3880,20 @@ const PROPOSAL_ROADMAP_EDIT_RULE =
   "Where their words change the Roadmap, edit only the part they touch with edit_doc, never a whole rewrite: other sessions may be editing it beside you.";
 
 /**
+ * A proposed team settled (AFK-14771): who added it, as proposed or with
+ * their changes, or who didn't, with their reason, said to the session
+ * that proposed it.
+ */
+export function teamProposalSettledMessage(p: { name: string; added: boolean; by: string | null; reason: string | null; changes: readonly string[] }): PlatformText {
+  const who = p.by ?? "A person";
+  if (!p.added) {
+    return platformText(`${who} didn't add the team you proposed, ${p.name}${p.reason ? `: ${p.reason}` : ", and gave no reason"}. It is not one of the client's teams, so file no request to it.`);
+  }
+  const how = p.changes.length > 0 ? ` with these changes: ${p.changes.join("; ")}` : " as you proposed it";
+  return platformText(`${who} added the team you proposed, ${p.name},${how}. read_teams reads it as it stands, and file_request files to it.`);
+}
+
+/**
  * A person's answer on a proposal in the Inbox (AFK-1951), as the product
  * manager hears it: Accept files its build and places it, Redirect redraws
  * it, Reject closes it. The press has already written the answer.

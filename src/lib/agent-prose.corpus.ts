@@ -255,6 +255,8 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   upstreamAskedMessage: { seats: LANDS },
   // The Do on each work a request's no leaves blocked (AFK-14295).
   requestNotWantedMessage: { seats: ["do"] },
+  // A proposed team settled (AFK-14771): whichever session proposed it, where it is still at work.
+  teamProposalSettledMessage: { seats: ["do", "explore", ...ROLES] },
   restRevivalMessage: { seats: ["do"] },
   // Each wait met, as a Do's revival says it; a turn for room names the copy tools (AFK-5080).
   WAIT_MET_LINES: { seats: ["do"] },

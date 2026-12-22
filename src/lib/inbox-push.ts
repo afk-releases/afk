@@ -340,6 +340,8 @@ export function itemPhrase(item: InboxItem): string {
       return `${item.held?.askedByName ?? "someone"} asking for ${item.title.charAt(0).toLowerCase()}${item.title.slice(1)}`;
     case "team":
       return `${item.title}: ${item.team?.news ?? item.subject}`;
+    case "new_team":
+      return `a new team to add at ${item.client?.name ?? "afk"}: ${item.title}`;
   }
 }
 

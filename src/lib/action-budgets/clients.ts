@@ -6,7 +6,7 @@ import { createChangingCredential, endCredentialChange, removeCredential } from 
 import { createDesignShare, publishDesign } from "../store/bound/designs";
 import { signInPerson } from "../store/bound/people";
 import { createProduct, getProduct } from "../store/bound/products";
-import { createTeam, fileConversation } from "../store/bound/teams";
+import { createTeam, fileConversation, proposeTeams as proposeTeamDrafts } from "../store/bound/teams";
 import { createDoc, updateDoc } from "../store/bound/docs";
 import { getDocVersion } from "../store/bound/doc-versions";
 import { sendForReview } from "../store/bound/artefact-reviews";
@@ -335,6 +335,13 @@ const ACTIONS: Record<string, ActionBudget> = {
   "POST /api/clients/[id]/teams": {
     status: 201,
     arrange: async (b) => ({ params: { id: b.kept.teams }, body: { name: `Team ${b.step}`, holderId: null, people: [{ name: "Dev Patel", role: "Tech lead" }] }, headers: you(b) }),
+  },
+  // Don't add it… on a proposed team (AFK-14771), a proposal made afresh for each call.
+  "POST /api/clients/[id]/team-proposals/[proposal]/decline": {
+    arrange: async (b) => {
+      const [p] = await proposeTeamDrafts([{ clientId: b.kept.teams, sessionId: `budget-${b.step}`, todoId: null, productId: null, draft: { name: `Proposed ${b.step}`, people: [], holder: null, source: { where: "a budget's row", doc: null } } }]);
+      return { params: { id: b.kept.teams, proposal: p.id }, body: { reason: "Not a team we wait on." }, headers: you(b) };
+    },
   },
   "PATCH /api/teams/[id]": {
     arrange: async (b) => ({ params: { id: (await budgetTeam(b)).id }, body: { name: `Renamed ${b.step}`, people: [{ name: "Hannah Webb", role: "Product owner" }], nextConversationAt: "2027-01-07T10:00:00.000Z" }, headers: you(b) }),

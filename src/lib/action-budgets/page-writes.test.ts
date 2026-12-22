@@ -205,6 +205,8 @@ const PENDING_IN: Record<string, Covers[]> = {
   // A team's Inbox item's presses (AFK-14296): its dialogs hand their senders to useTeamWrite or useSend, each setting its busy word before it sends.
   "src/components/TeamPane.tsx NextDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PATCH /api/teams/[id]"] }],
   "src/components/TeamPane.tsx AssignDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PUT /api/teams/[id]/holder"] }],
+  // A proposed team's presses (AFK-14771): each sender goes to Presses' `press`, which sets `busy` before it sends.
+  "src/components/NewTeamPane.tsx Presses": [{ why: "Each sender goes to `press`, which sets `busy` before it sends; Add the team reads Adding… and Don't add it Saving… until afk answers.", writes: ["POST /api/clients/[id]/teams", "POST /api/clients/[id]/team-proposals/[proposal]/decline"] }],
   "src/components/ConversationDialog.tsx FileConversationDialog": [{ why: "It hands its sender to useSend, whose `go` sets `busy` before it sends; File it reads Filing… until afk answers.", writes: ["POST /api/teams/[id]/conversations"] }],
   // Where a person stands on an Ask or a request (AFK-14300): each press hands its sender to useStatePress, which sets `saving` before it sends.
   "src/components/AskState.tsx usePersonState": [{ why: "It hands its sender to the state's presses, each of which sends through useStatePress, whose `press` sets `saving` before it sends.", writes: ["PATCH /api/todos/[id]"] }],

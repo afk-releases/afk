@@ -245,6 +245,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/clients/[id]/teams": { GET: under(r("read", client(), "cut")), POST: r("steer", client()) },
   // What a team's dialogs choose from (AFK-14294): who may hold a team, to whoever steers there, and its unmanaged products to an Admin.
   "/api/clients/[id]/teams/choices": { GET: r("steer", client(), "cut") },
+  // Not adding a team a session proposed (AFK-14771): whoever steers at the client, as adding one.
+  "/api/clients/[id]/team-proposals/[proposal]/decline": { POST: r("steer", client()) },
   // GitHub's callback after a person installs afk's reader App (AFK-2650): the route checks the state is this person's own.
   "/api/connections/github/callback": { GET: r("read", ANYONE, "scope") },
   // GitHub's callback after a person installs afk's GitHub App (AFK-9812): the state names the person and client it was issued to.
@@ -627,6 +629,8 @@ export const PERSON_ONLY_ROUTES: readonly string[] = [
   "/api/teams/[id]/holder",
   "/api/teams/[id]/products",
   "/api/teams/[id]/guests",
+  // Not adding a proposed team (AFK-14771).
+  "/api/clients/[id]/team-proposals/[proposal]/decline",
   // The holder's presses on a team's Inbox item (AFK-14296).
   "/api/teams/[id]/raises",
   "/api/teams/[id]/answers",

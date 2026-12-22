@@ -40,6 +40,7 @@ import {
   ShieldCheck,
   TriangleAlert,
   UsersRound,
+  UserRoundPlus,
   type LucideIcon,
 } from "lucide-react";
 import { beingSetUp, newestFirstItems, ownerScopeOf, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type LeanInboxItem, type InboxSettled } from "@/lib/domain/activity";
@@ -78,6 +79,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { clientAt, type PageScope } from "@/lib/scope";
 import RefText from "./RefText";
+import NewTeamPane from "./NewTeamPane";
 import { ProposalPane } from "./ProposalPane";
 import { JourneyPane } from "./JourneyPane";
 import { StillPane } from "./StillPane";
@@ -135,6 +137,8 @@ const GLYPH: Record<InboxKind, { icon: LucideIcon; label: string; word: string; 
   let_through: { icon: RouteOff, label: "Let-through", word: "Let-through", className: "text-destructive" },
   // A team's item (AFK-14296): UsersRound in sky, the colour a request wears.
   team: { icon: UsersRound, label: "Team", word: "Team", className: "text-person-sky" },
+  // A proposed team (AFK-14771): UserRoundPlus in the Team item's sky, so both read as teams.
+  new_team: { icon: UserRoundPlus, label: "New team", word: "New team", className: "text-person-sky" },
 };
 
 /**
@@ -1127,6 +1131,8 @@ function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
   }
   // A notice's is its own (AFK-7227): the change, the judge's line, the why, and Undo….
   if (item.notice && item.product) return <NoticePane item={item} onActed={onActed} back={back} />;
+  // A proposed team's is its own (AFK-14771): anyone who steers at its client presses it, from Others' too.
+  if (item.newTeam && item.client) return <NewTeamPane item={item} readOnly={left || !!item.settled} left={left ? LEFT_LINE : null} onActed={onActed} back={back} />;
   // A team's item is its own pane (AFK-14296), with its own Assign…, which names a new holder.
   if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} />;
   const Own = ownPaneOf(item);
@@ -1656,6 +1662,7 @@ const CHIP: Record<InboxKind, string> = {
   still: "Still",
   let_through: "Let-through",
   team: "Team",
+  new_team: "New team",
 };
 
 function PaneHead({ item }: { item: LeanInboxItem }) {

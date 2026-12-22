@@ -240,7 +240,8 @@ describe("afk-tool help marks required fields, types and caps (AFK-8207)", async
 
   it("gives ask_questions' caps on each question, header and option", async () => {
     const lines = await help("ask_questions");
-    expect(lines).toContain("  questions (required): array of 1 to 4 items, each object");
+    expect(lines).toContain("  questions (optional): array of 1 to 4 items, each object");
+    expect(lines).toContain("  teams (optional): array of 1 to 4 items, each object");
     expect(lines).toContain("    question (required): string, 1 to 800 characters");
     expect(lines).toContain("    header (optional): string, 1 to 20 characters");
     expect(lines).toContain("    options (required): array of 2 to 4 items, each object");

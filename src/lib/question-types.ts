@@ -40,6 +40,19 @@ export interface DraftSpec {
   // No epic (AFK-2929): found work goes to upkeep, and only the origin's forward files a draft into one.
 }
 
+/**
+ * A team a session proposes (AFK-14771), as `ask_questions`' `teams` takes
+ * it: a team row's fields and where the session read it, never a product
+ * and never a way to reach its people.
+ */
+export interface TeamSpec {
+  name: string;
+  people: { name: string; role?: string }[];
+  /** Someone with a role under the client, by name as Who's who gives it; null or absent for nobody. */
+  holder?: string | null;
+  source: { where: string; doc_id?: string };
+}
+
 export interface AskQuestionSpec {
   question: string;
   header?: string;

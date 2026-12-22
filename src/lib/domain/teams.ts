@@ -1,4 +1,4 @@
-import type { Actor } from "./jobs";
+import type { Actor, RoleScope } from "./jobs";
 import type { ConversationHow, KnownLine, MergedFrom, RequestEvents, RequestKind, RequestView, TodoRequest } from "./requests";
 import type { LinkedIssue } from "./todos";
 
@@ -115,6 +115,57 @@ export const TEAM_PEOPLE_MAX = 50;
 export const TEAM_NOTE_MAX = 2000;
 /** How many of a team's notes one read of its record sends: the newest, and Show older reads as many before the oldest shown. */
 export const TEAM_NOTES_SHOWN = 20;
+
+/**
+ * A team a session proposed (AFK-14771, part M of AFK-14150's plan): a
+ * team row's fields and where the session read them, never a product and
+ * never a way to reach its people. A person adds it, as proposed or
+ * changed, or doesn't; a session never adds one.
+ */
+export interface TeamDraft {
+  name: string;
+  people: TeamPerson[];
+  /** Someone with a role at the client or at one of its products as the session named them; null for nobody. */
+  holder: Actor | null;
+  /** Where the session read it: words, and the document they are in where it named one, by title and whose tree holds it as it proposed. */
+  source: { where: string; doc: { id: string; title: string; owner: RoleScope } | null };
+}
+
+/** Where a proposed team stands: waiting, added as proposed, added as changed, or not added. */
+export type TeamProposalState = "open" | "added" | "changed" | "not_added";
+
+/** A proposed team as the store keeps it, with who proposed it and how it settled. */
+export interface TeamProposal {
+  id: string;
+  clientId: string;
+  /** The session that proposed it. */
+  sessionId: string;
+  /** Its todo, where a Do proposed it. */
+  todoId: string | null;
+  /** The product the session was on, where it was on one. */
+  productId: string | null;
+  draft: TeamDraft;
+  state: TeamProposalState;
+  /** The team it made, once added. */
+  teamId: string | null;
+  settledBy: Actor | null;
+  settledAt: string | null;
+  /** Why it wasn't added, where the person said. */
+  reason: string | null;
+  /** What the person changed before adding it, a line each. */
+  changes: string[];
+  createdAt: string;
+}
+
+/** How each settling reads as the presser's answer in the asking session's transcript (AFK-14771). */
+export const SETTLED_WORDS: Record<Exclude<TeamProposalState, "open">, string> = { added: "Added as proposed", changed: "Added as changed", not_added: "Not added" };
+
+/** How many teams one `ask_questions` call proposes at most: the four questions a call asks, since each is an Inbox item of its own. */
+export const TEAM_PROPOSALS_MAX = 4;
+/** The longest `where` a proposal says it read a team: a line under its facts, as a question's header and a document's row would say it. */
+export const TEAM_SOURCE_MAX = 200;
+/** The longest reason a person gives for not adding a proposed team: a few sentences, as a loose end's No takes. */
+export const TEAM_REASON_MAX = 1000;
 
 /** Someone who may hold a team: their name, and the role that lets them, as the add dialog lists them. */
 export interface HolderCandidate extends Actor {

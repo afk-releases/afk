@@ -11,7 +11,7 @@ import { readChange } from "./landing-change";
  * what it finds in a change and in a tree, against real git.
  */
 const db = { ...(await import("./store/bound/clients")), ...(await import("./store/bound/products")), ...(await import("./store/clients")) };
-const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, GITLEAKS_PUBLIC_LANDING, foundByPublicationReading, PUBLICATION_READING_FOUND, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, heldReads, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
+const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, GITLEAKS_PUBLIC_LANDING, foundByPublicationReading, PUBLICATION_READING_FOUND, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, heldReads, inSlices, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
   await import("./public-guard");
 const { exportDocs, exportedIdOf } = await import("./docs-export");
 const { pathMatcher } = await import("./path-match");
@@ -420,6 +420,15 @@ describe("a public repo's product's private identifiers (AFK-1197)", () => {
     expect(kinds.join(" ")).not.toMatch(/each\.value|values\.yaml|127\.0\.0\.1|10\.244|github\.com|1\.35/);
   });
 
+  it("reads a URL's host whatever runs into its scheme, a base64 run's letters included (AFK-14786)", () => {
+    const text = [
+      "a xhttps://a.acme.example.com/ b 9https://b.acme.example.com/ c +https://c.acme.example.com/",
+      "remote git+ssh://d.acme.example.com/x and Zx9+http://e.acme.example.com",
+      `ca: ${Buffer.from("line ".repeat(40)).toString("base64")}https://f.acme.example.com/ ${Buffer.from("tail").toString("base64")}`,
+    ].join("\n");
+    expect(identifiersOfFile("notes.md", text).map((i) => `${i.kind}:${i.value}`)).toEqual(["a", "b", "c", "d", "e", "f"].map((h) => `host:${h}.acme.example.com`));
+  });
+
   it("asks for each named commit message reworded, never calling line 1 the subject (AFK-2586)", () => {
     // The lander's guard and askVerify's guardBranch both give this advice.
     const { next } = guardWords([{ path: "the message of commit 0123456789ab", line: 3, kind: "another client's name" }]);
@@ -606,11 +615,11 @@ describe("files past a guard's old size bound (AFK-8985)", () => {
   });
 
   it("reads a private repo's main once a sha, however many guards ask, and lets the thread go while it reads (AFK-13692)", async () => {
-    // About 5 MB over 12 files, each its own, as afk-deploy's main held about 7 MB when AFK-12557 timed a read of it at 153 ms:
-    // base64 runs cost the most to read, about 17 ms a file here.
+    // About 7 MB over 16 files, each its own, as afk-deploy's main held about 7 MB when AFK-12557 timed a read of it at 153 ms:
+    // about 6 ms a file here, once URL_HOST_RE stopped trying a match at each letter of a base64 run (AFK-14786).
     const body = (f: number) =>
       Array.from({ length: 2_000 }, (_, i) => `id: 0b1e2c3d-4e5f-4a6b-8c7d-${String(i).padStart(12, "0")} url: https://h${i}.acme.example.com/\nca: ${Buffer.from(`file ${f} line ${i} `.repeat(4)).toString("base64")}\n`).join("");
-    const dir = repoWith(Object.fromEntries(Array.from({ length: 12 }, (_, f) => [`env/${f}.yaml`, body(f)])));
+    const dir = repoWith(Object.fromEntries(Array.from({ length: 16 }, (_, f) => [`env/${f}.yaml`, body(f)])));
     const before = heldReads.files;
     let on = true;
     let last = performance.now();
@@ -628,7 +637,7 @@ describe("files past a guard's old size bound (AFK-8985)", () => {
     await new Promise((resolve) => setImmediate(resolve));
     on = false;
     expect(identifierIn(ids, "see https://h7.acme.example.com/")).toBe("a hostname from deploy");
-    // The read held the thread a 50 ms slice and a file at most at once, never the whole read, which held it throughout.
+    // The read held the thread a 50 ms slice at most at once, or a file where one alone costs more, never the whole read, which held it throughout.
     expect(longest).toBeLessThan(80);
     expect(tookMs).toBeGreaterThan(100);
     expect(heldReads.files - before).toBe(1);
@@ -639,6 +648,36 @@ describe("files past a guard's old size bound (AFK-8985)", () => {
     const moved = await privateIdentifiers([{ repo: "deploy", gitDir: dir }], null);
     expect(heldReads.files - before).toBe(2);
     expect(identifierIn(moved, "see https://moved.acme.example.com/")).toBe("a hostname from deploy");
+  });
+
+  it("lets the thread go before one more item like the last would carry its slice past 50 ms (AFK-14786)", async () => {
+    // What each item holds the thread for, on a clock of the test's, by the runs of items between the thread's turns.
+    const runs = async (costs: number[]) => {
+      let clock = 0;
+      const held = [0];
+      let on = true;
+      const spin = () => {
+        if (held.at(-1) !== 0) held.push(0);
+        if (on) setImmediate(spin);
+      };
+      setImmediate(spin);
+      await inSlices(costs, (ms) => {
+        clock += ms;
+        held[held.length - 1] += ms;
+      }, () => clock);
+      // What the caller does next, 30 ms of it.
+      held[held.length - 1] += 30;
+      on = false;
+      return held.filter((ms) => ms > 0);
+    };
+    // A file costing 40 ms, as the public guard's did at one shared CPU, is a slice of its own, never 80 ms of two.
+    expect(await runs(Array(6).fill(40))).toEqual([...Array(6).fill(40), 30]);
+    // Cheap ones share a slice up to 50 ms, and the last slice ends before the caller goes on.
+    expect(await runs(Array(12).fill(10))).toEqual([50, 50, 20, 30]);
+    // One past the slice alone still holds the thread its whole cost, and lets it go after.
+    expect(await runs([5, 70, 5])).toEqual([75, 5, 30]);
+    // Nothing to read lets nothing go.
+    expect(await runs([])).toEqual([30]);
   });
 
   it("names a private text file past 1 MiB as unread, by path and size alone, in the result and once in the log, and never a binary", async () => {

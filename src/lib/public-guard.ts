@@ -641,7 +641,12 @@ const EMAIL_RE = new RegExp(`(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@${HOST}(?![A
 const NUMBER_RE = /(?<![0-9A-Za-z.])[0-9]{6,}(?![0-9A-Za-z]|\.[0-9])/g;
 const ARN_RE = /arn:aws[a-z-]*:[^\s"'<>`,]+/g;
 const BASE64_RE = new RegExp(`[A-Za-z0-9+/]{${CERT_WINDOW},}`, "g");
-const URL_HOST_RE = new RegExp(`[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@\\s]*@)?(${HOST})`, "g");
+/**
+ * A URL's host. A match starts only where a run of letters starts: the leftmost
+ * match starts there anyway, and trying one at each letter of a base64 run cost
+ * 10 of a 13.5 ms file in AFK-13692's case (AFK-14786).
+ */
+const URL_HOST_RE = new RegExp(`(?<![A-Za-z])[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@\\s]*@)?(${HOST})`, "g");
 /** A whole value in an env, tfvars or values file: `KEY=host`, `key = "host"`, `key: host`, `- host`. */
 const VALUE_HOST_RE = new RegExp(`^\\s*(?:[A-Za-z_][\\w.-]*\\s*[=:]|-)\\s*["']?(${HOST})["']?\\s*(?:#.*)?$`, "gm");
 const PEM_RE = /-----BEGIN [A-Z0-9 ]+-----([\s\S]*?)-----END [A-Z0-9 ]+-----/g;
@@ -782,27 +787,53 @@ interface HeldSource {
 
 /**
  * Each file of `rev` in `gitDir` that holds an identifier, as `privateIdentifiers` reads them, and each it didn't read.
- * The thread is let go between files once it has held them a slice (`letGo`): reading afk-deploy's main whole held
- * the hub leader's thread 501 ms at once on 11 Dec 2026 (AFK-13692).
+ * The files are read in slices (`inSlices`): reading afk-deploy's main whole held the hub leader's thread 501 ms at
+ * once on 11 Dec 2026 (AFK-13692).
  */
 async function heldIn(gitDir: string, rev: string): Promise<Omit<HeldSource, "repo">> {
   const out: HeldFile[] = [];
   const { files, unread } = await textFilesAt(gitDir, rev);
-  const slice = { since: performance.now() };
-  for (const { path, text } of files) {
+  await inSlices(files, ({ path, text }) => {
     const found = identifiersOfFile(path, text);
     if (found.length > 0) out.push({ path, copyOf: path.startsWith(DOCS_STORE_PREFIX) ? exportedIdOf(text) : null, found });
-    if (sliceDone(slice)) await letGo(slice);
-  }
+  });
   return { files: out, unread };
 }
 
 /**
- * How long a loop here holds the thread before it lets it go: the 50 ms a
- * long task starts at in the W3C's Long Tasks API, which a page's thread is
- * held to for the same reason, that whatever waits behind it waits no longer.
+ * How long a loop here holds the thread at most before it lets it go: the
+ * 50 ms a long task starts at in the W3C's Long Tasks API, which a page's
+ * thread is held to for the same reason, that whatever waits behind it waits
+ * no longer.
  */
 const SLICE_MS = 50;
+
+/**
+ * `each` over `items`, the thread let go after an item wherever what the
+ * slice has held, with one more item costing what the last did, would pass
+ * SLICE_MS, and once more after the last item, so what the caller does next
+ * starts a slice of its own. Checked only once the slice had passed it, a
+ * slice ran to SLICE_MS and a whole item: about 90 ms of a file each 40 ms at
+ * one shared CPU (AFK-14786). An item costing more than SLICE_MS alone still
+ * holds the thread that long. `now` is the clock, a test's where it gives one.
+ */
+export async function inSlices<T>(items: Iterable<T>, each: (item: T) => void | Promise<void>, now: () => number = () => performance.now()): Promise<void> {
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  let since = now();
+  let held = false;
+  for (const item of items) {
+    const start = now();
+    await each(item);
+    const end = now();
+    held = true;
+    if (end - since + (end - start) > SLICE_MS) {
+      await turn();
+      since = now();
+      held = false;
+    }
+  }
+  if (held) await turn();
+}
 
 /** Whether `slice` has held the thread SLICE_MS. */
 const sliceDone = (slice: { since: number }) => performance.now() - slice.since >= SLICE_MS;
@@ -901,14 +932,13 @@ async function identifiersHeld(
 ): Promise<PrivateIdentifiers> {
   const ids = { values: new Map<string, string>(), bodies: new Map<string, string>(), allow: parsePublished(publishedText) };
   const discountOf = discounts(carried, every);
-  for (const src of held) {
-    for (const { path, copyOf, found } of src.files) {
-      const discounted = await discountOf(copyOf, path);
-      for (const { kind, value } of found) {
-        if (!(await discounted(identifierKey(kind, value)))) hold(ids, kind, value, `${IDENTIFIER_KINDS[kind]} from ${src.repo}`);
-      }
+  // A file at a time, in slices: afk-deploy's main holds thousands of values (AFK-14786).
+  await inSlices(held.flatMap((src) => src.files.map((file) => ({ repo: src.repo, ...file }))), async ({ repo, path, copyOf, found }) => {
+    const discounted = await discountOf(copyOf, path);
+    for (const { kind, value } of found) {
+      if (!(await discounted(identifierKey(kind, value)))) hold(ids, kind, value, `${IDENTIFIER_KINDS[kind]} from ${repo}`);
     }
-  }
+  });
   const unread = held.flatMap((src) => src.unread.map((u) => ({ repo: src.repo, ...u })));
   for (const u of unread) {
     const key = `${u.repo}\0${u.path}\0${u.bytes}`;

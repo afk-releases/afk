@@ -82,6 +82,19 @@ describe("Teams (AFK-14294)", () => {
     await expectAccessible(document.body, "TeamsView");
   });
 
+  // AFK-14780: the gate no longer admits a holder with no role under the client, so the page says the team needs a new one.
+  it("says beside a holder that they hold no role here once every role of theirs under the client has gone", () => {
+    page.payload = list({ teams: [{ ...payments, holderHoldsNoRole: true }, { ...payments, id: "t2", name: "Identity and access" }] });
+    render(
+      <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+        <TeamsView client={ACME} />
+      </SightProvider>,
+    );
+    const table = screen.getByRole("table", { name: "Teams" });
+    expect(within(table).getByText("Jo Bell · holds no role here")).toBeTruthy();
+    expect(within(table).getByText("Jo Bell")).toBeTruthy();
+  });
+
   it("adds a team with its holder, people and, for an Admin, the products it runs, and opens it", async () => {
     page.payload = list({
       teams: [],

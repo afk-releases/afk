@@ -13,9 +13,14 @@ import type { StoredTeam } from "./store/teams";
 /** Each product's accepted Working agreement, by product id, or null where it has none. */
 type Agreements = Map<string, { docId: string; acceptedAt: string | null } | null>;
 
-/** A team as its whole answer holds it, before a reader's cut: every product it runs open, with its Working agreement where read. */
-export function wholeTeam(team: StoredTeam, agreements?: Agreements): Team {
-  return { ...team, products: team.products.map((p) => ({ ...p, opens: true, ...(agreements ? { agreement: agreements.get(p.id) ?? null } : {}) })) };
+/**
+ * A team as its whole answer holds it, before a reader's cut: every product
+ * it runs open, with its Working agreement where read, and where `holds` is
+ * given, whether its holder still holds a role under its client (AFK-14780).
+ */
+export function wholeTeam(team: StoredTeam, agreements?: Agreements, holds?: (personId: string, clientId: string) => boolean): Team {
+  const lapsed = holds && team.holder && !holds(team.holder.id, team.clientId);
+  return { ...team, ...(lapsed ? { holderHoldsNoRole: true as const } : {}), products: team.products.map((p) => ({ ...p, opens: true, ...(agreements ? { agreement: agreements.get(p.id) ?? null } : {}) })) };
 }
 
 /**
@@ -61,8 +66,9 @@ type ClientOf = { id: string; slug: string; name: string; productsApart: boolean
  * products' Working agreements, which the list doesn't draw.
  */
 export async function teamsPayload(client: ClientOf): Promise<TeamsPayload> {
-  const { listTeams } = await import("./store/bound/teams");
-  const teams = (await listTeams(client.id)).map((t) => wholeTeam(t));
+  const [{ listTeams }, { loadRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
+  const [stored, world] = await Promise.all([listTeams(client.id), loadRoleWorld()]);
+  const teams = stored.map((t) => wholeTeam(t, undefined, (id, at) => holdsUnder(world, id, at)));
   return { client: { id: client.id, slug: client.slug, name: client.name }, teams, apart: client.productsApart, steers: true, admin: true };
 }
 
@@ -74,9 +80,9 @@ export function teamsCut(body: TeamsPayload, sight: Sight): TeamsPayload {
 
 /** A team's record as its answers carry it: the team, its products' Working agreements, and a page of its notes, the newest or those before the note `before`. */
 export async function teamRecord(team: StoredTeam, before: string | null = null): Promise<TeamRecordView> {
-  const { teamNotes, teamConversations } = await import("./store/bound/teams");
-  const [agreements, page, conversations, seats] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN), teamSeats(team)]);
-  return { ...wholeTeam(team, agreements), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations), seats };
+  const [{ teamNotes, teamConversations }, { loadRoleWorld, holdsUnder }] = await Promise.all([import("./store/bound/teams"), import("./roles")]);
+  const [agreements, page, conversations, seats, world] = await Promise.all([agreementsOf([team]), teamNotes(team.id, TEAM_NOTES_SHOWN, before), teamConversations(team.id, TEAM_CONVERSATIONS_SHOWN), teamSeats(team), loadRoleWorld()]);
+  return { ...wholeTeam(team, agreements, (id, at) => holdsUnder(world, id, at)), notes: page.notes, notesOlder: page.older, conversations: await readStates(conversations), seats };
 }
 
 /**

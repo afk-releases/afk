@@ -241,6 +241,18 @@ export function guestOnlyAt(world: RoleWorld, personId: string, scope: RoleScope
   return true;
 }
 
+/**
+ * Whether a person holds any role under a client (AFK-14780): at it or
+ * above, at one of its products, or Guest there. What a team's holder must
+ * hold for `addressed` to admit them, as the gate reads it from their
+ * sight, and what a team's record reads to say they hold none.
+ */
+export function holdsUnder(world: RoleWorld, personId: string, clientId: string): boolean {
+  if (roleAt(world, personId, { kind: "client", id: clientId }) || isGuestAt(world, personId, clientId)) return true;
+  for (const [productId, client] of world.productClient) if (client === clientId && roleAt(world, personId, { kind: "product", id: productId })) return true;
+  return false;
+}
+
 /** Whether a person is one of a team's people as a Guest: linked to it, and Guest at its client (AFK-14304). */
 export function belongsAsGuest(world: RoleWorld, personId: string, team: { id: string; clientId: string }): boolean {
   if (!isGuestAt(world, personId, team.clientId)) return false;

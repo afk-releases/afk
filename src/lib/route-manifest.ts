@@ -1,6 +1,6 @@
 import type { RoleScope } from "./domain/jobs";
 import { routeTable } from "./route-match";
-import { guestAt, may, onlyGuest, reachesAny, seesAll, type Need, type Sight } from "./sight";
+import { guestAt, may, onlyGuest, reachesAny, seesAll, seesClient, type Need, type Sight } from "./sight";
 
 /**
  * The app's route manifest (AFK-1039, P3 of the multi-user plan): every API
@@ -800,7 +800,7 @@ async function admitted(g: Gate, scope: RoleScope | null, thing?: Thing, key?: s
   if (guest !== null) return guest;
   if (scope?.kind !== "client") return false;
   if (admitsUnder(g.rule, g.params, g.need) && (await reachesUnder(g.sight, scope.id, g.lookups))) return true;
-  return holdsTheTeam(g, thing, key);
+  return holdsTheTeam(g, scope.id, thing, key);
 }
 
 /**
@@ -848,10 +848,27 @@ function homeSegment(path: string, sight: Sight): string {
   return onlyGuest(sight) ? "/inbox" : "";
 }
 
-/** Whether an `addressed` rule's team, the one the path names, is the asker's, read from the store by the lookup a person's request alone carries. */
-async function holdsTheTeam(g: Gate, thing: Thing | undefined, key: string | undefined): Promise<boolean> {
+/**
+ * Whether an `addressed` rule's team, the one the path names, is the
+ * asker's, read from the store by the lookup a person's request alone
+ * carries, and whether they still hold a role under its client (AFK-14780),
+ * read from this request's sight. A holder whose every role there has gone is
+ * refused, as anyone else lacking the need is, whoever the team's row names.
+ */
+async function holdsTheTeam(g: Gate, clientId: string, thing: Thing | undefined, key: string | undefined): Promise<boolean> {
   if (!g.rule.addressed || thing !== "team") return false;
-  return key && g.lookups.holds ? g.lookups.holds(key) : false;
+  if (!key || !g.lookups.holds || !(await g.lookups.holds(key))) return false;
+  return heldUnder(g.sight, clientId, g.lookups);
+}
+
+/**
+ * Whether the person holds a role under a client (AFK-14780): at it or
+ * above, or at one of its products. Guest there is `guestDecides`'s, which
+ * settles every request from a holder who is only a Guest at the client
+ * before this is asked.
+ */
+async function heldUnder(sight: Sight, clientId: string, lookups: Lookups): Promise<boolean> {
+  return seesClient(sight, clientId) || reachesUnder(sight, clientId, lookups);
 }
 
 /**

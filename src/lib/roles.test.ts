@@ -1,14 +1,16 @@
 // Roles at a scope (AFK-1037): where a role comes from, what it reaches, and
 // which one wins.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createClient } from "./store/bound/clients";
 import { createProduct } from "./store/bound/products";
 import { addGroupMapping, grantRole, removeGroupMapping, removeRoleGrant } from "./store/bound/roles";
 import { signInOnHub } from "./hub-sign-in";
 import { decide, type Lookups } from "./route-manifest";
-import { groupsAt, heldBy, holdsAnyRole, loadRoleWorld, providerName, reaches, roleAt, rolesToList, sightIn, type RoleWorld } from "./roles";
+import { groupsAt, heldBy, holdsAnyRole, holdsUnder, loadRoleWorld, providerName, reaches, roleAt, rolesToList, sightIn, type RoleWorld } from "./roles";
 import { clientOfProduct, homeOf, scopeOfThing } from "./scope-of";
+import { createTeam, getTeam } from "./store/bound/teams";
+import { teamRecord, teamsPayload } from "./teams";
 
 const ALL = { kind: "all" } as const;
 
@@ -187,6 +189,48 @@ describe("roles from the store, on a hub", () => {
     ];
     for (const [method, path] of routes) {
       expect([method, path, (await decide(method, new URL(`http://afk.test${path}`), sight, lookups)).ok]).toEqual([method, path, true]);
+    }
+  });
+});
+
+/*
+ * A team's holder under its client (AFK-14780): Jo holds a role at Globex,
+ * then only at its product, then only Guest there, then only at Acme.
+ */
+describe("a team's holder under its client (AFK-14780)", () => {
+  const grant = (personId: string, scope: { kind: "client" | "product"; id: string }, role: "viewer" | "admin" | "guest") =>
+    ({ id: `g-${personId}-${scope.id}-${role}`, personId, scope, role, grantedAt: at, grantedBy: null, removedAt: null, removedBy: null }) as RoleWorld["grants"][number];
+
+  it("holds under a client by a role at it or above, at one of its products, or Guest there, and nothing at another client", () => {
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "client", id: "c1" }, "viewer")] }), "jo", "c1")).toBe(true);
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "product", id: "p1" }, "viewer")] }), "jo", "c1")).toBe(true);
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "client", id: "c1" }, "guest")] }), "jo", "c1")).toBe(true);
+    expect(holdsUnder(world({ chartAdminIds: new Set(["jo"]) }), "jo", "c1")).toBe(true);
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "client", id: "c2" }, "admin")] }), "jo", "c1")).toBe(false);
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "product", id: "p2" }, "admin")] }), "jo", "c1")).toBe(false);
+    expect(holdsUnder(world({ grants: [grant("jo", { kind: "client", id: "c2" }, "guest")] }), "jo", "c1")).toBe(false);
+  });
+
+  it("marks the team's holder on the Teams page's answer and its record once their last role under the client is removed", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    try {
+      const iss = `https://idp-${Math.random()}.example`;
+      const jo = await signInOnHub({ issuer: iss, subject: "jo", name: "Jo", email: null, groups: [] });
+      const client = await createClient(`Holders ${Math.random()}`);
+      const other = await createClient(`Elsewhere ${Math.random()}`);
+      const team = await createTeam({ clientId: client.id, name: "Payments platform", people: [], holderPersonId: jo.id, productIds: [], by: null });
+      const flagged = async () => {
+        const listed = (await teamsPayload(client)).teams.find((t) => t.id === team.id)!;
+        const record = await teamRecord((await getTeam(team.id))!);
+        return [listed.holderHoldsNoRole ?? false, record.holderHoldsNoRole ?? false];
+      };
+      const held = await grantRole({ personId: jo.id, scope: { kind: "client", id: client.id }, role: "viewer", by: null });
+      await grantRole({ personId: jo.id, scope: { kind: "client", id: other.id }, role: "member", by: null });
+      expect(await flagged()).toEqual([false, false]);
+      await removeRoleGrant(held.id, null);
+      expect(await flagged()).toEqual([true, true]);
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

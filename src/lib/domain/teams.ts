@@ -49,6 +49,8 @@ export interface Team {
   people: TeamPerson[];
   /** The person who holds the relationship; null for nobody. */
   holder: Actor | null;
+  /** Set where the holder no longer holds any role under the client (AFK-14780): the gate admits them to nothing as holder, so the team needs a new one. */
+  holderHoldsNoRole?: true;
   products: TeamProduct[];
   /**
    * Where the client keeps its products apart (`clients.products_apart`),

@@ -694,6 +694,24 @@ describe("a client's teams, its Inbox and the `addressed` need (AFK-14294)", () 
     }
   });
 
+  // AFK-14780: the team's row still names Jo, but `addressed` admits the holder only while they hold a role under its client.
+  it("refuses a team's holder once they hold no role under its client, whatever they hold elsewhere", async () => {
+    const ACME_MEMBER: Sight = { all: null, clients: { [OTHER_CLIENT]: "member" }, products: {} };
+    const GUEST_AT_ACME: Sight = { all: null, clients: {}, products: {}, guest: [OTHER_CLIENT] };
+    const ACME_PRODUCT: Sight = { all: null, clients: {}, products: { [OTHER]: "admin" } };
+    const GUEST_HERE: Sight = { all: null, clients: {}, products: {}, guest: [GLOBEX_CLIENT] };
+    const paths: [string, string][] = [["PATCH", "/api/teams/t-globex"], ["POST", "/api/teams/t-globex/notes"], ["POST", "/api/teams/t-globex/raises"], ["POST", "/api/teams/t-globex/answers"], ["POST", "/api/teams/t-globex/conversations"], ["POST", "/api/teams/t-globex/conversations/c-1/read"]];
+    for (const [method, path] of paths) {
+      const ok = async (sight: Sight) => (await ask(method, path, sight, "jo")).ok === true;
+      // Removed from Globex but a Member at Acme; Guest at Acme with Globex's seat gone; a role only at Acme's product.
+      // Then still admitted: a role at Globex's product, a Viewer at Globex, and Admin at All clients.
+      const got = [await ok(ACME_MEMBER), await ok(GUEST_AT_ACME), await ok(ACME_PRODUCT), await ok(JO), await ok(CLIENT_VIEWER), await ok(ADA)];
+      expect([method, path, got]).toEqual([method, path, [false, false, false, true, true, true]]);
+      // Guest at Globex itself is the Guest's own presses' to decide (AFK-14304), never `addressed`'s, before and after.
+      expect([method, path, await ok(GUEST_HERE)]).toEqual([method, path, false]);
+    }
+  });
+
   // AFK-14296: the team's Inbox item's presses are its holder's whatever their role, and an Admin's of its client, nobody else's.
   it("lets a team's holder and its client's Admins raise and answer its requests, and nobody else", async () => {
     for (const path of ["/api/teams/t-globex/raises", "/api/teams/t-globex/answers"]) {

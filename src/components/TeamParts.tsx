@@ -117,12 +117,21 @@ export function RunsList({ products, hidden = 0, withAgreement = false }: { prod
   );
 }
 
-/** A team's holder in words: their name, "(you)" beside it where the reader holds it, one named before their first sign-in (AFK-14304), or that nobody holds it yet. */
-export function holderWords(team: Pick<TeamRecordView, "holder" | "seats">, holds = false): string {
+/**
+ * A team's holder in words: their name, "(you)" beside it where the reader
+ * holds it, that they hold no role here once every role of theirs under the
+ * client has gone (AFK-14780), one named before their first sign-in
+ * (AFK-14304), or that nobody holds it yet.
+ */
+export function holderWords(team: Pick<TeamRecordView, "holder" | "seats" | "holderHoldsNoRole">, holds = false): string {
   const pending = team.seats?.find((s) => s.asHolder);
   if (!team.holder) return pending ? `${pending.name} · Guest · ${NOT_SIGNED_IN}` : "Nobody yet";
-  return holds ? `${team.holder.name} (you)` : team.holder.name;
+  const name = holds ? `${team.holder.name} (you)` : team.holder.name;
+  return team.holderHoldsNoRole ? `${name} · ${HOLDS_NO_ROLE}` : name;
 }
+
+/** Beside a holder who no longer holds any role under the team's client (AFK-14780). */
+export const HOLDS_NO_ROLE = "holds no role here";
 
 /** Someone not in afk yet, as an Admin names them (AFK-14304): their name and email address, which binds them once at their first sign-in. */
 export function NotInAfkFields({ name, email, onName, onEmail }: { name: string; email: string; onName: (v: string) => void; onEmail: (v: string) => void }) {

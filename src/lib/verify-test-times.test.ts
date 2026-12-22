@@ -125,12 +125,12 @@ const CHECKS = [
 const HELD = `import { it } from "vitest";\n${Array.from({ length: 12 }, (_, i) => `// line ${i}\n`).join("")}it("reads a", () => {});\n`;
 
 /** A product whose main declares `checks` and holds a.test.ts with one test, a Do's todo and a work clone. */
-async function world(checks = CHECKS) {
+async function world(checks = CHECKS, more: Record<string, string> = {}) {
   const p = await db.createProduct(`times ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "app");
   await db.updateProductRepo(p.id, "app", { lander: true });
   initRepo(repo.localPath);
-  commitFiles(repo.localPath, { "README.md": "hi\n", ".afk/checks.yaml": checks, "src/a.test.ts": HELD }, "init");
+  commitFiles(repo.localPath, { "README.md": "hi\n", ".afk/checks.yaml": checks, "src/a.test.ts": HELD, ...more }, "init");
   const product = (await db.getProduct(p.id))!;
   const bare = await bareOf(product, "app");
   const work = path.join(sandbox.home, `work-${product.slug}`);
@@ -284,10 +284,10 @@ describe("the test-time run before the round (AFK-11679)", () => {
 
 describe("a listed file's time at both ends (AFK-14731)", () => {
   const LIST = "| File | Minutes a landing | What breaks | Home |\n|---|---|---|---|\n| `src/a.test.ts` | 0.010 | store (1) | *when touched* |\n";
-  /** A world whose product lists src/a.test.ts, which holds one test at main. */
-  async function listedWorld() {
-    const w = await world();
-    await docs.createDoc({ productId: w.product.id }, "Test shape files list", LIST);
+  /** A world whose product lists src/a.test.ts, which holds one test at main, and `rows` more of `more`'s files. */
+  async function listedWorld(more: Record<string, string> = {}, rows = "") {
+    const w = await world(CHECKS, more);
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list", LIST + rows);
     return w;
   }
   const base = async (w: World) => git(w.bare, "rev-parse", "main");
@@ -341,4 +341,21 @@ describe("a listed file's time at both ends (AFK-14731)", () => {
     expect(asked.notice).toBe("afk's test-time run couldn't judge `src/a.test.ts` (the run at the merge base wrote no report), which the Test shape files list names: give your Verify each one's time and count of tests at the merge base and the head (rule 5.7).");
     expect((await briefOf(asked.verification))!.findings.testShape).toContain(", afk's test-time run reading unjudged, as the run at the merge base wrote no report");
   });
+
+  it("runs at the base only a listed file the head's run takes whose base path the run can pass, and refuses for neither of the others", async () => {
+    // At main, a listed file under a path the run can't pass, and one the tests: check's files don't match.
+    const odd = HELD.replace("reads a", "reads odd");
+    const w = await listedWorld({ "src/odd name.test.ts": odd, "src/c.spec.ts": odd }, "| `src/odd name.test.ts` | 0.010 | store (1) | *when touched* |\n| `src/c.spec.ts` | 0.010 | store (1) | *when touched* |\n");
+    // Each made far dearer, were either timed at the base.
+    pod.listed = { "src/a.test.ts": { base: 500, head: 1_600 }, "src/odd name.test.ts": { base: 10, head: 900 }, "src/odd.test.ts": { base: 10, head: 900 }, "src/c.spec.ts": { base: 10, head: 900 } };
+    git(w.work, "mv", "src/odd name.test.ts", "src/odd.test.ts");
+    push(w, "The listed files grow", { "src/a.test.ts": NEW, "src/odd.test.ts": `${odd}// moved\n`, "src/c.spec.ts": `${odd}// changed\n` });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(pod.asked[0].files.split(" ").sort()).toEqual(["src/a.test.ts", "src/odd.test.ts"]);
+    expect(pod.bases).toEqual([{ ref: await base(w), files: "src/a.test.ts" }]);
+    // Only the documents naming the renamed path speak; the test-time run says nothing.
+    expect(asked.notice).not.toContain("test-time run");
+  });
 });
+

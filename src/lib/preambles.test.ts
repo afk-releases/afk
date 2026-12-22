@@ -2321,4 +2321,13 @@ describe("clickOpPreamble", () => {
     expect(brief).toContain("Call `await_sign_in` to sign in: afk opens https://fixture.example.test/sign-in in your browser");
     expect(brief).toContain("Where it answers that your browser isn't open yet, open the page it names with browser_navigate and call it again.");
   });
+
+  /* AFK-14767: afk judges, reads, types and takes a still only while one tab is open, and opens no other. */
+  it("has the driver work in one tab, closing any a page opens, since afk acts on none while two are open", () => {
+    const brief = clickOpPreamble({ ref: "AFK-1", platform: "Stand-in", signIn: "https://fixture.example.test/sign-in", screen: true });
+    expect(brief).toContain(
+      "Work in one tab. afk opens no other (browser_tabs new is refused), and while more than one tab is open it presses, reads and types nothing and takes no still: where a page opens another tab, close every tab but the one the steps need with browser_tabs (list, then close) before going on.",
+    );
+    expect(brief).toContain("afk's server records each press you make and takes a still after it while one tab is open, so you report nothing.");
+  });
 });

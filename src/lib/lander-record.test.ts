@@ -1560,15 +1560,16 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     expect(await sweepRecordings(only)).toBeNull();
 
     // Still on Activity, but parked with nothing off main (AFK-14355): it is recorded at main's head, as the journey's fast check run slow with afk's kit beside it.
-    const ran: { sha: string; run: string | null; kit: string[] }[] = [];
+    // It asks its place to read a pull or tree its pod lost as the line's (AFK-14722), since it waits again once on a loss.
+    const ran: { sha: string; run: string | null; kit: string[]; lostAgain?: true }[] = [];
     place.record = async (ctx, _file, check, mounts) => {
-      ran.push({ sha: ctx.sha, run: check.run, kit: readdirSync(mounts.kit!).sort() });
+      ran.push({ sha: ctx.sha, run: check.run, kit: readdirSync(mounts.kit!).sort(), lostAgain: mounts.lostAgain });
       return { state: "failed", output: "no browser here" };
     };
     git(w.bare, "update-ref", "-d", `refs/heads/s/${naming.ref}/wip`);
     expect(await sweepRecordings(only)).toBe(pays.ref);
     await recordingsSettled();
-    expect(ran).toEqual([{ sha: card.landedSha, run: "npx playwright test e2e/pay.spec.ts --reporter=list,blob --trace off", kit: ["cursor.js", "pace.cjs", "preload.cjs", "rec.cjs"] }]);
+    expect(ran).toEqual([{ sha: card.landedSha, run: "npx playwright test e2e/pay.spec.ts --reporter=list,blob --trace off", kit: ["cursor.js", "pace.cjs", "preload.cjs", "rec.cjs"], lostAgain: true }]);
     const [failed] = await storeJourneyRecordings.recordingsOf((await storeJourneys.getJourney(pays.ref))!.id);
     expect(failed).toMatchObject({ state: "failed", sha: card.landedSha });
     expect(failed.error).toContain("its slow run never ran the test a guest pays (it failed):\nno browser here");

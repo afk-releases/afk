@@ -808,7 +808,8 @@ export function podEndWords(end: CheckPodEnd): { why: string; oom: boolean } {
 /**
  * A pod whose fetch of the candidate's tree failed on the network (AFK-5846),
  * as its cell answers it, with the tree's log after: lost to the line, as a
- * pod refused while the agent restarts is, so the landing runs it once more.
+ * pod refused while the agent restarts is, so the landing runs it once more,
+ * and a journey's recording waits again once (AFK-14722).
  * Beside the network's words every step is read for, busybox wget's
  * `error getting response`, a connection closed before any answer (AFK-9552):
  * read here alone, since a suite's own wget can print it against a service
@@ -829,7 +830,8 @@ const TREE_NO_RESPONSE = /wget: error getting response.*/;
 /**
  * A pod one of whose images didn't pull from its cell's registry (AFK-6315),
  * as its cell's agent names it stuck: lost to the line, as a tree the network
- * failed is, so the landing runs it once more. A pull the base's checks file
+ * failed is, so the landing runs it once more, and a journey's recording
+ * waits again once (AFK-14722). A pull the base's checks file
  * makes too is the line's, carried as `network` so a second such loss ends
  * the landing on the network. A pull only a held landing's branch declares
  * (AFK-10003, `branchImage`) is the change's: it runs again once too, since
@@ -865,6 +867,16 @@ function branchImage(ctx: CheckContext, check: Check, args: Pick<CheckArgs, "ima
 
 /** A service's container, as its cell's agent names it (`SERVICE_PREFIX`, the same in cell-agent/templates.mts). */
 const serviceContainer = (name: string) => `${SERVICE_PREFIX}${name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`.slice(0, 63);
+
+/**
+ * A pod's lost tree or pull as the line's (AFK-5846, AFK-6315), or null. A
+ * record run's stays its error, but a journey's recording's, which waits
+ * again once on a loss (AFK-14722).
+ */
+function podLost(ended: Pick<CheckResult, "check" | "error">, record: PodRecord | undefined, branchImage: (container: string) => string | null): LineLost | null {
+  if (record && !record.lostAgain) return null;
+  return treeLost(ended) ?? pullLost(ended, branchImage);
+}
 
 /** How a cell's agent names a container whose image won't pull (`stuck` in cell-agent/templates.mts). */
 const PULL_STUCK = /^([\w-]+): (?:ErrImagePull|ImagePullBackOff): /;
@@ -1147,6 +1159,8 @@ interface PodRecord {
   row?: string;
   /** A replay on a staging place (AFK-6584): its pod leaves the cell as a replay. */
   replay?: boolean;
+  /** A journey's recording (AFK-14722): a tree or pull its pod lost is lost to the line, since it waits again once on a loss. */
+  lostAgain?: true;
 }
 
 /** The cells' coordinator, loaded once for every pod a run asks of its cell. */
@@ -1469,8 +1483,7 @@ async function runPodCheck(
         if (ended !== "stopped") {
           // With the hub's archives of its trees (AFK-14220), read while its offers still keep them.
           times = ended.times ? withArchives({ ...ended.times, ...(askedAt ? { askedAt } : {}) }, cellId, tree, repos) : times;
-          // Nothing runs a record run again, so its lost tree or pull stays its error.
-          const lost = record ? null : (treeLost(ended) ?? pullLost(ended, ownImage));
+          const lost = podLost(ended, record, ownImage);
           if (lost) throw lost;
           if (ended.reused) return { state: "passed" as const, output: "", code: 0, setupFailed: false, reused: ended.reused };
           noteClamp(notes, ended.clamped);

@@ -314,6 +314,8 @@ export interface RecordMounts {
   signal?: AbortSignal;
   /** A replay on a staging place (AFK-6584): its pod leaves the cell as a replay, whose variant signs it in to that place. A check's otherwise. */
   replay?: boolean;
+  /** A journey's recording (AFK-14722), which waits again once on a loss (AFK-12806): a tree or pull its pod lost in a cell is lost to the line, not its error. */
+  lostAgain?: true;
 }
 
 /** What a read run is given (AFK-4511): how long its pod waits for room, where not the check's own bound, and what stops it. */

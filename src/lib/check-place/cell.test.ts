@@ -123,6 +123,28 @@ describe("a journey's slow run in a cell (AFK-3519)", () => {
     expect((await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test })).lineLost).toBeUndefined();
   });
 
+  it("hands back a line loss where a journey's recording pod couldn't pull its image or fetch its tree, and only for a journey's recording (AFK-14722)", async () => {
+    const w = world();
+    const never = { error: "the check never ran, so it recorded nothing" };
+    // The cell's answer as recording 9db4e1c5's pod met it on 22 Dec 2026, its runner image's pull timed out.
+    const pull = "compose: ErrImagePull: rpc error: code = DeadlineExceeded desc = failed to pull and unpack image \"zot.example/afk/runner@sha256:d3c9\": net/http: timeout awaiting response headers";
+    answer = async () => ({ check: null, error: pull, recording: never });
+    const r = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test, lostAgain: true });
+    expect(r).toMatchObject({ state: "interrupted", result: null, lineLost: { why: `its compose image didn't pull from its cell's registry: ${pull}`, oom: false } });
+    expect(r.lineLost?.last).toBeUndefined();
+    expect(r.output).toContain("[afk] lost to the line: its compose image didn't pull");
+    // A tree the network kept from its pod is lost as well.
+    answer = async () => ({ check: null, error: "the candidate's tree did not reach the pod: wget: error getting response: Connection reset by peer", recording: never });
+    const tree = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test, lostAgain: true });
+    expect(tree).toMatchObject({ state: "interrupted", lineLost: { why: "its pod couldn't fetch the candidate's tree, on the network: wget: error getting response: Connection reset by peer", oom: false } });
+    // A replay, a still or a soak's load, which never wait again, keeps the pull as its error.
+    answer = async () => ({ check: null, error: pull, recording: never });
+    const replay = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test });
+    expect(replay.lineLost).toBeUndefined();
+    expect(replay.state).toBe("error");
+    expect(replay.output).toContain(pull);
+  });
+
   it("hands back a line loss where the line removed its pod before its recording came back, and the run's own failure where its limit killed it (AFK-13468)", async () => {
     const w = world();
     // The cell's answer as soak load run cbd2be18's pod met it on 5 Dec 2026.

@@ -309,7 +309,7 @@ async function recordOne(product: Product, repo: ProductRepo, rec: JourneyRecord
       { product, repo, clone, bare, sha, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell },
       file,
       check,
-      { kit, out, test: decl.test, labels },
+      { kit, out, test: decl.test, labels, lostAgain: true },
       { terminal: kinds.terminal, http: kinds.http, browser: kinds.browser },
     );
     if (await waitedAgain(outcome, rec, journey, sha)) return;

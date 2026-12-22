@@ -53,7 +53,7 @@ export class GitGraphs {
 
   /** The modules at a commit, each with its blob. */
   files(commit: string): Map<string, string> {
-    const out = execFileSync("git", ["-C", this.repo, "ls-tree", "-r", "--full-tree", commit], { encoding: "utf8", maxBuffer: 256 * 2 ** 20 });
+    const out = execFileSync("git", ["-C", this.repo, "ls-tree", "-r", "--full-tree", commit], { cwd: this.repo, encoding: "utf8", maxBuffer: 256 * 2 ** 20 });
     const files = new Map<string, string>();
     for (const line of out.split("\n")) {
       const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);
@@ -66,7 +66,7 @@ export class GitGraphs {
   private readBlobs(blobs: string[]): void {
     const wanted = [...new Set(blobs)].filter((b) => !this.texts.has(b) && !this.imports.has(b));
     if (wanted.length === 0) return;
-    const out = spawnSync("git", ["-C", this.repo, "cat-file", "--batch"], { input: `${wanted.join("\n")}\n`, maxBuffer: 1024 * 2 ** 20 }).stdout;
+    const out = spawnSync("git", ["-C", this.repo, "cat-file", "--batch"], { cwd: this.repo, input: `${wanted.join("\n")}\n`, maxBuffer: 1024 * 2 ** 20 }).stdout;
     let at = 0;
     for (const blob of wanted) {
       const nl = out.indexOf(10, at);

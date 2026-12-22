@@ -78,7 +78,7 @@ describe("the state reads' read (state-read.py)", () => {
       execFile(
         "python3",
         ["-I", SCRIPT, "ctx", path.join(dir, "values.json"), path.join(dir, "role.json")],
-        { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } },
+        { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } },
         (e, stdout, stderr) => resolve({ code: e ? Number((e as { code?: number }).code) : 0, out: `${stdout}${stderr}`.trim() }),
       ),
     );

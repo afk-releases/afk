@@ -172,7 +172,7 @@ describe("the agent's warm copies (AFK-13247)", () => {
       })
     ).stdout;
   /** warm-in, run for real into a pod's root. */
-  const restore = async (root: string, read: string) => (await sh("sh", ["-c", keepFetchScript(`http://127.0.0.1:${port}/keeps/${read}`, ["work/node_modules/.cache/tsc"], root, { restored: WARM_RESTORED, short: "short" })])).stdout;
+  const restore = async (root: string, read: string) => (await sh("sh", ["-c", keepFetchScript(`http://127.0.0.1:${port}/keeps/${read}`, ["work/node_modules/.cache/tsc"], root, { restored: WARM_RESTORED, short: "short" })], { cwd: root })).stdout;
 
   it("keeps a landing's copy only once it lands, and each later landed one in its place", async () => {
     // Nothing kept: no read, and a stage under the landing.

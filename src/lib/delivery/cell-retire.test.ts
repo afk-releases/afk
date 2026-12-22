@@ -244,7 +244,7 @@ describe("the retirement check (AFK-4994)", () => {
 
 describe("the stand-in helm (AFK-6596)", () => {
   const helm = (...args: string[]) =>
-    spawnSync(path.join(bin, "helm"), args, { encoding: "utf8", env: { ...process.env, FAKE_WORLD: seed(), FAKE_LOG: path.join(dir, "helm-calls") } });
+    spawnSync(path.join(bin, "helm"), args, { cwd: dir, encoding: "utf8", env: { ...process.env, FAKE_WORLD: seed(), FAKE_LOG: path.join(dir, "helm-calls") } });
 
   it("refuses a flag the deliverer's helm doesn't take, as helm 4 refuses list's --all", () => {
     const r = helm("--kube-context", "shared", "list", "--all-namespaces", "--all", "--output", "json");

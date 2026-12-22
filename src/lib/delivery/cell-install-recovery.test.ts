@@ -17,7 +17,7 @@ import { afterAll, describe, expect, it } from "vitest";
 const ROOT = path.join(__dirname, "../../..");
 const INSTALL = path.join(ROOT, "deploy/cell/install.sh");
 
-const REAL_HELM = spawnSync("bash", ["-c", "command -v helm"], { encoding: "utf8" }).stdout.trim();
+const REAL_HELM = spawnSync("bash", ["-c", "command -v helm"], { cwd: tmpdir(), encoding: "utf8" }).stdout.trim();
 /** `helm template values <chart> [values args…]`, printing `.Values | toJson` as the throwaway chart does. */
 const FAKE_VALUES = `
 const { readFileSync } = require("node:fs");

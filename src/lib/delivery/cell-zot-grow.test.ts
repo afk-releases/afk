@@ -209,6 +209,7 @@ const run = (disk: "attached" | "detached" | "blind" | "lingering" | "stuck", ca
     call,
   ].join("\n");
   const r = spawnSync("python3", ["-I", "-c", script], {
+    cwd: dir,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN: dir, DISK: disk, ...o.env },
     encoding: "utf8",
     timeout: 30_000,
@@ -373,18 +374,18 @@ describe("the cell Zot's disk grown by a fence delivery (AFK-10765)", () => {
   });
 
   it("gives the ops manager's runbook for a cell's Zot disk the minutes its change set shows (AFK-9945)", () => {
-    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(CELL)}); sys.dont_write_bytecode = True; import cell_zot_grow; print(cell_zot_grow.STOPS)`], { encoding: "utf8" });
+    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(CELL)}); sys.dont_write_bytecode = True; import cell_zot_grow; print(cell_zot_grow.STOPS)`], { cwd: tmpdir(), encoding: "utf8" });
     expect(minutesIn(r.stdout)).toHaveLength(1);
     expect(minutesIn(ZOT_DISK_RUNBOOK)).toEqual(minutesIn(r.stdout));
   });
 
   it("fits every wait at its bound inside the delivery Job's deadline with 20 minutes for the install's other steps", () => {
-    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(CELL)}); sys.dont_write_bytecode = True; import cell_zot_grow; print(cell_zot_grow.worst())`], { encoding: "utf8" });
+    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(CELL)}); sys.dont_write_bytecode = True; import cell_zot_grow; print(cell_zot_grow.worst())`], { cwd: tmpdir(), encoding: "utf8" });
     expect(Number(r.stdout.trim()) + 20 * 60).toBeLessThanOrEqual(JOB_DEADLINE_S);
   });
 
   it("reads the size the chart renders for zot-data alone", () => {
-    const rendered = (text: string) => spawnSync("python3", ["-I", path.join(CELL, "cell_zot_grow.py"), "rendered"], { input: text, encoding: "utf8" }).stdout.trim();
+    const rendered = (text: string) => spawnSync("python3", ["-I", path.join(CELL, "cell_zot_grow.py"), "rendered"], { cwd: tmpdir(), input: text, encoding: "utf8" }).stdout.trim();
     const chart = [
       "---\n# Source: afk-cell/templates/buildkit.yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: buildkit-state\nspec:\n  resources:\n    requests:\n      storage: 50Gi",
       "---\n# Source: afk-cell/templates/zot.yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: zot-data\n  annotations:\n    helm.sh/resource-policy: keep\nspec:\n  accessModes: [ReadWriteOnce]\n  storageClassName: managed-csi\n  resources:\n    requests:\n      storage: 128Gi",

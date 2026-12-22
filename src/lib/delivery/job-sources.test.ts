@@ -294,10 +294,10 @@ function setTree(script: string, paths: string[], name: string, drop: string[] =
     cpSync(path.join(ROOT, f), path.join(packed, f));
   }
   const tgz = path.join(dir, `source-${name}.tgz`);
-  execFileSync("tar", ["-czf", tgz, "-C", packed, script.split("/")[0]], { timeout: SPAWN_MS });
+  execFileSync("tar", ["-czf", tgz, "-C", packed, script.split("/")[0]], { cwd: dir, timeout: SPAWN_MS });
   const source = path.join(dir, `work-${name}`, "source");
   mkdirSync(source, { recursive: true });
-  execFileSync("tar", ["-xzf", tgz, "-C", source], { timeout: SPAWN_MS });
+  execFileSync("tar", ["-xzf", tgz, "-C", source], { cwd: dir, timeout: SPAWN_MS });
   return source;
 }
 

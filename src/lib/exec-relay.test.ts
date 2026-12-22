@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import * as real from "node:child_process";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { onRelayed, RELAY_SOURCE, relayExecFile, relayingExecFile, relayPings, relayStatus, startRelay, stopRelay } from "./exec-relay";
@@ -38,7 +39,7 @@ const fieldsOf = (error: object) => Object.fromEntries(Object.getOwnPropertyName
 function ended(execFile: typeof real.execFile, file: string, args: string[], options: Record<string, unknown> = {}, then?: (child: real.ChildProcess) => void): Promise<Ended> {
   return new Promise((resolve) => {
     let exit: unknown[] = [];
-    const child = (execFile as unknown as (...a: unknown[]) => real.ChildProcess)(file, args, options, (error: Error | null, stdout: unknown, stderr: unknown) => {
+    const child = (execFile as unknown as (...a: unknown[]) => real.ChildProcess)(file, args, "cwd" in options ? options : { cwd: tmpdir(), ...options }, (error: Error | null, stdout: unknown, stderr: unknown) => {
       // The callback comes before close on the real child, so close is read a turn later.
       setImmediate(() => resolve({ error: error ? fieldsOf(error) : null, stdout, stderr, exit, close }));
     });
@@ -163,7 +164,7 @@ describe("the exec relay, against the real execFile (AFK-7713)", () => {
   it("throws an argument holding a null byte at the call, as the real call does", () => {
     const thrown = (execFile: typeof real.execFile) => {
       try {
-        execFile("echo", ["a\0b"], () => {});
+        execFile("echo", ["a\0b"], { cwd: tmpdir() }, () => {});
       } catch (e) {
         return fieldsOf(e as Error);
       }
@@ -188,18 +189,18 @@ describe("the exec relay, against the real execFile (AFK-7713)", () => {
   it("resolves promisified with stdout and stderr, rejects carrying both, and carries its child", async () => {
     const theirs = promisify(real.execFile);
     const ours = promisify(relayed);
-    expect(await ours("sh", ["-c", "echo out; echo err >&2"])).toEqual(await theirs("sh", ["-c", "echo out; echo err >&2"]));
-    const failed = async (f: typeof theirs) => fieldsOf((await f("sh", ["-c", "echo out; echo err >&2; exit 1"]).catch((e: unknown) => e)) as object);
+    expect(await ours("sh", ["-c", "echo out; echo err >&2"], { cwd: tmpdir() })).toEqual(await theirs("sh", ["-c", "echo out; echo err >&2"], { cwd: tmpdir() }));
+    const failed = async (f: typeof theirs) => fieldsOf((await f("sh", ["-c", "echo out; echo err >&2; exit 1"], { cwd: tmpdir() }).catch((e: unknown) => e)) as object);
     const r = await failed(ours);
     expect(r).toEqual(await failed(theirs));
     expect(r).toMatchObject({ stdout: "out\n", stderr: "err\n", code: 1 });
-    const p = ours("cat", []);
+    const p = ours("cat", [], { cwd: tmpdir() });
     p.child.stdin!.end("through the child\n");
     expect((await p).stdout).toBe("through the child\n");
   });
 
   it("carries what callers read of the child: its pid once it runs, exit code, signal, kill's answer and its spawn", async () => {
-    const child = relayed("sh", ["-c", "echo $$; exit 4"], () => {});
+    const child = relayed("sh", ["-c", "echo $$; exit 4"], { cwd: tmpdir() }, () => {});
     // Every listener at the call: the close can come in the same turn as the output, ahead of a later one (AFK-10158).
     const spawned = new Promise((r) => child.on("spawn", r));
     const out = new Promise<string>((r) => child.stdout!.on("data", (d) => r(String(d))));
@@ -218,7 +219,7 @@ describe("what only the relay does (AFK-7713)", () => {
     const call = (who: string) =>
       als.run(who, () =>
         new Promise<void>((resolve) => {
-          const child = relayed("sh", ["-c", "sleep 0.05; echo x"], () => seen.push(`${who} callback ${als.getStore()}`));
+          const child = relayed("sh", ["-c", "sleep 0.05; echo x"], { cwd: tmpdir() }, () => seen.push(`${who} callback ${als.getStore()}`));
           child.stdout!.on("data", () => seen.push(`${who} data ${als.getStore()}`));
           child.on("close", () => {
             seen.push(`${who} close ${als.getStore()}`);
@@ -235,15 +236,15 @@ describe("what only the relay does (AFK-7713)", () => {
     const als = new AsyncLocalStorage<string>();
     als.run("the forking call", () => startRelay());
     await ready();
-    const store = await als.run("a later call", () => new Promise((r) => relayed("true", [], () => r(als.getStore()))));
+    const store = await als.run("a later call", () => new Promise((r) => relayed("true", [], { cwd: tmpdir() }, () => r(als.getStore()))));
     expect(store).toBe("a later call");
     // And a reply outside any store reads none, not the forking call's.
-    expect(await new Promise((r) => relayed("true", [], () => r(als.getStore())))).toBeUndefined();
+    expect(await new Promise((r) => relayed("true", [], { cwd: tmpdir() }, () => r(als.getStore())))).toBeUndefined();
   });
 
   it("fails a call in flight as killed when the relay dies, kills what it started, and forks from the server until a new relay answers", async () => {
     const { forks, deaths } = relayStatus();
-    const child = relayed("sleep", ["30"], () => {});
+    const child = relayed("sleep", ["30"], { cwd: tmpdir() }, () => {});
     await new Promise((r) => child.on("spawn", r));
     const sleeper = child.pid!;
     const result = new Promise<Ended>((resolve) => {
@@ -253,7 +254,7 @@ describe("what only the relay does (AFK-7713)", () => {
     });
     let error: Record<string, unknown> | null = null;
     // A fresh call to see the error by: the callback above takes none.
-    const watched = relayed("sleep", ["30"], (e) => (error = e ? fieldsOf(e) : null));
+    const watched = relayed("sleep", ["30"], { cwd: tmpdir() }, (e) => (error = e ? fieldsOf(e) : null));
     await new Promise((r) => watched.on("spawn", r));
     process.kill(relayStatus().pid!, "SIGKILL");
     expect(await result).toMatchObject({ exit: [null, "SIGKILL"], close: [null, "SIGKILL"] });
@@ -270,7 +271,7 @@ describe("what only the relay does (AFK-7713)", () => {
     });
     expect(relayStatus()).toMatchObject({ ready: false, deaths: deaths + 1 });
     // While no relay answers, the call is the real one, and still runs.
-    expect(await promisify(relayed)("sh", ["-c", "echo real"])).toMatchObject({ stdout: "real\n" });
+    expect(await promisify(relayed)("sh", ["-c", "echo real"], { cwd: tmpdir() })).toMatchObject({ stdout: "real\n" });
     await ready();
     expect(relayStatus().forks).toBe(forks + 1);
   });
@@ -346,7 +347,7 @@ describe("what only the relay does (AFK-7713)", () => {
     const got: [string, number][] = [];
     onRelayed((file) => ({ done: (ms) => got.push([file, ms]) }));
     try {
-      await promisify(relayed)("/bin/sh", ["-c", "true"]);
+      await promisify(relayed)("/bin/sh", ["-c", "true"], { cwd: tmpdir() });
     } finally {
       onRelayed(null);
     }
@@ -365,7 +366,7 @@ describe("what only the relay does (AFK-7713)", () => {
     const got: string[] = [];
     onRelayed((file) => ({ done: () => got.push(file) }));
     try {
-      await promisify(again.relayingExecFile(real))("true", []);
+      await promisify(again.relayingExecFile(real))("true", [], { cwd: tmpdir() });
     } finally {
       onRelayed(null);
     }
@@ -382,7 +383,7 @@ describe("what only the relay does (AFK-7713)", () => {
       const esm = await import("node:child_process");
       expect(esm.execFile).toBe(childProcess.execFile);
       expect(childProcess.execFile).not.toBe(before);
-      await promisify(esm.execFile)("true", []);
+      await promisify(esm.execFile)("true", [], { cwd: tmpdir() });
       expect(got).toEqual(["true"]);
     } finally {
       onRelayed(null);
@@ -397,7 +398,7 @@ describe("the relay's own process (AFK-7713)", () => {
     const relay = real.spawn(process.execPath, ["--input-type=module", "-e", RELAY_SOURCE], { stdio: ["ignore", "inherit", "inherit", "ipc"], serialization: "advanced", detached: true });
     const pid = await new Promise<number>((resolve) => {
       relay.on("message", (m: { pid?: number }) => m.pid && resolve(m.pid));
-      relay.send({ id: 1, file: "sleep", args: ["30"], options: { env: process.env } });
+      relay.send({ id: 1, file: "sleep", args: ["30"], options: { cwd: tmpdir(), env: process.env } });
     });
     const exited = new Promise((r) => relay.on("exit", (code, signal) => r([code, signal])));
     relay.disconnect();

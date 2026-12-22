@@ -44,7 +44,7 @@ esac
   );
   chmodSync(path.join(dir, "kubectl"), 0o755);
   const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_PG_SETTLE_PAUSE: "0", AFK_PG_SETTLE_STEADY: "3", AFK_PG_SETTLE_BOUND: "10" };
-  const sh = (...args: string[]) => spawnSync("bash", [SCRIPT, ...args], { env, encoding: "utf8" });
+  const sh = (...args: string[]) => spawnSync("bash", [SCRIPT, ...args], { cwd: dir, env, encoding: "utf8" });
   return {
     /** The digest install.sh takes before the release, of the spec the Cluster has then. */
     before(specBefore: string) {

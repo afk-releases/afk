@@ -2436,6 +2436,7 @@
   "src/components/ArtefactConfluenceEdit.test.tsx",
   "src/components/ArtefactFacts.test.tsx",
   "src/components/ArtefactPublish.test.tsx",
+  "src/components/ArtefactPublishAfterSend.test.tsx",
   "src/components/ArtefactReview.test.tsx",
   "src/components/ArtefactReviewDialog.test.tsx",
   "src/components/AskPane.test.tsx",
@@ -4399,7 +4400,6 @@
  ],
  "reads": {
   "": [
-   "scripts/move-archive.test.ts",
    "src/lib/afk-tool-harness.test.ts",
    "src/lib/cell-uploads.test.ts",
    "src/lib/cells/release.test.ts",
@@ -4410,7 +4410,6 @@
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/do-disallowed-tools.test.ts",
    "src/lib/filing-spec.test.ts",
-   "src/lib/kiro-fence-crash.test.ts",
    "src/lib/mcp-mend.test.ts",
    "src/lib/one-turn-claude.test.ts",
    "src/lib/ops-hub-briefing.test.ts",
@@ -6117,7 +6116,6 @@
   "deploy/breakglass/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6127,7 +6125,6 @@
   "deploy/breakglass/commands/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6143,7 +6140,6 @@
   "deploy/breakglass/hooks/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6231,7 +6227,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/cell/chart/**": [
@@ -6254,7 +6249,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/cell/chart/scripts/afk-runc.sh": [
@@ -6284,7 +6278,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/cell/chart/templates/admission.yaml": [
@@ -6694,6 +6687,16 @@
    "src/lib/delivery/job-sources.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/cluster-base/pg-replica-tools-check.sh": [
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
+  "deploy/cluster-base/pg-replica-tools.yaml": [
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/hub-switch-gap.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
   "deploy/cluster-base/priority-class.yaml": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6765,7 +6768,6 @@
   "deploy/copy/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6778,7 +6780,6 @@
   "deploy/copy/cells/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6788,7 +6789,6 @@
   "deploy/copy/cells/copy/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6812,7 +6812,6 @@
   "deploy/copy/hub/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6862,7 +6861,6 @@
   "deploy/copy/kind/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6935,7 +6933,6 @@
   "deploy/examples/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6948,7 +6945,6 @@
   "deploy/examples/vercel-fixture/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6958,7 +6954,6 @@
   "deploy/examples/vercel-fixture/app/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6968,7 +6963,6 @@
   "deploy/examples/vercel-fixture/app/api/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -6978,7 +6972,6 @@
   "deploy/examples/vercel-fixture/app/api/health/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7303,7 +7296,6 @@
   "deploy/integration/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7317,7 +7309,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7345,7 +7336,6 @@
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7466,7 +7456,6 @@
   ],
   "deploy/local/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7492,7 +7481,6 @@
   ],
   "deploy/local/cells/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7508,7 +7496,6 @@
   ],
   "deploy/local/cells/local/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7526,7 +7513,6 @@
   ],
   "deploy/local/dex/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7543,7 +7529,6 @@
   ],
   "deploy/local/dex/templates/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7583,7 +7568,6 @@
   ],
   "deploy/local/hub/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7780,7 +7764,6 @@
   "deploy/terraform/job/*": [
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -7819,7 +7802,6 @@
   ],
   "deploy/terraform/modules/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/**": [
@@ -7828,127 +7810,102 @@
   ],
   "deploy/terraform/modules/aks-hub/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aks-hub/pool/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aks-hub/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-bedrock-endpoint/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-bedrock-endpoint/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-bootstrap/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-bootstrap/policies/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-bootstrap/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-network/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-registries/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/aws-registries/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-cell/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-cell/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-cluster/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-cluster/node-fence/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-cluster/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-hub/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/eks-hub/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-bootstrap-tenant/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-bootstrap-tenant/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-bootstrap/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-bootstrap/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-door/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-vm/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/modules/hub-vm/tests/*": [
    "scripts/check-reach.test.ts",
-   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "deploy/terraform/providers.sh": [
@@ -15277,6 +15234,8 @@
    "src/lib/eval-suite/trace-graders.test.ts"
   ],
   "src/lib/exec-relay-child-testing.mjs": [
+   "src/lib/code-health/tree.test.ts",
+   "src/lib/delivery/staging-rounds.test.ts",
    "src/lib/exec-relay-testing.test.ts",
    "src/lib/journey-replay.test.ts",
    "src/lib/lander-accepts.test.ts",
@@ -16130,7 +16089,6 @@
    "cell-agent/release-keep.test.ts",
    "cell-agent/wire.test.ts",
    "images/runner/lockfile.test.ts",
-   "scripts/check-fetch.test.ts",
    "scripts/github-stand-in/connection.test.ts",
    "src/app/api/accounts/[id]/check/route.test.ts",
    "src/app/api/accounts/[id]/route.test.ts",
@@ -16309,7 +16267,6 @@
    "src/lib/cells/disk-full.global.test.ts",
    "src/lib/cells/disk-full.test.ts",
    "src/lib/cells/dispatch.test.ts",
-   "src/lib/cells/environments.test.ts",
    "src/lib/cells/hub-build-failures.test.ts",
    "src/lib/cells/join-token-domain.test.ts",
    "src/lib/cells/joining.test.ts",
@@ -16349,7 +16306,6 @@
    "src/lib/check-place/cell-line-lost.test.ts",
    "src/lib/check-place/cell-needs.test.ts",
    "src/lib/check-place/cell-pod-note.test.ts",
-   "src/lib/check-place/cell-pod.test.ts",
    "src/lib/check-place/cell-readings.test.ts",
    "src/lib/check-place/cell-record-needs.test.ts",
    "src/lib/check-place/cell-reuse.test.ts",
@@ -16380,7 +16336,6 @@
    "src/lib/code-health/main-sweep.test.ts",
    "src/lib/code-health/reading.test.ts",
    "src/lib/code-health/repo.test.ts",
-   "src/lib/code-health/tree.test.ts",
    "src/lib/command-route.test.ts",
    "src/lib/commit-identity.test.ts",
    "src/lib/conditions.test.ts",
@@ -16414,40 +16369,27 @@
    "src/lib/delivery/accepted-items.test.ts",
    "src/lib/delivery/also-reach.test.ts",
    "src/lib/delivery/app-store.test.ts",
-   "src/lib/delivery/cell-release-key.test.ts",
-   "src/lib/delivery/cell-retire.test.ts",
-   "src/lib/delivery/cell-zot-grow.test.ts",
    "src/lib/delivery/chain-floors.test.ts",
    "src/lib/delivery/chain-staging.test.ts",
    "src/lib/delivery/chain.test.ts",
    "src/lib/delivery/change-patterns.test.ts",
    "src/lib/delivery/checkout-room.test.ts",
-   "src/lib/delivery/cluster-base-example-env.test.ts",
-   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts",
-   "src/lib/delivery/cluster-base-staging-reader.test.ts",
-   "src/lib/delivery/cluster-base-staging-restarter.test.ts",
-   "src/lib/delivery/cluster-base-terraform-prune.test.ts",
    "src/lib/delivery/context.global.test.ts",
    "src/lib/delivery/cross-repo.test.ts",
    "src/lib/delivery/delivery-gate.test.ts",
-   "src/lib/delivery/delivery-helm.test.ts",
    "src/lib/delivery/delivery-kubernetes.test.ts",
    "src/lib/delivery/delivery-terraform-job.test.ts",
    "src/lib/delivery/delivery.test.ts",
    "src/lib/delivery/dropped-claims.test.ts",
    "src/lib/delivery/empty-check.test.ts",
    "src/lib/delivery/evaluation-asks.test.ts",
-   "src/lib/delivery/expected-changes.test.ts",
    "src/lib/delivery/fence-chart.test.ts",
    "src/lib/delivery/gate.test.ts",
    "src/lib/delivery/git-kept.global.test.ts",
    "src/lib/delivery/helm-job.test.ts",
    "src/lib/delivery/hosted.test.ts",
-   "src/lib/delivery/hub-openbao-grow.test.ts",
-   "src/lib/delivery/hub-pg-grow.test.ts",
    "src/lib/delivery/hub-signing-drop.test.ts",
    "src/lib/delivery/hub-store-steps.test.ts",
-   "src/lib/delivery/hub-take-down.test.ts",
    "src/lib/delivery/journeys-gates.test.ts",
    "src/lib/delivery/promote-claim.test.ts",
    "src/lib/delivery/promote-stuck.test.ts",
@@ -16475,7 +16417,6 @@
    "src/lib/delivery/staging-proof.test.ts",
    "src/lib/delivery/staging-rounds.test.ts",
    "src/lib/delivery/terraform-device.test.ts",
-   "src/lib/delivery/terraform-executor.test.ts",
    "src/lib/delivery/vercel-connection.test.ts",
    "src/lib/delivery/vercel.test.ts",
    "src/lib/delivery/verdict-holds.test.ts",
@@ -17713,15 +17654,12 @@
  },
  "untraced": {
   "cell-agent/agent.test.ts": [],
-  "cell-agent/check-pressure.test.ts": [
-   ""
-  ],
+  "cell-agent/check-pressure.test.ts": [],
   "cell-agent/codeartifact-trade.test.ts": [],
   "cell-agent/cut-off.test.ts": [],
   "cell-agent/delivery-builds.test.ts": [],
   "cell-agent/env-exec.test.ts": [],
   "cell-agent/fence-probe.test.ts": [
-   "",
    "cell-agent",
    "deploy",
    "deploy/cell",
@@ -17737,9 +17675,7 @@
   "cell-agent/image-runs-as.test.ts": [],
   "cell-agent/join-retry.test.ts": [],
   "cell-agent/keep-breaks.test.ts": [],
-  "cell-agent/keep-layer.test.ts": [
-   ""
-  ],
+  "cell-agent/keep-layer.test.ts": [],
   "cell-agent/kube-retry.test.ts": [],
   "cell-agent/orders-mark.test.ts": [],
   "cell-agent/outputs.test.ts": [],
@@ -17752,33 +17688,25 @@
   "cell-agent/throwaway-store.test.ts": [],
   "cell-agent/toolchains.test.ts": [],
   "cell-agent/tree-cut.test.ts": [],
-  "cell-agent/tree-gzip.test.ts": [
-   ""
-  ],
+  "cell-agent/tree-gzip.test.ts": [],
   "cell-agent/upstream-builds.test.ts": [],
   "cell-agent/vcluster-pull.test.ts": [],
-  "cell-agent/warm.test.ts": [
-   ""
-  ],
+  "cell-agent/warm.test.ts": [],
   "cell-agent/way-out.test.ts": [],
   "cell-agent/zot-check.test.ts": [
-   "",
    "cell-agent",
    "deploy/cell",
    "deploy/cell/chart"
   ],
   "deploy/cell/agent-image-held.test.ts": [
-   "",
    "deploy/cell",
    "src/lib"
   ],
   "deploy/cell/base.test.ts": [
-   "",
    "deploy/cell",
    "deploy/cluster-base"
   ],
   "deploy/cell/check-environment-dns.test.ts": [
-   "",
    "cell-agent",
    "deploy/cell",
    "deploy/cell/chart"
@@ -17786,16 +17714,13 @@
   "deploy/cell/image-main.test.ts": [],
   "deploy/cell/install-direct.test.ts": [],
   "deploy/cell/state-read.test.ts": [
-   "",
    "deploy/cell"
   ],
   "deploy/copy/install.test.ts": [
-   "",
    "deploy/copy"
   ],
   "deploy/copy/kind.test.ts": [],
   "deploy/hub/cnpg-webhook.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -17803,32 +17728,22 @@
    "src/lib/delivery"
   ],
   "deploy/hub/pg-settled.test.ts": [
-   "",
    "deploy/hub"
   ],
   "deploy/hub/release-pull.test.ts": [
-   "",
    "cell-agent",
-   "deploy/cell",
    "deploy/cell/chart",
    "deploy/cell/chart/templates",
    "deploy/hub",
    "deploy/local",
-   "deploy/local/hub",
-   "docs",
-   "docs/store/architecture",
-   "examples/aws",
-   "examples/azure",
-   "examples/vm",
-   "scripts"
+   "docs"
   ],
   "deploy/local/images-fetch.test.ts": [
-   "",
    "deploy/hub",
-   "deploy/local"
+   "deploy/local",
+   "docs"
   ],
   "deploy/local/images.test.ts": [
-   "",
    "deploy/local"
   ],
   "deploy/local/matrix.test.ts": [
@@ -17842,49 +17757,40 @@
   ],
   "deploy/local/up-board.test.ts": [],
   "deploy/local/up-inotify.test.ts": [
-   "",
    "deploy/local"
   ],
   "deploy/local/up-network.test.ts": [],
   "deploy/local/up-sizing.test.ts": [],
   "deploy/local/up.test.ts": [],
   "examples/vm/node/inotify.test.ts": [
-   "",
    "examples/vm/node"
   ],
   "examples/vm/node/render.test.ts": [
-   "",
    "deploy/local",
    "examples/vm/node"
   ],
   "images/hub/next-keys.test.ts": [
-   "",
    "e2e",
    "runner",
    "src"
   ],
   "images/k3s-upgrade/node.test.ts": [
-   "",
    "deploy/cluster-base",
    "images/k3s-upgrade"
   ],
   "images/runner/kiro-cli.test.ts": [],
   "images/runner/sealed.test.ts": [
-   "",
    "images/runner",
    "runner"
   ],
   "runner/runner-census.test.ts": [
-   "",
    "images/runner",
    "runner"
   ],
   "scripts/build-lock.test.ts": [
-   "",
    "scripts"
   ],
   "scripts/check-fetch.test.ts": [
-   "",
    "deploy/cluster-base",
    "deploy/integration/chart",
    "images/hub",
@@ -17893,11 +17799,9 @@
   ],
   "scripts/clock-skew.test.ts": [],
   "scripts/cpu-use.test.ts": [
-   "",
    "scripts"
   ],
   "scripts/diagrams.test.ts": [
-   "",
    ".afk",
    ".git",
    "design-fonts",
@@ -17907,21 +17811,12 @@
   "scripts/doc-anchors.test.ts": [],
   "scripts/github-stand-in/connection.test.ts": [],
   "scripts/github-stand-in/server.test.ts": [],
-  "scripts/move-archive.test.ts": [
-   ""
-  ],
+  "scripts/move-archive.test.ts": [],
   "scripts/move-check.test.ts": [],
-  "scripts/setup-mac-host-pipefail.test.ts": [
-   ""
-  ],
-  "scripts/suite-select/graph.test.ts": [
-   ""
-  ],
-  "scripts/suite-select/replay.test.ts": [
-   ""
-  ],
+  "scripts/setup-mac-host-pipefail.test.ts": [],
+  "scripts/suite-select/graph.test.ts": [],
+  "scripts/suite-select/replay.test.ts": [],
   "scripts/test-moved-clock.test.ts": [
-   "",
    "scripts",
    "src"
   ],
@@ -17963,19 +17858,14 @@
   "src/lib/account-check-refused.test.ts": [],
   "src/lib/account-removal.test.ts": [],
   "src/lib/account-roles-anywhere.test.ts": [],
-  "src/lib/action-budgets/clients.test.ts": [
-   ""
-  ],
+  "src/lib/action-budgets/clients.test.ts": [],
   "src/lib/action-budgets/products.test.ts": [],
   "src/lib/action-budgets/ready-tick.test.ts": [],
   "src/lib/action-budgets/roles.test.ts": [],
   "src/lib/action-budgets/sessions.test.ts": [],
   "src/lib/action-budgets/settings.test.ts": [],
   "src/lib/action-budgets/todos.test.ts": [],
-  "src/lib/afk-tools/afk-tools.test.ts": [
-   "",
-   "deploy"
-  ],
+  "src/lib/afk-tools/afk-tools.test.ts": [],
   "src/lib/afk-tools/throwaway.test.ts": [],
   "src/lib/agent-images/build.test.ts": [],
   "src/lib/alert-poll-sweep.test.ts": [],
@@ -17997,49 +17887,20 @@
   "src/lib/cell-uploads.test.ts": [],
   "src/lib/cells/certificates.test.ts": [],
   "src/lib/cells/chart-version.test.ts": [],
-  "src/lib/cells/checks.test.ts": [
-   ""
-  ],
+  "src/lib/cells/checks.test.ts": [],
   "src/lib/cells/coordinator.test.ts": [],
-  "src/lib/cells/environments.test.ts": [
-   ""
-  ],
+  "src/lib/cells/environments.test.ts": [],
   "src/lib/cells/keeps.test.ts": [],
-  "src/lib/cells/pod-checks.test.ts": [
-   ""
-  ],
+  "src/lib/cells/pod-checks.test.ts": [],
   "src/lib/cells/pod-scratch.test.ts": [],
   "src/lib/cells/recording.test.ts": [],
   "src/lib/cells/release-held.test.ts": [],
   "src/lib/cells/sessions-boot.test.ts": [],
   "src/lib/cells/toolchains.test.ts": [],
-  "src/lib/cells/tree-archive.test.ts": [
-   ""
-  ],
+  "src/lib/cells/tree-archive.test.ts": [],
   "src/lib/change-record-gates.test.ts": [],
   "src/lib/change-record.test.ts": [],
-  "src/lib/change-together.test.ts": [
-   "",
-   ".afk",
-   "cell-agent",
-   "deploy",
-   "docs",
-   "docs/images",
-   "docs/store",
-   "docs/store/architecture",
-   "docs/store/security",
-   "images",
-   "mac-agent",
-   "plugin/afk/skills",
-   "runner",
-   "scripts",
-   "src/app",
-   "src/components",
-   "src/lib",
-   "src/lib/domain",
-   "src/lib/store",
-   "src/lib/tools"
-  ],
+  "src/lib/change-together.test.ts": [],
   "src/lib/check-place/cell-adopt.test.ts": [],
   "src/lib/check-place/cell-clamped.test.ts": [],
   "src/lib/check-place/cell-held.test.ts": [],
@@ -18047,10 +17908,7 @@
   "src/lib/check-place/cell-line-lost.test.ts": [],
   "src/lib/check-place/cell-needs.test.ts": [],
   "src/lib/check-place/cell-pod-note.test.ts": [],
-  "src/lib/check-place/cell-pod.test.ts": [
-   "",
-   "mac-agent"
-  ],
+  "src/lib/check-place/cell-pod.test.ts": [],
   "src/lib/check-place/cell-readings.test.ts": [],
   "src/lib/check-place/cell-record-needs.test.ts": [],
   "src/lib/check-place/cell-reuse.test.ts": [],
@@ -18059,16 +17917,10 @@
   "src/lib/check-place/cell-train.test.ts": [],
   "src/lib/check-place/cell-warm.test.ts": [],
   "src/lib/check-place/cell.test.ts": [],
-  "src/lib/check-readings.test.ts": [
-   ""
-  ],
-  "src/lib/child-nice.test.ts": [
-   ""
-  ],
+  "src/lib/check-readings.test.ts": [],
+  "src/lib/child-nice.test.ts": [],
   "src/lib/child-output.test.ts": [],
-  "src/lib/cli-peak.test.ts": [
-   ""
-  ],
+  "src/lib/cli-peak.test.ts": [],
   "src/lib/cli-secret-files.test.ts": [],
   "src/lib/click-op-device.test.ts": [],
   "src/lib/click-op-script.test.ts": [],
@@ -18082,8 +17934,8 @@
   "src/lib/code-health/reading.test.ts": [],
   "src/lib/code-health/repo.test.ts": [],
   "src/lib/code-health/tree.test.ts": [
-   "",
-   "src/lib/code-health"
+   "src/lib/code-health",
+   "vendor/code-health"
   ],
   "src/lib/command-route.test.ts": [],
   "src/lib/connections/connections.test.ts": [],
@@ -18095,64 +17947,56 @@
   "src/lib/delivery/accepted-items-flow.test.ts": [],
   "src/lib/delivery/also-reach.test.ts": [],
   "src/lib/delivery/breakglass-guard.test.ts": [
-   "",
+   "deploy",
    "deploy/breakglass",
    "deploy/breakglass/hooks"
   ],
   "src/lib/delivery/breakglass-triage.test.ts": [
-   "",
    "deploy/breakglass",
    "deploy/breakglass/hooks",
    "examples/azure"
   ],
   "src/lib/delivery/cell-deliverer.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cell-down.test.ts": [
-   "",
    "deploy/cell"
   ],
   "src/lib/delivery/cell-install-recovery.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cell/chart",
    "examples/azure/cells/example"
   ],
   "src/lib/delivery/cell-release-key.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cell/chart",
    "examples/azure/cells/example"
   ],
   "src/lib/delivery/cell-retire.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cell/chart",
    "examples/azure/cells/example"
   ],
   "src/lib/delivery/cell-state-read.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cell/chart",
    "examples/azure/cells/example"
   ],
   "src/lib/delivery/cell-zot-grow.test.ts": [
-   "",
    "deploy/cell",
    "deploy/hub"
   ],
   "src/lib/delivery/chain.test.ts": [],
   "src/lib/delivery/checkout-room.test.ts": [],
   "src/lib/delivery/cluster-base-digests.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -18160,21 +18004,20 @@
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-example-env.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-hub-deliverer-volumes.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-image-mirror.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -18182,28 +18025,27 @@
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-sandbox.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-staging-reader.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-staging-restarter.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
+   "deploy/cluster-base/digests",
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-terraform-check.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -18211,7 +18053,6 @@
    "deploy/hub"
   ],
   "src/lib/delivery/cluster-base-terraform-prune.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -18223,39 +18064,20 @@
   "src/lib/delivery/cross-repo.test.ts": [],
   "src/lib/delivery/delivery-gate.test.ts": [],
   "src/lib/delivery/delivery-helm.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
    "deploy/hub",
    "src/lib/delivery"
   ],
-  "src/lib/delivery/delivery-job.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/delivery-job.test.ts": [],
   "src/lib/delivery/delivery-terraform-job.test.ts": [],
   "src/lib/delivery/delivery.test.ts": [],
-  "src/lib/delivery/deploy-pack.test.ts": [
-   "",
-   "deploy",
-   "deploy/cell",
-   "deploy/cluster-base",
-   "deploy/hub",
-   "deploy/local/hub",
-   "deploy/terraform/throwaway",
-   "docs",
-   "docs/store/architecture",
-   "examples/aws",
-   "examples/azure",
-   "examples/vm",
-   "scripts",
-   "src/lib/delivery"
-  ],
+  "src/lib/delivery/deploy-pack.test.ts": [],
   "src/lib/delivery/eks.test.ts": [],
   "src/lib/delivery/empty-check.test.ts": [],
   "src/lib/delivery/exec.test.ts": [],
   "src/lib/delivery/expected-changes.test.ts": [
-   "",
    "deploy/terraform/job",
    "src/lib/delivery"
   ],
@@ -18273,12 +18095,10 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/hub-backup-reach.test.ts": [
-   "",
    "deploy/hub",
    "deploy/hub/backup-reach"
   ],
   "src/lib/delivery/hub-export-keys.test.ts": [
-   "",
    "deploy/hub"
   ],
   "src/lib/delivery/hub-image-mirror-chart.test.ts": [
@@ -18288,7 +18108,6 @@
    "examples/aws/hub"
   ],
   "src/lib/delivery/hub-internal-ca.test.ts": [
-   "",
    "deploy",
    "deploy/cell",
    "deploy/cluster-base",
@@ -18296,7 +18115,6 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/hub-lead-last.test.ts": [
-   "",
    "deploy/hub"
   ],
   "src/lib/delivery/hub-openbao-grow.test.ts": [
@@ -18330,7 +18148,6 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/hub-promote-guard.test.ts": [
-   "",
    "deploy/hub",
    "scripts"
   ],
@@ -18388,7 +18205,6 @@
    "examples/azure/hub"
   ],
   "src/lib/delivery/openbao-board.test.ts": [
-   "",
    "deploy/hub/openbao",
    "deploy/local"
   ],
@@ -18396,7 +18212,6 @@
    "deploy/hub/openbao"
   ],
   "src/lib/delivery/openbao-init.test.ts": [
-   "",
    "deploy/hub/openbao"
   ],
   "src/lib/delivery/openbao-restore-check-job.test.ts": [
@@ -18410,7 +18225,6 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/openbao-restore-check.test.ts": [
-   "",
    "deploy/hub/openbao"
   ],
   "src/lib/delivery/openbao-restore-restart.test.ts": [
@@ -18419,7 +18233,6 @@
    "scripts"
   ],
   "src/lib/delivery/openbao-restore.test.ts": [
-   "",
    "deploy/hub/openbao",
    "deploy/local",
    "scripts"
@@ -18428,47 +18241,34 @@
   "src/lib/delivery/published-gate.global.test.ts": [],
   "src/lib/delivery/raised-requests.test.ts": [],
   "src/lib/delivery/range-review.test.ts": [],
-  "src/lib/delivery/registry-copy.test.ts": [
-   "",
-   "scripts",
-   "src/lib/delivery"
-  ],
+  "src/lib/delivery/registry-copy.test.ts": [],
   "src/lib/delivery/release-check-run.global.test.ts": [],
   "src/lib/delivery/release-check-run.test.ts": [],
   "src/lib/delivery/release-check-search.test.ts": [],
   "src/lib/delivery/release-copy.test.ts": [
-   "",
    "deploy/hub"
   ],
   "src/lib/delivery/reviewed-main.test.ts": [],
   "src/lib/delivery/signing-key.test.ts": [],
   "src/lib/delivery/soak-runs.test.ts": [],
   "src/lib/delivery/source.test.ts": [],
-  "src/lib/delivery/staging-rounds.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/staging-rounds.test.ts": [],
   "src/lib/delivery/tar-text.test.ts": [],
   "src/lib/delivery/terraform-device.test.ts": [],
   "src/lib/delivery/terraform-executor.test.ts": [
-   "",
    "deploy/terraform/job",
    "src/lib/delivery"
   ],
   "src/lib/delivery/throwaway.test.ts": [
-   "",
    "deploy/cluster-base",
    "deploy/terraform/job",
    "deploy/terraform/throwaway",
-   "runner",
    "src/lib",
    "src/lib/delivery"
   ],
   "src/lib/delivery/vercel-connection.test.ts": [],
   "src/lib/delivery/vercel.test.ts": [],
   "src/lib/delivery/verdicts.test.ts": [],
-  "src/lib/do-awaits.test.ts": [
-   ""
-  ],
   "src/lib/e2e-proxy.test.ts": [],
   "src/lib/e2e-serve.test.ts": [],
   "src/lib/early-reset.test.ts": [],
@@ -18476,8 +18276,6 @@
   "src/lib/environments/copies.test.ts": [],
   "src/lib/environments/copy-kubeconfig-again.test.ts": [],
   "src/lib/environments/copy-moves.test.ts": [
-   "",
-   "deploy",
    "deploy/copy"
   ],
   "src/lib/environments/copy-secret.test.ts": [],
@@ -18529,10 +18327,7 @@
   "src/lib/holds.test.ts": [],
   "src/lib/home-disk.test.ts": [],
   "src/lib/hub-seed-by-eye.test.ts": [],
-  "src/lib/hub-seed-place-next.test.ts": [
-   "",
-   "public"
-  ],
+  "src/lib/hub-seed-place-next.test.ts": [],
   "src/lib/inbox-address.test.ts": [],
   "src/lib/inbox-shared.test.ts": [],
   "src/lib/inbox-sighting.test.ts": [],
@@ -18545,19 +18340,14 @@
   "src/lib/journey-fix-todos.test.ts": [],
   "src/lib/journey-record.test.ts": [],
   "src/lib/journey-replay.test.ts": [],
-  "src/lib/journeys-seed.test.ts": [
-   "",
-   "public"
-  ],
+  "src/lib/journeys-seed.test.ts": [],
   "src/lib/judge-why.test.ts": [],
   "src/lib/kill-switch-bundles.test.ts": [],
   "src/lib/kill-switch.test.ts": [],
   "src/lib/kiro-browser.test.ts": [],
   "src/lib/kiro-cloud-config.engine.test.ts": [],
   "src/lib/kiro-credits.test.ts": [],
-  "src/lib/kiro-fence-crash.test.ts": [
-   ""
-  ],
+  "src/lib/kiro-fence-crash.test.ts": [],
   "src/lib/kiro-fence-signin.test.ts": [],
   "src/lib/kiro-jobs.test.ts": [],
   "src/lib/kiro-signin-ended.test.ts": [],
@@ -18594,13 +18384,9 @@
   "src/lib/landing-speed.test.ts": [],
   "src/lib/listed-times.test.ts": [],
   "src/lib/mac-service/coordinator.test.ts": [],
-  "src/lib/mac-service/mac-mjs.test.ts": [
-   ""
-  ],
+  "src/lib/mac-service/mac-mjs.test.ts": [],
   "src/lib/mac-service/signing.test.ts": [],
-  "src/lib/mac-service/simrec-mjs.test.ts": [
-   ""
-  ],
+  "src/lib/mac-service/simrec-mjs.test.ts": [],
   "src/lib/main-ref.test.ts": [],
   "src/lib/mcp-mend.test.ts": [],
   "src/lib/message-route.test.ts": [],
@@ -18639,9 +18425,7 @@
   "src/lib/public-guard.test.ts": [],
   "src/lib/pull-requests/judge.test.ts": [],
   "src/lib/pull-requests/setting.test.ts": [],
-  "src/lib/push-hook.test.ts": [
-   ""
-  ],
+  "src/lib/push-hook.test.ts": [],
   "src/lib/question-routes-go-ahead.test.ts": [],
   "src/lib/question-routes-kept.test.ts": [],
   "src/lib/question-routes-loops.test.ts": [],
@@ -18691,9 +18475,7 @@
   "src/lib/reset-asks.test.ts": [],
   "src/lib/retention.test.ts": [],
   "src/lib/revive-hold.test.ts": [],
-  "src/lib/role-wakes-room.test.ts": [
-   ""
-  ],
+  "src/lib/role-wakes-room.test.ts": [],
   "src/lib/roles-anywhere.test.ts": [],
   "src/lib/route-budgets.test.ts": [],
   "src/lib/route-timings.test.ts": [],
@@ -18702,14 +18484,12 @@
   "src/lib/scripted-cli.test.ts": [],
   "src/lib/scripted-not-paid.test.ts": [],
   "src/lib/security-pass-trivy.test.ts": [
-   "",
    "plugin/afk/skills/security-pass/scanners"
   ],
   "src/lib/seed-tier-homes.test.ts": [
    ""
   ],
   "src/lib/semgrep-memory.test.ts": [
-   "",
    "plugin/afk/skills/security-pass/scanners"
   ],
   "src/lib/session-asking-cut-off.test.ts": [],
@@ -18748,9 +18528,7 @@
   "src/lib/session-manager-verify-idle.test.ts": [],
   "src/lib/session-manager-wakes.test.ts": [],
   "src/lib/session-named-questions.test.ts": [],
-  "src/lib/session-pick-room.test.ts": [
-   ""
-  ],
+  "src/lib/session-pick-room.test.ts": [],
   "src/lib/session-pick.test.ts": [],
   "src/lib/session-pinned-model.test.ts": [],
   "src/lib/session-runner-apart.test.ts": [],
@@ -18765,9 +18543,7 @@
   "src/lib/siem-export.test.ts": [],
   "src/lib/sign-in.test.ts": [],
   "src/lib/slots.test.ts": [],
-  "src/lib/soak-build.test.ts": [
-   ""
-  ],
+  "src/lib/soak-build.test.ts": [],
   "src/lib/soak-load.test.ts": [],
   "src/lib/spawn-files-slow-volume.test.ts": [],
   "src/lib/spawn-holds.test.ts": [],
@@ -18796,9 +18572,6 @@
   "src/lib/tools/signed-amendments.test.ts": [],
   "src/lib/tools/stale-edits.test.ts": [],
   "src/lib/tools/stills.test.ts": [],
-  "src/lib/tools/wait-inputs.test.ts": [
-   ""
-  ],
   "src/lib/up-next.test.ts": [],
   "src/lib/uploads.test.ts": [],
   "src/lib/upstream/follow.test.ts": [],
@@ -18814,9 +18587,7 @@
   "src/lib/versions-kept.test.ts": [],
   "src/lib/versions-read.test.ts": [],
   "src/lib/versions-window.test.ts": [],
-  "src/lib/vuln-monitor-sweep.test.ts": [
-   ""
-  ],
+  "src/lib/vuln-monitor-sweep.test.ts": [],
   "src/lib/working-agreement-flow.test.ts": []
  }
 }

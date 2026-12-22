@@ -17,6 +17,13 @@ vi.hoisted(() => {
   process.env.AFK_HOME = fs.mkdtempSync(p.join(require("node:os").tmpdir(), "afk-do-awaits-"));
 });
 
+// The commit this process runs, which a dev server reads from its working directory's git: none here, so no git runs at
+// the repo's root for an install's wait (AFK-14727).
+vi.mock("./await-sweep", async (actual) => {
+  const real = await actual<typeof import("./await-sweep")>();
+  return { ...real, platformWorld: { ...real.platformWorld, runningCommit: async () => null } };
+});
+
 const db = { ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/todo-writes")) };
 const { productTools } = await import("./harness-mcp");
 const { parkSweep } = await import("./park-sweep");

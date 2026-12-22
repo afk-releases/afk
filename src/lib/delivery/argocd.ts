@@ -163,11 +163,11 @@ function argocdStub(server: string, token: string | null, args: string[]): Ran {
       const at = flag("--revision") ?? app.revision ?? `refs/heads/${app.branch}`;
       const dir = app.path ?? "deploy";
       try {
-        const files = execFileSync("git", ["-C", app.repo, "ls-tree", "-r", "--name-only", at, "--", dir], { encoding: "utf8" })
+        const files = execFileSync("git", ["-C", app.repo, "ls-tree", "-r", "--name-only", at, "--", dir], { cwd: app.repo, encoding: "utf8" })
           .split("\n")
           .filter((f) => /\.ya?ml$/.test(f))
           .sort();
-        return ran(0, files.map((f) => execFileSync("git", ["-C", app.repo, "show", `${at}:${f}`], { encoding: "utf8" }).trim()).join("\n---\n") + "\n");
+        return ran(0, files.map((f) => execFileSync("git", ["-C", app.repo, "show", `${at}:${f}`], { cwd: app.repo, encoding: "utf8" }).trim()).join("\n---\n") + "\n");
       } catch {
         return fatal(`rpc error: code = Unknown desc = ${app.repo} has no revision ${at}`);
       }

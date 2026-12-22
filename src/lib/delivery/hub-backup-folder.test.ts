@@ -44,7 +44,7 @@ function diff(env: Record<string, string>) {
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
   );
-  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
   return { ...r, helm: readFileSync(log, "utf8").split("\n").filter((l) => /\bafk-hub\b/.test(l)) };
 }
 

@@ -337,7 +337,7 @@ describe("deploy/local/published.sh", () => {
     git("commit", "-q", "--allow-empty", "-m", message);
     return dir;
   }
-  const from = (repo: string) => spawnSync("bash", ["-c", `. "${path.join(LOCAL, "published.sh")}"; published_from "$1"`, "-", repo], { encoding: "utf8" }).stdout;
+  const from = (repo: string) => spawnSync("bash", ["-c", `. "${path.join(LOCAL, "published.sh")}"; published_from "$1"`, "-", repo], { cwd: repo, encoding: "utf8" }).stdout;
 
   it("prints the afk commit a public commit's trailer names, the root commit's too", () => {
     expect(from(repoWith(`The kube check runs two test files at once (AFK-1)\n\nA body.\n\nPublished-from: ${SHA}\n`))).toBe(`${SHA}\n`);

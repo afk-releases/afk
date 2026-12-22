@@ -95,7 +95,7 @@ function repoOf(files: Record<string, string | Buffer>): { dir: string; head: st
   return { dir, head: git("rev-parse", "HEAD") };
 }
 
-const listing = (tgz: Buffer) => execFileSync("tar", ["-tzf", "-"], { input: tgz }).toString();
+const listing = (tgz: Buffer) => execFileSync("tar", ["-tzf", "-"], { cwd: tmpdir(), input: tgz }).toString();
 
 /** kubectl with no ConfigMap there yet, keeping what's created. */
 function creating() {
@@ -257,7 +257,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const local = outer.replace("'/sys/fs/cgroup/memory.peak'", `'${peakFile}'`).replaceAll("/sys/fs/cgroup/memory.stat", statFile);
     const r = (() => {
       try {
-        return { code: 0, out: execFileSync(shell, [c, local, script], { encoding: "utf8" }) };
+        return { code: 0, out: execFileSync(shell, [c, local, script], { cwd: dir, encoding: "utf8" }) };
       } catch (e) {
         return { code: (e as { status: number }).status, out: String((e as { stdout: string }).stdout) };
       }
@@ -271,7 +271,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const start = Date.now();
     const termed = await new Promise<{ code: number | null; out: string }>((resolve) => {
       const child = `trap 'echo termed; exit 7' TERM; (trap '' TERM; exec sleep 30) >/dev/null 2>&1 & echo $! > '${sleeper}'; echo started; wait`;
-      const p = spawn(shell, [c, local, child]);
+      const p = spawn(shell, [c, local, child], { cwd: dir });
       let out = "";
       let sent = false;
       // One TERM, as a deadline sends: a second, on the chunk saying "termed", runs a loaded child's trap again (AFK-10533).
@@ -302,7 +302,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     // The work grows to 5,000 bytes held for two whole reads, then drops back for two more before it ends.
     const twoReads = `n=$(wc -l < '${reads}'); until [ $(wc -l < '${reads}') -gt $((n + 2)) ]; do :; done`;
     const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; ${twoReads}; printf 'anon 200\\n' > '${statFile}'; ${twoReads}`;
-    const out = execFileSync(shell, [c, local, script], { encoding: "utf8", timeout: 10_000 });
+    const out = execFileSync(shell, [c, local, script], { cwd: dir, encoding: "utf8", timeout: 10_000 });
     expect(heldOf(out)).toBe(5000);
     expect(out).toContain(`${HELD_MARK} 5000\n`);
   });
@@ -319,7 +319,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 >", `'${path.join(dir, "sleep")}' 1 >`);
     const started = Date.now();
     const out = await new Promise<string>((resolve) => {
-      const p = spawn(shell, [c, local, "echo ran"]);
+      const p = spawn(shell, [c, local, "echo ran"], { cwd: dir });
       let said = "";
       p.stdout.on("data", (d: Buffer) => (said += d));
       p.on("close", () => resolve(said));
@@ -342,7 +342,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
       .replace("( q=0;", `( trap '' TERM; until [ -e '${termed}' ]; do :; done; q=0;`)
       .replace("then kill -TERM $afk_held 2>/dev/null;", `then kill -TERM $afk_held 2>/dev/null; : > '${termed}';`);
     const started = Date.now();
-    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    const r = spawnSync(shell, [c, local, ""], { cwd: dir, encoding: "utf8", timeout: 10_000 });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(r.status).toBe(0);
     // Stopped by the resender's TERM after its first read, the sampler says what it read.
@@ -362,7 +362,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
       .replaceAll("/sys/fs/cgroup/memory.stat", statFile)
       .replace("while :; do", `: > '${ready}'; until [ -e '${path.join(dir, "never")}' ]; do :; done; while :; do`)
       .replace("then kill -TERM $afk_held", `then until [ -e '${ready}' ]; do :; done; kill -TERM $afk_held`);
-    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    const r = spawnSync(shell, [c, local, ""], { cwd: dir, encoding: "utf8", timeout: 10_000 });
     expect(r.stdout).toContain(`${HELD_MARK} 404\n`);
     expect(r.stderr).toBe("");
   });
@@ -375,7 +375,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     // The sampler's subshell held back before it sets its trap, in a loop with no child to outlive it, so the work, ending at once, stops it first.
     expect(outer).toContain("( q=0;");
     const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("( q=0;", `( until [ -e '${path.join(dir, "never")}' ]; do :; done; q=0;`);
-    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    const r = spawnSync(shell, [c, local, ""], { cwd: dir, encoding: "utf8", timeout: 10_000 });
     expect(r.stdout).toContain(`${HELD_MARK} 707\n`);
     expect(r.stderr).toBe("");
   });
@@ -392,7 +392,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const script = `trap 'kill $!; echo termed; exit 7' TERM; : > '${ready}'; echo started; sleep 5 & wait`;
     const run = (local: string) => {
       try {
-        return { code: 0, out: execFileSync(shell, [c, local, script], { encoding: "utf8", timeout: 10_000 }) };
+        return { code: 0, out: execFileSync(shell, [c, local, script], { cwd: dir, encoding: "utf8", timeout: 10_000 }) };
       } catch (e) {
         return { code: (e as { status: number }).status, out: String((e as { stdout: string }).stdout) };
       }

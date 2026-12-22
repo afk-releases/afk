@@ -39,6 +39,7 @@ exit 0
   );
   const r = spawnSync("bash", [path.join(DEPLOY, "hub/lead-last.sh"), "afk-example", "afk"], {
     encoding: "utf8",
+    cwd: dir,
     env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` },
   });
   const log = existsSync(path.join(dir, "calls.log")) ? readFileSync(path.join(dir, "calls.log"), "utf8") : "";

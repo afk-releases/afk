@@ -31,6 +31,7 @@ function run(failures: number, error: string, mode = "apply", tries = 3) {
   chmodSync(helm, 0o755);
   const script = `set -euo pipefail\nh() { "${helm}" "$@"; }\n. "${DELIVERY}"\n. "${HELPER}"\ncnpg_release afk-hub afk ./chart --create-namespace -f values.yaml\necho "went on"`;
   const r = spawnSync("bash", ["-c", script], {
+    cwd: dir,
     env: { ...process.env, AFK_DELIVERY_MODE: mode, AFK_CNPG_WEBHOOK_TRIES: String(tries), AFK_CNPG_WEBHOOK_PAUSE: "0" },
     encoding: "utf8",
   });

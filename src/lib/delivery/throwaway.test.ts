@@ -30,7 +30,7 @@ import {
   unseal,
 } from "./throwaway-job";
 
-const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0;
+const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`], { cwd: tmpdir() }).status === 0;
 
 const LISTED: ListedProvider[] = [
   { source: "registry.terraform.io/hashicorp/azurerm", version: "4.81.0", os: "linux", arch: "arm64", filename: "terraform-provider-azurerm_4.81.0_linux_arm64.zip", url: "u", sha256: "a".repeat(64) },
@@ -290,7 +290,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
     const fn = (name: string) => sh.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?\\n\\}\\n`, "m"))?.[0] ?? "";
     const list = (arches: string[]) => JSON.stringify(["terraform", "registry.terraform.io/hashicorp/azurerm"].flatMap((source) => arches.map((arch) => ({ source, arch, filename: `${source}_${arch}.zip`, sha256: "a" }))));
     const run = (machine: string, listed: string) =>
-      spawnSync("bash", ["-c", `set -euo pipefail\nrefuse() { echo "REFUSED: $*" >&2; exit 3; }\n${fn("own_providers")}\nown_providers "$1" "$2"`, "-", machine, listed], { encoding: "utf8" });
+      spawnSync("bash", ["-c", `set -euo pipefail\nrefuse() { echo "REFUSED: $*" >&2; exit 3; }\n${fn("own_providers")}\nown_providers "$1" "$2"`, "-", machine, listed], { encoding: "utf8", cwd: tmpdir() });
     expect(fn("own_providers")).not.toBe("");
     for (const [machine, arch] of [["x86_64", "amd64"], ["aarch64", "arm64"]]) {
       const r = run(machine, list(["arm64", "amd64"]));
@@ -329,7 +329,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tw-seal-"));
     writeFileSync(path.join(dir, "pub.pem"), publicPem);
     writeFileSync(path.join(dir, "kt"), token);
-    const r = spawnSync("bash", ["-c", `set -euo pipefail; T=${dir}\n${sealFn}\nsealed=$(seal "$T/kt")\necho "$sealed"`], { encoding: "utf8" });
+    const r = spawnSync("bash", ["-c", `set -euo pipefail; T=${dir}\n${sealFn}\nsealed=$(seal "$T/kt")\necho "$sealed"`], { encoding: "utf8", cwd: dir });
     return { ...r, dir, left: existsSync(path.join(dir, "kt")) };
   }
 
@@ -357,7 +357,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
     expect(r.status, r.stderr).toBe(0);
     writeFileSync(path.join(r.dir, "key.pem"), privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
     writeFileSync(path.join(r.dir, "block"), Buffer.from(r.stdout.trim(), "base64"));
-    const open = spawnSync("openssl", ["pkeyutl", "-decrypt", "-inkey", path.join(r.dir, "key.pem"), "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256", "-in", path.join(r.dir, "block")], { encoding: "utf8" });
+    const open = spawnSync("openssl", ["pkeyutl", "-decrypt", "-inkey", path.join(r.dir, "key.pem"), "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256", "-in", path.join(r.dir, "block")], { encoding: "utf8", cwd: r.dir });
     expect(open.status, open.stderr).toBe(0);
     expect(open.stdout).toBe("eyJ.token.sig");
   });
@@ -434,7 +434,7 @@ printf 'eyJ.arm.sig\\n' > "$T/arm"
 ${fn("bearer")}${fn("arm")}${fn("delete_group")}
 arm POST /x/runCommand '{"command":"true","clusterToken":"eyJ.cluster.sig"}' >/dev/null
 delete_group afk-tw-afk-1-a
-ls $T`], { encoding: "utf8" });
+ls $T`], { encoding: "utf8", cwd: dir });
     expect(r.status, r.stderr).toBe(0);
     const argv = readFileSync(path.join(dir, "argv"), "utf8");
     expect(argv).not.toContain("eyJ");
@@ -460,7 +460,7 @@ ls $T`], { encoding: "utf8" });
     const r = spawnSync("bash", ["-c", `set -euo pipefail; SUB=/subscriptions/s; AFK_GROUP=afk-tw-afk-1-a
 arm() { echo "$1 $2" >&2; printf '%s' '${listed}'; }
 ${fn}
-group_addresses`], { encoding: "utf8" });
+group_addresses`], { encoding: "utf8", cwd: tmpdir() });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr.trim()).toBe("GET /subscriptions/s/resourceGroups/afk-tw-afk-1-a/providers/Microsoft.Network/publicIPAddresses?api-version=2024-05-01");
     expect(r.stdout.trim().split("\n")).toEqual(["vm-a.uksouth.cloudapp.example.com", "192.0.2.7", "192.0.2.8"]);
@@ -475,7 +475,7 @@ group_addresses`], { encoding: "utf8" });
 token() { echo "$1" > "$T/asked"; printf 'eyJ.cluster.sig\\n' > "$2"; }
 arm() { echo "$1 $2" > "$T/call"; printf '%s' "$3" > "$T/sent"; }
 ${fn}
-aks_run /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/hub 'kubectl get ns'`], { encoding: "utf8" });
+aks_run /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/hub 'kubectl get ns'`], { encoding: "utf8", cwd: dir });
     expect(r.status).toBe(0);
     expect(readFileSync(path.join(dir, "asked"), "utf8").trim()).toBe("6dae42f8-4368-4678-94ff-3960e28e3630");
     expect(readFileSync(path.join(dir, "call"), "utf8").trim()).toBe("POST /subscriptions/s/resourceGroups/g/providers/Microsoft.ContainerService/managedClusters/hub/runCommand?api-version=2024-05-01");
@@ -583,6 +583,7 @@ describe.skipIf(!has("python3"))("the auth sidecar's token server (AFK-3162)", (
     // take before the server binds it (AFK-11448). Under the lander's load a cold python3 can take longer to get there
     // than any fixed poll, so the test waits on that line, or the server's exit.
     const server = spawn("python3", ["-I", path.join(process.cwd(), "deploy/terraform/job/token-server.py")], {
+      cwd: dir,
       env: { NODE_ENV: "test", PATH: process.env.PATH, AFK_TOKEN_PORT: "0", AZURE_FEDERATED_TOKEN_FILE: path.join(dir, "token"), AZURE_CLIENT_ID: "client-1", AZURE_TENANT_ID: "tenant-1", AZURE_AUTHORITY_HOST: `http://127.0.0.1:${entraPort}/`, IDENTITY_HEADER: "h1" },
     });
     let log = "";
@@ -593,8 +594,8 @@ describe.skipIf(!has("python3"))("the auth sidecar's token server (AFK-3162)", (
       // The sidecar's startup probe, as its Job runs it, passes against the server on loopback.
       const job = throwawayJob({ job: "j", namespace: "n", serviceAccount: "s", mode: "list", src: "x", subscription: "s", stateAccount: "a", stateContainer: "c", proxy: "10.0.0.1:3128", mirror: "http://10.0.0.2:8080" }) as { spec: { template: { spec: { initContainers: { startupProbe: { exec: { command: string[] } } }[] } } } };
       const [cmd, ...probeArgs] = job.spec.template.spec.initContainers[0].startupProbe.exec.command.map((a) => a.replace("50342", String(port)));
-      expect(spawnSync(cmd, probeArgs).status).toBe(0);
-      expect(spawnSync(cmd, job.spec.template.spec.initContainers[0].startupProbe.exec.command.slice(1).map((a) => a.replace("50342", String(idle)))).status).not.toBe(0);
+      expect(spawnSync(cmd, probeArgs, { cwd: dir }).status).toBe(0);
+      expect(spawnSync(cmd, job.spec.template.spec.initContainers[0].startupProbe.exec.command.slice(1).map((a) => a.replace("50342", String(idle))), { cwd: dir }).status).not.toBe(0);
       const url = `${base}/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/`;
       expect((await fetch(url)).status).toBe(400);
       expect((await fetch(url, { headers: { "X-IDENTITY-HEADER": "wrong" } })).status).toBe(400);
@@ -651,6 +652,7 @@ exit 0
     mkdirSync(path.join(dir, "work"));
     const r = spawnSync("bash", [path.join(process.cwd(), "deploy/terraform/job/throwaway.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: {
         NODE_ENV: "test", PATH: process.env.PATH, AFK_CURL: curl, MODE: "apply", AFK_SUBSCRIPTION: "sub", AFK_GROUP: "afk-tw-afk-1-a", AFK_REF: "AFK-1", AFK_EXPIRES: "2026-10-30T12:00:00Z",
         AFK_LOCATION: "uksouth", AFK_ROOT: "r", AFK_STATE_ACCOUNT: "st", AFK_STATE_CONTAINER: "tfstate", AFK_CEILING: "100", AFK_CURRENCY: "GBP",
@@ -752,6 +754,7 @@ exit 0
     mkdirSync(path.join(dir, "work"));
     const r = spawnSync("bash", [path.join(process.cwd(), "deploy/terraform/job/throwaway.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: {
         NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, AFK_CURL: curl, MODE: mode, AFK_CEILING: "200", AFK_CURRENCY: "GBP", AFK_SUBSCRIPTION: "sub", AFK_GROUP: "afk-tw-afk-1-a", AFK_REF: "AFK-1", AFK_EXPIRES: "2026-10-30T12:00:00Z",
         AFK_LOCATION: "uksouth", AFK_ROOT: "r", AFK_STATE_ACCOUNT: "st", AFK_STATE_CONTAINER: "tfstate",
@@ -828,7 +831,7 @@ exit 0
       const dir = mkdtempSync(path.join(tmpdir(), "tw-zip-"));
       const tf = `#!/bin/sh\n[ "$1" = version ] && echo '{"terraform_version":"${version}"}'\nexit 9\n`;
       writeFileSync(path.join(dir, "terraform"), tf);
-      spawnSync("python3", ["-I", "-c", "import sys, zipfile; zipfile.ZipFile(sys.argv[1], 'w').write(sys.argv[2], 'terraform')", path.join(dir, "z.zip"), path.join(dir, "terraform")]);
+      spawnSync("python3", ["-I", "-c", "import sys, zipfile; zipfile.ZipFile(sys.argv[1], 'w').write(sys.argv[2], 'terraform')", path.join(dir, "z.zip"), path.join(dir, "terraform")], { cwd: dir });
       return readFileSync(path.join(dir, "z.zip"));
     };
     const zips = { "1.17.3": zip("1.17.3"), "1.16.7": zip("1.16.7") };
@@ -968,7 +971,7 @@ describe("a full copy's guard Job (AFK-3161)", () => {
       { mode: 0o755 },
     );
     if (state === "held") writeFileSync(path.join(dir, "on"), "");
-    const r = spawnSync("bash", ["-c", COPY_GUARD_SCRIPT], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, AFK_NO_METADATA: COPY_NO_METADATA } });
+    const r = spawnSync("bash", ["-c", COPY_GUARD_SCRIPT], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, AFK_NO_METADATA: COPY_NO_METADATA } });
     return { ...r, applied: existsSync(path.join(dir, "applied")) ? readFileSync(path.join(dir, "applied"), "utf8") : "" };
   };
 
@@ -1006,7 +1009,7 @@ describe.skipIf(!has("jq"))("the throwaway executor's reading of the egress list
 arm() { echo "$2" >> "$T/calls"; echo ${code} > "$T/status"; case "$2" in *routeTables*) printf '%s' '${table(hop)}' ;; *) printf '%s' '${subnet}' ;; esac; }
 status() { cat "$T/status"; }
 ${fn("appliance_of")}
-appliance_of /subscriptions/s/subnets/tw0-nodes; cat "$T/calls" >&2`], { encoding: "utf8" });
+appliance_of /subscriptions/s/subnets/tw0-nodes; cat "$T/calls" >&2`], { encoding: "utf8", cwd: tmpdir() });
     const r = run("192.0.2.10");
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim()).toBe("192.0.2.10");
@@ -1025,10 +1028,10 @@ appliance_of /subscriptions/s/subnets/tw0-nodes; cat "$T/calls" >&2`], { encodin
     // The pod's clock, fixed, so the reading is the same whatever the test's clock reads.
     writeFileSync(path.join(bin, "date"), "#!/bin/sh\necho 1800000000\n", { mode: 0o755 });
     expect(sh).toMatch(/^ {4}read_egress=\$\(egress_read "\$appliance"\)$/m);
-    const cmd = spawnSync("bash", ["-c", `${fn("egress_read")}\negress_read 192.0.2.10`], { encoding: "utf8" }).stdout.trim();
-    const logs = spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } }).stdout;
+    const cmd = spawnSync("bash", ["-c", `${fn("egress_read")}\negress_read 192.0.2.10`], { encoding: "utf8", cwd: dir }).stdout.trim();
+    const logs = spawnSync("sh", ["-c", cmd], { encoding: "utf8", cwd: dir, env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } }).stdout;
     writeFileSync(path.join(dir, "logs"), `CA=x\nTOKEN=y\n${logs}`);
-    const r = spawnSync("bash", ["-c", `set -euo pipefail\n${fn("egress_line")}\negress_line 192.0.2.10 ${dir}/logs`], { encoding: "utf8", env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync("bash", ["-c", `set -euo pipefail\n${fn("egress_line")}\negress_line 192.0.2.10 ${dir}/logs`], { encoding: "utf8", cwd: dir, env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } });
     return { cmd, line: JSON.parse(r.stdout), asked: existsSync(path.join(dir, "asked")) ? readFileSync(path.join(dir, "asked"), "utf8").trim() : null };
   }
 
@@ -1092,7 +1095,7 @@ ${vars}
 ${["appliance_of", "egress_line", "egress_read", "egress_bar", "plan_clusters", "gone", "probe_gone", "throwaway_key", "probe_egress"].map(fn).join("")}
 ${gate}
 echo APPLYING`;
-    const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync("bash", ["-c", script], { encoding: "utf8", cwd: dir, env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}` } });
     const calls = existsSync(path.join(dir, "calls")) ? readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n") : [];
     return { ...r, calls, left: existsSync(path.join(dir, "probe.key")) };
   }
@@ -1126,7 +1129,7 @@ echo APPLYING`;
     expect(vm).not.toMatch(/identity|publicIP|extensions/i);
     expect(vm).toMatch(/vmSize: "Standard_D2s_v6"/);
     expect(vm).toMatch(/offer: "ubuntu-24_04-lts", sku: "server"/);
-    const key = spawnSync("bash", ["-c", `T=$(mktemp -d)\n${fn("throwaway_key")}\nthrowaway_key; ls "$T"`], { encoding: "utf8" });
+    const key = spawnSync("bash", ["-c", `T=$(mktemp -d)\n${fn("throwaway_key")}\nthrowaway_key; ls "$T"`], { encoding: "utf8", cwd: tmpdir() });
     const [pub, ...files] = key.stdout.trim().split("\n");
     expect(pub).toMatch(/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} afk-egress-read: nobody holds the private half$/);
     expect(files).toEqual([]);
@@ -1137,7 +1140,7 @@ echo APPLYING`;
     const pow = (b: bigint, e: bigint) => { let r = B(1); b %= p; for (; e > B(0); e >>= B(1), b = (b * b) % p) if (e & B(1)) r = (r * b) % p; return r; };
     const d = (((-B(121665) * pow(B(121666), p - B(2))) % p) + p) % p;
     // Twenty keys from one bash rather than a bash each, each made as the gate makes it (AFK-9667).
-    const many = spawnSync("bash", ["-c", `set -e\n${fn("throwaway_key")}\nfor _ in $(seq 20); do throwaway_key; done`], { encoding: "utf8" });
+    const many = spawnSync("bash", ["-c", `set -e\n${fn("throwaway_key")}\nfor _ in $(seq 20); do throwaway_key; done`], { encoding: "utf8", cwd: tmpdir() });
     expect(many.status, many.stderr).toBe(0);
     const lines = many.stdout.trim().split("\n");
     expect(lines).toHaveLength(20);
@@ -1210,7 +1213,7 @@ describe.skipIf(!has("jq"))("the throwaway executor's read of the plan (AFK-3162
     const dir = mkdtempSync(path.join(tmpdir(), "tw-plan-"));
     writeFileSync(path.join(dir, "plan.json"), JSON.stringify({ resource_changes: changes }));
     const script = `set -euo pipefail\nT=${dir}; AFK_GROUP=afk-tw-afk-1-a\nrefuse() { echo "REFUSED: $*" >&2; exit 3; }\n${read}`;
-    return spawnSync("bash", ["-c", script], { encoding: "utf8", env: { NODE_ENV: "test", PATH: process.env.PATH } });
+    return spawnSync("bash", ["-c", script], { encoding: "utf8", cwd: dir, env: { NODE_ENV: "test", PATH: process.env.PATH } });
   }
   const changeLine = (stdout: string) => JSON.parse(stdout.match(/^AFK-CHANGES: (.*)$/m)![1]);
 

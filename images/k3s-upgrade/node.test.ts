@@ -48,7 +48,7 @@ function host(running: string, next: string, o: { others?: number; otherNs?: boo
     symlinkSync(ns, path.join(root, `proc/${pid}/ns/pid`));
   };
   const server = (ns: string) => {
-    const p = spawn("sleep", ["60"]);
+    const p = spawn("sleep", ["60"], { cwd: root });
     procs.push(p);
     proc(p.pid!, o.title ?? "k3s server\0\0\0\0", "/usr/local/bin/k3s", ns);
     return p;
@@ -67,6 +67,7 @@ function host(running: string, next: string, o: { others?: number; otherNs?: boo
   chmodSync(path.join(bin, "nsenter"), 0o755);
   const run = (act: string, env: Record<string, string> = {}) =>
     spawnSync("sh", [SCRIPT, act], {
+      cwd: root,
       encoding: "utf8",
       env: { PATH: `${bin}:${process.env.PATH}`, NODE_ENV: "test", AFK_NODE_HOST: root, AFK_NODE_NEW: path.join(root, "image/k3s"), ...env },
     });

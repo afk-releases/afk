@@ -35,6 +35,7 @@ function install() {
 const run = (i: ReturnType<typeof install>, movePy = i.movePy) =>
   spawnSync("bash", [EXPORT, i.hub, "--new-keys", "--keys-dir", i.keys], {
     encoding: "utf8",
+    cwd: i.keys,
     env: { ...process.env, PATH: `${i.bin}:${process.env.PATH}`, AFK_MOVE_PY: movePy },
   });
 

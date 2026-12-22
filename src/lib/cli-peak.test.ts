@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { peakWatch, peakWords, statusBytes, type ProcReads } from "./cli-peak";
 
@@ -77,7 +78,7 @@ describe("a one-turn CLI's peak (AFK-9924)", () => {
   it.runIf(existsSync("/proc/self/status"))("reads a real grandchild's spike that no walk saw", async () => {
     // A shell, and under it a node that fills 96 MiB, lets it go, collects, and waits: its VmRSS falls, its VmHWM keeps it.
     const script = "(() => { Buffer.alloc(96 * 2 ** 20, 1)[0] = 2; })(); setTimeout(() => { globalThis.gc(); process.stdout.write('done\\n'); setTimeout(() => {}, 3_000); }, 50);";
-    const child = spawn("sh", ["-c", `"${process.execPath}" --expose-gc -e "${script}"; :`], { stdio: ["ignore", "pipe", "inherit"] });
+    const child = spawn("sh", ["-c", `"${process.execPath}" --expose-gc -e "${script}"; :`], { cwd: tmpdir(), stdio: ["ignore", "pipe", "inherit"] });
     try {
       const tree = peakWatch({ everyMs: 60_000 });
       tree.watch(child.pid);

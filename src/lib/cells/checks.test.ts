@@ -68,7 +68,7 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
   function runLone(run: string, env: Record<string, string> = {}, killGraceS?: number): { code: number | null; output: string; ms: number } {
     const t0 = Date.now();
     const cmd = killGraceS === undefined ? cellRunOf(run, lone, { carried: false, record: false }) : ownBoundRun(run, lone.timeoutMs, killGraceS);
-    const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { ...process.env, ...env } });
+    const r = spawnSync("sh", ["-c", cmd], { cwd: tmpdir(), encoding: "utf8", env: { ...process.env, ...env } });
     return { code: r.status, output: `${r.stdout}${r.stderr}`.replace(/\n$/, ""), ms: Date.now() - t0 };
   }
 
@@ -131,7 +131,7 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
   it("says where its image has no timeout, so only its pod's deadline bounds it", () => {
     const bin = mkdtempSync(path.join(tmpdir(), "afk-no-timeout-"));
     dirs.push(bin);
-    for (const tool of ["sh", "date"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), path.join(bin, tool));
+    for (const tool of ["sh", "date"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { cwd: bin, encoding: "utf8" }).trim(), path.join(bin, tool));
     const r = runLone("echo ran", { PATH: bin });
     expect(r).toMatchObject({ code: 0, output: `${NO_TIMEOUT_LINE}\nran` });
   });

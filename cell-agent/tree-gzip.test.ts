@@ -41,7 +41,7 @@ async function answer(req: IncomingMessage, res: ServerResponse) {
   if (hubIs === "old") {
     res.writeHead(200, { "content-type": "application/x-tar" });
     asked.push({ url, type: "application/x-tar" });
-    res.end(execFileSync("git", ["-C", repo, "archive", "--format=tar", `${sha}^{tree}`], { maxBuffer: 16 << 20 }));
+    res.end(execFileSync("git", ["-C", repo, "archive", "--format=tar", `${sha}^{tree}`], { cwd: dir, maxBuffer: 16 << 20 }));
     return;
   }
   const t = url.split("?")[0].split("/").pop()!;
@@ -54,14 +54,14 @@ async function answer(req: IncomingMessage, res: ServerResponse) {
 
 beforeAll(async () => {
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
-  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  execFileSync("git", ["init", "-q", "-b", "main", repo], { cwd: dir });
   // Text, as afk's tree is, so the gzip is far smaller than the tar.
   writeFileSync(path.join(repo, "big.txt"), "export const line = 'a check reads this tree';\n".repeat(100_000));
   mkdirSync(path.join(repo, "src"));
   writeFileSync(path.join(repo, "src", "small.ts"), "hello\n");
-  execFileSync("git", ["-C", repo, "add", "."]);
-  execFileSync("git", ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one"]);
-  sha = execFileSync("git", ["-C", repo, "rev-parse", "main"], { encoding: "utf8" }).trim();
+  execFileSync("git", ["-C", repo, "add", "."], { cwd: dir });
+  execFileSync("git", ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one"], { cwd: dir });
+  sha = execFileSync("git", ["-C", repo, "rev-parse", "main"], { cwd: dir, encoding: "utf8" }).trim();
   token = offerTree("cell-1", repo, sha);
   hub = createHttpsServer({ key: readFileSync(path.join(dir, "k")), cert: readFileSync(path.join(dir, "c")) }, (req, res) => void answer(req, res));
   await new Promise<void>((r) => hub.listen(0, "127.0.0.1", r));

@@ -57,7 +57,7 @@ function run(url: string, via?: string): Promise<{ code: number | null; stderr: 
   if (via) Object.assign(env, { https_proxy: via, HTTPS_PROXY: via, no_proxy: "", NO_PROXY: "" });
   const started = Date.now();
   return new Promise((done) => {
-    const child = spawn("sh", [SCRIPT, "--check"], { cwd: WT, env });
+    const child = spawn("sh", [SCRIPT, "--check"], { cwd: cache, env });
     let stderr = "";
     child.stderr.on("data", (b) => (stderr += b));
     child.on("close", (code) => done({ code, stderr, ms: Date.now() - started }));

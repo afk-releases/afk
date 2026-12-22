@@ -22,7 +22,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "..");
 const HEADERS = path.join(path.dirname(path.dirname(process.execPath)), "include", "node");
-const buildable = process.platform === "linux" && spawnSync("cc", ["--version"]).status === 0 && existsSync(path.join(HEADERS, "node_api.h"));
+const buildable = process.platform === "linux" && spawnSync("cc", ["--version"], { cwd: tmpdir() }).status === 0 && existsSync(path.join(HEADERS, "node_api.h"));
 const HELD = "afkgw2.census.c.p.do.a.1.2.sig";
 
 const dir = mkdtempSync(path.join(tmpdir(), "afk-census-"));
@@ -74,7 +74,7 @@ function filesUnder(at: string): string[] {
 describe.runIf(buildable)("a runner behind a gateway leaves its session no gateway token (AFK-9773, term 3)", () => {
   it("in no environ, cmdline or file its session can read, while the forwarder holds it", { timeout: 90_000 }, async () => {
     const sealed = path.join(dir, "sealed.node");
-    const made = spawnSync("cc", ["-shared", "-fPIC", "-O2", `-I${HEADERS}`, "-DNODE_GYP_MODULE_NAME=sealed", "-o", sealed, path.join(ROOT, "images", "runner", "sealed.c")], { encoding: "utf8" });
+    const made = spawnSync("cc", ["-shared", "-fPIC", "-O2", `-I${HEADERS}`, "-DNODE_GYP_MODULE_NAME=sealed", "-o", sealed, path.join(ROOT, "images", "runner", "sealed.c")], { cwd: dir, encoding: "utf8" });
     expect(made.status, made.stderr).toBe(0);
     const home = path.join(dir, "home");
     const secrets = path.join(dir, "secrets");

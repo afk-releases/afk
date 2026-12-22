@@ -22,7 +22,7 @@ function node(instances: number, watches: number) {
   writeFileSync(path.join(proc, "max_user_instances"), `${instances}\n`);
   writeFileSync(path.join(proc, "max_user_watches"), `${watches}\n`);
   // Under root's tightest umask, so the file's 0644 is the script's own.
-  const run = () => spawnSync("sh", ["-c", 'umask 077 && exec sh "$0" "$@"', INOTIFY, etc, proc, "1024", "1048576"], { encoding: "utf8" });
+  const run = () => spawnSync("sh", ["-c", 'umask 077 && exec sh "$0" "$@"', INOTIFY, etc, proc, "1024", "1048576"], { cwd: dir, encoding: "utf8" });
   const live = () => ({
     instances: readFileSync(path.join(proc, "max_user_instances"), "utf8").trim(),
     watches: readFileSync(path.join(proc, "max_user_watches"), "utf8").trim(),

@@ -43,6 +43,7 @@ function apply(live: string): string[] {
   const log = path.join(dir, `calls-${++runs}`);
   writeFileSync(log, "");
   const r = spawnSync("bash", [INSTALL, dir], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_DOMAINS: live, AFK_DELIVERY_MODE: "apply", AFK_DELIVERY_ID: "hub-bundle@test" },
   });

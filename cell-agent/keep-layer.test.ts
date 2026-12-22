@@ -149,7 +149,7 @@ describe("keep-copy, run for real (AFK-5239)", () => {
     for (const d of ["work", "cache"]) mkdirSync(root + d, { recursive: true });
     return root;
   };
-  const copy = (to: string) => sh("sh", ["-c", keepCopyScript(["work/node_modules", "cache/tool"], `${dir}/layer/`, to)]);
+  const copy = (to: string) => sh("sh", ["-c", keepCopyScript(["work/node_modules", "cache/tool"], `${dir}/layer/`, to)], { cwd: dir });
 
   it("copies each kept path, and what a check writes under node_modules leaves the layer as it was for the next pod", async () => {
     const a = pod("a");
@@ -174,7 +174,7 @@ describe("keep-copy, run for real (AFK-5239)", () => {
     mkdirSync(bin, { recursive: true });
     writeFileSync(`${bin}/xargs`, `#!/bin/sh\ntr '\\0' '\\n' > "${dir}/read"; sleep 0.3; echo "$@" > "${dir}/asked"; exit 1\n`);
     chmodSync(`${bin}/xargs`, 0o755);
-    const r = await sh("sh", ["-c", keepCopyScript(["work/node_modules", "cache/tool"], `${dir}/layer/`, d)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const r = await sh("sh", ["-c", keepCopyScript(["work/node_modules", "cache/tool"], `${dir}/layer/`, d)], { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     expect(r.stdout).toContain(KEEP_COPIED);
     expect(readFileSync(`${d}work/node_modules/.pnpm/pkg/index.js`, "utf8")).toBe("module.exports = 1;\n");
     expect(readFileSync(`${dir}/asked`, "utf8")).toContain(`-P ${KEEP_READ_LANES}`);
@@ -228,10 +228,10 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     writeFileSync(`${dir}/image/cache/tool/bin`, "tool\n");
     chmodSync(`${nm}/.pnpm/pkg@1`, 0o750);
     // Its files read-only, as an image's are under its volume; its directories keep the modes an image's have.
-    await sh("sh", ["-c", `find "${dir}/image" -type f -exec chmod a-w {} +`]);
+    await sh("sh", ["-c", `find "${dir}/image" -type f -exec chmod a-w {} +`], { cwd: dir });
   });
   afterAll(async () => {
-    await sh("chmod", ["-R", "u+w", dir]);
+    await sh("chmod", ["-R", "u+w", dir], { cwd: dir });
     rmSync(dir, { recursive: true, force: true });
   });
   // A pod's volumes, with the mount's own directory already in its node_modules, as the kubelet makes it for keep-copy's mount.
@@ -242,7 +242,7 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     return root;
   };
   // The links name the image where the test keeps it, standing for the mount.
-  const link = (to: string, paths = ["work/node_modules", "cache/tool", "work/absent"]) => sh("sh", ["-c", keepLinkScript(paths, { root: `${dir}/image/`, to, mount: `${dir}/image/`, seen: `${dir}/image/` })]);
+  const link = (to: string, paths = ["work/node_modules", "cache/tool", "work/absent"]) => sh("sh", ["-c", keepLinkScript(paths, { root: `${dir}/image/`, to, mount: `${dir}/image/`, seen: `${dir}/image/` })], { cwd: dir });
 
   it("makes the directories, copies the records and the links, and links every file of a package to the mount", async () => {
     const a = pod("a");
@@ -272,7 +272,7 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     // A manifest with bins never reads its bins directory, as pnpm doesn't; a bin outside its own package, a manifest that won't parse and one below a package's root count for nothing.
     for (const f of ["many/bin/c.js", "one/lib/util.js", "one/package.json", "one/test/fixture/x.js", "bad/cli.js"]) expect(lstatSync(`${pkgs}/${f}`).isSymbolicLink()).toBe(true);
     // So pnpm's chmod of each bin, as its install makes it, writes nothing under the mount.
-    for (const f of copied) await sh("chmod", ["755", `${pkgs}/${f}`]);
+    for (const f of copied) await sh("chmod", ["755", `${pkgs}/${f}`], { cwd: dir });
     for (const f of copied) expect(lstatSync(`${dir}/image/work/node_modules/.pnpm/bins@1/node_modules/${f}`).mode & 0o777).toBe(0o444);
   });
 
@@ -280,7 +280,7 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     const b = pod("b");
     await link(b);
     const nm = `${b}work/node_modules`;
-    await sh("chmod", ["-R", "u+w", nm]);
+    await sh("chmod", ["-R", "u+w", nm], { cwd: dir });
     mkdirSync(`${nm}/.vite`);
     writeFileSync(`${nm}/.vite/results.json`, "{}");
     writeFileSync(`${nm}/.modules.yaml`, "rewritten");
@@ -301,7 +301,7 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     writeFileSync(`${own}work/node_modules/.afk-kept/stale`, "");
     writeFileSync(`${own}work/node_modules/.modules.yaml`, "records");
     const f = pod("f");
-    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: own, to: f, mount: own, seen: own })]);
+    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: own, to: f, mount: own, seen: own })], { cwd: dir });
     expect(r.stdout).toContain(KEEP_LINKED);
     expect(readdirSync(`${f}work/node_modules/.afk-kept`)).toEqual([]);
     expect(readFileSync(`${f}work/node_modules/.modules.yaml`, "utf8")).toBe("records");
@@ -310,7 +310,7 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
   it("copies the whole tree where its mount of the image holds nothing", async () => {
     const e = pod("e");
     mkdirSync(`${dir}/unmounted`);
-    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: `${dir}/image/`, to: e, mount: `${dir}/image/`, seen: `${dir}/unmounted/` })]);
+    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: `${dir}/image/`, to: e, mount: `${dir}/image/`, seen: `${dir}/unmounted/` })], { cwd: dir });
     expect(r.stdout).toContain(KEEP_UNMOUNTED);
     expect(r.stdout).toContain(KEEP_COPIED);
     expect(lstatSync(`${e}work/node_modules/.pnpm/pkg@1/node_modules/pkg/lib/index.js`).isFile()).toBe(true);

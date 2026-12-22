@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 const ROOT = path.resolve(__dirname, "../..");
 const HEADERS = path.join(path.dirname(path.dirname(process.execPath)), "include", "node");
-const cc = spawnSync("cc", ["--version"]).status === 0;
+const cc = spawnSync("cc", ["--version"], { cwd: tmpdir() }).status === 0;
 const buildable = process.platform === "linux" && cc && existsSync(path.join(HEADERS, "node_api.h"));
 const dir = mkdtempSync(path.join(tmpdir(), "afk-sealed-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -23,7 +23,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 function build(): string {
   const out = path.join(dir, "sealed.node");
   if (!existsSync(out)) {
-    const made = spawnSync("cc", ["-shared", "-fPIC", "-O2", `-I${HEADERS}`, "-DNODE_GYP_MODULE_NAME=sealed", "-o", out, path.join(__dirname, "sealed.c")], { encoding: "utf8" });
+    const made = spawnSync("cc", ["-shared", "-fPIC", "-O2", `-I${HEADERS}`, "-DNODE_GYP_MODULE_NAME=sealed", "-o", out, path.join(__dirname, "sealed.c")], { cwd: dir, encoding: "utf8" });
     if (made.status !== 0) throw new Error(made.stderr);
   }
   return out;

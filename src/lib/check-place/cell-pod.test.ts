@@ -65,11 +65,11 @@ vi.mock("../cells/coordinator", () => {
     const listed = args.changed ? offeredTree(_cell, args.changed) : null;
     const changed = path.join(cell.root, "..", `${path.basename(cell.root)}-changed`);
     if (listed && "paths" in listed) {
-      execFileSync("mkdir", ["-p", changed]);
-      execFileSync("tar", ["-x", "-C", changed], { input: changedPathsTar(listed.paths) });
+      execFileSync("mkdir", ["-p", changed], { cwd: cell.root });
+      execFileSync("tar", ["-x", "-C", changed], { cwd: cell.root, input: changedPathsTar(listed.paths) });
     }
     try {
-      output = execFileSync("sh", ["-c", args.run.replaceAll("/work", cell.root)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(listed ? { AFK_CHANGED_PATHS: `${changed}/paths` } : {}) } });
+      output = execFileSync("sh", ["-c", args.run.replaceAll("/work", cell.root)], { cwd: cell.root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(listed ? { AFK_CHANGED_PATHS: `${changed}/paths` } : {}) } });
     } catch (e) {
       ({ status: code, stdout: output } = e as { status: number; stdout: string });
     }

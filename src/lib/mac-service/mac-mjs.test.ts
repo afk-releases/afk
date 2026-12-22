@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -25,6 +26,7 @@ function run(url: string, args: string[]): Promise<{ code: number; stdout: strin
       process.execPath,
       [MAC_MJS, ...args],
       {
+        cwd: tmpdir(),
         env: { ...process.env, AFK_URL: url, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `http.${url}/git/.extraheader`, GIT_CONFIG_VALUE_0: "Authorization: Bearer t-1" },
       },
       (e, stdout, stderr) => resolve({ code: e ? ((e as { code?: number }).code ?? 1) : 0, stdout, stderr }),

@@ -88,6 +88,7 @@ function gap(world: Record<string, string>, input = render(), at = { inst, afk }
   const r = spawnSync("bash", [GAP, "hub", at.inst, at.afk], {
     input,
     encoding: "utf8",
+    cwd: dir,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, ...world },
   });
   const calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
@@ -161,7 +162,7 @@ refuse_direct afk
 echo applied`;
   const log = path.join(dir, `log-${n++}`);
   writeFileSync(log, "");
-  return spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, ...env } });
+  return spawnSync("bash", ["-c", script], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, ...env } });
 }
 
 describe("refuse_direct and AFK_SWITCH (AFK-815)", () => {
@@ -207,6 +208,7 @@ describe("install.sh in the gap (AFK-815)", () => {
     const run = (env: Record<string, string>) =>
       spawnSync("bash", [path.join(ROOT, "deploy/hub/install.sh"), hub], {
         encoding: "utf8",
+        cwd: dir,
         env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: path.join(dir, `log-${n++}`), ...env },
       });
     const alone = run({ AFK_FINAL_LSN: "0/3000060" });
@@ -289,6 +291,7 @@ esac
     writeFileSync(log, "");
     const r = spawnSync("bash", [path.join(copy, "deploy/hub/install.sh"), path.join(instClone, "hub")], {
       encoding: "utf8",
+      cwd: world,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, AFK_SWITCH: "1", AFK_FINAL_LSN: "0/3000060" },
     });
     expect(r.stdout).toContain(`✓ the cutover's gap: the M5 stopped behind its mark naming ${HUB}`);

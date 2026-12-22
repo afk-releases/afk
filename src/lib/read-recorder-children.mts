@@ -113,14 +113,21 @@ function scriptText(abs: string): string | null {
   }
 }
 
+/** Whether a script's word, its variables taken out, is empty or the directory it is read from: `""`, `.`, `./`. */
+const namesNoDirectory = (literal: string) => /^\.?\/*$/.test(literal);
+
 /** The repo directories the script at `abs` names, each word resolved against the directories in `from`. */
 function dirsFileNames(root: string, abs: string, from: string[]): string[] {
   const text = scriptText(abs);
   if (text === null) return [];
   const out = new Set<string>();
   for (const word of new Set(wordsOf(text).filter((w) => w.includes("/") && w !== "/"))) {
+    const literal = word.replace(/\$\{?\w+\}?\/?/g, "");
+    // A word that is all variables, as `"$d/$1"`, or names only the directory it is read from, as `./`, names no
+    // directory of its own: read against the root it would hold the whole repo (AFK-14727).
+    if (namesNoDirectory(literal)) continue;
     for (const dir of from) {
-      const rel = namedPath(root, dir, word.replace(/\$\{?\w+\}?\/?/g, ""));
+      const rel = namedPath(root, dir, literal);
       if (rel !== null) out.add(statOf(path.join(root, rel)).isDirectory() ? rel : path.posix.dirname(rel).replace(/^\.$/, ""));
     }
   }

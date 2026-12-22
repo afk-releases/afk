@@ -11,7 +11,7 @@ const DEPLOY = path.join(__dirname, "../../../deploy");
 
 const jq = (() => {
   try {
-    execFileSync("jq", ["--version"], { stdio: "ignore" });
+    execFileSync("jq", ["--version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -72,6 +72,7 @@ const probe = (env: Record<string, string>, folder: string, batchOuter = 202) =>
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const r = spawnSync("python3", ["-I", "-c", STORE, path.join(DEPLOY, "hub/backup-reach/probe.py"), folder, String(batchOuter)], {
     encoding: "utf8",
+    cwd: dir,
     env: { ...process.env, ACCOUNT: "acct", CONTAINER: "c", AZURE_FEDERATED_TOKEN_FILE: path.join(dir, "jwt"), ...env },
   });
   expect(r.stderr).toBe("");
@@ -166,6 +167,7 @@ echo ${opts.shared ?? "false"}
     );
     const r = spawnSync("bash", [path.join(DEPLOY, "hub/backup-reach.sh"), path.join(dir, "hub")], {
       encoding: "utf8",
+      cwd: dir,
       env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` },
     });
     const read = (f: string) => {

@@ -214,7 +214,7 @@ describe("where an apply runs (AFK-1810)", () => {
 });
 
 /** jq is the entrypoint's one real dependency here; the lander's container may lack it. */
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
+const hasJq = spawnSync("jq", ["--version"], { cwd: tmpdir() }).status === 0;
 
 describe("an apply's record (AFK-3632)", () => {
   const record = (outputs: unknown, rules = makeRules([])) => appliedRecord(`afk-terraform job: x\nApply complete!\nOutputs:\n\nnoise = "dropped"\nAFK-OUTPUTS: ${JSON.stringify(outputs)}\n`, rules);
@@ -253,6 +253,7 @@ describe.skipIf(!hasJq)("the executor's entrypoint (AFK-2016)", () => {
     );
     const r = spawnSync("sh", [path.join(process.cwd(), "deploy/terraform/job/entrypoint.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, MODE: mode, AFK_WORK: path.join(dir, "work"), AFK_ROOT: "r", AFK_TARGET: "root-infra", AFK_COMMIT: "abc", AFK_TREE: "def", AFK_SOURCE: "none", AFK_PLAN_SECRET: "tf-plan-none", AZURE_FEDERATED_TOKEN_FILE: "/t", AZURE_CLIENT_ID: "c", AZURE_TENANT_ID: "t" },
     });
     return { out: r.stdout, err: r.stderr, code: r.status, dir };
@@ -267,7 +268,7 @@ describe.skipIf(!hasJq)("the executor's entrypoint (AFK-2016)", () => {
     writeFileSync(path.join(dir, "plan.json"), JSON.stringify({ resource_changes: [] }));
     const bin = path.join(dir, "bin");
     mkdirSync(bin);
-    const jq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim();
+    const jq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8", cwd: dir }).stdout.trim();
     // A stand-in apk: records its arguments, and installs under its --root a jq that marks each call and runs the real one.
     writeFileSync(
       path.join(bin, "apk"),
@@ -277,6 +278,7 @@ describe.skipIf(!hasJq)("the executor's entrypoint (AFK-2016)", () => {
     writeFileSync(path.join(bin, "terraform"), `#!/bin/sh\ncase "$1" in\n  init) exit 0 ;;\n  plan) exit 0 ;;\n  show) cat "${dir}/plan.json" ;;\nesac\n`, { mode: 0o755 });
     const r = spawnSync("sh", [path.join(process.cwd(), "deploy/terraform/job/entrypoint.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, MODE: "plan", AFK_WORK: work, AFK_ROOT: "r", AFK_TARGET: "root-infra", AFK_COMMIT: "abc", AFK_TREE: "def", AFK_SOURCE: "none", AFK_PLAN_SECRET: "tf-plan-none", AZURE_FEDERATED_TOKEN_FILE: "/t", AZURE_CLIENT_ID: "c", AZURE_TENANT_ID: "t" },
     });
     expect(r.status).toBe(0);
@@ -523,6 +525,7 @@ describe.skipIf(!hasJq)("the executor's entrypoint (AFK-2016)", () => {
     const apply = () =>
       spawnSync("sh", [path.join(process.cwd(), "deploy/terraform/job/entrypoint.sh")], {
         encoding: "utf8",
+        cwd: dir,
         env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, MODE: "apply-saved", AFK_WORK: path.join(dir, "work"), AFK_ROOT: "r", AFK_TARGET: "root-infra", AFK_COMMIT: "abc", AFK_TREE: "def", AFK_SOURCE: "none", AFK_PLAN_SECRET: "tf-plan-x", AFK_PLAN_DIR: path.join(dir, "plan"), AZURE_FEDERATED_TOKEN_FILE: "/t", AZURE_CLIENT_ID: "c", AZURE_TENANT_ID: "t" },
       });
 

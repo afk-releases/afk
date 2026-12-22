@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { CheckArgs } from "../src/lib/cells/types.ts";
 
@@ -40,7 +41,7 @@ const args: CheckArgs = {
 function run(command: string[], product: string): { code: number | null; out: string } {
   const argv = [...command.slice(1)];
   argv[argv.indexOf("check") + 1] = product;
-  const r = spawnSync(command[0], argv, { encoding: "utf8" });
+  const r = spawnSync(command[0], argv, { cwd: tmpdir(), encoding: "utf8" });
   return { code: r.status, out: r.stdout };
 }
 

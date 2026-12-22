@@ -54,6 +54,7 @@ function run(script: string, hubEnv: string, yes: string, args: string[] = [], e
   writeFileSync(path.join(dir, `yes-${n}`), yes);
   writeFileSync(path.join(dir, "hub.env"), hubEnv);
   const r = spawnSync("bash", [script, dir, ...args], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, FAKE_YES: path.join(dir, `yes-${n}`), FAKE_LIVE: "", FAKE_FAIL: "", FAKE_HUB_NS: "", AFK_DELIVERY_ID: "hub-bundle@test", ...extra },
   });
@@ -301,7 +302,7 @@ exec "${dir}/kubectl" "$@"
   it("splits sandbox-egress.yaml at the mirror's Deployment, and fails where it has none", () => {
     const fn = readFileSync(INSTALL, "utf8").match(/^mirror_part\(\) \{[\s\S]*?^\}$/m)![0];
     const docs = "kind: Namespace\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sandbox-mirror\n---\nkind: Service";
-    const part = (n: number, input: string) => spawnSync("bash", ["-c", `${fn}\nmirror_part ${n}`], { input, encoding: "utf8" });
+    const part = (n: number, input: string) => spawnSync("bash", ["-c", `${fn}\nmirror_part ${n}`], { cwd: dir, input, encoding: "utf8" });
     expect(part(1, docs).stdout).toBe("kind: Namespace\n");
     expect(part(2, docs).stdout).toBe("---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: sandbox-mirror\n---\nkind: Service\n");
     const none = part(2, "kind: Namespace\n---\nkind: Service");

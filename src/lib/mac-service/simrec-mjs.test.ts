@@ -36,6 +36,7 @@ async function afk(stops: Answer[]): Promise<{ url: string; seen: string[]; serv
 function record(url: string, out: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [SIMREC, "U-1", out], {
+      cwd: tmpdir(),
       env: { ...process.env, AFK_URL: url, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `http.${url}/git/.extraheader`, GIT_CONFIG_VALUE_0: "Authorization: Bearer t-1" },
     });
     let stdout = "";

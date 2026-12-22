@@ -10,7 +10,7 @@ import path from "node:path";
  * real `date`.
  */
 export function fakeDate(dir: string, mode: "cross" | "nonano" | "bare"): void {
-  const real = execFileSync("sh", ["-c", "command -v date"], { encoding: "utf8" }).trim();
+  const real = execFileSync("sh", ["-c", "command -v date"], { cwd: dir, encoding: "utf8" }).trim();
   const reads = path.join(dir, "date-reads");
   const clock =
     mode === "nonano" ? `[ "$*" = +%s%N ] && { echo "$('${real}' +%s)%N"; exit 0; }`

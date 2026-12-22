@@ -17,7 +17,7 @@ describe("the Zot readers check (AFK-6837)", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "zot-check-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cell = path.join(dir, "cells/fixture");
-  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin"), path.join(dir, "fake")]);
+  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin"), path.join(dir, "fake")], { cwd: dir });
   writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_KUBE_CONTEXT=fixture-cluster\nCELL_ZOT_HOST=zot.fixture.example.test\n");
   const F = path.join(dir, "fake");
   writeFileSync(
@@ -72,6 +72,7 @@ esac
     writeFileSync(path.join(F, "deleted"), "");
     try {
       const out = execFileSync("bash", [path.join(DIR, "check.sh"), cell, ...args], {
+        cwd: dir,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test", ZOT_CHECK_WAIT: "0", ZOT_CHECK_SIGN_IN: "60", CHECK_WEBHOOK_WAIT: "0", FAKE_AGENT_ENV: ownPool, ...env },

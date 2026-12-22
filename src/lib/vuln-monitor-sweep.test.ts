@@ -181,7 +181,7 @@ describe("Trivy's output", () => {
     const command = trivySpec("security-scan", "image --input /work/image.tar {flags}").command;
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
     // bash, as the Trivy image's busybox sh, has `pipefail`; the lander's own container's sh (dash) has not.
-    const sh = (e: NodeJS.ProcessEnv) => spawnSync("bash", ["-c", command], { env: e, encoding: "utf8" });
+    const sh = (e: NodeJS.ProcessEnv) => spawnSync("bash", ["-c", command], { cwd: bin, env: e, encoding: "utf8" });
     const ok = sh(env);
     expect(ok.status).toBe(0);
     expect(lines(900).length).toBeGreaterThan(100_000);
@@ -224,7 +224,7 @@ describe("Trivy's output", () => {
     chmodSync(path.join(bin, "trivy"), 0o755);
     // trivySpec as cellImageSpec wraps it: bash reads the apostrophe in that spec's `${AFK_CELL_ZOT:?…}` as a quote, where the Trivy image's busybox sh doesn't.
     const command = trivySpec("image-scan", `image --image-src remote {flags} zot.example.com/afk/runner@sha256:${"d".repeat(64)}`).command;
-    const sh = (answer: string) => spawnSync("bash", ["-c", command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: answer }, encoding: "utf8", timeout: 30_000 });
+    const sh = (answer: string) => spawnSync("bash", ["-c", command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: answer }, encoding: "utf8", timeout: 30_000 });
 
     const manifest = sh("MANIFEST_UNKNOWN: manifest unknown; map[description:This error is returned when the manifest, identified by name and tag is unknown to the repository.]");
     expect({ status: manifest.status, gone: manifest.stdout.split("\n").filter((l) => l.startsWith(IMAGE_GONE)), block: manifest.stdout.includes("[afk] findings") }).toEqual({ status: 0, gone: [`${IMAGE_GONE} MANIFEST_UNKNOWN`], block: false });
@@ -240,7 +240,7 @@ describe("Trivy's output", () => {
     expect(prunedRelease(`zot.example.com/afk/runner:4da86cef8b68@sha256:${"d".repeat(64)}`, scanResult({ state: "passed", output: repository.stdout })).error).toMatch(/^afk\/runner:4da86cef8b68 is gone from the cell's Zot, [\s\S]*NAME_UNKNOWN$/);
 
     // A registry's code alone, without Trivy's words for an image it couldn't find, is some other failure.
-    const layer = spawnSync("bash", ["-c", command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: "MANIFEST_UNKNOWN: manifest unknown", NO_WORDS: "1" }, encoding: "utf8", timeout: 30_000 });
+    const layer = spawnSync("bash", ["-c", command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ANSWER: "MANIFEST_UNKNOWN: manifest unknown", NO_WORDS: "1" }, encoding: "utf8", timeout: 30_000 });
     expect({ failed: layer.status !== 0, gone: layer.stdout.includes(IMAGE_GONE) }).toEqual({ failed: true, gone: false });
 
     // Trivy says it couldn't find the image for any remote failure: a refusal or a timeout still fails the scan.
@@ -259,7 +259,7 @@ describe("Trivy's output", () => {
     chmodSync(path.join(bin, "trivy"), 0o755);
     const run = (refused: string) => {
       rmSync(calls, { force: true });
-      const out = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: refused }, encoding: "utf8" });
+      const out = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: refused }, encoding: "utf8" });
       return { ...out, calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [] };
     };
     // What each call asked: the repository a fetch named, or the subcommand.
@@ -301,7 +301,7 @@ describe("Trivy's output", () => {
     const run = (env: Record<string, string>) => {
       rmSync(calls, { force: true });
       rmSync(javaDb, { force: true });
-      const out = spawnSync("bash", ["-c", image.command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: "", ...env }, encoding: "utf8" });
+      const out = spawnSync("bash", ["-c", image.command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REFUSED: "", ...env }, encoding: "utf8" });
       return { ...out, calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [] };
     };
     // What each call asked: the repository a fetch named, or the scan.
@@ -340,7 +340,7 @@ describe("Trivy's output", () => {
     writeFileSync(path.join(bin, "findings.txt"), `${many.join("\n")}\n`);
     writeFileSync(path.join(bin, "trivy"), `#!/bin/sh\ncat "${path.join(bin, "findings.txt")}"\n`);
     chmodSync(path.join(bin, "trivy"), 0o755);
-    const ok = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
+    const ok = spawnSync("bash", ["-c", trivySpec("security-scan", "fs {flags} /work").command], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: "utf8" });
     expect(ok.status).toBe(0);
     expect(ok.stdout.length).toBeLessThan(FINDINGS_BLOCK_CHARS + 200);
     const kept = findingsKept(ok.stdout)!;

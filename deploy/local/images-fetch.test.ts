@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 // TLS with a certificate made here, as a kind copy's pod serves one.
 const hasOpenssl = (() => {
   try {
-    execFileSync("openssl", ["version"], { stdio: "ignore" });
+    execFileSync("openssl", ["version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -32,7 +32,7 @@ afterEach(() => {
 async function registry(armLayer?: Buffer) {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-fetch-"));
   dirs.push(dir);
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=registry", "-keyout", `${dir}/key`, "-out", `${dir}/crt`], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=registry", "-keyout", `${dir}/key`, "-out", `${dir}/crt`], { cwd: dir, stdio: "ignore" });
   const blobs = new Map<string, Buffer>();
   const manifests = new Map<string, { body: Buffer; type: string }>();
   const image = (arch: string) => {
@@ -64,7 +64,8 @@ async function registry(armLayer?: Buffer) {
 
 function fetch(at: string, out: string, tag = "t"): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn("python3", ["-I", path.join(__dirname, "images-fetch.py"), at, "afk/hub", tag, "linux/arm64", out]);
+    // Run from deploy/hub, which images-fetch.py imports from by its own path, out of the recorder's sight.
+    const child = spawn("python3", ["-I", path.join(__dirname, "images-fetch.py"), at, "afk/hub", tag, "linux/arm64", out], { cwd: path.join(__dirname, "..", "hub") });
     let text = "";
     child.stdout.on("data", (c) => (text += c));
     child.stderr.on("data", (c) => (text += c));

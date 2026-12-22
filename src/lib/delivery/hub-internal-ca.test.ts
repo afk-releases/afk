@@ -59,6 +59,7 @@ k() { kubectl --context "$CTX" "$@"; }
 publish_internal_ca`;
   const r = spawnSync("bash", ["-c", script], {
     encoding: "utf8",
+    cwd: dir,
     env: {
       ...process.env,
       PATH: `${dir}:${process.env.PATH}`,

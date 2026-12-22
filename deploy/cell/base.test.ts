@@ -31,7 +31,7 @@ function run(cellEnv: string) {
   const cell = path.join(dir, "cells", "example");
   mkdirSync(cell, { recursive: true });
   writeFileSync(path.join(cell, "cell.env"), cellEnv);
-  const r = spawnSync("bash", [BASE, cell], { env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` }, encoding: "utf8" });
+  const r = spawnSync("bash", [BASE, cell], { cwd: dir, env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` }, encoding: "utf8" });
   let log = "";
   try {
     log = readFileSync(calls, "utf8");

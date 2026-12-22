@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -78,7 +79,7 @@ except Stop:
 print(json.dumps({"calls": calls, "exit": exit}))`;
 
 function restore(m5: M5, extra: string[] = []) {
-  const r = spawnSync("python3", ["-I", "-c", HARNESS, RESTORE, JSON.stringify(extra), JSON.stringify(m5)], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", "-c", HARNESS, RESTORE, JSON.stringify(extra), JSON.stringify(m5)], { encoding: "utf8", cwd: tmpdir() });
   if (r.status !== 0) throw new Error(r.stderr);
   return JSON.parse(r.stdout.trim().split("\n").at(-1)!) as { calls: string[]; exit: string | null };
 }

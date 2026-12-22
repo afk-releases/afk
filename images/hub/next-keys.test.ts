@@ -49,7 +49,9 @@ describe("the keys next build makes, zeroed in the hub image (AFK-12416)", () =>
   it("finds neither draft mode nor a Server Function in afk's code, so a zero key guards nothing", () => {
     const grep = (pattern: string) => {
       try {
-        return execFileSync("git", ["grep", "-l", "-E", pattern, "--", "src", "runner", "e2e"], { cwd: path.join(import.meta.dirname, "../.."), encoding: "utf8" }).trim();
+        // Run from src, not the repo root, each tree it greps named by its whole path.
+        const root = path.join(import.meta.dirname, "../..");
+        return execFileSync("git", ["grep", "-l", "-E", pattern, "--", ...["src", "runner", "e2e"].map((d) => path.join(root, d))], { cwd: path.join(root, "src"), encoding: "utf8" }).trim();
       } catch {
         // git grep exits 1 where nothing matches.
         return "";

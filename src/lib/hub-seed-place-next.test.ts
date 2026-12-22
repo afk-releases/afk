@@ -116,7 +116,7 @@ esac
   try {
     for (const step of turn as Record<string, unknown>[]) {
       if ("shell" in step) {
-        const ran = await run("/bin/sh", ["-c", step.shell as string], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+        const ran = await run("/bin/sh", ["-c", step.shell as string], { cwd: bin, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
         results.push({ code: 0, ...ran });
       } else if (typeof step.tool === "string") results.push(JSON.parse(await call(step.tool, fromResults(step.input, results))));
       else results.push(null);

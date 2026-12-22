@@ -23,7 +23,7 @@ function cgroup(files: Record<string, string>): string {
   return dir;
 }
 
-const flag = (dir: string) => execFileSync("sh", ["-c", `. "$1/semgrep-memory.sh"; semgrep_memory "$2"`, "sh", SCANNERS, dir], { encoding: "utf8" }).trim();
+const flag = (dir: string) => execFileSync("sh", ["-c", `. "$1/semgrep-memory.sh"; semgrep_memory "$2"`, "sh", SCANNERS, dir], { cwd: dir, encoding: "utf8" }).trim();
 
 const GIB = 2 ** 30;
 const bytes = (gib: number) => String(Math.round(gib * GIB));

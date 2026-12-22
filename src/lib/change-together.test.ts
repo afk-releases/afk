@@ -78,7 +78,7 @@ describe("reading the changes from git", () => {
   it("reads each landing's files from a repo's main, grouped by todo across repos, a repo's oldest only marking where the next begins", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "afk-change-"));
     try {
-      const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8" }).trim();
+      const git = (dir: string, ...args: string[]) => execFileSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: dir, encoding: "utf8" }).trim();
       const commit = (dir: string, file: string) => {
         mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
         writeFileSync(path.join(dir, file), file);
@@ -119,7 +119,7 @@ describe("reading the changes from git", () => {
     try {
       const dir = path.join(root, "app");
       mkdirSync(dir);
-      const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
+      const git = (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).trim();
       git("init", "-q");
       // 5,012 commits in one fast-import: the oldest landing, 5,010 between, then the one after it. A hundred files to a
       // directory, since one flat directory of them had fast-import write 12.5 million tree entries, 3 s of the case (AFK-9667).
@@ -128,7 +128,7 @@ describe("reading the changes from git", () => {
         const file = i === 5_011 ? "late/landed.ts" : `d${Math.floor(i / 100)}/f${i}.ts`;
         lines.push("commit refs/heads/main", `committer t <t@t> ${1_700_000_000 + i} +0000`, "data 1", "x", `M 644 inline ${file}`, "data 1", "y", "");
       }
-      execFileSync("git", ["-C", dir, "fast-import", "--quiet"], { input: lines.join("\n") + "\n" });
+      execFileSync("git", ["-C", dir, "fast-import", "--quiet"], { cwd: dir, input: lines.join("\n") + "\n" });
       const shas = git("rev-list", "main").split("\n");
       const landed: LandedSha[] = [
         { repo: "app", ref: "s/A-3/", sha: shas[0], counted: true },

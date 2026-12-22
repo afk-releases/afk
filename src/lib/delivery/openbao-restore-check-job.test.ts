@@ -80,7 +80,7 @@ except SystemExit as e:
 print(json.dumps({"calls": calls, "exit": exit}))`;
 
 function check(bao: Bao = {}) {
-  const r = spawnSync("python3", ["-I", "-c", HARNESS, JOB, JSON.stringify(bao)], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", "-c", HARNESS, JOB, JSON.stringify(bao)], { encoding: "utf8", cwd: tmpdir() });
   if (r.status !== 0) throw new Error(r.stderr);
   const lines = r.stdout.trim().split("\n");
   return { ...(JSON.parse(lines.at(-1)!) as { calls: string[]; exit: string | null }), out: lines.slice(0, -1).join("\n") };
@@ -126,7 +126,7 @@ describe("restore_check_job.py restores the newest snapshot into its pod's throw
     const hub = path.join(dir, "hub.hcl");
     const out = path.join(dir, "config.hcl");
     writeFileSync(hub, HUB_HCL);
-    const r = spawnSync("python3", ["-I", JOB, "config", hub, out], { encoding: "utf8" });
+    const r = spawnSync("python3", ["-I", JOB, "config", hub, out], { encoding: "utf8", cwd: dir });
     expect(r.status, r.stderr).toBe(0);
     const config = readFileSync(out, "utf8");
     expect(config).toContain('seal "azurekeyvault" {\n  tenant_id   = "tenant"');
@@ -261,6 +261,7 @@ exit 0
     );
     const r = spawnSync("bash", [INSTALL, inst], {
       encoding: "utf8",
+      cwd: dir,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" },
     });
     expect(r.status, r.stderr).toBe(0);
@@ -304,7 +305,7 @@ exit 0
 describe("the restore drill judges the check from its CronJob's times alone (AFK-5749)", () => {
   const DRILL = path.join(ROOT, "deploy/hub/restore-drill.sh");
   // Times from the clock the script's jq reads, `date`'s, never this process's Date, which a moved clock moves.
-  const realNow = () => Number(spawnSync("date", ["+%s"], { encoding: "utf8" }).stdout.trim()) * 1000;
+  const realNow = () => Number(spawnSync("date", ["+%s"], { encoding: "utf8", cwd: dir }).stdout.trim()) * 1000;
   const ago = (hours: number) => new Date(realNow() - hours * 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
   const drillDir = path.join(dir, "drill");
   mkdirSync(path.join(drillDir, "bin"), { recursive: true });
@@ -326,7 +327,7 @@ exit 0
   const drill = (cron: object | null) => {
     writeFileSync(path.join(drillDir, "cron.json"), cron ? JSON.stringify(cron) : "");
     writeFileSync(path.join(drillDir, "calls.log"), "");
-    const r = spawnSync("bash", [DRILL, path.join(drillDir, "hub")], { encoding: "utf8", env: { ...process.env, PATH: `${path.join(drillDir, "bin")}:${process.env.PATH}` } });
+    const r = spawnSync("bash", [DRILL, path.join(drillDir, "hub")], { encoding: "utf8", cwd: drillDir, env: { ...process.env, PATH: `${path.join(drillDir, "bin")}:${process.env.PATH}` } });
     const line = r.stdout.split("\n").find((l) => /OpenBao/.test(l));
     return { line, calls: readFileSync(path.join(drillDir, "calls.log"), "utf8") };
   };

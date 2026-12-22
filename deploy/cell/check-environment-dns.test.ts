@@ -46,7 +46,7 @@ esac
 `,
     { mode: 0o755 },
   );
-  const check = (policyNames: string) => spawnSync("bash", [path.join(DIR, "check.sh"), cell, "environment-dns", "fixture-env"], { encoding: "utf8", env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test", POLICY_NAMES: policyNames }, maxBuffer: 64 * MIB });
+  const check = (policyNames: string) => spawnSync("bash", [path.join(DIR, "check.sh"), cell, "environment-dns", "fixture-env"], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test", POLICY_NAMES: policyNames }, maxBuffer: 64 * MIB });
 
   it("refuses a policy that names kube-dns on every run", () => {
     for (let run = 0; run < RUNS; run++) {
@@ -73,8 +73,8 @@ esac
   it("misreads on every run with the reader that stops at its match", () => {
     const writer = `printf '{"k8s-app":"kube-dns",'; for _ in $(seq 1 16); do head -c ${MIB / 16} /dev/zero | tr '\\0' '\\n'; done; echo '}'`;
     for (let run = 0; run < RUNS; run++) {
-      const old = execFileSync("bash", ["-c", `set -o pipefail; w() { ${writer}; }; if w | grep -q kube-dns; then echo match; else echo miss; fi`], { encoding: "utf8" });
-      const now = execFileSync("bash", ["-c", `set -o pipefail; w() { ${writer}; }; POLICY=$(w); if [[ $POLICY == *kube-dns* ]]; then echo match; else echo miss; fi`], { encoding: "utf8" });
+      const old = execFileSync("bash", ["-c", `set -o pipefail; w() { ${writer}; }; if w | grep -q kube-dns; then echo match; else echo miss; fi`], { cwd: dir, encoding: "utf8" });
+      const now = execFileSync("bash", ["-c", `set -o pipefail; w() { ${writer}; }; POLICY=$(w); if [[ $POLICY == *kube-dns* ]]; then echo match; else echo miss; fi`], { cwd: dir, encoding: "utf8" });
       expect({ run, old, now }).toEqual({ run, old: "miss\n", now: "match\n" });
     }
   });

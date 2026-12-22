@@ -28,7 +28,7 @@ function git(cwd: string, ...args: string[]): string {
 // A bare repo a test pushes into, with receive-pack's maintenance run off in
 // its own config, since a local push takes no -c or GIT_CONFIG_* to it.
 function pushedInto(bare: string) {
-  execFileSync("git", ["init", "-q", "--bare", bare]);
+  execFileSync("git", ["init", "-q", "--bare", bare], { cwd: scratch });
   execFileSync("git", ["config", "transfer.unpackLimit", "1"], { cwd: bare });
   execFileSync("git", ["config", "maintenance.auto", "false"], { cwd: bare });
 }
@@ -46,7 +46,7 @@ describe("the pre-receive hook", () => {
   const z = "0".repeat(40);
   // A bare repo holding one commit no ref names yet, as a push's is while the hook runs.
   const repo = path.join(scratch, "hooked.git");
-  execFileSync("git", ["init", "-q", "--bare", repo]);
+  execFileSync("git", ["init", "-q", "--bare", repo], { cwd: scratch });
   const tree = execFileSync("git", ["mktree"], { cwd: repo, input: "", encoding: "utf8" }).trim();
   const commit = git(repo, "commit-tree", tree, "-m", "pushed");
   const run = (prefix: string | undefined, refs: string[]) =>
@@ -76,6 +76,7 @@ describe("the pre-receive hook", () => {
       input: `${z} ${"1".repeat(40)} refs/heads/main\n${"2".repeat(40)} ${z} refs/heads/release\n`,
       env: { PATH: process.env.PATH, AFK_PUSH_PREFIX: pushPrefix("AFK-650"), GIT_DIR: dir } as unknown as NodeJS.ProcessEnv,
       encoding: "utf8",
+      cwd: dir,
     });
     expect(r.status).toBe(1);
     expect(await refusedPushes(dir, pushPrefix("AFK-650"))).toEqual([{ at: expect.any(Date), ref: "refs/heads/main", sha: "1".repeat(40) }]);
@@ -126,7 +127,7 @@ describe("pushes the cap lets through (AFK-4453)", () => {
     pushedInto(bare);
     await writePushHook(bare);
     const work = path.join(scratch, "ordinary");
-    execFileSync("git", ["init", "-q", "-b", "main", work]);
+    execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: scratch });
     const env = { ...traced, AFK_PUSH_PREFIX: pushPrefix("AFK-650") };
     const push = (...args: string[]) => spawnSync("git", ["push", "-q", ...args], { cwd: work, env, encoding: "utf8" });
     const ok = (r: ReturnType<typeof push>) => expect(r.status, r.stderr).toBe(0);
@@ -163,7 +164,7 @@ describe("a push that adds a file over MOST_BLOB_BYTES (AFK-4453)", () => {
     pushedInto(bare);
     await writePushHook(bare);
     const work = path.join(scratch, "capped");
-    execFileSync("git", ["init", "-q", "-b", "main", work]);
+    execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: scratch });
     writeFileSync(path.join(work, "small"), "small\n");
     git(work, "add", ".");
     git(work, "commit", "-q", "-m", "small");

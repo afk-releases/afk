@@ -24,6 +24,12 @@ vi.mock("../install-decider", async (actual) => ({
   onAfkMain: async (_main: unknown, sha: string) => (afkMain.sha.startsWith(sha) ? { on: true, sha: afkMain.sha } : { on: false, resolved: false }),
   holdsCommit: async () => false,
 }));
+// The commit this process runs, which a dev server reads from its working directory's git: none here, so no git runs at
+// the repo's root for an install's wait (AFK-14727).
+vi.mock("../await-sweep", async (actual) => {
+  const real = await actual<typeof import("../await-sweep")>();
+  return { ...real, platformWorld: { ...real.platformWorld, runningCommit: async () => null } };
+});
 
 const gitRemote = await import("../git-remote");
 const db = { ...(await import("../store/bound/needs")), ...(await import("../store/bound/products")), ...(await import("../store/bound/sessions")), ...(await import("../store/bound/todo-writes")) };

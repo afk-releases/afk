@@ -11,6 +11,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 // (AFK-4418) refuse is refused, in the words an agent would write it in.
 const KIT = path.join(__dirname, "../../../deploy/breakglass");
 const GUARD = path.join(KIT, "hooks/guard.py");
+// The guard's kit, where CLAUDE_PROJECT_DIR names none, is three up from it: deploy/, whose map.env and kit-reads.json it reads.
+const CWD = path.dirname(KIT);
 
 type Verdict = { decision: string | null; reason: string | null };
 
@@ -21,7 +23,7 @@ type Verdict = { decision: string | null; reason: string | null };
  * judged under one environment and one state of those files.
  */
 function judgeAll(commands: string[], env: NodeJS.ProcessEnv = process.env): Verdict[] {
-  const r = spawnSync("python3", [GUARD, "--judge", ...commands], { encoding: "utf8", env });
+  const r = spawnSync("python3", [GUARD, "--judge", ...commands], { cwd: CWD, encoding: "utf8", env });
   expect(r.status, r.stderr).toBe(0);
   const lines = r.stdout.trim().split("\n").map((l) => JSON.parse(l) as Verdict & { command: string });
   expect(lines.map((l) => l.command)).toEqual(commands);
@@ -120,9 +122,9 @@ describe("the laptop kit's hook", () => {
 
   it("answers Claude Code's PreToolUse call", () => {
     const call = { tool_name: "Bash", tool_input: { command: "kubectl delete ns afk" } };
-    const r = spawnSync("python3", [GUARD], { input: JSON.stringify(call), encoding: "utf8" });
+    const r = spawnSync("python3", [GUARD], { cwd: CWD, input: JSON.stringify(call), encoding: "utf8" });
     expect(JSON.parse(r.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
-    const read = spawnSync("python3", [GUARD], { input: JSON.stringify({ tool_name: "Read", tool_input: { file_path: "x" } }), encoding: "utf8" });
+    const read = spawnSync("python3", [GUARD], { cwd: CWD, input: JSON.stringify({ tool_name: "Read", tool_input: { file_path: "x" } }), encoding: "utf8" });
     expect(read.stdout).toBe("");
   });
 });

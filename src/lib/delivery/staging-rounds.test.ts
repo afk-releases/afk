@@ -399,7 +399,7 @@ describe("rounds on a staging place (AFK-5510)", () => {
       const { execFile } = await import("node:child_process");
       const sh = (slow: string) =>
         new Promise<{ code: number; out: string }>((resolve) =>
-          execFile("/bin/sh", ["-c", podStagingRun("E2E_BASE_URL", at, slow, { files: [] }, "", "/api/sessions/room-waits")], { encoding: "utf8", env: { ...process.env, HTTP_PROXY: "", http_proxy: "", HTTPS_PROXY: "", https_proxy: "" } }, (e: Error | null, out: string) =>
+          execFile("/bin/sh", ["-c", podStagingRun("E2E_BASE_URL", at, slow, { files: [] }, "", "/api/sessions/room-waits")], { encoding: "utf8", cwd: sandbox.home, env: { ...process.env, HTTP_PROXY: "", http_proxy: "", HTTPS_PROXY: "", https_proxy: "" } }, (e: Error | null, out: string) =>
             resolve({ code: e ? Number((e as { code?: number }).code) : 0, out }),
           ),
         );
@@ -555,7 +555,7 @@ describe("rounds on a staging place (AFK-5510)", () => {
     const bare = path.join(sandbox.home, "node-only");
     mkdirSync(bare, { recursive: true });
     try {
-      execFileSync("ln", ["-sf", process.execPath, path.join(bare, "node")]);
+      execFileSync("ln", ["-sf", process.execPath, path.join(bare, "node")], { cwd: sandbox.home });
     } catch {
       // Already there.
     }
@@ -563,7 +563,7 @@ describe("rounds on a staging place (AFK-5510)", () => {
     const { execFile } = await import("node:child_process");
     const sh = (url: string, PATH = process.env.PATH ?? "") =>
       new Promise<{ code: number; out: string }>((resolve) =>
-        execFile("/bin/sh", ["-c", podStagingRun("E2E_BASE_URL", url, 'echo "ran against $E2E_BASE_URL"', { files: [] })], { encoding: "utf8", env: { ...process.env, PATH, HTTP_PROXY: "", http_proxy: "", HTTPS_PROXY: "", https_proxy: "" } }, (e: Error | null, out: string) =>
+        execFile("/bin/sh", ["-c", podStagingRun("E2E_BASE_URL", url, 'echo "ran against $E2E_BASE_URL"', { files: [] })], { encoding: "utf8", cwd: sandbox.home, env: { ...process.env, PATH, HTTP_PROXY: "", http_proxy: "", HTTPS_PROXY: "", https_proxy: "" } }, (e: Error | null, out: string) =>
           resolve({ code: e ? Number((e as { code?: number }).code) : 0, out }),
         ),
       );

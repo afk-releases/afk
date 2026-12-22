@@ -28,10 +28,11 @@ stand("curl", "for a; do :; done; v=${a#*/download/}; echo \"        image: regi
 
 function rendered() {
   const inst = path.join(dir, "hub");
-  spawnSync("mkdir", ["-p", inst]);
+  spawnSync("mkdir", ["-p", inst], { cwd: dir });
   writeFileSync(path.join(inst, "issuers.yaml"), "# the installation's own issuers\n");
   writeFileSync(path.join(inst, "hub.env"), "AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n");
   const r = spawnSync("bash", [INSTALL, inst], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "hub-bundle@test" },
   });

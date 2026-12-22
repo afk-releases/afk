@@ -35,8 +35,8 @@ const dir = () => (globalThis as unknown as { __afkCellArchiveDir: string }).__a
 /** A commit's tree streamed to cell agents (AFK-4446), from a repo far past a pipe's buffer, archived once for every ask (AFK-9651). */
 describe("a tree archive", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "tree-archive-"));
-  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
-  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { cwd: repo, encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "-b", "main", repo], { cwd: repo });
   writeFileSync(path.join(repo, "blob"), randomBytes(8 << 20));
   writeFileSync(path.join(repo, "small"), "hello\n");
   git("add", ".");
@@ -65,7 +65,7 @@ describe("a tree archive", () => {
     expect(gitChildren()).toBe(0);
   });
 
-  const listed = (tar: Buffer) => execFileSync("tar", ["-t"], { input: tar, encoding: "utf8" }).trim().split("\n").sort();
+  const listed = (tar: Buffer) => execFileSync("tar", ["-t"], { cwd: tmpdir(), input: tar, encoding: "utf8" }).trim().split("\n").sort();
   /**
    * Two archives of the tree hold the same files, byte for byte, though not
    * the same tar: git stamps a tree's archive with the second it starts, so
@@ -74,7 +74,7 @@ describe("a tree archive", () => {
   const sameFiles = (a: Buffer, b: Buffer) => {
     expect(listed(a)).toEqual(listed(b));
     for (const name of listed(a)) {
-      const file = (tar: Buffer) => execFileSync("tar", ["-xO", name], { input: tar, maxBuffer: 16 << 20 });
+      const file = (tar: Buffer) => execFileSync("tar", ["-xO", name], { cwd: tmpdir(), input: tar, maxBuffer: 16 << 20 });
       expect(file(a).equals(file(b)), name).toBe(true);
     }
   };
@@ -83,7 +83,7 @@ describe("a tree archive", () => {
     offer();
     const tar = await whole(treeArchive(repo, sha));
     expect(listed(tar)).toEqual(["blob", "small"]);
-    const blob = execFileSync("tar", ["-xO", "blob"], { input: tar, maxBuffer: 16 << 20 });
+    const blob = execFileSync("tar", ["-xO", "blob"], { cwd: tmpdir(), input: tar, maxBuffer: 16 << 20 });
     expect(blob.length).toBe(8 << 20);
   });
 
@@ -308,11 +308,11 @@ describe("a tree archive", () => {
  */
 describe("two copies of the archives", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "tree-archive-two-"));
-  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  execFileSync("git", ["init", "-q", "-b", "main", repo], { cwd: repo });
   writeFileSync(path.join(repo, "small"), "hello\n");
-  execFileSync("git", ["-C", repo, "add", "."]);
-  execFileSync("git", ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one"]);
-  const sha = execFileSync("git", ["-C", repo, "rev-parse", "main"], { encoding: "utf8" }).trim();
+  execFileSync("git", ["-C", repo, "add", "."], { cwd: repo });
+  execFileSync("git", ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one"], { cwd: repo });
+  const sha = execFileSync("git", ["-C", repo, "rev-parse", "main"], { cwd: repo, encoding: "utf8" }).trim();
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
   it("are one map and one directory, whichever copy asks", async () => {

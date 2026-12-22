@@ -264,7 +264,7 @@ describe("the fence probe's pod (AFK-2495)", () => {
     ],
   });
   writeFileSync(path.join(work, "probe.mjs"), "// the probe\n");
-  const made = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-1", "fixture", "node@sha256:abc", path.join(work, "probe.mjs")], { encoding: "utf8" }));
+  const made = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-1", "fixture", "node@sha256:abc", path.join(work, "probe.mjs")], { cwd: work, encoding: "utf8" }));
   const spec = made.spec;
   const planned = JSON.parse(spec.containers[0].env.find((e: { name: string }) => e.name === "FENCE_PROBE_PLAN").value);
 
@@ -290,7 +290,7 @@ describe("the fence probe's pod (AFK-2495)", () => {
 
   it("tolerates AKS's Spot taint too where the cell's pool is Spot, as placementSpec does (AFK-6837)", () => {
     save("agent", { spec: { template: { spec: { containers: [{ env: [{ name: "CELL_NODE_SELECTOR", value: '{"afk.dev-squad.com/cell":"fixture"}' }, { name: "CELL_TOLERATION", value: '{"key":"afk.dev-squad.com/cell","value":"fixture","spot":true}' }] }] } } } });
-    const spot = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-2", "fixture", "node@sha256:abc", path.join(work, "probe.mjs")], { encoding: "utf8" })).spec;
+    const spot = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-2", "fixture", "node@sha256:abc", path.join(work, "probe.mjs")], { cwd: work, encoding: "utf8" })).spec;
     expect(spot.tolerations).toEqual([
       { key: "afk.dev-squad.com/cell", operator: "Equal", value: "fixture", effect: "NoSchedule" },
       { key: "kubernetes.azure.com/scalesetpriority", operator: "Equal", value: "spot", effect: "NoSchedule" },
@@ -348,7 +348,7 @@ describe("the workloads probe's pod (AFK-6291)", () => {
   writeFileSync(path.join(work, "probe.mjs"), "// the probe\n");
   const make = (env: { name: string; value: string }[]) => {
     save("agent", { spec: { template: { spec: { containers: [{ env: [{ name: "CELL_NODE_SELECTOR", value: '{"afk.dev-squad.com/cell":"fixture"}' }, ...env] }] } } } });
-    const made = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-workloads-1", "fixture", "node@sha256:abc", path.join(work, "probe.mjs"), "workloads"], { encoding: "utf8" }));
+    const made = JSON.parse(execFileSync("python3", ["-I", path.join(DIR, "fence-probe-pod.py"), work, "fence-probe-workloads-1", "fixture", "node@sha256:abc", path.join(work, "probe.mjs"), "workloads"], { cwd: work, encoding: "utf8" }));
     return { made, plan: JSON.parse(made.spec.containers[0].env.find((e: { name: string }) => e.name === "FENCE_PROBE_PLAN").value) };
   };
 
@@ -415,7 +415,7 @@ describe("the routes check (AFK-2495)", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "fence-routes-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cell = path.join(dir, "cells/fixture");
-  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin"), path.join(dir, "fake")]);
+  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin"), path.join(dir, "fake")], { cwd: dir });
   writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_VALUES=values.yaml\nCELL_KUBE_CONTEXT=fixture-cluster\nHUB_KUBE_CONTEXT=fixture-cluster\n");
   const fake = (name: string, body: unknown) => writeFileSync(path.join(dir, "fake", `${name}.json`), JSON.stringify(body));
   fake("ns", { metadata: { name: "fixture-acme-sessions", labels: { "afk.dev-squad.com/cell": "fixture", "afk.dev-squad.com/client": "c-1" } } });
@@ -673,7 +673,7 @@ describe("the fence check on a cell with no client (AFK-3950)", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "fence-check-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cell = path.join(dir, "cells/fixture");
-  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin")]);
+  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin")], { cwd: dir });
   writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_KUBE_CONTEXT=fixture-cluster\n");
   writeFileSync(
     path.join(dir, "bin/kubectl"),
@@ -693,7 +693,7 @@ esac
     let code = 0;
     let out = "";
     try {
-      out = execFileSync("bash", [path.join(DIR, "check.sh"), cell, "fence"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test" } });
+      out = execFileSync("bash", [path.join(DIR, "check.sh"), cell, "fence"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test" } });
     } catch (e) {
       const err = e as { status: number; stdout: string; stderr: string };
       code = err.status;
@@ -716,7 +716,7 @@ describe("the fence check on a cell with no other client's role (AFK-4661)", () 
   const dir = mkdtempSync(path.join(tmpdir(), "fence-check-other-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const cell = path.join(dir, "cells/fixture");
-  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin")]);
+  execFileSync("mkdir", ["-p", cell, path.join(dir, "bin")], { cwd: dir });
   writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_KUBE_CONTEXT=fixture-cluster\n");
   writeFileSync(
     path.join(dir, "bin/kubectl"),
@@ -734,7 +734,7 @@ esac
   );
 
   it("tries no other client's role, and passes once every other write was refused", () => {
-    const out = execFileSync("bash", [path.join(DIR, "check.sh"), cell, "fence"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test" } });
+    const out = execFileSync("bash", [path.join(DIR, "check.sh"), cell, "fence"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: `${dir}/bin:${process.env.PATH}`, NODE_ENV: "test" } });
     expect(out).toContain("As the fixture agent:");
     expect(out.match(/^ {2}refused: /gm)).toHaveLength(6);
     expect(out).toContain("✓ the agent was refused each");
@@ -747,6 +747,7 @@ esac
 describe("deploy/delivery.sh's check mode (AFK-2495)", () => {
   const sh = (mode: string) =>
     execFileSync("bash", ["-c", `set -euo pipefail; . "${path.join(DIR, "../delivery.sh")}"; declare_check; checking && echo checking; applying || echo "not applying"`], {
+      cwd: tmpdir(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", AFK_DELIVERY_MODE: mode },

@@ -327,7 +327,7 @@ describe("a helm target's release.from (AFK-2146)", () => {
     /** release_entries.entries on a release.json, run as publish-release.py runs it: its entries, or the words it refuses with. */
     const python = (rel: unknown): unknown => {
       const script = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport release_entries\ntry:\n    print(json.dumps(release_entries.entries(json.load(sys.stdin))))\nexcept ValueError as e:\n    print(json.dumps({'refused': str(e).split(': {')[0]}))";
-      return JSON.parse(execFileSync("python3", ["-I", "-c", script, path.join(process.cwd(), "deploy/hub")], { input: JSON.stringify(rel), encoding: "utf8" }));
+      return JSON.parse(execFileSync("python3", ["-I", "-c", script, path.join(process.cwd(), "deploy/hub")], { cwd: tmpdir(), input: JSON.stringify(rel), encoding: "utf8" }));
     };
     const typescript = (rel: Parameters<typeof releaseEntries>[0]): unknown => {
       try {

@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newSigningPair, publicLine, signingKeyRefusal } from "../src/lib/move-archive";
 
@@ -12,6 +14,8 @@ import { newSigningPair, publicLine, signingKeyRefusal } from "../src/lib/move-a
 // them, against a stand-in OpenBao holding a throwaway signing key.
 
 const SCRIPT = path.join(__dirname, "move-archive.mts");
+/** tsx by its own path, so the script and its tar run outside the repo (AFK-14727). */
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const archivePrivate = (privateKey.export({ format: "der", type: "pkcs8" }) as Buffer).toString("base64");
 const archivePublic = publicLine(publicKey);
@@ -69,7 +73,7 @@ afterAll(() => {
 
 function run(args: string[], env: Record<string, string>, input = ""): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--import", "tsx", SCRIPT, ...args], { env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", COPYFILE_DISABLE: "1", ...env } });
+    const p = spawn(process.execPath, ["--import", TSX, SCRIPT, ...args], { cwd: tmpdir(), env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", COPYFILE_DISABLE: "1", ...env } });
     let out = "";
     let err = "";
     p.stdout.on("data", (d) => (out += d));

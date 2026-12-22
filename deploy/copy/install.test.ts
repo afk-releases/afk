@@ -45,7 +45,7 @@ ${ROLLOUT}
 rollout kube-system daemonset/afk-copy-node 10m
 echo "went on"
 `;
-  return spawnSync("bash", ["-c", script], { encoding: "utf8" });
+  return spawnSync("bash", ["-c", script], { cwd: dir, encoding: "utf8" });
 }
 
 describe("a full copy's rollout wait (AFK-7908)", () => {
@@ -105,7 +105,7 @@ function egressOut(deny: string, address: string) {
   dirs.push(dir);
   const values = path.join(dir, "values.yaml");
   writeFileSync(values, `network:\n  denyCidrs: [${deny}]\n  apiServerCidrs: [__API_SERVER__/32]\n`);
-  const r = spawnSync("bash", ["-c", `set -euo pipefail\n${fn("egress_out")}\negress_out ${values} ${address}`], { encoding: "utf8" });
+  const r = spawnSync("bash", ["-c", `set -euo pipefail\n${fn("egress_out")}\negress_out ${values} ${address}`], { cwd: dir, encoding: "utf8" });
   return { ...r, values: readFileSync(values, "utf8") };
 }
 
@@ -143,8 +143,8 @@ describe("the cell phase, a rejoin after an installation's move (AFK-10931)", ()
     const root = mkdtempSync(path.join(tmpdir(), "afk-copy-cell-"));
     dirs.push(root);
     const log = path.join(root, "calls.log");
-    spawnSync("mkdir", ["-p", path.join(root, "deploy", "cell"), path.join(root, "bin")]);
-    spawnSync("cp", ["-R", __dirname, path.join(root, "deploy", "copy")]);
+    spawnSync("mkdir", ["-p", path.join(root, "deploy", "cell"), path.join(root, "bin")], { cwd: root });
+    spawnSync("cp", ["-R", __dirname, path.join(root, "deploy", "copy")], { cwd: root });
     const stub = (file: string, body: string) => writeFileSync(file, `#!/usr/bin/env bash\necho "$(basename "$0") $*" >> ${log}\n${body}\n`, { mode: 0o755 });
     stub(path.join(root, "bin", "kubectl"), `case "$*" in
   *"get deploy afk-hub"*) echo 0.42.0 ;;
@@ -157,6 +157,7 @@ exit 0`);
     stub(path.join(root, "deploy", "cell", "install.sh"), `echo "AFK_CELL_CHART=$AFK_CELL_CHART" >> ${log}`);
     stub(path.join(root, "deploy", "cell", "check.sh"), "exit 0");
     const r = spawnSync("bash", [path.join(root, "deploy", "copy", "install.sh")], {
+      cwd: root,
       encoding: "utf8",
       env: { PATH: `${path.join(root, "bin")}:${process.env.PATH}`, HOME: root, AFK_COPY_PHASE: "cell", AFK_COPY_CREDENTIAL: root } as unknown as NodeJS.ProcessEnv,
     });
@@ -220,9 +221,9 @@ describe("the deliver phase, a second commit delivered into a copy (AFK-13415)",
     const log = path.join(root, "calls.log");
     const reads = path.join(root, "history-reads");
     writeFileSync(reads, "0");
-    for (const d of ["cell", "hub", "cluster-base"]) spawnSync("mkdir", ["-p", path.join(root, "deploy", d)]);
-    spawnSync("mkdir", ["-p", path.join(root, "bin")]);
-    spawnSync("cp", ["-R", __dirname, path.join(root, "deploy", "copy")]);
+    for (const d of ["cell", "hub", "cluster-base"]) spawnSync("mkdir", ["-p", path.join(root, "deploy", d)], { cwd: root });
+    spawnSync("mkdir", ["-p", path.join(root, "bin")], { cwd: root });
+    spawnSync("cp", ["-R", __dirname, path.join(root, "deploy", "copy")], { cwd: root });
     // The sources are another test's (sources.test.ts): here none are packed.
     writeFileSync(path.join(root, "deploy", "copy", "sources.sh"), "unpack_sources() { :; }\n");
     const stub = (file: string, body: string) => writeFileSync(file, `#!/usr/bin/env bash\necho "$(basename "$0") $*" >> ${log}\n${body}\n`, { mode: 0o755 });
@@ -249,6 +250,7 @@ exit 0`);
     part("hub");
     part("cell");
     const r = spawnSync("bash", [path.join(root, "deploy", "copy", "install.sh")], {
+      cwd: root,
       encoding: "utf8",
       env: {
         PATH: `${path.join(root, "bin")}:${process.env.PATH}`,

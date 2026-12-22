@@ -69,7 +69,7 @@ function openbaoCall(env: Record<string, string>): string {
       .join("\n"),
   );
   writeFileSync(calls, "");
-  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  const r = spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
   expect(r.status, r.stderr).toBe(0);
   const call = readFileSync(calls, "utf8").split("\n").find((l) => / openbao openbao\/openbao /.test(l));
   expect(call).toBeDefined();

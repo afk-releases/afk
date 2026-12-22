@@ -36,6 +36,7 @@ function rendered(env: string) {
   writeFileSync(path.join(inst, "issuers.yaml"), "# the installation's own issuers\n");
   writeFileSync(path.join(inst, "hub.env"), `AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n${env}`);
   const r = spawnSync("bash", [INSTALL, inst], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", AFK_DELIVERY_ID: "stg-hub-bundle@test" },
   });
@@ -97,7 +98,7 @@ esac
   writeFileSync(path.join(hub, "hub.env"), "AFK_KUBE_CONTEXT=afk-stg\n");
 
   it("prints one context, staging's, as the restarter with its token", () => {
-    const r = spawnSync("bash", [SH, hub, "stg-restarter"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync("bash", [SH, hub, "stg-restarter"], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("server: https://api.stg.example:443");
     expect(r.stdout).toContain("  - name: afk-stg-restarter\n    user:\n      token: token-r\n");
@@ -124,7 +125,7 @@ case "$q" in
 esac
 `,
     );
-    return spawnSync("bash", [SH, "afk-stg"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    return spawnSync("bash", [SH, "afk-stg"], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
   };
 
   it("prints every answer and passes where the restarter holds its Role alone", () => {
@@ -155,7 +156,7 @@ esac
   it("fails where it can't patch afk-hub", () => {
     const bin = mkdtempSync(path.join(dir, "bin-can-i-none-"));
     stand(bin, "kubectl", "echo no; exit 1\n");
-    const r = spawnSync("bash", [SH, "afk-stg"], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync("bash", [SH, "afk-stg"], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("patch deployments.apps/afk-hub -n afk: no, not yes");
   });

@@ -43,7 +43,7 @@ function diff(env: Record<string, string>) {
       .map(([k, v]) => `${k}=${v}`)
       .join("\n"),
   );
-  return spawnSync("bash", [INSTALL, inst], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+  return spawnSync("bash", [INSTALL, inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
 }
 
 describe("the hub's take-down in diff mode (AFK-5452)", () => {

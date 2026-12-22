@@ -212,6 +212,7 @@ const run = (disk: "attached" | "detached" | "blind" | "lingering" | "controller
     call,
   ].join("\n");
   const r = spawnSync("python3", ["-I", "-c", script], {
+    cwd: dir,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN: dir, DISK: disk, ...o.env },
     encoding: "utf8",
   });
@@ -492,7 +493,7 @@ exit 0
       path.join(inst, "hub.env"),
       "AFK_KUBE_CONTEXT=hub\nAFK_HUB_VALUES=values.yaml\nAFK_CLOUD=aws\nAFK_OPENBAO_KMS_KEY_ID=k\nAFK_AWS_REGION=eu-west-2\nAFK_SNAPSHOT_BUCKET=b\nAFK_SNAPSHOT_PREFIX=p\n",
     );
-    const r = spawnSync("bash", [path.join(HUB, "install.sh"), inst], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
+    const r = spawnSync("bash", [path.join(HUB, "install.sh"), inst], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" } });
     expect(r.status, r.stderr).toBe(0);
     const read = parseInstallOutput(r.stdout);
     expect(read.blocks.at(-1)!.release?.name).toBe("afk-hub");

@@ -19,7 +19,7 @@ function render(env: string, minFree = "67584") {
   const file = path.join(dir, "node.env");
   writeFileSync(file, env);
   const out = mkdtempSync(path.join(dir, "out-"));
-  const r = spawnSync("bash", [RENDER, file, out, minFree], { encoding: "utf8" });
+  const r = spawnSync("bash", [RENDER, file, out, minFree], { cwd: dir, encoding: "utf8" });
   const at = (f: string) => parse(readFileSync(path.join(out, f), "utf8"));
   return { ...r, config: () => at("config.yaml"), kubelet: () => at("kubelet.conf") };
 }

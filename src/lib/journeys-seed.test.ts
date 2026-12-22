@@ -98,7 +98,7 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
       expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off prepared" } });
       // The proposal's drawing's shell writes a folder publish_design reads.
       const shell = (turn[1] as { shell: string }).shell;
-      if (!drawn.has(shell)) drawn.set(shell, execFileSync("/bin/sh", ["-c", shell], { encoding: "utf8", env: shellEnv() }));
+      if (!drawn.has(shell)) drawn.set(shell, execFileSync("/bin/sh", ["-c", shell], { cwd: dir, encoding: "utf8", env: shellEnv() }));
       const folder = drawn.get(shell)!;
       const manifest = JSON.parse(readFileSync(path.join(folder, "design.json"), "utf8"));
       expect(readFileSync(path.join(folder, manifest.boards[0].file), "utf8")).toContain("<h1>");
@@ -143,7 +143,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
   const kickOffTurn = () => (kickOff ??= scriptsAt("kick-off-shells").then((scripts) => containedScript(`${proofSessionKickOff(HOLD_KICK_OFF_TASK)}\n\nYou are unattended.`, scripts)![0]));
   /** The shell step at `n`, run on `bin`'s afk-tool: its stdout. */
   const runStep = (turn: unknown[], n: number, bin: string) =>
-    execFileSync("/bin/sh", ["-c", (turn[n] as { shell: string }).shell], { encoding: "utf8", env: shellEnv(bin) });
+    execFileSync("/bin/sh", ["-c", (turn[n] as { shell: string }).shell], { cwd: dir, encoding: "utf8", env: shellEnv(bin) });
 
   // AFK-12915: on a board whose Plan holds no milestone with journeys, the milestone slide is a first kick-off's, its journeys all new.
   it("adds a first kick-off's milestone slide, drawn, where Plan holds no milestone with journeys, and orders it by its id", async () => {
@@ -297,7 +297,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
 console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length === 0 ? ${JSON.stringify(answers.now ?? { state: "none" })} : answers[tool] ?? {}));
 `);
   };
-  const runShell = (shell: string, bin: string) => execFileSync("/bin/sh", ["-c", shell], { env: shellEnv(bin) });
+  const runShell = (shell: string, bin: string) => execFileSync("/bin/sh", ["-c", shell], { cwd: dir, env: shellEnv(bin) });
 
   it("prepares What to place next again after Proof session's Redirect, adding a milestone with a journey and changing the kick-off's", async () => {
     const scripts = await scriptsAt("place-next");
@@ -448,7 +448,7 @@ console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? 
 `,
     );
     chmodSync(path.join(bin, "afk-tool"), 0o755);
-    execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: shellEnv(bin) });
+    execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { cwd: dir, env: shellEnv(bin) });
     const made = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> });
     expect(made.map((c) => c.tool)).toEqual(["read_deck", "add_slide", "order_deck"]);
     expect(made[1].input).toEqual({
@@ -477,7 +477,7 @@ const deck = { slides: [{ id: "s-2", kind: "roadmap", outcome: "redirected", tit
 console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? { id: "s-4" } : {}));
 `,
       );
-      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: shellEnv(bin) });
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { cwd: dir, env: shellEnv(bin) });
       return (JSON.parse(readFileSync(calls, "utf8")) as { journeys: { title: string }[] }).journeys[0].title;
     };
     const base = "A visitor reads what is left";
@@ -516,7 +516,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
     // The order once the accepted proposal's epic is in the milestone: the epic's row placed, behind a lone todo.
     const epicPlaced = (also: unknown[]) => ({ roadmap: { rows: [{ kind: "todo", ref: "JRN-9", title: "A lone todo", state: "placed" }, { kind: "epic", epic: "JRN-21", title: "A launch checklist", state: "placed" }, ...also] }, todo: {} });
     const shellOf = (turn: Record<string, unknown>[]) => (turn.find((s) => "shell" in s) as { shell: string }).shell;
-    const play = (turn: Record<string, unknown>[], bin: string) => execFileSync("/bin/sh", ["-c", shellOf(turn)], { env: shellEnv(bin) });
+    const play = (turn: Record<string, unknown>[], bin: string) => execFileSync("/bin/sh", ["-c", shellOf(turn)], { cwd: dir, env: shellEnv(bin) });
     // The close's turn, read once for the describe from the scripts its beforeAll writes.
     let turn: Record<string, unknown>[];
     beforeAll(async () => {
@@ -572,14 +572,14 @@ console.log(JSON.stringify(answers[tool] ?? {}));
 
     it("leaves the milestone unplaced where no proposal was accepted", async () => {
       const { bin, calls } = fake("close-rejected", false);
-      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: shellEnv(bin) });
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { cwd: dir, env: shellEnv(bin) });
       expect(calls().map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
     });
 
     // AFK-12525: the journeys Proof session's Accept added are named by ref on the milestone's Journey: line.
     it("names on the milestone's Journey: line the journeys a yes added from its slide", async () => {
       const { bin, calls } = fake("close-journeys", false, [{ ref: "JRN-30", title: "A visitor reads" }, { ref: "JRN-31", title: "An organiser ticks" }]);
-      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: shellEnv(bin) });
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { cwd: dir, env: shellEnv(bin) });
       expect(calls()[3].input).toEqual({ on: "JRN-20", text: "1. The fixture's status page lists what is left before it opens to the public.\nJourney: JRN-30, JRN-31" });
     });
 
@@ -589,7 +589,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
         roadmap: { rows: [{ kind: "epic", ref: "JRN-50", title: "The fixture opens to the public" }, { kind: "milestone", ref: "JRN-25", title: "JRN-25 the fixture opens to the public " }] },
         todo: { ref: "JRN-25", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31" },
       });
-      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: shellEnv(bin) });
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { cwd: dir, env: shellEnv(bin) });
       const made = calls();
       expect(made.map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "read_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
       expect(made.slice(2, 6).map((c) => c.input)).toEqual([

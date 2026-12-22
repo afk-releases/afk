@@ -41,7 +41,7 @@ const { MAIN_SCAN_ENV } = await import("../vuln-monitor-sweep");
 
 const dir = mkdtempSync(path.join(tmpdir(), "afk-cell-env-"));
 const git = (...args: string[]) =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+  execFileSync("git", ["-C", dir, ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
 git("init", "-q", "-b", "main");
 mkdirSync(path.join(dir, "deploy"));
 writeFileSync(path.join(dir, "deploy", "web.yaml"), "image: ${image.web}\nhost: ${host}\nparent: ${gateway.namespace}/${gateway.name}\n");

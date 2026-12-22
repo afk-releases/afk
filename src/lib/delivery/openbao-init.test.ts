@@ -115,7 +115,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 function run(dir: string, args: string[]): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn("python3", ["-I", "-c", UNDER_CLOCK, INIT, ...args], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+    const child = spawn("python3", ["-I", "-c", UNDER_CLOCK, INIT, ...args], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));

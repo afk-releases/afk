@@ -39,6 +39,10 @@
    "src/app/api/connections/[connectionId]/give/route.ts",
    "src/app/api/designs/[id]/shares/[share]/route.ts",
    "src/app/api/designs/[id]/shares/route.ts",
+   "src/app/api/docs/[id]/confluence-edit/route.ts",
+   "src/app/api/docs/[id]/publish/route.ts",
+   "src/app/api/docs/[id]/reviews/[share]/route.ts",
+   "src/app/api/docs/[id]/reviews/route.ts",
    "src/app/api/git-of-record/github-fixture-writer/manifest/route.ts",
    "src/app/api/git-of-record/github-reader/manifest/route.ts",
    "src/app/api/git-of-record/github/give/route.ts",
@@ -46,26 +50,31 @@
    "src/app/api/metrics-export/route.ts",
    "src/app/api/people/grants/[id]/route.ts",
    "src/app/api/people/grants/route.ts",
+   "src/app/api/people/pending/[id]/route.ts",
    "src/app/api/record-retention/route.ts",
    "src/app/api/siem-export/route.ts",
    "src/app/api/sign-in-lock/route.ts",
    "src/app/api/teams/[id]/answers/route.ts",
+   "src/app/api/teams/[id]/conversations/[conversation]/read/route.ts",
+   "src/app/api/teams/[id]/conversations/route.ts",
+   "src/app/api/teams/[id]/guests/route.ts",
    "src/app/api/teams/[id]/holder/route.ts",
    "src/app/api/teams/[id]/notes/route.ts",
    "src/app/api/teams/[id]/products/route.ts",
    "src/app/api/teams/[id]/raises/route.ts",
    "src/app/api/teams/[id]/route.ts",
    "src/app/api/vercel/integration/route.ts",
+   "src/lib/artefact-scan.ts",
    "src/lib/connections/github-install.ts",
    "src/lib/connections/vercel-binding.ts",
    "src/lib/credential-view.ts",
    "src/lib/delivery/client-secrets.ts",
-   "src/lib/domain/teams.ts",
+   "src/lib/guest-acts.ts",
    "src/lib/metrics-export-route.ts",
    "src/lib/person-only.ts",
-   "src/lib/requests/press.ts",
-   "src/lib/requests/team-press.ts",
+   "src/lib/requests/conversation-file.ts",
    "src/lib/requests/team-routes.ts",
+   "src/lib/requests/tidy-wake.ts",
    "src/lib/siem-route.ts",
    "src/lib/team-input.ts",
    "src/lib/teams.ts"
@@ -282,6 +291,12 @@
    "src/lib/todo-model.ts",
    "src/lib/typed-bounds.ts",
    "src/lib/written-at.ts"
+  ],
+  "src/lib/code-health/tree.test.ts": [
+   "src/lib/exec-relay-thread-testing.mjs"
+  ],
+  "src/lib/delivery/staging-rounds.test.ts": [
+   "src/lib/exec-relay-thread-testing.mjs"
   ],
   "src/lib/doc-hub-ahead.test.ts": [
    "src/lib/doc-hub-ahead.cases.json"

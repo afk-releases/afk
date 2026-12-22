@@ -370,7 +370,7 @@ describe("minted tokens", () => {
     const w = await world();
     const dir = mkdtempSync(path.join(tmpdir(), "afk-graph-"));
     const cert = (cn: string) => {
-      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, `${cn}.key`), "-out", path.join(dir, `${cn}.pem`), "-days", "2", "-subj", `/CN=${cn}`], { stdio: "ignore" });
+      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, `${cn}.key`), "-out", path.join(dir, `${cn}.pem`), "-days", "2", "-subj", `/CN=${cn}`], { cwd: dir, stdio: "ignore" });
       return { certificate: readFileSync(path.join(dir, `${cn}.pem`), "utf8"), key: readFileSync(path.join(dir, `${cn}.key`), "utf8") };
     };
     const good = cert("good");

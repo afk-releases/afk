@@ -33,7 +33,7 @@ describe("deploy/local: the VM's inotify limits", () => {
   ])("vm-inotify.sh %s, and never lowers one", (_, [i, w], after, lines) => {
     dir = mkdtempSync(path.join(tmpdir(), "vm-inotify-"));
     limits(dir, i, w);
-    const r = spawnSync("sh", [path.join(LOCAL, "vm-inotify.sh"), dir, "1024", "1048576"], { encoding: "utf8" });
+    const r = spawnSync("sh", [path.join(LOCAL, "vm-inotify.sh"), dir, "1024", "1048576"], { cwd: dir, encoding: "utf8" });
     expect(r.status, r.stderr).toBe(0);
     expect(read(dir)).toEqual(after);
     expect(r.stdout.trim().split("\n")).toEqual(lines);
@@ -42,7 +42,7 @@ describe("deploy/local: the VM's inotify limits", () => {
   it("vm-inotify.sh --read names a limit below its floor and changes none", () => {
     dir = mkdtempSync(path.join(tmpdir(), "vm-inotify-"));
     limits(dir, 128, 2097152);
-    const r = spawnSync("sh", [path.join(LOCAL, "vm-inotify.sh"), dir, "1024", "1048576", "--read"], { encoding: "utf8" });
+    const r = spawnSync("sh", [path.join(LOCAL, "vm-inotify.sh"), dir, "1024", "1048576", "--read"], { cwd: dir, encoding: "utf8" });
     expect(r.status, r.stderr).toBe(0);
     expect(read(dir)).toEqual({ instances: "128", watches: "2097152" });
     expect(r.stdout.trim().split("\n")).toEqual(["max_user_instances 128 1024 below", "max_user_watches 2097152 1048576 kept"]);

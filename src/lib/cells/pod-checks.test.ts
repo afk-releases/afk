@@ -30,7 +30,7 @@ function runPod(checks: Check[], o: { stopsAtFailure: boolean }, files: Record<s
   let printed = "";
   let code = 0;
   try {
-    printed = execFileSync("sh", ["-c", podScript("quick", checks, { ...o, root })], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
+    printed = execFileSync("sh", ["-c", podScript("quick", checks, { ...o, root })], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
   } catch (e) {
     const err = e as { status: number; stdout: string };
     code = err.status;

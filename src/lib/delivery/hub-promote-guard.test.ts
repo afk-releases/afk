@@ -91,6 +91,7 @@ function guard(input: string, world: Record<string, string>) {
   const r = spawnSync("bash", [GUARD, "hub"], {
     input,
     encoding: "utf8",
+    cwd: dir,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, ...world },
   });
   const calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);

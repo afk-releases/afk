@@ -95,7 +95,7 @@ esac
     mkdirSync(path.join(tree, "src/lib"), { recursive: true });
     const out = path.join(tree, "src/lib/cluster-base-images.ts");
     writeFileSync(out, "// as it was\n");
-    const r = spawnSync("bash", [path.join(tree, "deploy/cluster-base/images.sh")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env } });
+    const r = spawnSync("bash", [path.join(tree, "deploy/cluster-base/images.sh")], { cwd: tree, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env } });
     return { status: r.status, stderr: r.stderr, list: readFileSync(out, "utf8") };
   }
 
@@ -145,7 +145,7 @@ describe("install.sh's agent-sandbox pin (AFK-14146)", () => {
   writeFileSync(path.join(dir, "issuers.yaml"), "# the installation's own issuers\n");
   writeFileSync(path.join(dir, "hub.env"), "AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n");
   const diff = (env: Record<string, string> = {}) =>
-    spawnSync("bash", [path.join(BASE, "install.sh"), dir], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", ...env } });
+    spawnSync("bash", [path.join(BASE, "install.sh"), dir], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff", ...env } });
 
   it("renders the controller by its pinned digest", () => {
     const r = diff();

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -95,7 +96,7 @@ except SystemExit as e:
 print(json.dumps({"calls": calls, "exit": exit, "applied": applied, "targets": sorted(set(targets))}))`;
 
 function check(bao: Bao = {}, extra: string[] = []) {
-  const r = spawnSync("python3", ["-I", "-c", HARNESS, CHECK, JSON.stringify(extra), JSON.stringify({ hcl: HUB_HCL, ...bao })], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", "-c", HARNESS, CHECK, JSON.stringify(extra), JSON.stringify({ hcl: HUB_HCL, ...bao })], { encoding: "utf8", cwd: tmpdir() });
   if (r.status !== 0) throw new Error(r.stderr);
   const lines = r.stdout.trim().split("\n");
   return { ...(JSON.parse(lines.at(-1)!) as { calls: string[]; exit: string | null; applied: Record<string, any>[]; targets: string[] }), out: lines.slice(0, -1).join("\n") };

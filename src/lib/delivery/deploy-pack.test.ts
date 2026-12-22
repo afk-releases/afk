@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
@@ -144,7 +145,8 @@ describe("afk's deploy/ in a helm target's Job pack (AFK-7599)", () => {
   // In a clone, git is there to say how far the reading above is from what git archive packs.
   it.skipIf(!existsSync(path.join(ROOT, ".git")))("reads within 2% of git archive's own pack of each set", () => {
     for (const [, paths] of SETS) {
-      const git = execFileSync("git", ["archive", "--format=tar.gz", "HEAD", ...paths], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }).length;
+      // GIT_DIR, not the checkout as cwd: archive reads only HEAD's tree, so the read map keeps the paths it packs, not the whole repo.
+      const git = execFileSync("git", ["archive", "--format=tar.gz", "HEAD", ...paths], { cwd: tmpdir(), env: { ...process.env, GIT_DIR: path.join(ROOT, ".git") }, maxBuffer: 64 * 1024 * 1024 }).length;
       expect(Math.abs(packedDeploy(paths) - git) / git, paths.join(", ")).toBeLessThan(0.02);
     }
   });

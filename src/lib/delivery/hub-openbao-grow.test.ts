@@ -175,6 +175,7 @@ const run = (disk: "attached" | "detached" | "blind" | "lingering" | "stuck", ca
     call,
   ].join("\n");
   const r = spawnSync("python3", ["-I", "-c", script], {
+    cwd: dir,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN: dir, DISK: disk, ...o.env },
     encoding: "utf8",
   });
@@ -297,13 +298,13 @@ describe("OpenBao's raft disk grown by a hub delivery (AFK-9854)", () => {
   });
 
   it("gives the ops manager's runbook for OpenBao's raft disk the minutes its change set shows (AFK-9945)", () => {
-    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(HUB)}); sys.dont_write_bytecode = True; import openbao_grow; print(openbao_grow.STOPS)`], { encoding: "utf8" });
+    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(HUB)}); sys.dont_write_bytecode = True; import openbao_grow; print(openbao_grow.STOPS)`], { encoding: "utf8", cwd: tmpdir() });
     expect(minutesIn(r.stdout)).toHaveLength(1);
     expect(minutesIn(OPENBAO_RUNBOOK)).toEqual(minutesIn(r.stdout));
   });
 
   it("fits every wait at its bound inside the delivery Job's deadline with 20 minutes for the install's other steps, but not beside afk-pg's grow", () => {
-    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(HUB)}); sys.dont_write_bytecode = True; import openbao_grow, pg_grow; print(openbao_grow.worst(), pg_grow.worst(2))`], { encoding: "utf8" });
+    const r = spawnSync("python3", ["-I", "-c", `import sys; sys.path.insert(0, ${JSON.stringify(HUB)}); sys.dont_write_bytecode = True; import openbao_grow, pg_grow; print(openbao_grow.worst(), pg_grow.worst(2))`], { encoding: "utf8", cwd: tmpdir() });
     const [openbao, pg] = r.stdout.trim().split(" ").map(Number);
     expect(openbao + 20 * 60).toBeLessThanOrEqual(JOB_DEADLINE_S);
     // So install.sh refuses a run that grows both.
@@ -417,6 +418,7 @@ echo "$*" >> "$STAND_IN/sleep.log"
     );
     const r = spawnSync("bash", [path.join(HUB, "install.sh"), inst], {
       encoding: "utf8",
+      cwd: dir,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, STAND_IN: dir, PG: pg, AFK_DELIVERY_MODE: mode, ...(mode === "apply" ? { AFK_DELIVERY_ID: "hub@test" } : {}) },
     });
     const read = (f: string) => (existsSync(path.join(dir, f)) ? readFileSync(path.join(dir, f), "utf8") : "");

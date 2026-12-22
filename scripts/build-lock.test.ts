@@ -95,7 +95,7 @@ function build(env: Record<string, string> = {}, before?: (home: string) => void
 
 /** A live process of the test's own, standing in for another build holding `link`. */
 function holdWith(link: string): ChildProcess {
-  const p = spawn("sleep", ["60"]);
+  const p = spawn("sleep", ["60"], { cwd: root });
   live.push(p);
   symlinkSync(String(p.pid), link);
   return p;
@@ -174,7 +174,7 @@ describe("a dead holder's lock lets one taker in (AFK-3413)", () => {
     // The hold: an `rm` found first on PATH, which stops a taker about to
     // remove the lock until the test lets it go. Clearing a dead holder ends
     // in that `rm` whatever the lock code is, so it holds main's as it holds this.
-    const rm = spawnSync("sh", ["-c", "command -v rm"]).stdout.toString().trim();
+    const rm = spawnSync("sh", ["-c", "command -v rm"], { cwd: dir }).stdout.toString().trim();
     writeFileSync(
       path.join(bin, "rm"),
       `#!/bin/sh\nfor a; do last="$a"; done\nif [ "$last" = "${link}" ]; then\n  touch "${dir}/at.$PPID"\n  while [ ! -e "${dir}/go.$PPID" ]; do sleep 0.01; done\nfi\nexec ${rm} "$@"\n`,
@@ -193,7 +193,7 @@ describe("a dead holder's lock lets one taker in (AFK-3413)", () => {
     const child = spawn(
       "sh",
       ["-c", '. "$1"; if build_lock_grab "$2"; then echo took; exec sleep 60; else echo lost; fi', "sh", path.join(WT, "scripts/build-lock.sh"), link],
-      { env },
+      { cwd: dir, env },
     );
     live.push(child);
     child.stdout.on("data", (d) => out.push(String(d)));
@@ -256,7 +256,7 @@ describe("a dead holder's lock lets one taker in (AFK-3413)", () => {
   });
 
   it("leaves an old lock directory alone while its pid is live, or not yet written", async () => {
-    const other = spawn("sleep", ["60"]);
+    const other = spawn("sleep", ["60"], { cwd: dir });
     live.push(other);
     mkdirSync(link);
     writeFileSync(path.join(link, "pid"), `${other.pid}\n`);

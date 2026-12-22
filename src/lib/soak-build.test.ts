@@ -154,14 +154,14 @@ describe("the source the hub image carries, as a release's tree (AFK-12618)", ()
       writeFileSync(path.join(src, "deploy/cell/chart/Chart.yaml"), "name: afk-cell\nversion: 0.3.431\n");
       writeFileSync(path.join(src, ".gitignore"), "kept.log\n");
       writeFileSync(path.join(src, "kept.log"), "a stamped file an ignore names\n");
-      execFileSync("tar", ["-C", src, "-czf", path.join(dir, "source.tgz"), "."]);
+      execFileSync("tar", ["-C", src, "-czf", path.join(dir, "source.tgz"), "."], { cwd: dir });
       const got = await sourceTree(path.join(dir, "source.tgz"), path.join(dir, "out"));
       expect(got.chartYaml).toBe("name: afk-cell\nversion: 0.3.431\n");
       const git = (...args: string[]) => execFileSync("git", args, { cwd: src, encoding: "utf8" }).trim();
       git("init", "-q");
       git("add", "-A", "--force", ".");
       expect(got.tree).toBe(git("write-tree"));
-      expect(execFileSync("git", ["--git-dir", got.gitDir, "ls-tree", "-r", "--name-only", got.tree], { encoding: "utf8" }).trim().split("\n")).toEqual([".gitignore", "deploy/cell/chart/Chart.yaml", "kept.log"]);
+      expect(execFileSync("git", ["--git-dir", got.gitDir, "ls-tree", "-r", "--name-only", got.tree], { cwd: dir, encoding: "utf8" }).trim().split("\n")).toEqual([".gitignore", "deploy/cell/chart/Chart.yaml", "kept.log"]);
     } finally {
       await removeTree(dir);
     }

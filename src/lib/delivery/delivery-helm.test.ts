@@ -62,6 +62,7 @@ describe("an install script's diff mode as blocks (AFK-906)", () => {
     it("is what delivery.sh's restart prints in diff mode, and a rollout restart in apply mode", () => {
       const sh = (mode: string) => {
         const r = spawnSync("bash", ["-c", `k() { echo "k $*" >&2; }; . "$0"; restart afk-cell-fixture Deployment/afk-cell-agent ${why}; echo done`, path.join(__dirname, "../../../deploy/delivery.sh")], {
+          cwd: tmpdir(),
           env: { ...process.env, AFK_DELIVERY_MODE: mode },
           encoding: "utf8",
         });
@@ -260,7 +261,7 @@ describe("AKS's admissions enforcer, taken out of a webhook's objects before dif
       if (exit !== undefined) return { ok: false, code: exit, out: "error: the server refused", stdout: "" };
       const d = dirs(live, merged);
       try {
-        const stdout = execFileSync(env!.KUBECTL_EXTERNAL_DIFF, [d.live, d.merged], { env: { ...process.env, ...env }, encoding: "utf8" });
+        const stdout = execFileSync(env!.KUBECTL_EXTERNAL_DIFF, [d.live, d.merged], { cwd: tmpdir(), env: { ...process.env, ...env }, encoding: "utf8" });
         return { ok: true, code: 0, out: stdout, stdout };
       } catch (e) {
         const code = (e as { status: number }).status;
@@ -325,7 +326,7 @@ describe("AKS's admissions enforcer, taken out of a webhook's objects before dif
     // The program exits 2 where its copy fails, as where kubectl hands it a directory that isn't there.
     const gone = async (args: string[], input?: string, timeout?: number, env?: Record<string, string>) => {
       try {
-        execFileSync(env!.KUBECTL_EXTERNAL_DIFF, ["/nonexistent/LIVE", "/nonexistent/MERGED"], { env: { ...process.env, ...env }, stdio: "pipe" });
+        execFileSync(env!.KUBECTL_EXTERNAL_DIFF, ["/nonexistent/LIVE", "/nonexistent/MERGED"], { cwd: tmpdir(), env: { ...process.env, ...env }, stdio: "pipe" });
         return { ok: true, code: 0, out: "", stdout: "" };
       } catch (e) {
         const code = (e as { status: number }).status;

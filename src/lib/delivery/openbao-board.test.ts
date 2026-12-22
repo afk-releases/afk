@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
@@ -89,7 +90,7 @@ if ${apply ? "True" : "False"}:
     for _, _, write in p.changes:
         write()
 `;
-  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { encoding: "utf8" });
+  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { encoding: "utf8", cwd: tmpdir() });
   return stdout;
 }
 
@@ -232,7 +233,7 @@ board.show = lambda p, left: None
 board.main()
 print(json.dumps(got))
 `;
-    const child = execFile("python3", ["-I", "-c", harness], { encoding: "utf8" });
+    const child = execFile("python3", ["-I", "-c", harness], { encoding: "utf8", cwd: tmpdir() });
     child.stdin!.end("key-one\nkey-two\n");
     const out = await new Promise<string>((resolve, reject) => {
       let text = "";
@@ -243,7 +244,7 @@ print(json.dumps(got))
   });
 
   it("requires the hub's context, as cells.py does", async () => {
-    const r = await promisify(execFile)("python3", ["-I", path.join(SCRIPTS, "board.py")], { encoding: "utf8" }).catch((e: { stderr: string; code: number }) => e);
+    const r = await promisify(execFile)("python3", ["-I", path.join(SCRIPTS, "board.py")], { encoding: "utf8", cwd: tmpdir() }).catch((e: { stderr: string; code: number }) => e);
     expect((r as { code: number }).code).not.toBe(0);
     expect((r as { stderr: string }).stderr).toContain("--context");
   });

@@ -21,7 +21,7 @@ import type { FullCopy } from "./full-copy-lines";
 
 const hasPython = (() => {
   try {
-    execFileSync("python3", ["--version"], { stdio: "ignore" });
+    execFileSync("python3", ["--version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -109,7 +109,7 @@ describe("a copy's recovery keys, handed back sealed (AFK-10068)", () => {
   it.runIf(hasPython)("seal.py seals as unseal reads, a block a piece, with nothing of the input in what it prints", () => {
     const seal = sealKey();
     const secret = "recovery-one\nrecovery-two\nrecovery-three\n" + "x".repeat(700);
-    const out = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), sealArg(seal.publicPem)], { input: secret }).toString().trim();
+    const out = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), sealArg(seal.publicPem)], { cwd: tmpdir(), input: secret }).toString().trim();
     expect(out).not.toContain("recovery");
     expect(unseal(seal.privateKey, out)).toBe(secret.trim());
   });
@@ -144,7 +144,7 @@ describe("an installation's move between a holder's copies (AFK-10068)", () => {
     const sha = (await import("node:crypto")).createHash("sha256").update(archive).digest("hex");
     w.job.out = (phase, env) => {
       if (phase === "move-keys") {
-        const seal = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { input: signing }).toString().trim();
+        const seal = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { cwd: tmpdir(), input: signing }).toString().trim();
         return `== The signing key\n✓ the hub's export is set\nAFK-SIGNING: ${seal}`;
       }
       if (phase === "move-export") return `== export.sh\nAFK-MOVE-SHA: ${sha}\n✓ afk holds the archive`;
@@ -238,7 +238,7 @@ describe("an installation's move between a holder's copies (AFK-10068)", () => {
     const sha = (await import("node:crypto")).createHash("sha256").update(archive).digest("hex");
     w.job.out = (phase, env) =>
       phase === "move-keys"
-        ? `AFK-SIGNING: ${execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { input: signing }).toString().trim()}`
+        ? `AFK-SIGNING: ${execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { cwd: tmpdir(), input: signing }).toString().trim()}`
         : phase === "move-export"
           ? `AFK-MOVE-SHA: ${sha}`
           : "✓ imported";
@@ -410,7 +410,7 @@ describe("a tampered archive (AFK-10068)", () => {
 describe("each run's script (AFK-10068)", () => {
   it("is bash that parses, and prints what it hands afk only sealed", () => {
     for (const [run, script] of Object.entries(MOVE_SCRIPTS)) {
-      execFileSync("bash", ["-n"], { input: MOVE_PRELUDE + script });
+      execFileSync("bash", ["-n"], { cwd: tmpdir(), input: MOVE_PRELUDE + script });
       // Nothing under /credential is printed: each file is read into a pipe or a file, never echoed.
       expect(script, run).not.toMatch(/echo "[^"\n]*\$\(cat \/credential/);
     }
@@ -428,7 +428,7 @@ describe("the rest phase of a copy's install (AFK-10068)", () => {
     fullCopyDeps.runOnCopy = (async (_pr: unknown, _s: unknown, _c: unknown, _p: string, _f: unknown, manifestOf: (j: string, s: string, h: string) => { spec: { template: { spec: { containers: { env: { name: string; value: string }[] }[] } } } }) => {
       env = Object.fromEntries(manifestOf("copy-rest-x", "sec", "api.example").spec.template.spec.containers[0].env.map((e) => [e.name, e.value]));
       if (!env.AFK_COPY_SEAL) return "✓ the hub's Zot answers";
-      const sealed = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { input: "k1\nk2\nk3\n" }).toString().trim();
+      const sealed = execFileSync("python3", ["-I", path.resolve("deploy/copy/seal.py"), env.AFK_COPY_SEAL], { cwd: tmpdir(), input: "k1\nk2\nk3\n" }).toString().trim();
       return `== The cell\n✓ the copy is up\nAFK-RECOVERY: ${sealed}`;
     }) as never;
     fullCopyDeps.credentialOf = async () => ({ server: "s", ca: "c", token: "t", expires: "e" });
@@ -695,7 +695,7 @@ case "$*" in
 esac
 exit 0
 `, { mode: 0o755 });
-    const r = spawnSync("bash", ["-c", MOVE_PRELUDE + body], { encoding: "utf8", input: "", env: { PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, AFK_MOVE_NS: "afk-move-new-bbbbbb" } as unknown as NodeJS.ProcessEnv });
+    const r = spawnSync("bash", ["-c", MOVE_PRELUDE + body], { cwd: dir, encoding: "utf8", input: "", env: { PATH: `${path.join(dir, "bin")}:${process.env.PATH}`, AFK_MOVE_NS: "afk-move-new-bbbbbb" } as unknown as NodeJS.ProcessEnv });
     return { r, calls: readFileSync(log, "utf8") };
   }
 
@@ -715,7 +715,7 @@ exit 0
   });
 
   it("refuses a run handed no namespace", () => {
-    const r = spawnSync("bash", ["-c", MOVE_PRELUDE + "hold"], { encoding: "utf8", env: { PATH: process.env.PATH } as unknown as NodeJS.ProcessEnv });
+    const r = spawnSync("bash", ["-c", MOVE_PRELUDE + "hold"], { cwd: tmpdir(), encoding: "utf8", env: { PATH: process.env.PATH } as unknown as NodeJS.ProcessEnv });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("AFK_MOVE_NS");
   });

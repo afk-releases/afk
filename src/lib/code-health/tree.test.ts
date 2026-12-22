@@ -77,7 +77,7 @@ describe("the reading's tree", () => {
     // The tool comes from this install's own tree, byte for byte, never the branch's: each file, written in one git with the list (AFK-13130).
     for (const f of TOOL_FILES) {
       const blob = git(dir, "ls-tree", tree, `${TREE.tool}/${path.basename(f)}`).split(/\s+/)[2];
-      expect([f, blob]).toEqual([f, execFileSync("git", ["hash-object", f], { encoding: "utf8" }).trim()]);
+      expect([f, blob]).toEqual([f, execFileSync("git", ["hash-object", path.join(process.cwd(), f)], { cwd: tmpdir(), encoding: "utf8" }).trim()]);
     }
   });
 
@@ -131,7 +131,7 @@ describe("the reading's tree", () => {
     // git that fails as it takes its input is said as before the move to execFile (AFK-13152): update-index, since afk's own files are no longer written from stdin (AFK-13130).
     const bin = mkdtempSync(path.join(tmpdir(), "afk-health-bin-"));
     dirs.push(bin);
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir(), encoding: "utf8" }).trim();
     writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *"update-index -z --index-info"*) cat >/dev/null; echo "fatal: disk gone" >&2; exit 3;; esac\nexec ${real} "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
     const was = process.env.PATH;

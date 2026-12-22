@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { CHILD_NICE, CHRT, idleCommand, lowerChild, niceDeps, type NiceDeps } from "./child-nice";
 import { relayingExecFile, relayStatus, startRelay, stopRelay } from "./exec-relay";
 import { countSpawnHolds } from "./spawn-holds";
@@ -54,8 +55,8 @@ describe("a child of the server's runs below its thread (AFK-13692)", () => {
     // Field 41 of a stat line is the scheduling policy: 5 is SCHED_IDLE, 0 the ordinary one.
     const policy = "awk '{print $41}' /proc/self/stat; sh -c \"awk '{print \\$41}' /proc/self/stat\"";
     const idle = idleCommand("sh", ["-c", policy]);
-    expect(await out(spawn(idle.command, idle.args, { stdio: ["ignore", "pipe", "inherit"] }))).toBe("5\n5\n");
-    expect(await out(spawn("sh", ["-c", policy], { stdio: ["ignore", "pipe", "inherit"] }))).toBe("0\n0\n");
+    expect(await out(spawn(idle.command, idle.args, { cwd: tmpdir(), stdio: ["ignore", "pipe", "inherit"] }))).toBe("5\n5\n");
+    expect(await out(spawn("sh", ["-c", policy], { cwd: tmpdir(), stdio: ["ignore", "pipe", "inherit"] }))).toBe("0\n0\n");
   });
 
   it("leaves an idle command as it is off Linux, or where the image has no chrt", () => {

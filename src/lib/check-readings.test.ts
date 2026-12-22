@@ -86,7 +86,7 @@ describe("a carried check's own timeout (AFK-13437)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "afk-carry-"));
     dirs.push(root);
     fakeDate(root, mode);
-    const r = spawnSync("sh", ["-c", carryScript({ name: "c", run, readings: "r.json", report: null, timeoutMs: 1000, root })], { env: { ...process.env, PATH: `${root}:${process.env.PATH}` } });
+    const r = spawnSync("sh", ["-c", carryScript({ name: "c", run, readings: "r.json", report: null, timeoutMs: 1000, root })], { cwd: root, env: { ...process.env, PATH: `${root}:${process.env.PATH}` } });
     const text = readFileSync(path.join(root, carryDir("c"), "carry"), "utf8");
     return { code: r.status, timedOut: fromCarry({ text }, { readings: "r.json", report: null }).timedOut };
   }

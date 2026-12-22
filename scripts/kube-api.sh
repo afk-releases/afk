@@ -20,7 +20,6 @@ set -eu
 
 dir=${1:?usage: kube-api.sh <dir>}
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
 
 KUBE_VERSION=v1.36.6
 SERVER_SHA256_amd64=88619f24329ace76d9c2f7c2fbdd5a8a28831e711df403d7aaca93ece51254fb
@@ -35,8 +34,8 @@ case "$(uname -m)" in
   *) echo "kube-api: no kube-apiserver pinned for $(uname -m)" >&2; exit 1 ;;
 esac
 
-sandbox_version=$(sed -n 's/^AGENT_SANDBOX_VERSION=\([^ #]*\).*/\1/p' "$root/deploy/cluster-base/install.sh")
-sandbox_sha=$(awk '/^agentSandbox:/ { in_it = 1; next } /^[^ #]/ { in_it = 0 } in_it && $1 == "sha256:" { print $2 }' "$root/deploy/integration/chart/values.yaml")
+sandbox_version=$(sed -n 's/^AGENT_SANDBOX_VERSION=\([^ #]*\).*/\1/p' "$here/../deploy/cluster-base/install.sh")
+sandbox_sha=$(awk '/^agentSandbox:/ { in_it = 1; next } /^[^ #]/ { in_it = 0 } in_it && $1 == "sha256:" { print $2 }' "$here/../deploy/integration/chart/values.yaml")
 [ -n "$sandbox_version" ] || { echo "kube-api: deploy/cluster-base/install.sh names no AGENT_SANDBOX_VERSION" >&2; exit 1; }
 [ -n "$sandbox_sha" ] || { echo "kube-api: deploy/integration/chart/values.yaml pins no agentSandbox.sha256" >&2; exit 1; }
 

@@ -20,7 +20,7 @@ const TAG = "0123456789ab";
 
 const openssl = (() => {
   try {
-    execFileSync("openssl", ["version"], { stdio: "ignore" });
+    execFileSync("openssl", ["version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -41,7 +41,7 @@ describe.skipIf(!openssl)("whether a cell's Zot holds the agent's image (agent-i
   let url: string;
 
   beforeAll(async () => {
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=zot", "-days", "1", "-keyout", path.join(dir, "k.pem"), "-out", path.join(dir, "c.pem")], { stdio: "ignore" });
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=zot", "-days", "1", "-keyout", path.join(dir, "k.pem"), "-out", path.join(dir, "c.pem")], { cwd: dir, stdio: "ignore" });
     server = createServer({ key: readFileSync(path.join(dir, "k.pem")), cert: readFileSync(path.join(dir, "c.pem")) }, (req, res) => {
       methods.push(req.method ?? "");
       const m = /^\/v2\/afk\/agent\/(manifests|blobs)\/(.+)$/.exec(req.url ?? "");
@@ -59,7 +59,7 @@ describe.skipIf(!openssl)("whether a cell's Zot holds the agent's image (agent-i
 
   const held = (...args: string[]) =>
     new Promise<{ code: number; out: string }>((resolve) =>
-      execFile("python3", ["-I", SCRIPT, url, ...args], { encoding: "utf8" }, (e, stdout) => resolve({ code: e ? Number((e as { code?: number }).code) : 0, out: stdout.trim() })),
+      execFile("python3", ["-I", SCRIPT, url, ...args], { cwd: dir, encoding: "utf8" }, (e, stdout) => resolve({ code: e ? Number((e as { code?: number }).code) : 0, out: stdout.trim() })),
     );
   const whole = () => {
     manifests = { [sha(index)]: index, [sha(arm)]: arm, [sha(amd)]: amd, [signatureTag(sha(index))]: Buffer.from("{}") }; // at the hub's tag for the signature, which the script names itself (AFK-4181)

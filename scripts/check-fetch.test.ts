@@ -65,7 +65,7 @@ function run(url: string, o: { via?: string; sha?: string; env?: Record<string, 
   for (const v of PROXY_VARS) delete env[v];
   if (o.via) Object.assign(env, { https_proxy: o.via, HTTPS_PROXY: o.via });
   return new Promise<{ code: number | null; stderr: string; file: string }>((done) => {
-    const child = spawn("sh", [SCRIPT, url, file, o.sha ?? SHA], { env });
+    const child = spawn("sh", [SCRIPT, url, file, o.sha ?? SHA], { cwd: dir, env });
     let stderr = "";
     child.stderr.on("data", (b) => (stderr += b));
     child.on("close", (code) => done({ code, stderr, file }));
@@ -132,11 +132,11 @@ describe.skipIf(process.platform !== "linux")("scripts/kube-api.sh", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "kube-api-"));
     dirs.push(dir);
     const bin = path.join(dir, "bin");
-    execFileSync("mkdir", ["-p", bin]);
+    execFileSync("mkdir", ["-p", bin], { cwd: dir });
     writeFileSync(path.join(bin, "uname"), `#!/bin/sh\necho ${machine}\n`, { mode: 0o755 });
     writeFileSync(path.join(bin, "curl"), '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\necho stand-in > "$out"\nprintf "200 000"\n', { mode: 0o755 });
     try {
-      execFileSync("sh", [path.join(ROOT, "scripts/kube-api.sh"), path.join(dir, "out")], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: "pipe" });
+      execFileSync("sh", [path.join(ROOT, "scripts/kube-api.sh"), path.join(dir, "out")], { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: "pipe" });
       return "";
     } catch (e) {
       return String((e as { stderr: Buffer }).stderr);
@@ -174,11 +174,11 @@ describe.skipIf(process.platform !== "linux")("scripts/helm-bin.sh", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "helm-bin-"));
     dirs.push(dir);
     const bin = path.join(dir, "bin");
-    execFileSync("mkdir", ["-p", bin]);
+    execFileSync("mkdir", ["-p", bin], { cwd: dir });
     writeFileSync(path.join(bin, "uname"), `#!/bin/sh\necho ${machine}\n`, { mode: 0o755 });
     writeFileSync(path.join(bin, "curl"), '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\necho stand-in > "$out"\nprintf "200 000"\n', { mode: 0o755 });
     try {
-      execFileSync("sh", [path.join(ROOT, "scripts/helm-bin.sh"), path.join(dir, "out")], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: "pipe" });
+      execFileSync("sh", [path.join(ROOT, "scripts/helm-bin.sh"), path.join(dir, "out")], { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: "pipe" });
       return "";
     } catch (e) {
       return String((e as { stderr: Buffer }).stderr);

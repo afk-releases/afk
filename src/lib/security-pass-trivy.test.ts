@@ -41,7 +41,7 @@ function scan(refused: string) {
       `while [ "$1" != "--output" ]; do shift; done; echo '{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-1"}]}]}' > "$2"`,
     ].join("\n"),
   );
-  const run = spawnSync("sh", [path.join(SCANNERS, "scan.sh"), clone, out], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, REFUSED: refused }, encoding: "utf8" });
+  const run = spawnSync("sh", [path.join(SCANNERS, "scan.sh"), clone, out], { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, REFUSED: refused }, encoding: "utf8" });
   const said = existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [];
   return {
     exited: /trivy exited (\d+)/.exec(run.stdout)?.[1],

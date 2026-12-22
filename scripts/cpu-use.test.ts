@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHECKS_PATH, parseChecks } from "../src/lib/checks";
@@ -14,7 +15,7 @@ const WT = path.resolve(import.meta.dirname, "..");
 const SCRIPT = path.join(WT, "scripts/cpu-use.sh");
 
 function run(command: string) {
-  return spawnSync("sh", [SCRIPT, command], { cwd: WT, encoding: "utf8" });
+  return spawnSync("sh", [SCRIPT, command], { cwd: tmpdir(), encoding: "utf8" });
 }
 
 describe("cpu-use.sh", () => {
@@ -55,7 +56,7 @@ describe("cpu-use.sh", () => {
 
   it("hands the arguments after the command to it, as a still's run appends its test (AFK-5512)", () => {
     // `still-take.ts` appends `<file> --grep '<name>$' --reporter=list,blob` to the check's run line.
-    const r = spawnSync("sh", ["-c", `sh ${SCRIPT} 'printf "[%s]"' e2e/a.spec.ts --grep 'a name$' --reporter=list,blob`], { cwd: WT, encoding: "utf8" });
+    const r = spawnSync("sh", ["-c", `sh ${SCRIPT} 'printf "[%s]"' e2e/a.spec.ts --grep 'a name$' --reporter=list,blob`], { cwd: tmpdir(), encoding: "utf8" });
     expect(r.status).toBe(0);
     expect(r.stdout.startsWith("[e2e/a.spec.ts][--grep][a name$][--reporter=list,blob]")).toBe(true);
   });

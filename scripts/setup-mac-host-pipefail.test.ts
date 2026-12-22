@@ -21,7 +21,7 @@ const PAD = `for _ in $(seq 1 16); do head -c ${MIB / 16} /dev/zero | tr '\\0' '
 const dir = mkdtempSync(path.join(tmpdir(), "setup-mac-host-pipefail-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const fake = (name: string, body: string) => writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
-const bash = (script: string) => execFileSync("bash", ["-c", `set -euo pipefail\n${script}`], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, NODE_ENV: "test" } });
+const bash = (script: string) => execFileSync("bash", ["-c", `set -euo pipefail\n${script}`], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, NODE_ENV: "test" } });
 
 describe("setup-mac-host.sh under pipefail, on output past 1 MiB", () => {
   // Ids 500 and 501 are taken, a user's and a group's; 502 is free.
@@ -38,7 +38,7 @@ describe("setup-mac-host.sh under pipefail, on output past 1 MiB", () => {
   it("reads the screen as locked where it is, and unlocked where it isn't", () => {
     const condition = /^\s*if (ioreg .*CGSSessionScreenIsLocked.*); then$/m.exec(SCRIPT)?.[1];
     expect(condition).toBeTruthy();
-    const read = (locked: boolean) => execFileSync("bash", ["-c", `set -euo pipefail\nif ${condition}; then echo locked; else echo unlocked; fi`], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, NODE_ENV: "test", IS_LOCKED: locked ? "true" : "false" } });
+    const read = (locked: boolean) => execFileSync("bash", ["-c", `set -euo pipefail\nif ${condition}; then echo locked; else echo unlocked; fi`], { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH}`, NODE_ENV: "test", IS_LOCKED: locked ? "true" : "false" } });
     for (let run = 0; run < RUNS; run++) expect({ run, locked: read(true), unlocked: read(false) }).toEqual({ run, locked: "locked\n", unlocked: "unlocked\n" });
   });
 });

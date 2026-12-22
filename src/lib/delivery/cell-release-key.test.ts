@@ -22,7 +22,7 @@ import { signingPayload } from "../release-signing";
  */
 const has = (cmd: string, ...args: string[]) => {
   try {
-    execFileSync(cmd, args, { stdio: "ignore" });
+    execFileSync(cmd, args, { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -386,7 +386,7 @@ describe.skipIf(!openssl)("install.sh's wait for a Zot behind a port-forward (AF
     const port = (gate.address() as AddressInfo).port;
     if (!statuses) await new Promise((resolve) => gate.close(resolve));
     // Looks 0.1 s apart (AFK-11633), so 30 of them leave a forward 3 s to answer.
-    const child = spawn("bash", ["-c", `${fns()}sleep ${alive} & pf=$!\nforwarded "$pf" ${port} "a Zot"; rc=$?; kill $pf; echo "rc=$rc"`], { env: { ...process.env, AFK_CELL_FORWARD_POLL: "0.1" } });
+    const child = spawn("bash", ["-c", `${fns()}sleep ${alive} & pf=$!\nforwarded "$pf" ${port} "a Zot"; rc=$?; kill $pf; echo "rc=$rc"`], { cwd: dir, env: { ...process.env, AFK_CELL_FORWARD_POLL: "0.1" } });
     let said = "";
     child.stdout.on("data", (d) => (said += d));
     child.stderr.on("data", (d) => (said += d));
@@ -437,6 +437,7 @@ describe("a cell whose hub has no release.json, as a full copy's (AFK-3161)", ()
     writeFileSync(path.join(dir, "bin/node"), "#!/bin/sh\necho called >&2\nexit 9\n");
     chmodSync(path.join(dir, "bin/node"), 0o755);
     const out = execFileSync("bash", ["-c", `KEY=()\n${fn}release_key; echo "key=\${KEY[*]}"`], {
+      cwd: dir,
       encoding: "utf8",
       env: { ...process.env, PATH: `${path.join(dir, "bin")}:/usr/bin:/bin`, CELL: path.join(dir, "cells/copy"), WORK: dir, DIR: dir },
     });

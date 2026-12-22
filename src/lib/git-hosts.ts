@@ -3,6 +3,7 @@ import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { ProductRepo } from "./domain/products";
@@ -338,7 +339,7 @@ export type Keyscan = (host: string, port: number | null, types?: string, addres
 const exec = promisify(execFile);
 
 export const keyscan: Keyscan = async (host, port, types, address) => {
-  const { stdout } = await exec("ssh-keyscan", ["-T", "10", ...(port ? ["-p", String(port)] : []), ...(types ? ["-t", types] : []), address ?? host], { timeout: 30_000 });
+  const { stdout } = await exec("ssh-keyscan", ["-T", "10", ...(port ? ["-p", String(port)] : []), ...(types ? ["-t", types] : []), address ?? host], { cwd: tmpdir(), timeout: 30_000 });
   return stdout;
 };
 

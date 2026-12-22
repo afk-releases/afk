@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, wr
 import { createServer, type Server } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -473,7 +474,7 @@ describe("a released version copied to an outside registry (AFK-12419)", { timeo
 const cosign = (() => {
   const bin = process.env.AFK_COSIGN ?? "cosign";
   try {
-    execFileSync(bin, ["version"], { stdio: "ignore" });
+    execFileSync(bin, ["version"], { cwd: tmpdir(), stdio: "ignore" });
     return bin;
   } catch {
     return null;
@@ -563,10 +564,12 @@ describe("the registry's token (AFK-12419)", { timeout: COPY_BOUND }, () => {
     const w = await world({ chartIn: true });
     const seen = mkdtempSync(path.join(sandbox.home, "argv-"));
     const real = registryCopyCommand();
-    // A wrapper that keeps the copy's argv and environment, then runs it.
-    const wrapper = path.join(seen, "copy.sh");
-    writeFileSync(wrapper, `#!/bin/sh\necho "$@" >> "${seen}/argv"\nenv >> "${seen}/env"\nexec "${real.command}" "$@"\n`, { mode: 0o755 });
-    vi.spyOn(registryDeps, "command").mockImplementation(() => ({ command: wrapper, args: real.args }));
+    // A wrapper that keeps the copy's argv and environment, then runs it: node, so the recorder traces it, where a shell
+    // started at the server's working directory would hold the whole repo (AFK-14727).
+    const wrapper = path.join(seen, "copy.mjs");
+    const kept = `import { appendFileSync } from "node:fs";\nimport { spawnSync } from "node:child_process";\nconst args = process.argv.slice(2);\nappendFileSync(${JSON.stringify(path.join(seen, "argv"))}, args.join(" ") + "\\n");\nappendFileSync(${JSON.stringify(path.join(seen, "env"))}, Object.entries(process.env).map(([k, v]) => k + "=" + v).join("\\n") + "\\n");\n`;
+    writeFileSync(wrapper, `${kept}process.exit(spawnSync(${JSON.stringify(real.command)}, args, { stdio: "inherit" }).status ?? 1);\n`);
+    vi.spyOn(registryDeps, "command").mockImplementation(() => ({ command: process.execPath, args: [wrapper, ...real.args] }));
     const { log, ctx } = await deliver(w);
     expect(w.outside.tagged("afk-releases/afk/hub", w.afk[1].slice(0, 12))).toBe(w.rel.hub.digest);
     expect(readFileSync(path.join(seen, "argv"), "utf8")).not.toContain(TOKEN);

@@ -17,7 +17,7 @@ import type { TerraformJobTargetSpec } from "../domain/releases";
  * and apply, and what the adapter and Releases make of it.
  */
 
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
+const hasJq = spawnSync("jq", ["--version"], { cwd: tmpdir() }).status === 0;
 const JOB = path.join(process.cwd(), "deploy/terraform/job");
 
 const change = (address: string, actions: string[]) => ({ address, type: address.split(".").at(-2), change: { actions, before: {}, after: {}, after_unknown: {} } });
@@ -109,6 +109,7 @@ describe.skipIf(!hasJq)("the delivery executor holds a saved plan to its target'
     );
     const r = spawnSync("sh", [path.join(JOB, "entrypoint.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: {
         NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, MODE: mode, AFK_WORK: path.join(dir, "work"), AFK_ROOT: "r", AFK_TARGET: "root-infra", AFK_COMMIT: "abc", AFK_TREE: "def", AFK_SOURCE: "none",
         AFK_PLAN_SECRET: "tf-plan-x", AFK_PLAN_DIR: path.join(dir, "plan"), AFK_SA_DIR: path.join(dir, "sa"), ...(expected ? { AFK_EXPECTED: expected } : {}),
@@ -224,7 +225,7 @@ describe("a failed delivery on Releases (AFK-7276)", () => {
   });
 });
 
-describe.skipIf(!hasJq || spawnSync("bash", ["--version"]).status !== 0)("the throwaway executor holds a plan to the call's pinned list (AFK-7276)", () => {
+describe.skipIf(!hasJq || spawnSync("bash", ["--version"], { cwd: tmpdir() }).status !== 0)("the throwaway executor holds a plan to the call's pinned list (AFK-7276)", () => {
   /** Runs the executor's plan or apply on a root whose plan has these changes, with AFK_EXPECTED naming the root's list where `expected` is set. */
   function run(mode: "plan" | "apply", changes: unknown[], expected: string | null) {
     const dir = mkdtempSync(path.join(tmpdir(), "tw-pinned-"));
@@ -266,6 +267,7 @@ exit 0
     writeFileSync(path.join(exe, "expected-changes.sh"), check);
     const r = spawnSync("bash", [path.join(exe, "throwaway.sh")], {
       encoding: "utf8",
+      cwd: dir,
       env: {
         NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, AFK_CURL: curl, MODE: mode, AFK_SUBSCRIPTION: "sub", AFK_GROUP: "afk-tw-afk-1-a", AFK_REF: "AFK-1", AFK_EXPIRES: "2026-10-30T12:00:00Z",
         AFK_LOCATION: "uksouth", AFK_ROOT: "throwaway/pinned", AFK_STATE_ACCOUNT: "st", AFK_STATE_CONTAINER: "tfstate", AFK_CEILING: "100", AFK_CURRENCY: "GBP",

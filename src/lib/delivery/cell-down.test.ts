@@ -74,7 +74,7 @@ function down(items = objects) {
   const work = mkdtempSync(path.join(dir, "work-"));
   writeFileSync(path.join(work, "namespaces.json"), JSON.stringify({ items: namespaces }));
   writeFileSync(path.join(work, "down-objects.json"), JSON.stringify({ kind: "List", items }));
-  const r = spawnSync("python3", ["-I", RETIRE, "down", "fixture", "afk-cell-fixture", work], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", RETIRE, "down", "fixture", "afk-cell-fixture", work], { cwd: work, encoding: "utf8" });
   expect(r.status, r.stderr).toBe(0);
   return r.stdout.split("\n").filter(Boolean);
 }
@@ -168,6 +168,7 @@ function takeDown(mode: "diff" | "apply", step: 1 | 2, removes: string[] = []) {
   const log = path.join(root, "calls");
   writeFileSync(log, "");
   const r = spawnSync("bash", [path.join(deploy, "cell/install.sh"), cellDir], {
+    cwd: root,
     encoding: "utf8",
     env: {
       ...process.env,

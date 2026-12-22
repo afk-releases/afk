@@ -151,7 +151,7 @@ const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").t
 describe("the laptop kit's triage", () => {
   it("reads the map from the installation's files, and map.env only for what they don't hold", () => {
     const { root, env } = installation();
-    const r = spawnSync("python3", [TRIAGE, "map", "--root", root], { env, encoding: "utf8" });
+    const r = spawnSync("python3", [TRIAGE, "map", "--root", root], { cwd: root, env, encoding: "utf8" });
     expect(r.status, r.stderr).toBe(0);
     const m = JSON.parse(r.stdout);
     expect(m.hub).toMatchObject({ context: "ctx-hub", door: "door.invalid", database: "afk", namespaces: ["afk", "openbao"] });
@@ -164,13 +164,13 @@ describe("the laptop kit's triage", () => {
     });
     expect(m.cells.find((c: { name: string }) => c.name === "other")).toMatchObject({ own: false, agreement: null, read: false });
     // A test copy's hub lives in one namespace of its own.
-    const copy = spawnSync("python3", [TRIAGE, "map", "--root", root, "--hub-namespaces", "do-copy-1"], { env, encoding: "utf8" });
+    const copy = spawnSync("python3", [TRIAGE, "map", "--root", root, "--hub-namespaces", "do-copy-1"], { cwd: root, env, encoding: "utf8" });
     expect(JSON.parse(copy.stdout).hub.namespaces).toEqual(["do-copy-1"]);
   });
 
   it("sweeps the hub, its own cells and an agreed one, skips another client's, and reads the store by its fixed queries", () => {
     const { root, standIn, env } = installation();
-    const r = spawnSync("python3", [TRIAGE, "--root", root], { env, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", [TRIAGE, "--root", root], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     const out = r.stdout;
     expect(out).toContain("== hub example (context ctx-hub)");
@@ -202,7 +202,7 @@ describe("the laptop kit's triage", () => {
 
   it("hands psql the password only in a mode-600 passfile it removes, never argv, environment or output", () => {
     const { root, standIn, env } = installation();
-    const r = spawnSync("python3", [TRIAGE, "--root", root], { env, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", [TRIAGE, "--root", root], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout + r.stderr).not.toContain(PASSWORD);
     const seen = lines(path.join(standIn, "psql.log"));
@@ -222,7 +222,7 @@ describe("the laptop kit's triage", () => {
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     it(`removes the passfile when a ${signal} stops it mid-query`, async () => {
       const { root, standIn, env } = installation();
-      const child = spawn("python3", [TRIAGE, "--root", root], { env: { ...env, STALL: "1" }, stdio: "pipe" });
+      const child = spawn("python3", [TRIAGE, "--root", root], { cwd: root, env: { ...env, STALL: "1" }, stdio: "pipe" });
       let output = "";
       child.stdout.on("data", (b) => (output += b));
       child.stderr.on("data", (b) => (output += b));
@@ -241,7 +241,7 @@ describe("the laptop kit's triage", () => {
 
   it("runs a query of the person's own only where it reads", () => {
     const { root, env } = installation();
-    const r = spawnSync("python3", [TRIAGE, "sql", "DELETE FROM todos", "--root", root], { env, encoding: "utf8" });
+    const r = spawnSync("python3", [TRIAGE, "sql", "DELETE FROM todos", "--root", root], { cwd: root, env, encoding: "utf8" });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("only a query that reads");
   });
@@ -267,7 +267,7 @@ function sharedInstallation() {
 describe("the laptop kit's triage on a shared cell", () => {
   it("reads a shared cell's map by client id, and an unshared cell's as before", () => {
     const { root, env } = sharedInstallation();
-    const r = spawnSync("python3", [TRIAGE, "map", "--root", root], { env, encoding: "utf8" });
+    const r = spawnSync("python3", [TRIAGE, "map", "--root", root], { cwd: root, env, encoding: "utf8" });
     expect(r.status, r.stderr).toBe(0);
     const m = JSON.parse(r.stdout);
     const byName = Object.fromEntries(m.cells.map((c: { name: string }) => [c.name, c]));
@@ -289,7 +289,7 @@ describe("the laptop kit's triage on a shared cell", () => {
 
   it("sweeps only own and agreeing clients' namespaces, leaves other clients' pods out, and writes what the kit may read", () => {
     const { root, standIn, env } = sharedInstallation();
-    const r = spawnSync("python3", [TRIAGE, "--root", root], { env, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", [TRIAGE, "--root", root], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     const out = r.stdout;
     const start = out.indexOf("== cell shared");
@@ -327,7 +327,7 @@ describe("the laptop kit's triage on a shared cell", () => {
 
   it("leaves the cell's own namespace unread, and writes no entry, where its pods can't be listed", () => {
     const { root, standIn, env } = sharedInstallation();
-    const r = spawnSync("python3", [TRIAGE, "--root", root], { env: { ...env, CELL_PODS_FAIL: "1" }, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", [TRIAGE, "--root", root], { cwd: root, env: { ...env, CELL_PODS_FAIL: "1" }, encoding: "utf8", timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("afk-cell-shared: pods couldn't read");
     expect(r.stdout).not.toMatch(/globex|  afk-cell-shared\n/);
@@ -342,7 +342,7 @@ describe("the laptop kit's triage on a shared cell", () => {
       path.join(root, "breakglass/kit-reads.json"),
       JSON.stringify({ contexts: [{ context: "ctx-hub", cell: "shared", namespaces: ["shared-globex"] }, { context: "ctx-elsewhere", cell: "far" }] }),
     );
-    const r = spawnSync("python3", [TRIAGE, "--root", root], { env: { ...env, NAMESPACES_FAIL: "1" }, encoding: "utf8", timeout: 60_000 });
+    const r = spawnSync("python3", [TRIAGE, "--root", root], { cwd: root, env: { ...env, NAMESPACES_FAIL: "1" }, encoding: "utf8", timeout: 60_000 });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("namespaces: couldn't list");
     expect(JSON.parse(readFileSync(path.join(root, "breakglass/kit-reads.json"), "utf8")).contexts).toEqual([{ context: "ctx-elsewhere", cell: "far" }]);

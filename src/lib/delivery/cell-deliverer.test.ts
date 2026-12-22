@@ -29,6 +29,7 @@ function diff(extra: string): string {
   writeFileSync(path.join(hub, "issuers.yaml"), "# the installation's own issuers\n");
   writeFileSync(path.join(hub, "hub.env"), `AFK_KUBE_CONTEXT=fixture\nAFK_CLUSTER_ISSUERS=issuers.yaml\n${extra}`);
   const r = spawnSync("bash", [INSTALL, hub], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, AFK_DELIVERY_MODE: "diff" },
   });
@@ -83,7 +84,7 @@ esac
 
   it("refuses a context this kubeconfig doesn't hold", () => {
     writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=x\nCELL_KUBE_CONTEXT=afk-cell-y\n");
-    const r = spawnSync("bash", [KUBECONFIG_SH, path.join(dir, "cells/x")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync("bash", [KUBECONFIG_SH, path.join(dir, "cells/x")], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     expect(r.status).not.toBe(0);
     expect(r.stdout).toBe("");
   });

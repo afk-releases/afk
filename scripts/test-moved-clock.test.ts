@@ -18,7 +18,7 @@ chmodSync(path.join(bin, "vitest"), 0o755);
 afterAll(() => rmSync(bin, { recursive: true, force: true }));
 
 function run(failIn: string, ...args: string[]) {
-  return spawnSync("sh", [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAIL_IN: failIn } });
+  return spawnSync("sh", [SCRIPT, ...args], { cwd: bin, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAIL_IN: failIn } });
 }
 
 describe("test-moved-clock.sh", () => {

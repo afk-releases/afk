@@ -189,7 +189,7 @@ async function world(o: { spoil?: "foreign-key" | "other-digest" | "unsigned-hub
   return { dir, reg, host, base: `${host}/${PREFIX}`, images, chart, pkg: sha(pkg), install, key: ours, theirs, fingerprint, chartAtRoot: o.chartAtRoot, index: JSON.parse(ix.layer.toString()), publish };
 }
 
-function py(args: string[], env: Record<string, string> = {}, cwd = ROOT): Promise<{ code: number | null; out: string }> {
+function py(args: string[], env: Record<string, string> = {}, cwd = tmpdir()): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
     const child = spawn("python3", ["-I", ...args], { cwd, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: tmpdir(), NODE_ENV: "test", ...env } });
     let out = "";
@@ -199,8 +199,9 @@ function py(args: string[], env: Record<string, string> = {}, cwd = ROOT): Promi
   });
 }
 
+// Run from deploy/hub, which images-fetch.py imports from by its own path, out of the recorder's sight.
 const fetchRelease = (w: World, out: string, install = w.install) =>
-  py([path.join(ROOT, "deploy/local/images-fetch.py"), "release", w.base, COMMIT, "linux/amd64", out, install]);
+  py([path.join(ROOT, "deploy/local/images-fetch.py"), "release", w.base, COMMIT, "linux/amd64", out, install], {}, path.join(ROOT, "deploy/hub"));
 
 describe("deploy/local/images-fetch.py release", () => {
   it("signs in anonymously, follows blobs to the host they redirect to without the token, and writes this platform's images, the agent whole and the chart", async () => {
@@ -269,7 +270,7 @@ describe("deploy/local/images-fetch.py release", () => {
   it("refuses from a shallow clone of afk-releases/afk, or a checkout that isn't one, writing nothing", async () => {
     const w = await world();
     const shallow = path.join(w.dir, "shallow");
-    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${path.dirname(path.dirname(w.install))}`, shallow], { stdio: "ignore" });
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${path.dirname(path.dirname(w.install))}`, shallow], { cwd: w.dir, stdio: "ignore" });
     const out = path.join(w.dir, "images");
     expect(refusal(await fetchRelease(w, out, path.join(shallow, "docs", "INSTALL.md")), out)).toMatchObject({
       failed: true, refused: true, written: false, out: expect.stringContaining(`${shallow} is a shallow clone, so its history can't say which commits the chart's signature may name`),
@@ -288,7 +289,7 @@ describe("deploy/local/images-fetch.py release", () => {
     expect(r.code).not.toBe(0);
     expect(r.out).toContain(`${w.host}/${PREFIX}/release's manifest ${SHORT} redirects, which afk's pull follows only for a blob`);
     const v = await world();
-    const none = await py([path.join(ROOT, "deploy/local/images-fetch.py"), "release", v.base, "f".repeat(40), "linux/amd64", path.join(v.dir, "images"), v.install]);
+    const none = await py([path.join(ROOT, "deploy/local/images-fetch.py"), "release", v.base, "f".repeat(40), "linux/amd64", path.join(v.dir, "images"), v.install], {}, path.join(ROOT, "deploy/hub"));
     expect(none.code).not.toBe(0);
     expect(none.out).toContain(
       `${v.base} holds no release of afk ffffffffffff: only released versions are published there. Check out the public commit of one that is: ${PUBLIC.slice(0, 12)} (afk ${SHORT})`,
@@ -364,7 +365,11 @@ describe("deploy/local/images-fetch.py release", () => {
   }, 30_000);
 
   it("reads the fingerprint docs/INSTALL.md gives for afk's release key, the one its fenced block shows", async () => {
-    const r = await py(["-c", `import sys; sys.path.insert(0, "deploy/hub"); import release_check as rc; print(rc.fingerprint_in("docs/INSTALL.md"))`]);
+    // Read from a copy, as data: named on a command line, docs/INSTALL.md would be read as a script, and its `../` links
+    // would hold the whole repo (AFK-14727).
+    const doc = path.join(scratch(), "INSTALL.md");
+    copyFileSync(path.join(ROOT, "docs/INSTALL.md"), doc);
+    const r = await py(["-c", `import sys; sys.path.insert(0, "${path.join(ROOT, "deploy/hub")}"); import release_check as rc; print(rc.fingerprint_in("${doc}"))`]);
     expect(r.code, r.out).toBe(0);
     const fp = r.out.trim();
     expect(fp).toMatch(/^[0-9a-f]{64}$/);
@@ -376,7 +381,7 @@ describe("deploy/local/images-fetch.py release", () => {
 describe("release_check.py's counted paths beside chart-version.ts's", () => {
   it("reads the repo's own Chart.yaml as countedPaths(shippedFilesOf) does, and leaves out what UNCOUNTED does", async () => {
     const text = readFileSync(path.join(ROOT, CHART_YAML), "utf8");
-    const r = await py(["-c", `import sys, json; sys.path.insert(0, "deploy/hub"); import release_check as rc; print(json.dumps({"yaml": rc.CHART_YAML, "paths": rc.counted_paths(open(sys.argv[1]).read()), "uncounted": list(rc.UNCOUNTED)}))`, path.join(ROOT, CHART_YAML)]);
+    const r = await py(["-c", `import sys, json; sys.path.insert(0, "${path.join(ROOT, "deploy/hub")}"); import release_check as rc; print(json.dumps({"yaml": rc.CHART_YAML, "paths": rc.counted_paths(open(sys.argv[1]).read()), "uncounted": list(rc.UNCOUNTED)}))`, path.join(ROOT, CHART_YAML)]);
     expect(r.code, r.out).toBe(0);
     expect(JSON.parse(r.out)).toEqual({ yaml: CHART_YAML, paths: countedPaths(shippedFilesOf(text)).sort(), uncounted: UNCOUNTED });
   });
@@ -397,7 +402,7 @@ describe("release_check.unsigned_because beside release-verify.mts's unsignedBec
       hub,
     );
     const r = await py(
-      ["-c", `import sys; sys.path.insert(0, "deploy/hub"); import release_check as rc, release_pull as rp; print(rc.unsigned_because(rp.Registry(sys.argv[1]), sys.argv[2], sys.argv[3], open(sys.argv[4]).read()))`, w.host, `${PREFIX}/hub`, hub, writeKey(w)],
+      ["-c", `import sys; sys.path.insert(0, "${path.join(ROOT, "deploy/hub")}"); import release_check as rc, release_pull as rp; print(rc.unsigned_because(rp.Registry(sys.argv[1]), sys.argv[2], sys.argv[3], open(sys.argv[4]).read()))`, w.host, `${PREFIX}/hub`, hub, writeKey(w)],
     );
     expect(r.code, r.out).toBe(0);
     expect(r.out.trim() === "None").toBe(ts === null);

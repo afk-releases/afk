@@ -339,10 +339,11 @@ describe("on a hub, checks run as pods in the cell that serves the client (AFK-8
       vi.unstubAllEnvs();
     });
     const w = await hubWorld("image: alpine:3\nsetup: [echo setup]\nchecks:\n  slow: tick-print\n");
-    await fakeCell(w.cellId);
+    const watch = watchTails(w.product.id);
+    // Each step of its output once the watch has read the last (AFK-14729).
+    await fakeCell(w.cellId, { tickSeen: (tail) => watch.saw("slow", tail) });
     commit(w.work, "x.txt", "x\n", "X");
     push(w.bare, w.work, "AFK-2288", "pod-ticks");
-    const watch = watchTails(w.product.id);
     const done = await land(w.product.id, "AFK-2288", "pod-ticks");
     await watch.stop();
     expect(done.state).toBe("landed");

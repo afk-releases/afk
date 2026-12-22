@@ -8,7 +8,7 @@
 import { BY_PLATFORM } from "./domain/todos";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { expect, onTestFinished } from "vitest";
@@ -21,6 +21,7 @@ import * as storeProducts from "./store/bound/products";
 import * as storeSessions from "./store/bound/sessions";
 import * as storeVerifications from "./store/bound/verifications";
 import { bareRepoPath, prepareBare } from "./git-remote";
+import { commitFiles, initRepo } from "./git-objects-testing";
 import { recorded, type CheckContext, type CheckOutcome, type CheckPlace } from "./check-place";
 import { cellPlace } from "./check-place/cell";
 import { codeHealthOfBranch, holdClock, holdLanding, landingReport as fullReport, requestLanding, secretsOfBranch } from "./lander";
@@ -113,9 +114,14 @@ export function commit(cwd: string, file: string, text: string, message: string)
 }
 
 /**
- * The repos a world starts from, built with git once per set of files in
- * this file and copied for each case (AFK-3333): its checkout's history, the
- * bare repo afk's remote holds for it, and a session's clone of that.
+ * The repos a world starts from, built once per set of files in this file
+ * and copied for each case (AFK-3333): its checkout's history, the bare repo
+ * afk's remote holds for it, and a session's clone of that. The history is
+ * written in process (git-objects-testing.ts), a commit for README.md and one
+ * for each file as `git commit` wrote them, the checkout's index read from it
+ * by one `git read-tree`, the bare repo given the same objects and main, so
+ * prepareBare finds main mirrored and starts no git, and the session's clone
+ * a copy of the checkout with the origin `git clone` gives it (AFK-14729).
  */
 const templates = new Map<string, Promise<{ checkout: string; bare: string; work: string }>>();
 function template(files: Record<string, string>) {
@@ -125,14 +131,23 @@ function template(files: Record<string, string>) {
     made = (async () => {
       const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ sandbox.home, "template-"));
       const checkout = path.join(/*turbopackIgnore: true*/ dir, "checkout");
-      mkdirSync(checkout);
-      git(checkout, "init", "-q", "-b", "main");
-      commit(checkout, "README.md", "hi\n", "init");
-      for (const [f, t] of Object.entries(files)) commit(checkout, f, t, `add ${f}`);
+      initRepo(checkout);
+      let tip = commitFiles(checkout, { "README.md": "hi\n" }, "init");
+      for (const [f, t] of Object.entries(files)) tip = commitFiles(checkout, { [f]: t }, `add ${f}`);
+      git(checkout, "read-tree", "HEAD");
       const bare = path.join(/*turbopackIgnore: true*/ dir, "app.git");
+      initRepo(bare, { bare: true });
+      cpSync(/*turbopackIgnore: true*/ path.join(checkout, ".git", "objects"), path.join(/*turbopackIgnore: true*/ bare, "objects"), { recursive: true });
+      writeFileSync(path.join(/*turbopackIgnore: true*/ bare, "refs", "heads", "main"), `${tip}\n`);
       await prepareBare(bare, checkout);
+      // The session's clone is the checkout with what `git clone` adds: origin, its refs, and main tracking it.
       const work = path.join(/*turbopackIgnore: true*/ dir, "work");
-      execFileSync("git", ["clone", "-q", bare, work], { cwd: tmpdir() });
+      cpSync(/*turbopackIgnore: true*/ checkout, work, { recursive: true });
+      const workGit = path.join(/*turbopackIgnore: true*/ work, ".git");
+      appendFileSync(path.join(workGit, "config"), `[remote "origin"]\n\turl = ${bare}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n`);
+      mkdirSync(path.join(workGit, "refs", "remotes", "origin"), { recursive: true });
+      writeFileSync(path.join(workGit, "refs", "remotes", "origin", "main"), `${tip}\n`);
+      writeFileSync(path.join(workGit, "refs", "remotes", "origin", "HEAD"), "ref: refs/remotes/origin/main\n");
       return { checkout, bare, work };
     })();
     templates.set(key, made);
@@ -223,8 +238,12 @@ const ownArgsOf = (sent: Record<string, any>): Record<string, any> => ({ ...sent
  * - `slow-…` runs until the hub asks the cell to stop it (AFK-2483), as the
  *   agent then answers, and `exit-1 after-slow` fails only once a `slow-…`
  *   pod has been asked for, so the stop always meets it running;
- * - `lane-…` takes a moment, so checks that overlap show it (AFK-954), and
- *   `tick-print` says its output so far as it runs (AFK-2288);
+ * - `lane-…` is answered only once another `lane-…` pod has been asked, at
+ *   least 2 ms before, so a check sent beside it started before it ends
+ *   (AFK-954), or after 300 ms where none is; and `tick-print` says its
+ *   output so far as it runs (AFK-2288), each step once `tickSeen` has seen
+ *   the last, or after 300 ms where it is given none or sees nothing
+ *   (AFK-14729);
  * - `handback-…` hands files back (AFK-2585) where it is given the
  *   directory: `-ok` gen/out.txt regenerated and gen/old.txt removed,
  *   `-same` only gen/out.txt, `-stray` a file outside gen too, `-leak` a
@@ -243,7 +262,10 @@ const ownArgsOf = (sent: Record<string, any>): Record<string, any> => ({ ...sent
  *   one not in `left` never started (AFK-8733). One in `kept`, a pod that
  *   ended, is answered from its kept answer for the same tree (AFK-5485).
  */
-export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; left?: Map<string, string>; kept?: Map<string, { tree: string; result: Record<string, unknown>; hold?: true }> } = {}) {
+export async function fakeCell(
+  cellId: string,
+  opts: { olderAgent?: boolean; left?: Map<string, string>; kept?: Map<string, { tree: string; result: Record<string, unknown>; hold?: true }>; tickSeen?: (tail: string) => Promise<unknown> } = {},
+) {
   const coordinator = await import("./cells/coordinator");
   const { changedPathsTar, offeredTree, treeArchive } = await import("./cells/checks");
   const asked: { args: Record<string, any>; files: string[] }[] = [];
@@ -258,6 +280,9 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
   const afterSlow: (() => void)[] = [];
   const afterFine: (() => void)[] = [];
   const seenOnce = new Set<string>();
+  /** How many `lane-…` pods were asked for, and the answers held until another is. */
+  let lanesAsked = 0;
+  const lanesHeld = new Set<() => void>();
   let fineAnswered = false;
   let running = true;
   const NET = "npm error request to https://registry.npmjs.org/x failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org";
@@ -275,6 +300,27 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
     return null;
   };
   const answer = (taskId: string, result: Record<string, unknown>) => coordinator.reportTask(cellId, taskId, { ok: true, result });
+  /** A `lane-…` pod's answer, 2 ms after the later of two asks, so each run's start is stamped a whole millisecond before the other's end. */
+  const answerLane = (taskId: string, result: Record<string, unknown>) => {
+    const go = () => void setTimeout(() => answer(taskId, result), 2);
+    if (++lanesAsked > 1) {
+      for (const held of lanesHeld) held();
+      lanesHeld.clear();
+      go();
+      return;
+    }
+    const fallback = setTimeout(() => {
+      lanesHeld.delete(release);
+      answer(taskId, result);
+    }, 300);
+    const release = () => {
+      clearTimeout(fallback);
+      go();
+    };
+    lanesHeld.add(release);
+  };
+  /** Once `tickSeen` has seen a `tick-print` tail, or after 300 ms. */
+  const seen = (tail: string) => Promise.race([opts.tickSeen?.(tail) ?? new Promise(() => {}), new Promise((r) => setTimeout(r, 300))]);
   const loop = (async () => {
     while (running) {
       const orders = await coordinator.poll(cellId, 200);
@@ -385,11 +431,10 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
           continue;
         }
         if (args.run === "tick-print") {
-          const pause = () => new Promise((r) => setTimeout(r, 300));
           coordinator.progressTask(cellId, cmd.taskId, { output: "[afk] setup:\nsetup\n[afk] check:\nfirst" });
-          void pause()
+          void seen("first")
             .then(() => coordinator.progressTask(cellId, cmd.taskId, { output: "[afk] setup:\nsetup\n[afk] check:\nfirst\nsecond" }))
-            .then(pause)
+            .then(() => seen("first\nsecond"))
             .then(() => answer(cmd.taskId, { setup, check: { code: 0, reason: "Completed", output: "first\nsecond\nthird" }, error: null }));
           continue;
         }
@@ -429,7 +474,7 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
           check: end ?? (args.run.includes("image --image-src remote") ? { code: 0, reason: "Completed", output: `INFO\tscanning\n${CELL_SCAN_BLOCK}` } : { code: 0, reason: "Completed", output: "fine" }),
           error: null,
         };
-        if (args.run.startsWith("lane-")) setTimeout(() => answer(cmd.taskId, result), 300);
+        if (args.run.startsWith("lane-")) answerLane(cmd.taskId, result);
         else answer(cmd.taskId, result);
         if (args.run === "echo fine") {
           fineAnswered = true;
@@ -614,8 +659,17 @@ export async function verifyRound(
  * Every tail a running check of this product's landings was seen with while
  * `landing` ran (AFK-2288), by check: read from the store as the board would.
  */
-export function watchTails(productId: string): { seen: Map<string, string[]>; stop: () => Promise<void> } {
+export function watchTails(productId: string): { seen: Map<string, string[]>; saw: (check: string, tail: string) => Promise<void>; stop: () => Promise<void> } {
   const seen = new Map<string, string[]>();
+  const waiting = new Set<{ check: string; tail: string; done: () => void }>();
+  /** Settle each `saw` whose tail has been seen. */
+  const wake = () => {
+    for (const w of waiting) {
+      if (!(seen.get(w.check) ?? []).some((t) => t.endsWith(w.tail))) continue;
+      waiting.delete(w);
+      w.done();
+    }
+  };
   let on = true;
   const loop = (async () => {
     while (on) {
@@ -628,11 +682,14 @@ export function watchTails(productId: string): { seen: Map<string, string[]>; st
           if (t && list.at(-1) !== t) seen.set(r.name, [...list, t]);
         }
       }
+      wake();
       await new Promise((r) => setTimeout(r, 40));
     }
   })();
   return {
     seen,
+    // Once a tail of `check` ending in `tail` has been seen.
+    saw: (check, tail) => new Promise<void>((done) => void waiting.add({ check, tail, done })),
     stop: async () => {
       on = false;
       await loop;

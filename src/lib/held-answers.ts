@@ -860,9 +860,7 @@ export class HeldAnswers {
       answered: items.filter((item) => !item.forward).map((item) => item.question),
       forwarded: items.filter((item) => item.forward).map((item) => item.question),
       notApplied: [],
-      kept: told
-        ? `${todo.ref}'s Do lost the call that asked this, so afk tells it this answer as that call's; it is kept on the Do's log too, and applies if the Do asks the same questions again.`
-        : `${todo.ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`,
+      kept: keptNote(todo.ref, told),
     };
   }
 
@@ -967,6 +965,12 @@ export class HeldAnswers {
 }
 
 export const heldAnswers = new HeldAnswers();
+
+/** What a holder hears of its answer kept for an away Do (AFK-7438), and whether its lost call was told it (AFK-14810). */
+function keptNote(ref: string, told: boolean): string {
+  if (told) return `${ref}'s Do lost the call that asked this, so afk tells it this answer as that call's; it is kept on the Do's log too, and applies if the Do asks the same questions again.`;
+  return `${ref}'s Do is not live, so this is kept on its log: it applies if that Do asks the same questions again, and is dropped otherwise.`;
+}
 
 /**
  * Tell the asker's lost `ask_questions` what its holder answered while the

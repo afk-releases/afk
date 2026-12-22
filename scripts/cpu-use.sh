@@ -46,7 +46,10 @@ anon() { awk '$1 == "anon" { a = $2; n = 1 } $1 == "file_dirty" || $1 == "file_w
 peak=$(mktemp 2>/dev/null || echo "/tmp/afk-cpu-use.$$")
 echo 0 0 > "$peak"
 if [ -n "$(anon)" ]; then
-  ( p=0; q=0; while :; do set -- $(anon); if [ $# -eq 2 ]; then m=0; [ "$1" -gt "$p" ] && p=$1 m=1; [ "$2" -gt "$q" ] && q=$2 m=1; [ $m = 1 ] && echo "$p $q" > "$peak"; fi; sleep 1; done ) &
+  # Its output goes nowhere (AFK-14819): `kill` ends the subshell but not the
+  # `sleep` it waits on, which would hold the caller's pipe open for up to a
+  # second after the command ends.
+  ( p=0; q=0; while :; do set -- $(anon); if [ $# -eq 2 ]; then m=0; [ "$1" -gt "$p" ] && p=$1 m=1; [ "$2" -gt "$q" ] && q=$2 m=1; [ $m = 1 ] && echo "$p $q" > "$peak"; fi; sleep 1; done ) >/dev/null 2>&1 &
   sampler=$!
 else
   sampler=

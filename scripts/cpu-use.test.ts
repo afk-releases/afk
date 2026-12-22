@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,6 +51,19 @@ describe("cpu-use.sh", () => {
     const [before, inside] = r.stdout.split("\n");
     if (before === "0") return; // a place whose hard limit is 0 writes no core either way, so has nothing to show
     expect(inside).toBe("0");
+  });
+
+  it("lets go of its caller's pipe as it exits, with no sampler's sleep still holding it (AFK-14819)", async () => {
+    if (!existsSync("/sys/fs/cgroup/memory.stat")) return; // no sampler starts where there is no memory.stat
+    // Timed from the wrapper's exit to its pipes closing, so a throttled pod's slow forks before the exit don't count.
+    const child = spawn("sh", [SCRIPT, "true"], { cwd: tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.resume();
+    child.stderr.resume();
+    let exitedAt = 0;
+    child.on("exit", () => (exitedAt = performance.now()));
+    const status = await new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
+    expect(status).toBe(0);
+    expect(performance.now() - exitedAt).toBeLessThan(500);
   });
 
   it("runs the command, keeps its output and prints one cpu line after it", () => {

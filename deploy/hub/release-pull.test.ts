@@ -364,6 +364,37 @@ describe("deploy/local/images-fetch.py release", () => {
     expect(w.reg.seen.some((s) => s.line.includes(w.images.hub.per.amd64.layer))).toBe(false);
   }, 30_000);
 
+  it("fetches the release's over a layout of the same name naming another digest, as a sample that built the commit holds, or none it reads, and keeps one at the release's", async () => {
+    const w = await world();
+    const out = path.join(w.dir, "images");
+    // What a build at the release's commit, and at the tag its chart names the agent by, leaves under the same names.
+    const built = (name: string) => {
+      const dir = path.join(out, name);
+      mkdirSync(path.join(dir, "blobs", "sha256"), { recursive: true });
+      writeFileSync(path.join(dir, "index.json"), JSON.stringify({ schemaVersion: 2, manifests: [{ mediaType: MANIFEST, digest: sha(`built ${name}`), size: 1 }] }));
+      writeFileSync(path.join(dir, "blobs", "sha256", "built"), "a layer built here");
+    };
+    built(`hub-${SHORT}`);
+    built(`agent-${AGENT_TAG}`);
+    // And one a run that stopped left with an index nothing reads.
+    mkdirSync(path.join(out, `runner-${SHORT}`), { recursive: true });
+    writeFileSync(path.join(out, `runner-${SHORT}`, "index.json"), "{");
+    const r = await fetchRelease(w, out);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`afk/hub:${SHORT} here is ${sha("built hub-" + SHORT).slice(0, 19)}, not the release's, so the release's is fetched over it`);
+    expect(r.out).toContain(`afk/agent:${AGENT_TAG} here is ${sha("built agent-" + AGENT_TAG).slice(0, 19)}, not the release's`);
+    const named = (name: string) => JSON.parse(readFileSync(path.join(out, name, "index.json"), "utf8")).manifests[0].digest;
+    expect([named(`hub-${SHORT}`), named(`agent-${AGENT_TAG}`), named(`runner-${SHORT}`)]).toEqual([w.images.hub.per.amd64.digest, w.images.agent.digest, w.images.runner.per.amd64.digest]);
+    for (const n of [`hub-${SHORT}`, `agent-${AGENT_TAG}`]) expect(existsSync(path.join(out, n, "blobs", "sha256", "built"))).toBe(false);
+    // Run again, each is the release's: kept, its layers not read again.
+    w.reg.seen.length = 0;
+    const again = await fetchRelease(w, out);
+    expect(again.code, again.out).toBe(0);
+    expect(again.out).toContain(`✓ afk/hub:${SHORT} (fetched before)`);
+    expect(again.out).toContain(`✓ afk/agent:${AGENT_TAG} (fetched before)`);
+    expect(w.reg.seen.some((s) => s.line.includes(w.images.hub.per.amd64.layer) || s.line.includes(w.images.agent.per.amd64.layer))).toBe(false);
+  }, 30_000);
+
   it("reads the fingerprint docs/INSTALL.md gives for afk's release key, the one its fenced block shows", async () => {
     // Read from a copy, as data: named on a command line, docs/INSTALL.md would be read as a script, and its `../` links
     // would hold the whole repo (AFK-14727).

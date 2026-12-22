@@ -20,7 +20,8 @@ anything is written (deploy/hub/release_check.py), each signature's afk
 commit held to the one the checkout holding that INSTALL.md (its docs/) is
 published from (AFK-13939). Then, into <dir>:
 - <name>-<first 12 of the commit>, a layout of this machine's platform of
-  the hub, runner, default and shell images, each a layout already there kept;
+  the hub, runner, default and shell images, each a layout already there kept
+  only where it names the digest the release names, and fetched over otherwise;
 - agent-<tag>, the agent's whole index at the tag the release's chart names
   it by, since the chart names it by that index's digest;
 - afk-cell-<version>.tgz, the release's own cell chart package;
@@ -31,7 +32,7 @@ checked against the system's roots (not on loopback, as a kind copy's), and
 through https_proxy where that names one. A blob may redirect, and a
 manifest may not.
 """
-import os, re, shutil, sys
+import json, os, re, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # -I leaves the script's own directory off the path, so its module is named,
@@ -51,12 +52,27 @@ def one(registry, repo, tag, platform, out):
     print(f"✓ {repo}:{tag} ({platform}) from {registry}")
 
 
+def held(dest):
+    """The digest the layout at `dest` names, or None where there is none."""
+    try:
+        with open(os.path.join(dest, "index.json")) as f:
+            return json.load(f)["manifests"][0]["digest"]
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+
+
 def fetched(reg, dest, layout):
-    """The layout of `layout`, (repository, digest, the name it takes, its platform), at `dest`, written by way of `dest.tmp`; one already there kept."""
+    """The layout of `layout`, (repository, digest, the name it takes, its platform), at `dest`, written by way of `dest.tmp`. One already
+    there is kept only where it names the digest the release names for it: a sample that built the release's commit, or the tag its chart
+    names the agent by, holds its own build under the same name, which is fetched over."""
     repo, digest, ref, plat = layout
-    if os.path.exists(os.path.join(dest, "index.json")):
+    have = held(dest)
+    if have and have == (rl.for_platform(reg, repo, digest, plat)[2] if plat else digest):
         print(f"✓ {ref} (fetched before)")
         return
+    if have:
+        print(f"  {ref} here is {have[:19]}, not the release's, so the release's is fetched over it")
+    shutil.rmtree(dest, ignore_errors=True)
     shutil.rmtree(dest + ".tmp", ignore_errors=True)
     rl.write_layout((reg, repo, digest), dest + ".tmp", ref, plat)
     os.rename(dest + ".tmp", dest)

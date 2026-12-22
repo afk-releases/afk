@@ -10,7 +10,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 
 | File | Minutes a landing | What breaks | Home |
 |---|---|---|---|
-| `src/lib/lander-train.test.ts` | 0.504 | edge (store, git); split from `lander-landing.test.ts` at a commit carrying AFK-5727; 49.2 s for about 38 tests in the cell at the reading of 22 Dec 2026 | AFK-14724 |
+| `src/lib/lander-train.test.ts` | 0.504 | edge (store, git); split from `lander-landing.test.ts` at a commit carrying AFK-5727; 49.2 s for about 38 tests in the cell at the reading of 22 Dec 2026; AFK-14724's split put 53% in the lander's own git, about 75 processes a landing attempt, which AFK-14743 cuts | AFK-14724 |
 | `src/lib/lander-record.test.ts` | 0.377 | edge (store, git); calls (2); since AFK-13115's a429f3e the worlds' git is about half (5.5-6.4 s to 2.7-3.2 s in a Do's pod), and since AFK-13130's f6661d5 the file starts 5,147 git processes where it started 6,817; 40.9 s at the median over the cell's 15 suite runs after f6661d5, to 03:48 UTC on 6 Dec 2026, against 44.1 s over 4 Dec and 39.2 s just before it | *when touched* |
 | `src/lib/lander-checks.test.ts` | 0.374 | edge (store, git); since AFK-13116's 175a7bc the fake cell's teardown wakes its held poll and `cellWorld` pulls nothing, a 24% fall in a Do's pod (33.5 to 25.4 s), which the next sweep reads in the cell; shared worlds declined, as they would cut at most 3.6 s and share a moving main | *when touched* |
 | `src/lib/lander-published.test.ts` | 0.332 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117); 31.2 s median over the cell's nine runs since AFK-13117's 44befdb, against 42.5 s at the reading | *when touched* |

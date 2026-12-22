@@ -87,7 +87,7 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader parent={parent} title={team.name} controls={(may.rename || may.remove) && <span className="flex gap-2">{press("rename", "Rename…")}{press("remove", "Remove…")}</span>} />
       <div className="@container min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6">
-        <div className="mx-auto grid max-w-5xl gap-4 @min-[860px]:grid-cols-2">
+        <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-4 @min-[860px]:grid-cols-2">
           <div className="flex flex-col gap-4">
             <Card head="Who holds it" action={press("holder", "Change…")}>
               <p className="text-sm">{holderWords(team, data.holds)}</p>
@@ -178,14 +178,15 @@ function Conversations({ data, at, onRead }: { data: TeamPayload; at: RoleScope;
           const shown = open === c.id;
           return (
             <li key={c.id} className="py-1.5">
-              <Button variant="ghost" aria-expanded={shown} onClick={() => setOpen(shown ? null : c.id)} className="grid h-auto min-h-11 w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-1 text-left font-normal whitespace-normal lg:min-h-8">
-                <span className="text-muted-foreground">{format(new Date(c.at), "d MMM")}</span>
-                <span className="min-w-0">
+              {/* The title keeps 10rem before what it gave yields, which wraps or moves under it, at the right. */}
+              <Button variant="ghost" aria-expanded={shown} onClick={() => setOpen(shown ? null : c.id)} className="h-auto min-h-11 w-full flex-wrap justify-start gap-x-3 gap-y-0.5 px-1 py-1 text-left font-normal whitespace-normal lg:h-auto lg:min-h-8">
+                <span className="w-14 shrink-0 text-muted-foreground">{format(new Date(c.at), "d MMM")}</span>
+                <span className="min-w-0 flex-[1_1_10rem]">
                   {HOW_LABEL[c.how]}
                   {c.title ? ` · ${c.title}` : ""}
                   <span className="block text-xs text-muted-foreground">{howRecorded(c)}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">{gaveWords(c)}</span>
+                <span className="ml-auto min-w-0 text-right text-xs text-muted-foreground">{gaveWords(c)}</span>
               </Button>
               {shown && <ConversationGave c={c} data={data} at={at} onRead={onRead} />}
             </li>
@@ -320,12 +321,13 @@ function SeatPress({ seat, row, onSeat, onTakeBack, busy }: { seat: TeamSeat | u
   );
 }
 
-/** A section of the record, under the page's uppercase card head, with its press at the right. */
+/** A section of the record, under the page's uppercase card head, with its press at the right, or under it where the two can't share a line. */
 function Card({ head, action, children }: { head: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-      <div className="flex min-h-8 items-center justify-between gap-2">
-        <h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">{head}</h2>
+      {/* A press its head can't share a line with takes a line of its own, whole. */}
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
+        <h2 className="min-w-0 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{head}</h2>
         {action || null}
       </div>
       {children}

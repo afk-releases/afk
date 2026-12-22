@@ -45,6 +45,8 @@ describe("a fix todo's pane", () => {
     };
     render(<TodoNeedsSections todo={fix} needs={needs} onCut={async () => {}} behind={[need("AFK-8", "Further down")]} />);
     expect(screen.getByRole("button", { name: "Cut the need on AFK-1" })).toBeTruthy();
+    // A row on one line keeps its meta whole; only a stacked row's wraps (AFK-14739).
+    expect(screen.getByText("Fixture").className.split(/\s+/)).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]));
     await expectAccessible(document.body, "TodoNeeds");
   });
 
@@ -138,7 +140,7 @@ describe("a request under Needs", () => {
     ...over,
   });
 
-  it("puts its position on its row, and the tracker's lines and replies beneath", () => {
+  it("puts its position on its row, and the tracker's lines and replies beneath", async () => {
     const tracked: TodoNeed = {
       ...need("ACME-159", "Allow the staging callback URL"),
       request: signal({ id: "id-ACME-159", ref: "ACME-159", firstRaisedAt: new Date(Date.now() - 6 * 86_400_000).toISOString() }),
@@ -152,10 +154,18 @@ describe("a request under Needs", () => {
     const row = screen.getByRole("link", { name: /ACME-160/ });
     expect(row.querySelector("span.mt-0\\.5")?.textContent).toBe("Which refund API version stays?");
     expect(row.querySelector("span.mt-0\\.5")?.className).not.toContain("lg:hidden");
+    // Its position wraps at its spaces beside the whole ref, never running under the row's Cut the need press (AFK-14739).
+    const meta = screen.getByText("Raised 12 days ago, no answer").className.split(/\s+/);
+    expect(meta).toEqual(expect.arrayContaining(["min-w-0", "text-right"]));
+    expect(meta).not.toContain("whitespace-nowrap");
+    expect(meta).not.toContain("shrink-0");
+    const token = screen.getByText("ACME-160").className.split(/\s+/);
+    expect(token).toEqual(expect.arrayContaining(["shrink-0", "whitespace-nowrap"]));
     expect(container.textContent).toContain("Raised 6 days ago, no answer");
     // Its issue says it is in the tracker of the product the team runs, not the waiting work's.
     expect(container.textContent).toContain("PAY-1482 in payments-api's Jira");
     expect(container.textContent).toContain("Looking at it.");
+    await expectAccessible(document.body, "TodoNeeds: a request's stacked row");
   });
 
   it("says an answered one's day in place of the struck closed word", () => {

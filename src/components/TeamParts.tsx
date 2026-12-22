@@ -75,6 +75,9 @@ export function HolderPicker({ candidates, value, onChange, pending = false }: {
   );
 }
 
+/** A link alone on its line, a product's name or a request's title: 44pt below `lg`, 24px from it, by a minimum size, never padding, since a title wraps (AFK-14739). */
+export const TITLE_LINK = "inline-flex min-h-11 min-w-11 items-center hover:underline lg:min-h-6 lg:min-w-6";
+
 /**
  * The products a team runs: each a link to its Overview, with its Working
  * agreement, for a reader whose role reaches it, and its name in plain
@@ -84,10 +87,10 @@ export function RunsList({ products, hidden = 0, withAgreement = false }: { prod
   if (products.length === 0 && hidden === 0) return <span className="text-muted-foreground">None</span>;
   return (
     <ul className="flex flex-col gap-1.5">
-            {products.map((p) => (
-        <li key={p.id ?? `name:${p.name}`} className="flex flex-col">
+      {products.map((p) => (
+        <li key={p.id ?? `name:${p.name}`} className="flex flex-col items-start">
           {p.opens && p.slug !== null ? (
-            <Link href={`/p/${encodeURIComponent(p.slug)}`} className="text-primary hover:underline">
+            <Link href={`/p/${encodeURIComponent(p.slug)}`} className={TITLE_LINK + " text-primary"}>
               {p.name}
             </Link>
           ) : (

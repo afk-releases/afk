@@ -14,6 +14,7 @@ import RefText from "./RefText";
 import RefIcon from "./RefIcon";
 import { stateWord } from "./IssueThread";
 import { useMay } from "./SightProvider";
+import { TITLE_LINK } from "./TeamParts";
 
 /* ---------------------------------------------------------------------------
  * The pieces of the pane of a team's Inbox item (AFK-14296), which `TeamPane`
@@ -133,7 +134,7 @@ export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
           {needed && <span className="text-2xs text-muted-foreground">· {needed}</span>}
         </span>
       </div>
-      <p className="text-sm font-medium wrap-anywhere">{r.opens ? <Link href={`/todos/${encodeURIComponent(r.ref)}`} className="hover:underline">{r.title}</Link> : r.title}</p>
+      <p className="text-sm font-medium wrap-anywhere">{r.opens ? <Link href={`/todos/${encodeURIComponent(r.ref)}`} className={TITLE_LINK}>{r.title}</Link> : r.title}</p>
       {(r.events.raises.length > 0 || r.tracker) && <p className="text-xs text-muted-foreground wrap-anywhere">{positionLine(r, me)}</p>}
       {latestAnswer(r.events) && (
         <p className="text-xs text-muted-foreground">
@@ -188,7 +189,7 @@ export function IssueRow({ i }: { i: BriefIssue }) {
         </span>
       </div>
       {/* A title can hold an unbroken path as long as a phone is wide (AFK-10684's words). */}
-      <p className="text-sm font-medium wrap-anywhere">{i.opens ? <Link href={`/todos/${encodeURIComponent(i.ref)}`} className="hover:underline">{i.title}</Link> : i.title}</p>
+      <p className="text-sm font-medium wrap-anywhere">{i.opens ? <Link href={`/todos/${encodeURIComponent(i.ref)}`} className={TITLE_LINK}>{i.title}</Link> : i.title}</p>
       <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground wrap-anywhere">
         {issueLine(i)}
         {i.url && (
@@ -218,7 +219,7 @@ export function AskRow({ a }: { a: BriefAsk }) {
           {needed && <span className="text-2xs text-muted-foreground">· {needed}</span>}
         </span>
       </div>
-      <p className="text-sm font-medium wrap-anywhere">{a.opens ? <Link href={`/todos/${encodeURIComponent(a.ref)}`} className="hover:underline">{a.title}</Link> : a.title}</p>
+      <p className="text-sm font-medium wrap-anywhere">{a.opens ? <Link href={`/todos/${encodeURIComponent(a.ref)}`} className={TITLE_LINK}>{a.title}</Link> : a.title}</p>
       {a.ticked.of > 0 && (
         <p className="text-xs text-muted-foreground">
           {a.ticked.done} of {a.ticked.of} {a.ticked.of === 1 ? "step" : "steps"} done

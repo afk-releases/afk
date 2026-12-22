@@ -176,6 +176,19 @@ describe("an Ask naming the team on its item (AFK-14303)", () => {
   });
 });
 
+// AFK-14739: a title alone on its line is a target of its own, held to the floor by a minimum size, since a title wraps.
+describe("a title link on the team's item (AFK-14739)", () => {
+  it("holds a request's, an issue's and an Ask's title link at 44pt below lg and 24px from it", async () => {
+    const issue = { id: "l1", ref: "ACME-170", title: "A dependency with a known flaw", opens: true, key: "PAY-1482", url: "https://tracker.example/PAY-1482", tool: "Jira", restricted: false, filedAt: "2026-12-09T10:00:00.000Z", raw: "In Review", lastReplyAt: null, gone: null, silence: null, unblocks: [], hidden: 0 };
+    page.brief = { ...BRIEF, requests: [request({ title: "Webhooks: say how long retries go on" })], issues: [issue], asks: [{ id: "k1", ref: "ACME-150", opens: true, title: "Fix", ticked: { done: 0, of: 1 }, neededBy: null, unblocks: [], hidden: 0 }] };
+    render(<Pane sight={JO} />);
+    for (const name of ["Webhooks: say how long retries go on", "A dependency with a known flaw", "Fix"]) {
+      expect(screen.getByRole("link", { name }).className.split(/\s+/)).toEqual(expect.arrayContaining(["inline-flex", "min-h-11", "min-w-11", "items-center", "lg:min-h-6", "lg:min-w-6"]));
+    }
+    await expectAccessible(document.body, "TeamPane: its title links");
+  });
+});
+
 describe("a long unbroken title in the pane (AFK-14303)", () => {
   it("wraps anywhere, a request's title and position and an Ask's title alike, so a narrow pane never scrolls sideways", () => {
     const path = "src/lib/requests/an/unbroken/path/that/runs/past/the/pane/at/320.ts";

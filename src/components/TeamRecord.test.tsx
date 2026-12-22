@@ -269,3 +269,36 @@ describe("a filed conversation (AFK-14297)", () => {
     expect(sent.at(-1)!.body).toMatchObject({ how: "meeting", teams: ["t1"], title: "Weekly sync", text: "Dev Patel: v2 stays until 30 June." });
   });
 });
+
+// AFK-14739: jsdom lays nothing out, so the classes that keep the record in a phone's column are held here.
+describe("the record in a narrow column (AFK-14739)", () => {
+  const cls = (el: Element) => el.className.split(/\s+/);
+  it("keeps one track no wider than the column, wraps a section's head above its press, and a conversation's row grows from lg with the title yielding last", async () => {
+    page.payload = record({
+      edits: true,
+      steers: true,
+      admin: true,
+      team: {
+        ...payments,
+        products: [{ id: "p2", name: "payments-api", slug: "payments-api", opens: true }],
+        conversations: [{ id: "c1", at: "2026-12-04T10:00:00.000Z", how: "meeting", title: "Refund questions", notes: null, recorded: "typed", by: { id: "jo", name: "Jo Bell" }, teams: [{ id: "t1", name: "Payments platform" }], gave: [{ kind: "raise", requestId: "r2", requestTitle: "Which refund API version stays after March?", productId: "p1", words: null, saidBy: null }] }],
+      },
+    });
+    show(ADMIN);
+    const head = screen.getByRole("heading", { name: "Conversations" });
+    expect(cls(head.closest("section")!.parentElement!.parentElement!)).toContain("grid-cols-[minmax(0,1fr)]");
+    expect(cls(head.parentElement!)).toEqual(expect.arrayContaining(["flex-wrap", "justify-between"]));
+    expect(cls(head)).toContain("min-w-0");
+    const row = cls(screen.getByRole("button", { name: /Refund questions/ }));
+    expect(row).toEqual(expect.arrayContaining(["flex-wrap", "justify-start", "h-auto", "lg:h-auto", "whitespace-normal"]));
+    expect(row).not.toContain("lg:h-8");
+    const title = cls(screen.getByText("Typed in afk by Jo Bell").parentElement!);
+    expect(title).toEqual(expect.arrayContaining(["min-w-0", "flex-[1_1_10rem]"]));
+    const gave = cls(screen.getByText("1 raised"));
+    expect(gave).toEqual(expect.arrayContaining(["ml-auto", "min-w-0"]));
+    const product = screen.getByRole("link", { name: "payments-api" });
+    expect(cls(product)).toEqual(expect.arrayContaining(["inline-flex", "min-h-11", "min-w-11", "lg:min-h-6", "lg:min-w-6"]));
+    expect(cls(product.parentElement!)).toContain("items-start");
+    await expectAccessible(document.body, "TeamRecord: an Admin's, in a narrow column");
+  });
+});

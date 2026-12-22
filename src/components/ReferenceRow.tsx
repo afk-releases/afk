@@ -260,6 +260,15 @@ function stacks(row: ReferenceRow): boolean {
 }
 
 /**
+ * How a row's meta fits beside its token: whole on a row of one line, and on
+ * a stacked row wrapping at its spaces, right-aligned, beside the whole
+ * token, rather than running under the row's action (AFK-14739).
+ */
+function metaFit(stacked: boolean): string {
+  return stacked ? "min-w-0 text-right" : "shrink-0 whitespace-nowrap";
+}
+
+/**
  * One row: `[icon] [token] [title] [meta]`, the whole of it the link.
  *
  * One line at `lg` and up. Below it, two — icon, token, arrow and meta on the
@@ -324,7 +333,7 @@ function Row({
         </span>
         {row.external && <ArrowUpRight className="size-3 shrink-0 text-muted-foreground" />}
         {meta && (
-          <span className={`shrink-0 whitespace-nowrap text-3xs ${metaColour}`}>{meta}</span>
+          <span className={`text-3xs ${metaFit(stacked)} ${metaColour}`}>{meta}</span>
         )}
         {row.live && (
           <span className="inline-block size-2 shrink-0 animate-pulse rounded-full bg-primary" />

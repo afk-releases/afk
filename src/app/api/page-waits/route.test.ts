@@ -74,6 +74,33 @@ describe("/api/page-waits", () => {
     expect((await post(null, PERSON, "x".repeat(PAGE_WAIT_BODY_MAX + 1))).status).toBe(413);
   });
 
+  it("reads the 7 days before `to`, or before now, where `from` is left out (AFK-14930)", async () => {
+    const DAY = 24 * 3_600_000;
+    // webkit, open and over-2000: a mix no other case writes, so only these rows show in it.
+    const mine = (waits: unknown[]) =>
+      (waits as { day: string; measure: string; engine: string; band: string }[])
+        .filter((w) => w.engine === "webkit" && w.measure === "open" && w.band === "over-2000")
+        .map((w) => w.day);
+    const stamp = async (end: number) => {
+      const [inside, outside] = [new Date(end - 6 * DAY).toISOString(), new Date(end - 8 * DAY).toISOString()];
+      for (const at of [inside, outside]) await recordPageWaits({ engine: "webkit", viewport: "desktop", waits: [{ measure: "open", band: "over-2000", ms: [900] }] }, at);
+      return { inside: inside.slice(0, 10), outside: outside.slice(0, 10) };
+    };
+
+    const now = await stamp(Date.now());
+    const unbounded = await GET(new Request("http://x/api/page-waits"));
+    expect(unbounded.status).toBe(200);
+    const days = mine(((await unbounded.json()) as { waits: unknown[] }).waits);
+    expect(days).toContain(now.inside);
+    expect(days).not.toContain(now.outside);
+
+    const to = new Date(Date.now() - 20 * DAY).toISOString();
+    const before = await stamp(Date.parse(to));
+    const toOnly = await GET(new Request(`http://x/api/page-waits?to=${encodeURIComponent(to)}`));
+    expect(toOnly.status).toBe(200);
+    expect(mine(((await toOnly.json()) as { waits: unknown[] }).waits)).toEqual([before.inside]);
+  });
+
   it("refuses a window that isn't an instant", async () => {
     const res = await GET(new Request("http://x/api/page-waits?from=yesterday"));
     expect(res.status).toBe(400);

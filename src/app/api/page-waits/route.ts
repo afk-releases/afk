@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
  * (AFK-14906). `POST` is the browser's write — `usePageWaits` sends an
  * opening's time and its keys' times, at most one report every 10 s — and
  * `GET` answers each measure's p50, p95 and count by UTC day, engine and band
- * over `?from=&to=` (ISO instants, both optional). No screen reads it; a
- * session reads the `page_waits` table with `query_history`.
+ * over `?from=&to=` (ISO instants): `to` unbounded where it is left out, and
+ * `from` 7 days before `to`, or before now, where it is (AFK-14930). No screen
+ * reads it; a session reads the `page_waits` table with `query_history`.
  *
  * - **Bounded before it is parsed**, as `/api/browser-errors` is: the body is
  *   read up to 16 KB and refused with 413 past that.
@@ -29,13 +30,22 @@ function bound(url: URL, name: "from" | "to"): string | undefined | { bad: strin
   return v === undefined || !Number.isNaN(Date.parse(v)) ? v : { bad: name };
 }
 
+/**
+ * The window `GET` reads where `from` is left out: the week 'The page-wait
+ * reading' document's query takes, so the table is never read whole
+ * (AFK-14930).
+ */
+const PAGE_WAITS_DEFAULT_WINDOW_MS = 7 * 24 * 3600_000;
+
 export const GET = readRoute(async (req: Request) => {
   const url = new URL(req.url);
   const [from, to] = [bound(url, "from"), bound(url, "to")];
   for (const b of [from, to]) {
     if (typeof b === "object") return NextResponse.json({ error: `${b.bad} is an ISO instant` }, { status: 400 });
   }
-  return NextResponse.json({ waits: await pageWaitFigures({ from: from as string | undefined, to: to as string | undefined }) });
+  const end = to === undefined ? Date.now() : Date.parse(to as string);
+  const start = (from as string | undefined) ?? new Date(end - PAGE_WAITS_DEFAULT_WINDOW_MS).toISOString();
+  return NextResponse.json({ waits: await pageWaitFigures({ from: start, to: to as string | undefined }) });
 });
 
 /** The body as JSON, or null where it isn't, which the report's parse refuses. */

@@ -7,4 +7,5 @@ export const pageWaitsArea = makePageWaits(connection.db);
 export const {
   recordPageWaits,
   pageWaitFigures,
+  deletePageWaitsBefore,
 } = pageWaitsArea;

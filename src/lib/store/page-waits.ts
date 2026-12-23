@@ -8,7 +8,8 @@ import type { PageWaitBand, PageWaitEngine, PageWaitMeasure, PageWaitReport } fr
  * viewport class and the transcript's band of rows, and never a person, a
  * session or a word. `/api/page-waits` writes only people's reports
  * (`isAutomated`), and `pageWaitFigures` is the read the tech lead and the
- * hub's live check take Q1 and Q2 from.
+ * hub's live check take Q1 and Q2 from. The browser errors' clock deletes
+ * waits past 90 days (`browser-errors-sweep.ts`, AFK-14930).
  */
 
 /** One bucket of `pageWaitFigures`: a measure's waits on one UTC day, in one engine and band. */
@@ -47,6 +48,8 @@ export function makePageWaits(db: PgDb) {
        GROUP BY 1, measure, engine, band
        ORDER BY 1, measure, engine, band
     `),
+    // Quiet, as the insert is: no page reads this table. On `idx_page_waits_at`.
+    deleteBefore: prepareQuietly(db, `DELETE FROM page_waits WHERE at < @before`),
   };
 
   /** Store each wait one report carries, stamped now. */
@@ -66,13 +69,18 @@ export function makePageWaits(db: PgDb) {
 
   /**
    * Each measure's p50, p95 and count by UTC day, engine and band in
-   * `[from, to)`, oldest day first. Both bounds are optional: unbounded, it
-   * is every wait ever recorded.
+   * `[from, to)`, oldest day first. Both bounds are optional here: unbounded,
+   * it is every wait kept; `/api/page-waits` gives `from` a default.
    */
   async function pageWaitFigures(query: { from?: string; to?: string } = {}): Promise<PageWaitFigure[]> {
     const rows = (await stmts.figures.all({ from: query.from ?? null, to: query.to ?? null })) as PageWaitFigure[];
     return rows.map((r) => ({ ...r, p50: Number(r.p50), p95: Number(r.p95) }));
   }
 
-  return { recordPageWaits, pageWaitFigures };
+  /** Delete every wait recorded before `before`; returns how many (AFK-14930). */
+  async function deletePageWaitsBefore(before: string): Promise<number> {
+    return (await stmts.deleteBefore.run({ before })).changes;
+  }
+
+  return { recordPageWaits, pageWaitFigures, deletePageWaitsBefore };
 }

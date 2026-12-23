@@ -219,7 +219,7 @@ function Presses({ proposal, client, onActed, onSettled }: { proposal: NewTeamOf
     <>
       <p className="text-sm text-muted-foreground">{pressLine(proposal, client.name)}</p>
       <div className="flex flex-wrap items-center gap-2 max-lg:grid max-lg:grid-cols-2">
-        <Button className="aria-disabled:opacity-50 max-lg:col-span-2" onClick={() => void asProposed()} disabled={busy || taken} focusableWhenDisabled>
+        <Button className="max-lg:col-span-2" onClick={() => void asProposed()} disabled={busy || taken} focusableWhenDisabled>
           {busy ? "Adding…" : "Add the team"}
         </Button>
         <Button variant="outline" onClick={() => setMode("changing")} disabled={busy}>

@@ -168,8 +168,9 @@ export function useFold(row: React.RefObject<HTMLElement | null>, on: boolean) {
   const [fold, setFold] = useState(0);
   const width = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const el = row.current;
-    if (!on || !el || typeof ResizeObserver !== "function") return;
+    const el = on ? row.current : null;
+    if (!el) return;
+    if (typeof ResizeObserver !== "function") return;
     const watch = new ResizeObserver(() => {
       if (el.clientWidth === width.current) return;
       width.current = el.clientWidth;
@@ -179,10 +180,15 @@ export function useFold(row: React.RefObject<HTMLElement | null>, on: boolean) {
     return () => watch.disconnect();
   }, [row, on]);
   useLayoutEffect(() => {
-    const el = row.current;
-    if (on && el && fold < 3 && el.scrollWidth > el.clientWidth + 1) setFold(fold + 1);
+    const el = on ? row.current : null;
+    if (fold < 3 && runsPast(el)) setFold(fold + 1);
   });
   return on ? fold : 0;
+}
+
+/** Whether a row's content runs past its width, by more than a rounding. */
+function runsPast(el: HTMLElement | null): boolean {
+  return !!el && el.scrollWidth > el.clientWidth + 1;
 }
 
 /** The layer the frame moves: shown only once its own drawing is sized and placed, so a redraw never shows the last one where the next one sits. */

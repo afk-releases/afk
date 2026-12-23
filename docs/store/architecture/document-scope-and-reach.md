@@ -189,7 +189,7 @@ afk never reads an artefact as what is true of the product.
   draft, a record, a plan, another artefact, a todo's attachment, a role's
   document, another product's or another client's, or no document, and
   `sources` on any document that is no artefact is refused. From the `hub`
-  delivery that carries AFK-14942's change, a role document of the
+  delivery that carried AFK-14942's change at 17:45 UTC on 23 Dec 2026, a role document of the
   artefact's own product (the Architecture, the Security standard, the
   Quality register and the rest, signed or not) is admitted too, and the
   refusal names a role document of another product, of another client or

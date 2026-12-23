@@ -11,7 +11,13 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
   minimum, the floor TODO-62 set for the session view. The text sizes
   (`default`, `xs`, `sm`, `lg`) also take `min-w-11` below `lg` and
   `lg:min-w-0` from it, so a short label such as a clip's *1×* meets the
-  floor in both dimensions, its words centred (AFK-2442).
+  floor in both dimensions, its words centred (AFK-2442). From the `hub`
+  delivery that carries AFK-14963's change, the base classes also take
+  `aria-disabled:pointer-events-none aria-disabled:opacity-50` beside
+  upstream's `disabled:` pair, as `tabs.tsx` and `sidebar.tsx` do: a press
+  locked with base UI's `focusableWhenDisabled` is drawn `aria-disabled`
+  with no native `disabled`, and so dims and drops its hover fill as a
+  disabled one does. No call site adds that dimming itself.
 - **`segmented.tsx`** — afk's own, with no upstream: a row of exclusive
   choices that sets a form's value, where a tab list would switch panels.
   A base UI `RadioGroup` of `Radio` roots, so the arrow keys move the choice

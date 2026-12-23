@@ -15726,6 +15726,12 @@
   "src/lib/hub-seed-keep.ts": [
    "src/lib/seed-reach.test.ts"
   ],
+  "src/lib/hub-seed-long-exploration": [
+   "src/lib/seed-reach.test.ts"
+  ],
+  "src/lib/hub-seed-long-exploration.ts": [
+   "src/lib/seed-reach.test.ts"
+  ],
   "src/lib/hub-seed-place-next": [
    "src/lib/seed-reach.test.ts"
   ],

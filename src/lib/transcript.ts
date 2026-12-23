@@ -17,7 +17,7 @@ import { TRANSCRIPT_KEPT_SUBTYPE, transcriptKeptWords } from "./transcript-keep"
 import { STARTED_AFRESH_EVENT, startedAfreshLine, type AfreshReason } from "./fresh-start-words";
 import type { AskQuestionSpec } from "./question-types";
 import { PROOF_SESSION_NAME } from "./domain/proof-session";
-import { SETTLED_WORDS } from "./domain/teams";
+import { SETTLED_WORDS } from "./domain/team-settled";
 import { wikiAddressPath } from "./connections/confluence-url";
 
 /** What afk parked a Do after (AFK-892, AFK-2973), as its parked line and its Inbox item say. */

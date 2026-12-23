@@ -157,9 +157,6 @@ export interface TeamProposal {
   createdAt: string;
 }
 
-/** How each settling reads as the presser's answer in the asking session's transcript (AFK-14771). */
-export const SETTLED_WORDS: Record<Exclude<TeamProposalState, "open">, string> = { added: "Added as proposed", changed: "Added as changed", not_added: "Not added" };
-
 /** How many teams one `ask_questions` call proposes at most: the four questions a call asks, since each is an Inbox item of its own. */
 export const TEAM_PROPOSALS_MAX = 4;
 /** The longest `where` a proposal says it read a team: a line under its facts, as a question's header and a document's row would say it. */

@@ -6,7 +6,7 @@ The reading the Quality register's Q1 (a session's newest rows show) and Q2 (a k
 
 ## What the page times
 
-From the `hub` delivery that carries AFK-14906's change, a session's page on the hub times two things wherever its panel is drawn (Explorations, a role's tab, a session's own page, Activity, the Inbox's pane), through `usePageWaits` (`src/components/usePageWaits.ts`), which `SessionPanelView` calls once:
+From the `hub` delivery that carried AFK-14906's change at 15:28 UTC on 23 Dec 2026, a session's page on the hub times two things wherever its panel is drawn (Explorations, a role's tab, a session's own page, Activity, the Inbox's pane), through `usePageWaits` (`src/components/usePageWaits.ts`), which `SessionPanelView` calls once:
 
 - **An opening**, in the pages the hub serves from that delivery: from the panel's first render for a session to the first frame where the newest item's row, found by its id in the `data-row` its row group carries (`TimelineGroup`, `PeopleRun`, and a `display: contents` box around each `SoloRow`), is in the DOM and the transcript's scroller is at its end, so it holds however many rows are mounted; from that delivery a panel handed another session starts the clock again, and an opening never drawn within a minute is dropped.
 - **Each key in the message box**, in the pages the hub serves from that delivery: from the `timeStamp` on its keydown to the frame after it, or the `duration` of the Event Timing entry the browser reports for that key, which a browser reports only for an event of 16 ms or more, so from that delivery a quicker key keeps the reading taken at the frame.
@@ -19,7 +19,7 @@ On an iOS simulator, keys that idb injects through the hardware keyboard carry s
 
 ## Where it is kept and read
 
-From the `hub` delivery that carries AFK-14906's change:
+From the `hub` delivery that carried AFK-14906's change at 15:28 UTC on 23 Dec 2026:
 - `POST /api/page-waits` keeps a report as rows of `page_waits` (`at`, `measure`, `engine`, `viewport`, `band`, `ms`), one row a wait, stamped by the server. It answers software's reports (`isAutomated`) as any other and keeps none of them, as `/api/usage` does. A malformed report is refused with 400, a body past 16 KB with 413.
 - `GET /api/page-waits?from=&to=` (ISO instants, both optional) answers `{ waits: [{ day, measure, engine, band, count, p50, p95 }] }`, by UTC day, to an Admin at All clients (`adminAll`, ALL, in `route-manifest.ts`). A session can't reach it on the hub, since the proxy holds a machine at its own gate. From the `hub` delivery that carries AFK-14930's change, a GET with no `from` reads the 7 days before `to`, or before now where `to` is left out too, so it never reads the table whole.
 - From the `hub` delivery that carries AFK-14930's change, the browser errors' hourly clock (`browser-errors-sweep.ts`) deletes every wait recorded over 90 days ago (`sweepPageWaits`), one DELETE on `idx_page_waits_at`, so a reading reaches back 90 days at most.

@@ -4224,6 +4224,14 @@ export class Agent {
   /** The check pods this agent is watching, by namespace/name: any other is a lost one's. */
   checking = new Set<string>();
   /**
+   * The checks the hub stopped (AFK-14879), by namespace/name, oldest first,
+   * until the run of each ends: a stop that arrives before this agent makes
+   * the check's pod ends its run unmade. Kept by count, not time, since how
+   * long the hub's ask lives grows with the check's own uncapped timeout,
+   * and a name is its run's own, so one kept too long stops nothing else.
+   */
+  stopsKept = new Set<string>();
+  /**
    * When each check pod's landing became its train's head (AFK-4435), by
    * namespace/name, or null while a landing is ahead of it: as its `check`
    * task named it, and as `check-head` tells it since.
@@ -6895,8 +6903,15 @@ const base=process.env.BAO;
     const w = await this.checkRunOf(ask, out, placed);
     this.holdCheckRun(w);
     try {
+      // Stopped while it was readied, it makes no pod (AFK-14879), and what it took goes back as any run's does.
+      if (this.stopsKept.delete(w.key)) {
+        log(`${w.key} not run: the hub stopped it before its pod was made`);
+        return { setup: null, check: null, error: STOPPED_UNMADE };
+      }
       if (w.secret) await this.kube.create(`/api/v1/namespaces/${w.ns}/secrets`, w.secret);
       await this.createCheckPod(w.ns, w.pod);
+      // Stopped while its pod was made, it goes at once, and its watch answers it removed.
+      if (this.stopsKept.delete(w.key)) await this.kube.remove(w.path);
       this.checkAnswers.ran(w.key);
       log(`checking as pod ${w.key}`);
       await this.watchCheckRun(w);
@@ -7012,6 +7027,7 @@ const base=process.env.BAO;
     }
     this.checking.delete(w.key);
     this.heads.delete(w.key);
+    this.stopsKept.delete(w.key);
     this.keeps?.forget(w.keep.tokens?.read ?? null, w.keep.tokens?.stage ?? null, w.outStage, ...(w.out.tokens?.reads.map((r) => r.token) ?? []), w.warm.tokens?.read ?? null, w.warm.tokens?.stage ?? null);
     await this.kube.remove(w.path).catch(() => {});
     if (w.secret) await this.kube.remove(`/api/v1/namespaces/${w.ns}/secrets/${w.args.name}`).catch(() => {});
@@ -7695,13 +7711,24 @@ const base=process.env.BAO;
    * Remove a check's pod before it ends (AFK-2483), since another check of
    * its landing failed first: only one this agent is checking, in the
    * client's checks namespace. Its `check` task then answers that the pod
-   * was removed before it finished, and cleans up after it as ever.
+   * was removed before it finished, and cleans up after it as ever. The
+   * stop is kept until that run ends (AFK-14879), so a check whose task
+   * reaches this agent after it, or is readied or made as it arrives, makes
+   * no pod, or loses it at once. Kept in memory alone: an agent that
+   * restarts between the stop and the task forgets it.
    */
   async checkStop(args: CheckStopArgs): Promise<CellTasks["check-stop"]["result"]> {
     const client = this.served.get(args.clientId);
     if (!client) throw new Error("this cell does not serve that client");
     const ns = namespacesOf(this.cfg, client).checks;
-    if (!this.checking.has(`${ns}/${args.name}`)) return { removed: false };
+    const key = `${ns}/${args.name}`;
+    this.stopsKept.delete(key);
+    this.stopsKept.add(key);
+    for (const old of this.stopsKept) {
+      if (this.stopsKept.size <= STOPS_KEPT) break;
+      this.stopsKept.delete(old);
+    }
+    if (!this.checking.has(key)) return { removed: false };
     await this.kube.remove(`/api/v1/namespaces/${ns}/pods/${args.name}`);
     log(`stopped check pod ${ns}/${args.name}: another check of its landing failed first`);
     return { removed: true };
@@ -11859,6 +11886,12 @@ export function templateRequestBytes(template: Record<string, any>, bytes: (q: s
 
 /** How long a check pod's read of its cluster's room stands for the pods made after it (AFK-10860). */
 export const CHECK_ROOM_READ_MS = 30_000;
+
+/** How many check stops an agent keeps for runs not yet ended (AFK-14879): far more than a cell checks at once. */
+export const STOPS_KEPT = 1_000;
+
+/** A check's answer where the hub stopped it before its pod was made (AFK-14879). */
+export const STOPPED_UNMADE = "the hub stopped this check before its pod was made: another check of its landing failed first";
 
 /** A cluster as a pod's room is read from (AFK-10860): its nodes, DaemonSets and own workloads, and the pod's RuntimeClass overhead. */
 export interface RoomRead {

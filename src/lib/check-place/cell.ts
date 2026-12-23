@@ -1233,6 +1233,45 @@ async function keepsFor(
   return { keep, warm };
 }
 
+/**
+ * What a check's or a record run's pod waits for in its cell, as its run
+ * counts it, under `roomKey`. A landing's check waiting for room holds the
+ * cell's new Dos back (AFK-4037), counted once per landing however many of
+ * its pods wait (AFK-7973); a record run's (`record`) apart, so the next
+ * is handed over only once it has room (AFK-8989). Its cell's word of where
+ * its pod stands puts the wait and the pod's place (AFK-14833); once its run
+ * has ended, a word its cell sends late of its pod, which a stop may have
+ * left running, counts nothing (AFK-14879).
+ */
+function podRoomOf(cellId: string, roomKey: string, landing: string | null, record: boolean) {
+  let over = false;
+  const waits = (yes: boolean) => (record ? recordWaitsForRoom(cellId, roomKey, yes) : checkWaitsForRoom(cellId, roomKey, yes, landing));
+  const clear = () => {
+    waits(false);
+    podSaidRoom(cellId, roomKey, null);
+  };
+  return {
+    waits,
+    clear,
+    /** Its cell's word of where its pod stands. */
+    said(room: CheckPodRoom): void {
+      waits(room === "room");
+      // Pending for room on its cell's nodes, idle sessions there end for it (AFK-14833).
+      podSaidRoom(cellId, roomKey, { job: record ? "record" : "check", room });
+    },
+    /** What hears its cell's words of its pod, deaf once its run has ended. */
+    heard<A extends unknown[]>(hear: (...a: A) => void): (...a: A) => void {
+      return (...a) => {
+        if (!over) hear(...a);
+      };
+    },
+    end() {
+      over = true;
+      clear();
+    },
+  };
+}
+
 async function runPodCheck(
   ctx: CheckContext,
   file: ChecksFile,
@@ -1255,24 +1294,15 @@ async function runPodCheck(
   // Its landing's seat on its repo's train (AFK-4435): a record run's pod has none, and runs outside every train.
   const seat = record ? undefined : ctx.train;
   const key = podKey(check);
-  // A landing's check waiting for room holds the cell's new Dos back (AFK-4037); a record run's doesn't.
-  const roomKey = `${runId}:${key}`;
-  // Counted once per landing, however many of its pods wait (AFK-7973); a record run's, apart, so the next is handed over only once it has room (AFK-8989).
-  const waitsForRoom = (yes: boolean, ended = false) => {
-    if (!record) checkWaitsForRoom(cellId, roomKey, yes, ctx.landingId);
-    else recordWaitsForRoom(cellId, roomKey, yes);
-    if (ended) podSaidRoom(cellId, roomKey, null);
-  };
+  const podRoom = podRoomOf(cellId, `${runId}:${key}`, ctx.landingId, !!record);
   // What its pod does until its command prints, and since when (AFK-5810): a pod made again starts over.
   let podSaid: { room: CheckPodRoom; since: string } | null = null;
   let printed = false;
   // Its progress, under what was offered and built for it; set once its notes are.
   let tellPod: (line: string) => void = () => {};
   // Where its cell says its pod stands: on a node, waiting for one the autoscaler adds, for room, or fallen back to the cell's pool.
-  const onPod = (room: CheckPodRoom, prep?: CheckPodPrep) => {
-    waitsForRoom(room === "room");
-    // Pending for room on its cell's nodes, idle sessions there end for it (AFK-14833).
-    podSaidRoom(cellId, roomKey, { job: record ? "record" : "check", room });
+  const onPod = podRoom.heard((room: CheckPodRoom, prep?: CheckPodPrep) => {
+    podRoom.said(room);
     if (!printed) {
       const since = podSaid?.room === room ? podSaid.since : new Date().toISOString();
       podSaid = { room, since };
@@ -1283,7 +1313,7 @@ async function runPodCheck(
       seat.fellBack();
       seat.pod(key, "asked");
     } else seat.pod(key, room);
-  };
+  });
   // Once its landing is the head, its pods asked so far may fall back, from then (AFK-4435).
   const askedNames: string[] = [];
   const stopHead = seat?.onHead((at) => {
@@ -1389,7 +1419,7 @@ async function runPodCheck(
     let roomSince: string | null = null;
     let roomWrite: Promise<unknown> = Promise.resolve();
     const waiting = (note: string, since: string) => {
-      waitsForRoom(true);
+      podRoom.waits(true);
       seat?.pod(key, "quota");
       said(note);
       if (admitted && since !== roomSince) roomWrite = waitCheckRunForRoom(record?.row ?? runId, (roomSince = since)).catch(() => {});
@@ -1399,7 +1429,7 @@ async function runPodCheck(
     let racedLine: string | null = null;
     let unansweredLine: string | null = null;
     const asking = (at: string, waited: number, unanswered: number) => {
-      waitsForRoom(false, true);
+      podRoom.clear();
       seat?.pod(key, "asked");
       if (waited === 0 && unanswered === 0) return;
       admittedAt = at;
@@ -1594,7 +1624,7 @@ async function runPodCheck(
     if (e instanceof LineLost) return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] lost to the line: ${e.message}`].join("\n")), lineLost: { why: e.message, oom: false, ...(e.network ? { network: e.network } : {}), ...(e.last ? { last: true } : {}) } };
     throw e;
   } finally {
-    waitsForRoom(false, true);
+    podRoom.end();
     stopHead?.();
     for (const t of offered) withdrawTree(t);
     if (recording) recordingOutcome(recording);

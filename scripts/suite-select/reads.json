@@ -18,6 +18,7 @@
   "cell-agent/check-pressure.test.ts",
   "cell-agent/check-record.test.ts",
   "cell-agent/check-room-fixed.test.ts",
+  "cell-agent/check-stop.test.ts",
   "cell-agent/check-waits.test.ts",
   "cell-agent/checks-pool-word.test.ts",
   "cell-agent/click-op-run.test.ts",
@@ -737,6 +738,7 @@
   "src/lib/check-place/cell-clamped.test.ts",
   "src/lib/check-place/cell-held.test.ts",
   "src/lib/check-place/cell-keep-settle.test.ts",
+  "src/lib/check-place/cell-late-word.test.ts",
   "src/lib/check-place/cell-line-lost.test.ts",
   "src/lib/check-place/cell-needs.test.ts",
   "src/lib/check-place/cell-pod-note.test.ts",
@@ -2089,6 +2091,7 @@
   "cell-agent/check-record.kube.test.ts",
   "cell-agent/check-record.test.ts",
   "cell-agent/check-room-fixed.test.ts",
+  "cell-agent/check-stop.test.ts",
   "cell-agent/check-waits.test.ts",
   "cell-agent/checks-pool-word.test.ts",
   "cell-agent/checks-pool.test.ts",
@@ -2570,6 +2573,7 @@
   "src/components/PageHeader.test.tsx",
   "src/components/PassCards.test.tsx",
   "src/components/PeopleCards.test.tsx",
+  "src/components/PermissionBody.release-wait.test.tsx",
   "src/components/PermissionBody.test.tsx",
   "src/components/PermissionBody.whose.test.tsx",
   "src/components/PlaceControls.test.tsx",
@@ -2918,6 +2922,7 @@
   "src/lib/check-place/cell-clamped.test.ts",
   "src/lib/check-place/cell-held.test.ts",
   "src/lib/check-place/cell-keep-settle.test.ts",
+  "src/lib/check-place/cell-late-word.test.ts",
   "src/lib/check-place/cell-line-lost.test.ts",
   "src/lib/check-place/cell-needs.test.ts",
   "src/lib/check-place/cell-pod-note.test.ts",
@@ -3642,6 +3647,7 @@
   "src/lib/need-park.test.ts",
   "src/lib/needs.test.ts",
   "src/lib/next-config.test.ts",
+  "src/lib/next-hold-item.test.ts",
   "src/lib/node-disk.test.ts",
   "src/lib/notices.test.ts",
   "src/lib/occurrence-wait.test.ts",
@@ -4576,6 +4582,9 @@
   "cell-agent/__snapshots__/check-room-fixed.test.ts.snap": [
    "cell-agent/check-room-fixed.test.ts"
   ],
+  "cell-agent/__snapshots__/check-stop.test.ts.snap": [
+   "cell-agent/check-stop.test.ts"
+  ],
   "cell-agent/__snapshots__/check-waits.test.ts.snap": [
    "cell-agent/check-waits.test.ts"
   ],
@@ -4833,6 +4842,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5149,6 +5159,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5372,6 +5383,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5650,6 +5662,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5854,6 +5867,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -6004,6 +6018,7 @@
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
    "cell-agent/check-room-fixed.test.ts",
+   "cell-agent/check-stop.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -14617,6 +14632,9 @@
   "src/lib/check-place/__snapshots__/cell-keep-settle.test.ts.snap": [
    "src/lib/check-place/cell-keep-settle.test.ts"
   ],
+  "src/lib/check-place/__snapshots__/cell-late-word.test.ts.snap": [
+   "src/lib/check-place/cell-late-word.test.ts"
+  ],
   "src/lib/check-place/__snapshots__/cell-line-lost.test.ts.snap": [
    "src/lib/check-place/cell-line-lost.test.ts"
   ],
@@ -18133,6 +18151,7 @@
   "src/lib/check-place/cell-clamped.test.ts": [],
   "src/lib/check-place/cell-held.test.ts": [],
   "src/lib/check-place/cell-keep-settle.test.ts": [],
+  "src/lib/check-place/cell-late-word.test.ts": [],
   "src/lib/check-place/cell-line-lost.test.ts": [],
   "src/lib/check-place/cell-needs.test.ts": [],
   "src/lib/check-place/cell-pod-note.test.ts": [],

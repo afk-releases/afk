@@ -1332,6 +1332,9 @@
   ],
   "src/lib/wiki-attachments/read.ts": [
    "src/lib/wiki-attachments/worker.mts"
+  ],
+  "src/lib/worker-answer.ts": [
+   "src/lib/doc-anchors/worker.mts"
   ]
  }
 }

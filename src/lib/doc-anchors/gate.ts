@@ -1,6 +1,6 @@
 import path from "node:path";
-import { Worker } from "node:worker_threads";
 import { run } from "../run-command";
+import { workerAnswer } from "../worker-answer";
 import { changedOf, report, type Finding } from "./report";
 
 /**
@@ -129,25 +129,14 @@ async function show(git: string, rev: string, file: string): Promise<string | nu
 
 /** The findings the worker reads from the files' texts, ended exactly once: at its answer, its error or exit, or at `signal`. */
 function parsed(files: { file: string; baseFile: string; base: string | null; head: string }[], module: string, signal: AbortSignal): Promise<Finding[]> {
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const w = new Worker(module, {
-      workerData: { files },
-      resourceLimits: { maxOldGenerationSizeMb: DOC_ANCHORS_HEAP_MB },
-      // The worker's .ts imports, under a package.json with no "type", print a warning on each start; it says nothing a reader needs.
-      execArgv: ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"],
-    });
-    const end = (f: () => void) => {
-      if (done) return;
-      done = true;
-      signal.removeEventListener("abort", stop);
-      w.terminate().catch(() => {});
-      f();
-    };
-    const stop = () => end(() => reject(new Error("past its bound")));
-    signal.addEventListener("abort", stop);
-    w.on("message", (m: { findings?: Finding[]; failed?: string }) => end(() => (m.findings ? resolve(m.findings) : reject(new Error(m.failed ?? "the worker answered nothing")))));
-    w.on("error", (e: Error) => end(() => reject(e)));
-    w.on("exit", (code) => end(() => reject(new Error(`the worker exited ${code} before it answered`))));
+  return workerAnswer(module, {
+    data: { files },
+    heapMb: DOC_ANCHORS_HEAP_MB,
+    signal,
+    read: (m) => {
+      const { findings, failed } = m as { findings?: Finding[]; failed?: string };
+      if (!findings) throw new Error(failed ?? "the worker answered nothing");
+      return findings;
+    },
   });
 }

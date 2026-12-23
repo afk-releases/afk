@@ -538,8 +538,12 @@ agentImage: ""
 # Its request is its limit (AFK-2626).
 # `tmp` holds environments' trees, unpacked while they build and install:
 # afk's own, the largest, is 63 MB (git archive of afk 29f9b8b, 24 Nov
-# 2026), so 4Gi holds about 60 at once. Past it the kubelet evicts the
-# agent, as at its memory limit.
+# 2026). It also holds one file for each candidate tree whose checks are
+# in flight, which their pods read rather than each fetching it from the
+# hub (AFK-14918): afk's gzipped tree is about 31 MB (AFK-14359's reading,
+# 23 Dec 2026), and a landing's pods share one. So 4Gi holds about 60
+# environments' trees, or some 30 beside 50 landings in flight at once.
+# Past it the kubelet evicts the agent, as at its memory limit.
 agent:
   memory: { limit: 1Gi }
   tmp: 4Gi

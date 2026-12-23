@@ -58,7 +58,7 @@ describe("afk-cell's version in the tree", () => {
 
   it("names the files the chart ships, each under a directory the count reads", () => {
     const files = shippedFilesOf(REAL_CHART);
-    expect(files).toEqual(["cell-agent/agent.mts", "cell-agent/templates.mts", "cell-agent/gateway.mts", "cell-agent/release-verify.mts", "cell-agent/forwarder-admission.mts", "cell-agent/webhook-path.mts"]);
+    expect(files).toEqual(["cell-agent/agent.mts", "cell-agent/templates.mts", "cell-agent/gateway.mts", "cell-agent/release-verify.mts", "cell-agent/forwarder-admission.mts", "cell-agent/webhook-path.mts", "cell-agent/tree-shares.mts"]);
     expect(countedPaths(files)).toEqual([CHART_PATH, "cell-agent"]);
     for (const f of files) expect(countedPaths(files).some((d) => f.startsWith(`${d}/`))).toBe(true);
     // Nothing the chart ships, nor the Dockerfile or any file it copies, is left out of the count (AFK-6076).

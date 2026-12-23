@@ -55,6 +55,7 @@ import { Readable, type Duplex } from "node:stream";
 import { getHeapStatistics } from "node:v8";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fencedBuildkitPods, pushScopeOf, runningAddresses, StepForwarder } from "./forwarder-admission.mts";
+import { TreeShares, typeOf, type ForwardedTree } from "./tree-shares.mts";
 import { readWebhookPath, verdictOf, verifyRefusalLine, WEBHOOK_PATH_MS, webhookPathChange } from "./webhook-path.mts";
 import { chartUnsignedBecause, payloadNames, pinned, releaseKey, SIGNATURE_ANNOTATION, signatureTag, SIMPLE_SIGNING, unsignedBecause, verifyReview } from "./release-verify.mts";
 import {
@@ -3005,6 +3006,7 @@ const VERSION = createHash("sha256")
   .update(readFileSync(new URL("./release-verify.mts", import.meta.url)))
   .update(readFileSync(new URL("./forwarder-admission.mts", import.meta.url)))
   .update(readFileSync(new URL("./webhook-path.mts", import.meta.url)))
+  .update(readFileSync(new URL("./tree-shares.mts", import.meta.url)))
   .digest("hex")
   .slice(0, 12);
 
@@ -4247,6 +4249,8 @@ export class Agent {
   rewatched = false;
   /** Ended checks' answers, and which checks it made pods for (AFK-4042). */
   checkAnswers = new CheckAnswers();
+  /** Each running check's tree, fetched from the hub once for every pod that checks it (AFK-14918). */
+  treeShares = new TreeShares(tmpdir(), (line) => log(line));
   /** Where those are written as they change, for the agent after it (AFK-7730); made with the agent. */
   checkRecord: CheckRecord;
   /** When this agent started: an adopt of a run older than that can't be told from one it never made (AFK-4042). */
@@ -6667,9 +6671,14 @@ const base=process.env.BAO;
     const live = this.inflight.get(key);
     if (live && sameRun(given, live)) return await joinRun(live, taskId);
     const run: CheckInFlight = { candidate: given.candidate ?? null, tree: given.tree, listeners: new Set<string>(taskId ? [taskId] : []), done: null as unknown as Promise<CellTasks["check"]["result"]>, claimed: true };
+    // Named before anything is awaited, so its pod's first ask finds it (AFK-14918).
+    this.treeShares.name(given.tree, key.slice(0, key.indexOf("/")), given.candidate);
     run.done = this.runCheck(client, given, run.listeners)
       .then((r) => this.withClamp(r, given.name))
-      .finally(() => this.checkClamps.delete(given.name));
+      .finally(() => {
+        this.checkClamps.delete(given.name);
+        this.treeShares.unname(given.tree);
+      });
     this.inflight.set(key, run);
     try {
       const r = await run.done;
@@ -8361,6 +8370,17 @@ const base=process.env.BAO;
 
 
   /**
+   * A check pod's tree: read from its check's share where its check named
+   * its token (AFK-14918), and otherwise fetched from the hub on its own.
+   */
+  async checkTree(token: string, packing: "tar" | "gzip"): Promise<ForwardedTree> {
+    const shared = await this.treeShares.serve(token, packing, (t) => this.fetchTree(t, packing));
+    if (shared) return shared;
+    const up = await this.fetchTree(token, packing);
+    return { type: typeOf(up), body: up };
+  }
+
+  /**
    * A tree the hub offered this cell (AFK-812), as a tar stream: the
    * candidate a check checks, or another repo it mounts. The token is all the
    * cell names; the hub decided which commit it is. Asked `gzip`, a hub that
@@ -8590,15 +8610,17 @@ const base=process.env.BAO;
         res.end("the cell agent serves only a check's trees here\n");
         return;
       }
-      this.fetchTree(m[1], treePackingOf(query)).then(
-        (up) => {
-          res.writeHead(200, { "content-type": treeTypeOf(up) });
+      this.checkTree(m[1], treePackingOf(query)).then(
+        ({ type, body }) => {
+          res.writeHead(200, { "content-type": type });
           // A cut download cuts the pod's too, rather than throw with nobody listening (AFK-4722).
-          up.on("error", (e) => {
+          body.on("error", (e) => {
             log(`a check's tree was cut: ${e.message}`, "warn");
             res.destroy(e);
           });
-          up.pipe(res);
+          // A pod gone mid-tree lets go of what it read, and of nothing another pod reads (AFK-14918).
+          res.on("close", () => body.destroy());
+          body.pipe(res);
         },
         (e: Error) => {
           res.writeHead(404, { "content-type": "text/plain" });
@@ -12963,11 +12985,6 @@ function servedAt(cfg: Pick<Config, "cell">, clients: Iterable<CellClient>, ns: 
 /** What a check pod's query asks of its tree (AFK-13362): the gzip on exactly `packed=gzip`, and a plain tar on anything else. */
 function treePackingOf(query: string | undefined): "tar" | "gzip" {
   return query === "packed=gzip" ? "gzip" : "tar";
-}
-
-/** The content-type a tree is forwarded under: the hub's gzip, or a tar, which is all an older hub sends. */
-function treeTypeOf(up: IncomingMessage): string {
-  return up.headers["content-type"] === "application/gzip" ? "application/gzip" : "application/x-tar";
 }
 
 /**

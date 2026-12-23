@@ -74,7 +74,7 @@ describe("the holder's dialogs (AFK-14296)", () => {
     );
     expect(screen.getByRole("heading", { name: "Correct the answer" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Their answer, in their words"), { target: { value: "Yes, up to two cards." } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Correct it" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     // Its When opens on the corrected answer's day, and keeps that answer's time.
     expect(sent[0]).toMatchObject({ url: "/api/teams/t1/answers", body: { request: "r2", words: "Yes, up to two cards.", saidBy: "Hannah Webb", at: answer.at, how: "teams", fullness: "full", corrects: "a1" } });

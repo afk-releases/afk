@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { RadioList } from "@/components/ui/radio-list";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useReadOnce } from "@/lib/client-data";
-import type { AssignMenu } from "@/lib/assign";
+import type { AssignMenu, AssignPerson } from "@/lib/assign";
 import type { PersonState } from "@/lib/domain/person-state";
 import type { TeamBrief, TeamsPayload } from "@/lib/domain/teams";
 import type { Todo } from "@/lib/domain/todos";
+import Loading from "./Loading";
+import { PersonAvatar } from "./PersonAvatar";
 import PressRefusal from "./PressRefusal";
 import { useStatePress } from "./useStatePress";
 import { useAppStatus } from "./StatusProvider";
@@ -37,7 +40,7 @@ export function useClientOf(productId: string): { id: string; slug: string; name
   return client ? { id: client.id, slug: client.slug, name: client.name } : null;
 }
 
-/** A dialog's frame: its title, the Ask it is on, what it asks, why afk refused it, and Cancel beside Save. */
+/** A dialog's frame: its title, the Ask it is on, what it asks, why afk refused it, and Cancel first, then Mark it blocked, locked until what it asks is given. */
 function StateDialog({ title, todo, onClose, error, saving, canSave, onSave, note, children }: { title: string; todo: Pick<Todo, "ref" | "title">; onClose: () => void; error: string | null; saving: boolean; canSave: boolean; onSave: () => void; note: string; children: React.ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -55,8 +58,8 @@ function StateDialog({ title, todo, onClose, error, saving, canSave, onSave, not
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={saving || !canSave} onClick={onSave}>
-            {saving ? "Saving…" : "Save"}
+          <Button disabled={saving || !canSave} focusableWhenDisabled onClick={onSave}>
+            {saving ? "Marking it blocked…" : "Mark it blocked"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -64,8 +67,21 @@ function StateDialog({ title, todo, onClose, error, saving, canSave, onSave, not
   );
 }
 
-/** A person as the picker lists them: their name and their nearest role, as Assign… words it. */
-const personLabel = (p: { name: string; role: string }) => `${p.name} · ${p.role}`;
+/** What names the list of people it may be blocked on, seen and read alike. */
+const WHO = "Who · people who can act on this product";
+
+/** A person as the picker draws them, as the board *Blocked on one of our people* does: their avatar, their name, and their nearest role under it. */
+function PersonRow({ person }: { person: AssignPerson }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2.5 py-1.5">
+      <PersonAvatar id={person.id} name={person.name} size="sm" />
+      <span className="flex min-w-0 flex-col">
+        <span>{person.name}</span>{" "}
+        <span className="text-xs text-muted-foreground">{person.role}</span>
+      </span>
+    </span>
+  );
+}
 
 /**
  * Blocked on one of our people (board *Blocked on one of our people*): who,
@@ -79,26 +95,30 @@ export function BlockPersonDialog({ todo, send, onClose, onSaved }: DialogProps)
   const people = (data?.people ?? []).filter((p) => p.id !== me);
   const [picked, setPicked] = useState("");
   const [why, setWhy] = useState("");
-  const person = people.find((p) => personLabel(p) === picked);
+  const person = people.find((p) => p.id === picked);
   return (
     <StateDialog
       title="Blocked on one of our people"
       todo={todo}
       onClose={onClose}
-      error={error ?? failure}
+      error={error}
       saving={saving}
       canSave={!!person && why.trim() !== ""}
       onSave={() => void press({ set: "blocked", on: "person", person: person!.id, why })}
       note={`It stays yours. ${person?.name ?? "They"} sees it in their Yours as blocked on them, with your reason, until they press Done my part or you set it back to On it.`}
     >
       <div className="flex flex-col gap-1.5">
-        <p className="text-xs text-muted-foreground">Who · people who can act on this product</p>
-        {data ? <RadioList label="Who it is blocked on" options={people.map(personLabel)} value={picked} onChange={setPicked} /> : <p className="text-xs text-muted-foreground">Loading…</p>}
+        <Label>{WHO}</Label>
+        {data ? (
+          <RadioList label={WHO} options={people.map((p) => p.id)} value={picked} onChange={setPicked} render={(id) => <PersonRow person={people.find((p) => p.id === id)!} />} />
+        ) : (
+          <Loading failure={failure} name="Who can act on it" />
+        )}
       </div>
-      <label className="flex flex-col gap-1.5">
-        <span className="text-xs text-muted-foreground">Why</span>
-        <Textarea value={why} onChange={(e) => setWhy(e.target.value)} rows={3} />
-      </label>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="blocked-why">Why</Label>
+        <Textarea id="blocked-why" value={why} onChange={(e) => setWhy(e.target.value)} rows={3} />
+      </div>
     </StateDialog>
   );
 }
@@ -121,22 +141,22 @@ export function BlockTeamDialog({ todo, send, start, onClose, onSaved }: DialogP
   const [team, setTeam] = useState(first.team);
   const [picked, setPicked] = useState(first.picked);
   const [words, setWords] = useState(first.words);
-  const { teams, open, failure } = useTeamChoices(todo.productId, team);
-  const linked = open.find((r) => requestLabel(r) === picked);
+  const { teams, teamsFailure, open, openFailure } = useTeamChoices(todo.productId, team);
+  const linked = open?.find((r) => requestLabel(r) === picked);
   const said = picked === NONE ? words.trim() : "";
   return (
     <StateDialog
       title="Blocked on another team"
       todo={todo}
       onClose={onClose}
-      error={error ?? failure}
+      error={error}
       saving={saving}
       canSave={!!(linked ?? said)}
       onSave={() => void press(linked ? { set: "blocked", on: "team", team, request: linked.id } : { set: "blocked", on: "team", team, words })}
       note="afk writes the request from what you say and adds it to the team's Inbox item, or says on the Ask why it couldn't. Nothing goes to the team until someone raises it."
     >
-      <TeamPicker teams={teams} value={team} onChange={(t) => (setTeam(t), setPicked(""))} />
-      <OpenRequests team={team} open={open} picked={picked} onPick={setPicked} />
+      <TeamPicker teams={teams} failure={teamsFailure} value={team} onChange={(t) => (setTeam(t), setPicked(""))} />
+      <OpenRequests team={team} open={open} failure={openFailure} picked={picked} onPick={setPicked} />
       {picked === NONE && <NeedWords team={teamName(teams, team)} words={words} onChange={setWords} />}
     </StateDialog>
   );
@@ -153,13 +173,16 @@ function teamName(teams: TeamsPayload | null, id: string): string {
   return teams?.teams.find((t) => t.id === id)?.name ?? "them";
 }
 
-/** The team's open requests to link, and None of these, once a team is picked. */
-function OpenRequests({ team, open, picked, onPick }: { team: string; open: { ref: string; title: string }[]; picked: string; onPick: (v: string) => void }) {
+/** What names the list of the team's open requests, seen and read alike. */
+const THEIR_OPEN = "Their open requests to link";
+
+/** The team's open requests to link, and None of these, once a team is picked and they are read. */
+function OpenRequests({ team, open, failure, picked, onPick }: { team: string; open: { ref: string; title: string }[] | null; failure: string | null; picked: string; onPick: (v: string) => void }) {
   if (!team) return null;
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-xs text-muted-foreground">Their open requests to link</p>
-      <RadioList label="A request to link" options={[...open.map(requestLabel), NONE]} value={picked} onChange={onPick} />
+      <Label>{THEIR_OPEN}</Label>
+      {open ? <RadioList label={THEIR_OPEN} options={[...open.map(requestLabel), NONE]} value={picked} onChange={onPick} /> : <Loading inline failure={failure} name="Their open requests" />}
     </div>
   );
 }
@@ -167,30 +190,30 @@ function OpenRequests({ team, open, picked, onPick }: { team: string; open: { re
 /** What the person needs from the team, in their own words, which afk writes the request from. */
 function NeedWords({ team, words, onChange }: { team: string; words: string; onChange: (v: string) => void }) {
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">What you need from {team}</span>
-      <Textarea value={words} onChange={(e) => onChange(e.target.value)} rows={3} />
-    </label>
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="blocked-need">What you need from {team}</Label>
+      <Textarea id="blocked-need" value={words} onChange={(e) => onChange(e.target.value)} rows={3} />
+    </div>
   );
 }
 
-/** The client's teams, and the open requests of the team picked, each read as the dialog needs it. */
+/** The client's teams, and the open requests of the team picked, each read as the dialog needs it, with why each read failed. */
 function useTeamChoices(productId: string, team: string) {
   const client = useClientOf(productId);
-  const { data: teams, failure } = useReadOnce<TeamsPayload>(client ? `/api/clients/${encodeURIComponent(client.id)}/teams` : null);
-  const { data: brief } = useReadOnce<TeamBrief>(team ? `/api/teams/${encodeURIComponent(team)}/brief` : null);
-  return { teams, open: brief?.requests ?? [], failure };
+  const { data: teams, failure: teamsFailure } = useReadOnce<TeamsPayload>(client ? `/api/clients/${encodeURIComponent(client.id)}/teams` : null);
+  const { data: brief, failure: openFailure } = useReadOnce<TeamBrief>(team ? `/api/teams/${encodeURIComponent(team)}/brief` : null);
+  return { teams, teamsFailure, open: brief ? brief.requests : null, openFailure };
 }
 
-/** The team a block is on, from the client's teams. */
-function TeamPicker({ teams, value, onChange }: { teams: TeamsPayload | null; value: string; onChange: (team: string) => void }) {
+/** The team a block is on, from the client's teams: waiting on their read, or why it failed, under the picker. */
+function TeamPicker({ teams, failure, value, onChange }: { teams: TeamsPayload | null; failure: string | null; value: string; onChange: (team: string) => void }) {
   const items = Object.fromEntries((teams?.teams ?? []).map((t) => [t.id, t.name]));
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-xs text-muted-foreground">Team</span>
+    <div className="flex flex-col gap-1.5">
+      <Label>Team</Label>
       <Select items={items} value={value} onValueChange={(v) => onChange(v as string)}>
         <SelectTrigger className="w-full" aria-label="Team">
-          <SelectValue placeholder={teams ? "Pick a team" : "Loading…"} />
+          <SelectValue placeholder="Pick a team" />
         </SelectTrigger>
         <SelectContent>
           {Object.entries(items).map(([id, name]) => (
@@ -200,6 +223,7 @@ function TeamPicker({ teams, value, onChange }: { teams: TeamsPayload | null; va
           ))}
         </SelectContent>
       </Select>
-    </label>
+      {!teams && <Loading inline failure={failure} name="The client's teams" className="text-xs" />}
+    </div>
   );
 }

@@ -11,6 +11,7 @@ import { HolderPicker, NOBODY, NOT_IN_AFK, NotInAfkFields, PeopleRows } from "./
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { RoleScope } from "@/lib/domain/jobs";
 import type { TeamChoices, TeamPayload, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
@@ -57,8 +58,14 @@ export function useTeamWrite(send: Sender | null, onSaved: (team: TeamRecordView
   return { saving, error, save };
 }
 
-/** A dialog's frame: its title and words, what it asks, why afk refused it, and Cancel beside its press. */
-function DialogFrame({ title, description, onClose, error, children, press }: { title: string; description?: string; onClose: () => void; error: string | null; children?: React.ReactNode; press: React.ReactNode }) {
+/**
+ * A dialog's frame: its title and words, what it asks, why afk refused it,
+ * and its footer, the dismiss press first and the act last, as the UX
+ * standard's *A dialog's footer opens with its dismiss press and ends with
+ * its act* has it. The dismiss reads Cancel, or `dismiss` where the act
+ * removes (Keep it), and stays live while a write is out, as ✕ and Escape do.
+ */
+function DialogFrame({ title, description, onClose, error, children, press, dismiss = "Cancel" }: { title: string; description?: string; onClose: () => void; error: string | null; children?: React.ReactNode; press: React.ReactNode; dismiss?: string }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
@@ -70,7 +77,7 @@ function DialogFrame({ title, description, onClose, error, children, press }: { 
         <PressRefusal line={error} />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {dismiss}
           </Button>
           {press}
         </DialogFooter>
@@ -99,8 +106,11 @@ function RenameTeam(props: DialogProps) {
   const [name, setName] = useState(team.name);
   const { saving, error, save } = usePatch(props);
   return (
-    <DialogFrame title="Rename the team" onClose={props.onClose} error={error} press={<Press busy={saving} word="Saving…" label="Save" disabled={!name.trim() || name.trim() === team.name} onPress={() => save({ name: name.trim() })} />}>
-      <Input aria-label="Name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+    <DialogFrame title="Rename the team" onClose={props.onClose} error={error} press={<Press busy={saving} word="Renaming…" label="Rename" disabled={!name.trim() || name.trim() === team.name} onPress={() => save({ name: name.trim() })} />}>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="team-rename">Name</Label>
+        <Input id="team-rename" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
     </DialogFrame>
   );
 }
@@ -115,22 +125,37 @@ function EditPeople(props: DialogProps) {
   );
 }
 
-/** The next conversation's date, as a date input reads it in the reader's zone, or blank for none. */
+/**
+ * The next conversation's date, as a date input reads it in the reader's
+ * zone, or blank for none. Set the date sets it; where a date was set and
+ * the box is left blank, the press takes it off; and it is locked while the
+ * box reads as it opened.
+ */
 function ChangeNext(props: DialogProps) {
   const at = props.data.team.nextConversationAt;
-  const [day, setDay] = useState(at ? format(new Date(at), "yyyy-MM-dd'T'HH:mm") : "");
+  const was = at ? format(new Date(at), "yyyy-MM-dd'T'HH:mm") : "";
+  const [day, setDay] = useState(was);
   const { saving, error, save } = usePatch(props);
+  const [label, word] = nextPress(was, day);
   return (
     <DialogFrame
       title="Next conversation"
       description="When you next meet or talk with them. Leave it blank for none."
       onClose={props.onClose}
       error={error}
-      press={<Press busy={saving} word="Saving…" label="Save" onPress={() => save({ nextConversationAt: day ? new Date(day).toISOString() : null })} />}
+      press={<Press busy={saving} word={word} label={label} disabled={day === was} onPress={() => save({ nextConversationAt: day ? new Date(day).toISOString() : null })} />}
     >
-      <Input type="datetime-local" aria-label="Next conversation" value={day} onChange={(e) => setDay(e.target.value)} />
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="team-next">When</Label>
+        <Input id="team-next" type="datetime-local" value={day} onChange={(e) => setDay(e.target.value)} />
+      </div>
     </DialogFrame>
   );
+}
+
+/** Next conversation's press, and its word while afk answers: it takes the date off where one was set and the box is blank. */
+function nextPress(was: string, day: string): [label: string, word: string] {
+  return was && !day ? ["Take the date off", "Taking the date off…"] : ["Set the date", "Setting the date…"];
 }
 
 function ChangeHolder({ data, at, onClose, onSaved }: DialogProps) {
@@ -200,18 +225,21 @@ export function GiveSeat({ data, at, row, onClose, onSaved }: DialogProps & { ro
         <p className="text-sm text-muted-foreground">Nobody holds Guest at {data.client.name}, and Roles from your sign-in provider only is on, so add them there.</p>
       ) : (
         <>
-          <Select items={items} value={chosen} onValueChange={(v) => setPick(v as string)}>
-            <SelectTrigger className="w-full" aria-label="Who">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(items).map(([id, label]) => (
-                <SelectItem key={id} value={id}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex flex-col gap-1.5">
+            <Label>Who</Label>
+            <Select items={items} value={chosen} onValueChange={(v) => setPick(v as string)}>
+              <SelectTrigger className="w-full" aria-label="Who">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(items).map(([id, label]) => (
+                  <SelectItem key={id} value={id}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {chosen === NOT_IN_AFK && <NotInAfkFields name={name} email={email} onName={setName} onEmail={setEmail} />}
         </>
       )}
@@ -238,7 +266,7 @@ function TieProduct({ data, at, onClose, onSaved }: DialogProps) {
       description={`An unmanaged product that ${data.team.name} runs. It moves off the team it ran under.`}
       onClose={onClose}
       error={error}
-      press={pick && <Press busy={saving} word="Tying…" label="Tie it" onPress={() => save({ productIds: [pick] })} />}
+      press={<Press busy={saving} word="Tying…" label="Tie it" disabled={!pick} onPress={() => save({ productIds: [pick] })} />}
     >
       {!choices ? (
         <Loading failure={read.failure} name="The unmanaged products" />
@@ -254,18 +282,21 @@ function TieProduct({ data, at, onClose, onSaved }: DialogProps) {
 /** The unmanaged products a team may be tied to, one picked. */
 function ProductPicker({ choices, pick, onPick }: { choices: { id: string; name: string }[]; pick: string; onPick: (id: string) => void }) {
   return (
-    <Select items={Object.fromEntries(choices.map((p) => [p.id, p.name]))} value={pick} onValueChange={(v) => onPick(v as string)}>
-      <SelectTrigger className="w-full" aria-label="Product">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {choices.map((p) => (
-          <SelectItem key={p.id} value={p.id}>
-            {p.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div className="flex flex-col gap-1.5">
+      <Label>Product</Label>
+      <Select items={Object.fromEntries(choices.map((p) => [p.id, p.name]))} value={pick} onValueChange={(v) => onPick(v as string)}>
+        <SelectTrigger className="w-full" aria-label="Product">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              {p.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -294,6 +325,7 @@ function RemoveTeam({ data, at, onClose }: DialogProps) {
       description="The team's people and notes go with it. A team that runs a product stays until another team runs that product, and one with an open request until the request is closed or the waiting work moves to another team."
       onClose={onClose}
       error={error}
+      dismiss="Keep it"
       press={<Press busy={removing} word="Removing…" label="Remove" destructive onPress={remove} />}
     />
   );

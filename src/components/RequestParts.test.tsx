@@ -9,6 +9,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns/format";
+import { momentNearWords } from "@/lib/moment-words";
 import type { RequestView } from "@/lib/domain/requests";
 import { expectAccessible } from "./test-a11y";
 vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", id: "c1", slug: "acme", name: "Acme Ltd" } }) }));
@@ -58,6 +59,8 @@ describe("a request's page before the team's Inbox item (AFK-14295)", () => {
     expect(screen.getByText("Not raised")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Payments platform" }).map((a) => a.getAttribute("href"))).toEqual(["/c/acme/teams/t1", "/c/acme/teams/t1"]);
     expect(document.body.textContent).toContain("For Payments platform · held by Jo Bell");
+    // Details names who holds it in the team screens' words (AFK-14975).
+    expect(screen.getByText("Who holds it").nextElementSibling!.textContent).toBe("Jo Bell");
     expect(document.body.textContent).toContain("Needed now · the Do on ACME-131 is parked on it");
     expect(screen.getByText(VIEW.need)).toBeTruthy();
     expect(screen.getByText("What we already know")).toBeTruthy();
@@ -146,7 +149,10 @@ describe("a request's page with the team's Inbox item (AFK-14296)", () => {
     );
     expect(screen.getByText("Raised 8 Dec on Teams")).toBeTruthy();
     expect(document.body.textContent).toContain("Raised 11 days ago, last on 8 Dec, no answer.");
-    expect(document.body.textContent).toContain(`Next conversation with Payments platform: ${format(new Date("2026-12-18T10:00:00.000Z"), "d MMM, HH:mm")}.`);
+    // The stall line is the one a Team draws (AFK-14975), its next conversation through momentNearWords, never a bare time.
+    expect(screen.getByText("Raised 11 days ago, last on 8 Dec, no answer.").parentElement!.className).toContain("py-1.5");
+    expect(document.body.textContent).toContain(`Next conversation with Payments platform: ${momentNearWords("2026-12-18T10:00:00.000Z")}.`);
+    expect(momentNearWords("2026-12-18T10:00:00.000Z")).toMatch(/^18 Dec(?: 2026)?, \d\d:\d\d$/);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Record an answer…", "Mark raised…"]);
     // History lists both raises beside the filing.
     expect(document.body.textContent).toContain("Raised at a meeting");

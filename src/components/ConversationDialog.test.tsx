@@ -16,9 +16,13 @@ let answer: { ok: boolean; status: number; data: unknown } = { ok: true, status:
 const read: string[] = [];
 const teams = (names: string[]): TeamsPayload =>
   ({ client: { id: "c1", slug: "acme", name: "Acme Ltd" }, teams: names.map((name, i) => ({ id: `t${i + 1}`, clientId: "c1", name, people: [], holder: null, products: [], nextConversationAt: null, createdAt: "" })), apart: false, steers: true, admin: false }) as TeamsPayload;
+/** How the read of the client's other teams stands: answered, still out, or failed. */
+let others: "read" | "waiting" | "failed" = "read";
 vi.mock("@/lib/client-data", () => ({
+  useDelayed: () => true,
   useReadOnce: (url: string | null) => {
     if (url) read.push(url);
+    if (url && others !== "read") return { data: null, missing: false, failure: others === "failed" ? "afk couldn't be reached." : null };
     return { data: url ? teams(["Payments platform", "Identity and access", "Brand and content"]) : null, missing: false, failure: null };
   },
   mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
@@ -33,6 +37,7 @@ afterEach(() => {
   cleanup();
   sent.length = 0;
   read.length = 0;
+  others = "read";
   answer = { ok: true, status: 201, data: { conversation: "c9", reading: true } };
 });
 
@@ -60,6 +65,18 @@ describe("File a conversation… (AFK-14297)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "File it" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(sent).toEqual([{ url: "/api/teams/t1/conversations", method: "POST", body: expect.objectContaining({ how: "meeting", teams: ["t1", "t2"], text: "Notes from the sync" }) }]);
+  });
+
+  // AFK-14975: the read of the client's other teams waits and fails in afk's way, and the one team filed from stands meanwhile.
+  it("says while the client's other teams are read, and why they couldn't be", () => {
+    others = "waiting";
+    const { dialog } = open(true);
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
+    expect(within(dialog).getByText("Loading…")).toBeTruthy();
+    cleanup();
+    others = "failed";
+    const failed = open(true).dialog;
+    expect(within(failed).getByRole("status").textContent).toBe("The client's other teams couldn't be read. afk couldn't be reached.");
   });
 
   it("offers a holder who doesn't steer only the team they file from, reading no other", () => {

@@ -9,6 +9,8 @@ import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { useChoices } from "./TeamDialogs";
 import { HolderPicker, NOBODY, PeopleRows, RunsList, holderWords, nextWords, peopleLine } from "./TeamParts";
+import { PersonAvatar } from "./PersonAvatar";
+import { momentNearWords } from "@/lib/moment-words";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,7 +46,7 @@ export default function TeamsView({ client }: { client: Extract<Scope, { kind: "
           data?.steers && (
             <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
               <Plus />
-              Add a team
+              Add a team…
             </Button>
           )
         }
@@ -94,27 +96,45 @@ function TeamTable({ teams, client }: { teams: Team[]; client: { slug: string } 
         <span role="columnheader">Next conversation</span>
       </div>
       {teams.map((t) => (
-        <div role="row" key={t.id} style={TRACKS} className="grid items-start gap-x-3 border-t border-border px-3 py-2.5 text-sm first-of-type:border-t-0">
+        <div role="row" key={t.id} style={TRACKS} className="grid items-baseline gap-x-3 border-t border-border px-3 py-2.5 text-sm first-of-type:border-t-0">
           <span role="cell" className="min-w-0">
             <Link href={teamHref(client, t)} className="font-medium [overflow-wrap:anywhere] hover:underline">
               {t.name}
             </Link>
           </span>
-          <span role="cell" className={t.holder ? "" : "text-muted-foreground"}>
-            {holderWords(t)}
+          <span role="cell" className="min-w-0">
+            <Holder team={t} />
           </span>
-          <span role="cell" className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          <span role="cell" className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
             {t.people.length > 0 ? peopleLine(t.people) : "None yet"}
           </span>
-          <span role="cell" className="min-w-0 text-sm [overflow-wrap:anywhere]">
+          <span role="cell" className="min-w-0 [overflow-wrap:anywhere]">
             <RunsList products={t.products} hidden={t.hiddenProducts} />
           </span>
-          <span role="cell" className="text-xs text-muted-foreground">
+          <span role="cell" className="text-muted-foreground">
             {nextWords(t.nextConversationAt)}
           </span>
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Who holds a team, with their avatar, or nobody yet with none. The avatar
+ * sits centred on the line and the name gives the baseline, so the cell
+ * lines up with the rest of the row.
+ */
+function Holder({ team, lead }: { team: Team; lead?: string }) {
+  if (!team.holder) return <span className="text-muted-foreground">{lead ? `${lead} nobody yet` : holderWords(team)}</span>;
+  return (
+    <span className="inline-flex max-w-full items-baseline gap-1.5">
+      {lead && <span className="text-muted-foreground">{lead}</span>}{" "}
+      <span className="self-center">
+        <PersonAvatar id={team.holder.id} name={team.holder.name} size="xs" />
+      </span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{holderWords(team)}</span>
+    </span>
   );
 }
 
@@ -127,10 +147,12 @@ function TeamBlocks({ teams, client }: { teams: Team[]; client: { slug: string }
           <Link href={teamHref(client, t)} className="flex min-h-11 items-center gap-2 px-4 py-3">
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="font-medium [overflow-wrap:anywhere]">{t.name}</span>
-              <span className="text-xs text-muted-foreground">Held by {holderWords(t)}</span>
-              {t.people.length > 0 && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{peopleLine(t.people)}</span>}
+              <span className="text-xs">
+                <Holder team={t} lead="Held by" />
+              </span>
+              <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.people.length > 0 ? peopleLine(t.people) : "No people named yet"}</span>
               {t.products.length > 0 && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Runs {t.products.map((p) => p.name).join(", ")}</span>}
-              <span className="text-xs text-muted-foreground">Next conversation: {nextWords(t.nextConversationAt)}</span>
+              <span className="text-xs text-muted-foreground">{t.nextConversationAt ? `Next conversation ${momentNearWords(t.nextConversationAt)}` : "No next conversation yet"}</span>
             </span>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
           </Link>

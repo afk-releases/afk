@@ -65,13 +65,13 @@ function useWhose(person: PersonState | null): string | null {
   return you && stateSet(person) && person.by.id !== you ? person.by.name : null;
 }
 
-/** The control's head: the mark, the words, and since when, or Saving… while a press is out. */
+/** The control's head: the mark, the words, and since when, or Setting… while a press is out. */
 function ControlHead({ person, words, raised, saving }: { person: PersonState | null; words: string; raised: boolean; saving: boolean }) {
   const since = stateSet(person) && !saving ? sinceDay(person.at) : null;
   return (
     <>
       <StateMark state={person} raised={raised} />
-      <span className={person?.state === "blocked" ? "text-warning" : ""}>{saving ? "Saving…" : words}</span>
+      <span className={person?.state === "blocked" ? "text-warning" : ""}>{saving ? "Setting…" : words}</span>
       {since && <span className="font-normal text-muted-foreground">since {since}</span>}
     </>
   );
@@ -118,7 +118,7 @@ export function StateControl(props: StateControlProps) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="max-w-full gap-1.5" aria-label={`${where}: ${words}`} disabled={saving} />}>
+        <DropdownMenuTrigger render={<Button variant="outline" size="sm" className="max-w-full gap-1.5" aria-label={`${where}: ${words}`} disabled={saving} focusableWhenDisabled />}>
           {head}
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </DropdownMenuTrigger>

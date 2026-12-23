@@ -43,6 +43,38 @@ describe("RadioList", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "Once" }).getAttribute("aria-checked")).toBe("true"));
   });
 
+  // AFK-14975: a row drawn by `render`, as a person with an avatar and a role, still reports its option and moves with the arrow keys.
+  it("draws each row through render, named by what it reads, reporting its option", async () => {
+    const people: Record<string, { name: string; role: string }> = { ana: { name: "Ana Ruiz", role: "Member at acme-shop" }, sam: { name: "Sam Okafor", role: "Admin at Acme Ltd" } };
+    const picked: string[] = [];
+    function People() {
+      const [value, setValue] = useState("");
+      return (
+        <RadioList
+          label="Who"
+          options={Object.keys(people)}
+          value={value}
+          onChange={(v) => (picked.push(v), setValue(v))}
+          render={(id) => (
+            <span>
+              <span aria-hidden="true">{people[id]!.name.slice(0, 2)}</span> <span>{people[id]!.name}</span> <span>{people[id]!.role}</span>
+            </span>
+          )}
+        />
+      );
+    }
+    render(<People />);
+    const ana = screen.getByRole("radio", { name: "Ana Ruiz Member at acme-shop" });
+    fireEvent.click(ana);
+    await waitFor(() => expect(ana.getAttribute("aria-checked")).toBe("true"));
+    expect(picked).toEqual(["ana"]);
+    ana.focus();
+    fireEvent.keyDown(ana, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Sam Okafor Admin at Acme Ltd" }).getAttribute("aria-checked")).toBe("true"));
+    expect(picked).toEqual(["ana", "sam"]);
+    await expectAccessible(document.body, "radio-list: rows drawn by render");
+  });
+
   it("chooses a row on a press", async () => {
     render(<List />);
     fireEvent.click(screen.getByRole("radio", { name: "More than 20" }));

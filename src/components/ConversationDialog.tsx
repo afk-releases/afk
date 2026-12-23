@@ -14,6 +14,7 @@ import type { RoleScope } from "@/lib/domain/jobs";
 import { HOW_LABEL, RAISE_HOWS, type ConversationHow } from "@/lib/domain/requests";
 import type { TeamsPayload } from "@/lib/domain/teams";
 import { teamsWords } from "@/lib/conversation-words";
+import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
 import { days, useSend, WhenPicker, whenOf } from "./RequestPresses";
 import { useWrite } from "./useWrite";
@@ -50,10 +51,11 @@ async function base64Of(file: File): Promise<string> {
   return btoa(s);
 }
 
-/** The client's other teams, for a reader who steers there and so may file with any of them. */
+/** The client's other teams, for a reader who steers there and so may file with any of them; whether that read is still out, and why it failed. */
 function useOtherTeams(team: FilingTeam, steers: boolean) {
   const read = useReadOnce<TeamsPayload>(steers ? `/api/clients/${encodeURIComponent(team.clientId)}/teams` : null);
-  return (read.data?.teams ?? []).filter((t) => t.id !== team.id).map((t) => ({ id: t.id, name: t.name }));
+  const teams = (read.data?.teams ?? []).filter((t) => t.id !== team.id).map((t) => ({ id: t.id, name: t.name }));
+  return { teams, waiting: steers && !read.data, failure: read.failure };
 }
 
 export function FileConversationDialog({ team, at, holds, steers, onClose, onDone }: { team: FilingTeam; at: RoleScope; holds: boolean; steers: boolean; onClose: () => void; onDone: () => void }) {
@@ -115,12 +117,15 @@ export function FileConversationDialog({ team, at, holds, steers, onClose, onDon
 
 /** The teams there: the one filed from, always, and those of the client's others ticked; with their names for the line under the box. */
 function useTeamsThere(team: FilingTeam, steers: boolean) {
-  const others = useOtherTeams(team, steers);
+  const { teams: others, waiting, failure } = useOtherTeams(team, steers);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
   const flip = (id: string) => setTicked((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set([...s, id])));
   const also = others.filter((t) => ticked.has(t.id));
-  return { others, ticked, flip, also: also.map((t) => t.id), there: [team.name, ...also.map((t) => t.name)] };
+  return { others, waiting, failure, ticked, flip, also: also.map((t) => t.id), there: [team.name, ...also.map((t) => t.name)] };
 }
+
+/** The read of the client's other teams, as its wait and failure name it. */
+const OTHER_TEAMS = "The client's other teams";
 
 /** Teams there, as checkboxes: the team filed from ticked and fixed, and the client's others for a steerer. */
 function TeamsThere({ team, teams }: { team: FilingTeam; teams: ReturnType<typeof useTeamsThere> }) {
@@ -139,6 +144,7 @@ function TeamsThere({ team, teams }: { team: FilingTeam; teams: ReturnType<typeo
           </label>
         ))}
       </div>
+      {teams.waiting && <Loading inline name={OTHER_TEAMS} failure={teams.failure} className="text-xs" />}
     </fieldset>
   );
 }

@@ -82,6 +82,38 @@ describe("Teams (AFK-14294)", () => {
     await expectAccessible(document.body, "TeamsView");
   });
 
+  // AFK-14975: every cell in one size, the holder with an avatar, empty cells in the UX manager's words, and a next conversation days past never a bare time.
+  it("draws the holder with an avatar and a next conversation days past with its day, at desk and on a phone", () => {
+    const past = new Date(Date.now() - 3 * 86_400_000);
+    past.setHours(10, 0, 0, 0);
+    page.payload = list({ teams: [{ ...payments, nextConversationAt: past.toISOString() }, { ...payments, id: "t2", name: "Identity and access", holder: null, people: [], products: [] }] });
+    render(
+      <SightProvider sight={{ all: null, clients: {}, products: { p1: "member" } }}>
+        <TeamsView client={ACME} />
+      </SightProvider>,
+    );
+    const table = screen.getByRole("table", { name: "Teams" });
+    const [, first, second] = within(table).getAllByRole("row");
+    const cells = (row: HTMLElement) => within(row).getAllByRole("cell");
+    // Jo Bell's avatar, then her name; nobody, with no avatar.
+    expect(cells(first)[1].querySelector("[data-person-colour]")?.textContent).toBe("JB");
+    expect(cells(second)[1].textContent).toBe("Nobody yet");
+    expect(cells(second)[1].querySelector("[aria-hidden]")).toBeNull();
+    expect(cells(second)[2].textContent).toBe("None yet");
+    expect(cells(second)[4].textContent).toBe("None yet");
+    // A day past reads with its day and month, never a bare HH:mm.
+    expect(cells(first)[4].textContent).toMatch(/^\d{1,2} \w{3}(?: \d{4})?, 10:00$/);
+    // No cell sets a size of its own: the row's text-sm holds for all.
+    for (const c of [...cells(first), ...cells(second)]) expect(c.className).not.toMatch(/text-(xs|sm|base)/);
+    // The phone list says the same in its own lines.
+    const phone = within(screen.getAllByRole("list").at(-1)!).getAllByRole("listitem");
+    expect(phone[0].textContent).toContain("Held by JBJo Bell");
+    expect(phone[0].textContent).toMatch(/Next conversation \d{1,2} \w{3}(?: \d{4})?, 10:00/);
+    expect(phone[1].textContent).toContain("Held by nobody yet");
+    expect(phone[1].textContent).toContain("No people named yet");
+    expect(phone[1].textContent).toContain("No next conversation yet");
+  });
+
   // AFK-14780: the gate no longer admits a holder with no role under the client, so the page says the team needs a new one.
   it("says beside a holder that they hold no role here once every role of theirs under the client has gone", () => {
     page.payload = list({ teams: [{ ...payments, holderHoldsNoRole: true }, { ...payments, id: "t2", name: "Identity and access" }] });
@@ -104,7 +136,7 @@ describe("Teams (AFK-14294)", () => {
     choices = { candidates: [{ id: "jo", name: "Jo Bell", role: "Member at acme-shop" }], unmanaged: [{ id: "p2", name: "payments-api", teamId: "t-own" }] };
     render(<TeamsView client={ACME} />);
     expect(screen.getByText("Acme Ltd has no teams yet.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Add a team/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add a team…" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Payments platform" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /Add someone/ }));

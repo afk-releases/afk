@@ -42,6 +42,19 @@ describe("the box while it is blocked (AFK-14300)", () => {
     await waitFor(() => expect(bodies).toEqual([{ person: { set: "on_it" } }]));
   });
 
+  // AFK-14975: a request's block comes off under its own word, the press locked but focusable while the write is out.
+  it("takes a request's block off, reading Taking the block off… while afk answers", async () => {
+    let settle: (v: unknown) => void = () => {};
+    const send = (() => new Promise((r) => (settle = r))) as unknown as Parameters<typeof BlockedBox>[0]["send"];
+    const person: PersonState = { state: "blocked", at: AT, by: JO, block: { on: "person", person: { id: "ana", name: "Ana Ruiz" }, why: "Only Ana holds the merchant login." }, told: null, writing: null };
+    render(<BlockedBox todo={TODO} person={person} mode="request" send={send} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take the block off" }));
+    const press = await screen.findByRole("button", { name: "Taking the block off…" });
+    expect(press.getAttribute("aria-disabled")).toBe("true");
+    expect(press.hasAttribute("disabled")).toBe(false);
+    settle({ ok: true, status: 200, data: { person: null } });
+  });
+
   it("says afk is writing the request, quoting the person's words, while its session writes", async () => {
     const writing = { sessionId: "s1", at: AT, team, words: "Who countersigns the change form?" };
     render(<BlockedBox todo={TODO} person={blockedOnTeam({}, writing)} mode="ask" send={sender().send} onSaved={() => {}} />);
@@ -67,7 +80,7 @@ describe("the box while it is blocked (AFK-14300)", () => {
     const words = screen.getByLabelText("What you need from Payments platform") as HTMLTextAreaElement;
     expect(words.value).toBe("Ask them to email their architect.");
     fireEvent.change(words, { target: { value: "Who on their side countersigns the change form, and can it be this week?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark it blocked" }));
     await waitFor(() => expect(bodies).toEqual([{ person: { set: "blocked", on: "team", team: "t1", words: "Who on their side countersigns the change form, and can it be this week?" } }]));
   });
 
@@ -77,7 +90,7 @@ describe("the box while it is blocked (AFK-14300)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Link an open request…" }));
     expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Which refund API version stays supported after March? (ACME-160)", "None of these: say what you need from them"]);
     fireEvent.click(screen.getByRole("radio", { name: /ACME-160/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark it blocked" }));
     await waitFor(() => expect(bodies).toEqual([{ person: { set: "blocked", on: "team", team: "t1", request: "r1" } }]));
   });
 

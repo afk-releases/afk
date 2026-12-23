@@ -2,6 +2,7 @@
 
 import { Radio } from "@base-ui/react/radio"
 import { RadioGroup } from "@base-ui/react/radio-group"
+import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -11,7 +12,9 @@ import { cn } from "@/lib/utils"
  * on a phone. A radio group on Base UI's Radio, as `Segmented` is, so the
  * arrow keys move the choice behind one Tab stop; each row is 44pt below lg
  * (Q8) and 32px from lg, drawn as a bordered list with a dot that fills
- * when chosen. `value` is "" while nothing is chosen.
+ * when chosen. `value` is "" while nothing is chosen. `render` draws a row
+ * from its option where the row is more than its words (AFK-14975: a person
+ * with an avatar and a role); the option stays the value a press reports.
  */
 function RadioList({
   label,
@@ -20,6 +23,7 @@ function RadioList({
   onChange,
   disabled = false,
   className,
+  render,
 }: {
   label: string
   options: readonly string[]
@@ -27,6 +31,7 @@ function RadioList({
   onChange: (v: string) => void
   disabled?: boolean
   className?: string
+  render?: (option: string) => ReactNode
 }) {
   return (
     <RadioGroup
@@ -49,7 +54,7 @@ function RadioList({
           >
             <Radio.Indicator className="size-2 rounded-full bg-primary" />
           </span>
-          {option}
+          {render ? render(option) : option}
         </Radio.Root>
       ))}
     </RadioGroup>

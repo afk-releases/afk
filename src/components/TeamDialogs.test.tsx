@@ -73,10 +73,10 @@ choices = { candidates: [{ id: "jo", name: "Jo Bell", role: "Member at acme-shop
 const ADMIN = { all: null, clients: { c1: "admin" as const }, products: {} };
 const at = { kind: "client" as const, id: "c1" };
 
-function open(kind: Parameters<typeof TeamDialog>[0]["kind"], onSaved = vi.fn()) {
+function open(kind: Parameters<typeof TeamDialog>[0]["kind"], onSaved = vi.fn(), payload = data) {
   render(
     <SightProvider sight={ADMIN}>
-      <TeamDialog kind={kind} data={data} at={at} onClose={() => {}} onSaved={onSaved} />
+      <TeamDialog kind={kind} data={payload} at={at} onClose={() => {}} onSaved={onSaved} />
     </SightProvider>,
   );
   return { dialog: screen.getByRole("dialog"), onSaved };
@@ -88,7 +88,7 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     const { dialog, onSaved } = open("rename");
     await expectAccessible(document.body, "TeamDialogs");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Payments" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ ...team, name: "Payments" }));
     expect(sent).toEqual([{ url: "/api/teams/t1", method: "PATCH", body: { name: "Payments" } }]);
   });
@@ -97,7 +97,7 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     answer = { ok: false, status: 400, data: {}, line: "Payments is already a team of this client. Pick another name." };
     const { dialog, onSaved } = open("rename");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Payments" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
     expect(await within(dialog).findByRole("alert")).toHaveProperty("textContent", "Payments is already a team of this client. Pick another name.");
     expect(onSaved).not.toHaveBeenCalled();
   });
@@ -107,20 +107,41 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     fireEvent.click(within(open("people").dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     cleanup();
-    fireEvent.click(within(open("next").dialog).getByRole("button", { name: "Save" }));
+    const next = open("next").dialog;
+    fireEvent.change(within(next).getByLabelText("When"), { target: { value: "2027-01-07T10:00" } });
+    fireEvent.click(within(next).getByRole("button", { name: "Set the date" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     cleanup();
     fireEvent.click(within(open("tie").dialog).getByRole("button", { name: "Tie it" }));
     await waitFor(() => expect(sent).toHaveLength(3));
     expect(sent).toEqual([
       { url: "/api/teams/t1", method: "PATCH", body: { people: [{ name: "Dev Patel", role: "Tech lead" }] } },
-      { url: "/api/teams/t1", method: "PATCH", body: { nextConversationAt: null } },
+      { url: "/api/teams/t1", method: "PATCH", body: { nextConversationAt: new Date("2027-01-07T10:00").toISOString() } },
       { url: "/api/teams/t1/products", method: "POST", body: { productIds: ["p4"] } },
     ]);
     cleanup();
     // The holder's Save waits for another pick than the one it holds.
     // It stays focusable while it can't be pressed (focusableWhenDisabled).
     expect(within(open("holder").dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  // AFK-14975: each footer opens with its dismiss and ends with its act, named for its verb; Next conversation takes the date off where the box is cleared.
+  it("words each footer's dismiss first and its act last, and takes the date off where a set date is cleared", async () => {
+    const footer = (d: HTMLElement) => within(d).getAllByRole("button").map((b) => b.textContent);
+    expect(footer(open("remove").dialog)).toEqual(["Keep it", "Remove"]);
+    cleanup();
+    expect(footer(open("rename").dialog)).toEqual(["Cancel", "Rename"]);
+    cleanup();
+    expect(footer(open("tie").dialog).at(-1)).toBe("Tie it");
+    cleanup();
+    answer = { ok: true, status: 200, data: { team } };
+    const next = open("next", vi.fn(), { ...data, team: { ...team, nextConversationAt: "2027-01-07T10:00:00.000Z" } }).dialog;
+    // Locked while the box reads as it opened.
+    expect(within(next).getByRole("button", { name: "Set the date" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(next).getByLabelText("When"), { target: { value: "" } });
+    fireEvent.click(within(next).getByRole("button", { name: "Take the date off" }));
+    await waitFor(() => expect(sent).toEqual([{ url: "/api/teams/t1", method: "PATCH", body: { nextConversationAt: null } }]));
+    await expectAccessible(document.body, "TeamDialogs: Next conversation");
   });
 
   it("removes the team and goes back to Teams", async () => {
@@ -155,7 +176,8 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     choices = { candidates: [], unmanaged: [{ id: "p2", name: "payments-api", teamId: "t1" }] };
     const { dialog } = open("tie");
     expect(within(dialog).getByText("Acme Ltd has no other unmanaged product to tie.")).toBeTruthy();
-    expect(within(dialog).queryByRole("button", { name: "Tie it" })).toBeNull();
+    // Tie it is drawn locked, never hidden, where nothing is left to tie.
+    expect(within(dialog).getByRole("button", { name: "Tie it" }).getAttribute("aria-disabled")).toBe("true");
     choices = had;
   });
 });

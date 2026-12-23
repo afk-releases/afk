@@ -220,7 +220,7 @@ export function RecordAnswerDialog({ team, requests, picked, correcting, onClose
       onClose={onClose}
       press={
         <Button onClick={send} disabled={busy || !ready} focusableWhenDisabled>
-          {busy ? "Saving…" : "Save"}
+          {busy ? text.word : text.press}
         </Button>
       }
     >
@@ -251,8 +251,8 @@ export function RecordAnswerDialog({ team, requests, picked, correcting, onClose
 }
 
 /** What Record an answer… and Correct it… say. */
-const RECORD_WORDS = { title: "Record an answer", note: "Recorded by you. It can be corrected later." };
-const CORRECT_WORDS = { title: "Correct the answer", note: "History keeps the answer you correct." };
+const RECORD_WORDS = { title: "Record an answer", note: "Recorded by you. It can be corrected later.", press: "Record it", word: "Recording…" };
+const CORRECT_WORDS = { title: "Correct the answer", note: "History keeps the answer you correct.", press: "Correct it", word: "Correcting…" };
 
 /** When the answer was given, and the answer it corrects: a correction keeps that answer's own time while its day stands. */
 function answerAt(day: string, startDay: string, correcting: RequestAnswer | undefined): { at: string; corrects?: string } {

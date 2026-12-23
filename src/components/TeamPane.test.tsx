@@ -259,7 +259,7 @@ describe("a team's Inbox item (AFK-14296)", () => {
     fireEvent.change(screen.getByLabelText("Their answer, in their words"), { target: { value: "Yes, up to two cards per refund." } });
     fireEvent.change(screen.getByLabelText("Who said it"), { target: { value: "Hannah Webb, product owner" } });
     fireEvent.click(screen.getByRole("radio", { name: /In part/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record it" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { request: "r0", words: "Yes, up to two cards per refund.", saidBy: "Hannah Webb, product owner", how: "teams", fullness: "part" } });
   });
@@ -287,7 +287,7 @@ describe("a team's Inbox item (AFK-14296)", () => {
     expect(screen.getByText("Typed in afk")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Their answer, in their words"), { target: { value: "v2 stays until June." } });
     fireEvent.change(screen.getByLabelText("Who said it"), { target: { value: "Hannah Webb" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record it" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ method: "POST", url: "/api/teams/t1/answers", body: { how: "typed", words: "v2 stays until June." } });
   });

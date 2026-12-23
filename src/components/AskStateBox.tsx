@@ -58,13 +58,13 @@ function PersonBox({ block, back, error }: { block: BlockOnPerson; back: React.R
   );
 }
 
-/** Set back to On it, or on a request the block taken off; it tells nobody. */
+/** Set back to On it, or on a request the block taken off, each with its own word while afk answers; it tells nobody. */
 function SetBack({ saving, mode, onPress }: { saving: boolean; mode: StateMode; onPress: () => void }) {
-  const words = mode === "request" ? "Take the block off" : "Set back to On it";
+  const [words, word] = mode === "request" ? ["Take the block off", "Taking the block off…"] : ["Set back to On it", "Setting back…"];
   return (
-    <Button variant="outline" size="sm" className="gap-1.5" disabled={saving} onClick={onPress}>
+    <Button variant="outline" size="sm" className="gap-1.5" disabled={saving} focusableWhenDisabled onClick={onPress}>
       <CircleDot aria-hidden className="size-3.5" />
-      {saving ? "Setting back…" : words}
+      {saving ? word : words}
     </Button>
   );
 }
@@ -178,7 +178,7 @@ export function BlockedOnYou({ person, send, onSaved }: { person: PersonState; s
       </p>
       {send && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button size="sm" className="gap-1.5" disabled={saving} onClick={() => void press({ set: "done_my_part" })}>
+          <Button size="sm" className="gap-1.5" disabled={saving} focusableWhenDisabled onClick={() => void press({ set: "done_my_part" })}>
             <CircleCheck aria-hidden className="size-3.5" />
             {saving ? "Telling them…" : "Done my part"}
           </Button>

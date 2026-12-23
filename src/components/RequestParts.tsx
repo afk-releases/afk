@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { format } from "date-fns/format";
 import { useState } from "react";
-import { Calendar, CircleCheck, CircleDashed, CircleDot, CircleX, FileText, Inbox, MessageCircleQuestion, TriangleAlert } from "lucide-react";
+import { Calendar, CircleCheck, CircleDashed, CircleDot, CircleX, FileText, Inbox, MessageCircleQuestion } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,7 @@ import { HOW_WORDS, REQUEST_KIND_WORD, type RequestAnswer, type RequestClosing, 
 import type { Todo } from "@/lib/domain/todos";
 import { formatDay } from "@/lib/scheduled";
 import { journeyWhen } from "@/lib/journey-steps";
-import { momentWords } from "@/lib/moment-words";
+import { momentNearWords, momentWords } from "@/lib/moment-words";
 import { answeredLine, answerHowWords, dayOf, eventRows, latestAnswer, mergedWords, raisedPill, recordedBy } from "@/lib/requests/words";
 import { tidyName } from "@/lib/conversation-words";
 import AnsweredWhere from "./AnsweredWhere";
@@ -20,6 +20,7 @@ import RefText from "./RefText";
 import { StateControl, usePersonState } from "./AskState";
 import { BlockedBox } from "./AskStateBox";
 import type { PersonState } from "@/lib/domain/person-state";
+import { StallLine } from "./TeamPaneParts";
 import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam } from "./RequestPresses";
 
 /**
@@ -107,7 +108,7 @@ export function RequestByline({ view }: { view: RequestView }) {
     <p className="mt-1 text-xs text-muted-foreground">
       For{" "}
       {view.team.href ? (
-        <Link href={view.team.href} className="text-foreground/80 underline decoration-dotted underline-offset-2 hover:decoration-solid">
+        <Link href={view.team.href} className="underline underline-offset-2 hover:text-foreground">
           {view.team.name}
         </Link>
       ) : (
@@ -151,18 +152,14 @@ function NeededByLine({ view }: { view: RequestView }) {
   );
 }
 
-/** The daily check's amber line on it (AFK-14296), with the next conversation where its holder set one. */
+/** The daily check's amber line on it (AFK-14296), drawn as a Team draws its stall lines, with the next conversation under it where its holder set one. */
 export function RequestStall({ view }: { view: RequestView }) {
   if (!view.stall) return null;
-  const next = view.nextConversationAt ? ` Next conversation with ${view.team?.name ?? "the team"}: ${format(new Date(view.nextConversationAt), "d MMM, HH:mm")}.` : "";
   return (
-    <p className="mt-2 flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs">
-      <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
-      <span>
-        <span className="font-medium text-warning">{view.stall}.</span>
-        {next && <span className="text-muted-foreground">{next}</span>}
-      </span>
-    </p>
+    <div className="mt-2 flex flex-col gap-1">
+      <StallLine words={`${view.stall}.`} />
+      {view.nextConversationAt && <p className="text-xs text-muted-foreground">{`Next conversation with ${view.team?.name ?? "the team"}: ${momentNearWords(view.nextConversationAt)}.`}</p>}
+    </div>
   );
 }
 
@@ -408,12 +405,12 @@ export function RequestDetails({ view, state }: { view: RequestView; state?: Rea
           <dd className="min-w-0">{state}</dd>
         </>
       )}
-      <dt className="text-muted-foreground">Holder</dt>
+      <dt className="text-muted-foreground">Who holds it</dt>
       <dd className="min-w-0">{view.team?.holder ?? "Nobody yet"}</dd>
       <dt className="text-muted-foreground">Team</dt>
       <dd className="min-w-0">
         {view.team?.href ? (
-          <Link href={view.team.href} className="underline decoration-dotted underline-offset-2 hover:decoration-solid">
+          <Link href={view.team.href} className="underline underline-offset-2">
             {view.team.name}
           </Link>
         ) : (

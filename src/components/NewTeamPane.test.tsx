@@ -171,7 +171,12 @@ describe("a proposed team's pane (AFK-14771)", () => {
     expect(screen.getByRole("button", { name: "Add the team" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Don't add it…" }));
     fireEvent.change(screen.getByLabelText("Why not? (optional)"), { target: { value: "They answer through the service desk." } });
+    // Cancel first, Don't add it last (AFK-14975).
+    const order = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(order.indexOf("Cancel")).toBe(order.indexOf("Don't add it") - 1);
     fireEvent.click(screen.getByRole("button", { name: "Don't add it" }));
+    expect(screen.getByRole("button", { name: "Leaving it out…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBeNull();
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ url: "/api/clients/c1/team-proposals/np1/decline", method: "POST", body: { reason: "They answer through the service desk." } });
     expect(await screen.findByText(/^Not added by Laurence Hartgill at \d\d:\d\d: They answer through the service desk\.$/)).toBeTruthy();

@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { HolderCandidate, Team, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
 import { NOT_SIGNED_IN } from "@/lib/guest-words";
 import { format } from "date-fns/format";
-import { aheadWords } from "@/lib/moment-words";
+import { momentNearWords } from "@/lib/moment-words";
 
 /* ---------------------------------------------------------------------------
  * The pieces the Teams page and a team's record share (AFK-14294, drawn in
@@ -151,7 +151,7 @@ export function peopleLine(people: TeamPerson[]): string {
   return people.map((p) => (p.role ? `${p.name}, ${p.role}` : p.name)).join(" · ");
 }
 
-/** A team's next conversation, ahead of now in afk's words, or none set. */
-export function nextWords(at: string | null): string {
-  return at ? aheadWords(at) : "None set";
+/** A team's next conversation in afk's words, a day already past included, so it never reads as a bare time; or none yet. */
+export function nextWords(at: string | null, now: Date = new Date()): string {
+  return at ? momentNearWords(at, now) : "None yet";
 }

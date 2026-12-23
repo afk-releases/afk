@@ -10,13 +10,21 @@ import type { PersonState } from "@/lib/domain/person-state";
 import { expectAccessible } from "./test-a11y";
 import { AT, JO, NAV, READS, TODO, sender } from "./AskState.fixture";
 
-vi.mock("@/lib/client-data", () => ({ useReadOnce: (url: string | null) => ({ data: url ? (READS[url] ?? null) : null, missing: false, failure: null }) }));
+/** The reads that fail, by URL. */
+const failing = new Set<string>();
+vi.mock("@/lib/client-data", () => ({
+  useDelayed: () => true,
+  useReadOnce: (url: string | null) => (url && failing.has(url) ? { data: null, missing: false, failure: "afk couldn't be reached." } : { data: url ? (READS[url] ?? null) : null, missing: false, failure: null }),
+}));
 vi.mock("./you-context", () => ({ useYou: () => ({ id: "jo", name: "Jo Bell", signIn: "jo", signOut: null }) }));
 vi.mock("./StatusProvider", () => ({ useAppStatus: () => NAV }));
 
 const { StateControl } = await import("./AskState");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  failing.clear();
+});
 
 describe("the state's dialogs (AFK-14300)", () => {
   it("blocks it on one of our people, the presser left out, with why", async () => {
@@ -24,11 +32,15 @@ describe("the state's dialogs (AFK-14300)", () => {
     render(<StateControl todo={TODO} person={null} mode="ask" send={send} onSaved={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Where you stand: Not started" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /One of our people/ }));
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Ana Ruiz · Member at acme-shop", "Sam Okafor · Admin at Acme Ltd"]);
+    // Each person reads as their name and role, the avatar's initials left out, under the list's own Label.
+    expect(screen.getByRole("radiogroup", { name: "Who · people who can act on this product" })).toBeTruthy();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    expect(screen.getByRole("radio", { name: "Sam Okafor Admin at Acme Ltd" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark it blocked" }).getAttribute("aria-disabled")).toBe("true");
     await expectAccessible(document.body, "AskStateDialogs");
-    fireEvent.click(screen.getByRole("radio", { name: "Ana Ruiz · Member at acme-shop" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Ana Ruiz Member at acme-shop" }));
     fireEvent.change(screen.getByLabelText("Why"), { target: { value: "Only Ana can open the provider's portal." } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark it blocked" }));
     await waitFor(() => expect(bodies).toEqual([{ person: { set: "blocked", on: "person", person: "ana", why: "Only Ana can open the provider's portal." } }]));
   });
 
@@ -40,5 +52,21 @@ describe("the state's dialogs (AFK-14300)", () => {
     expect(screen.getByText(/afk writes the request from what you say/)).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
     await expectAccessible(document.body, "AskStateDialogs: blocked on a team");
+  });
+
+  // AFK-14975: a read that fails reads muted in afk's words, never as a refusal beside the press.
+  it("says in afk's words why who can act on it, or the client's teams, couldn't be read", async () => {
+    failing.add("/api/todos/a1/owner").add("/api/clients/c1/teams");
+    render(<StateControl todo={TODO} person={null} mode="ask" send={sender().send} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Where you stand: Not started" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /One of our people/ }));
+    expect(screen.getByRole("status").textContent).toBe("Who can act on it couldn't be read. afk couldn't be reached.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    render(<StateControl todo={TODO} person={null} mode="ask" send={sender().send} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Where you stand: Not started" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Another team/ }));
+    expect(screen.getByRole("status").textContent).toBe("The client's teams couldn't be read. afk couldn't be reached.");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

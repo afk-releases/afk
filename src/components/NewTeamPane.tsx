@@ -14,7 +14,7 @@ import InboxAssign from "./InboxAssign";
 import { AssignWork, useKeptOwner } from "./OwnerLine";
 import { PersonAvatar } from "./PersonAvatar";
 import PressRefusal from "./PressRefusal";
-import RefChip from "./RefChip";
+import RefText from "./RefText";
 import { AddTeam, teamHref, type AddFromProposal } from "./TeamsView";
 import { useYou } from "./you-context";
 import { useWrite, type Sender } from "./useWrite";
@@ -164,7 +164,7 @@ function Source({ proposal }: { proposal: NewTeamOf }) {
         {doc ? (
           <>
             {doc.id ? (
-              <Link href={`/docs/${encodeURIComponent(doc.id)}`} className="text-foreground underline decoration-border underline-offset-2">
+              <Link href={`/docs/${encodeURIComponent(doc.id)}`} className="underline underline-offset-2 hover:text-foreground">
                 {doc.title}
               </Link>
             ) : (
@@ -175,7 +175,7 @@ function Source({ proposal }: { proposal: NewTeamOf }) {
         ) : (
           where
         )}{" "}
-        · proposed by <RefChip refId={proposal.by} icon={false} inline />
+        · <RefText text={`proposed by ${proposal.by}`} />
       </span>
     </p>
   );
@@ -217,15 +217,17 @@ function Presses({ proposal, client, onActed, onSettled }: { proposal: NewTeamOf
   }
   return (
     <>
-      <p className="text-sm text-muted-foreground">{pressLine(proposal, client.name)}</p>
+      <p className="text-sm text-muted-foreground">
+        <RefText text={pressLine(proposal, client.name)} />
+      </p>
       <div className="flex flex-wrap items-center gap-2 max-lg:grid max-lg:grid-cols-2">
         <Button className="max-lg:col-span-2" onClick={() => void asProposed()} disabled={busy || taken} focusableWhenDisabled>
           {busy ? "Adding…" : "Add the team"}
         </Button>
-        <Button variant="outline" onClick={() => setMode("changing")} disabled={busy}>
+        <Button variant="outline" onClick={() => setMode("changing")} disabled={busy} focusableWhenDisabled>
           Change it…
         </Button>
-        <Button variant="outline" onClick={() => setMode("declining")} disabled={busy}>
+        <Button variant="outline" onClick={() => setMode("declining")} disabled={busy} focusableWhenDisabled>
           Don&apos;t add it…
         </Button>
       </div>
@@ -262,21 +264,23 @@ function prefillOf(proposal: NewTeamOf): AddFromProposal {
   };
 }
 
-/** Don't add it…'s reason box: the reason, optional, then Don't add it and Cancel. */
+/** Don't add it…'s reason box: the reason, optional, then Cancel, live while the write is out, and Don't add it last. */
 function DeclineBox({ proposal, busy, error, onDecline, onCancel }: { proposal: NewTeamOf; busy: boolean; error: string | null; onDecline: (reason: string | null) => void; onCancel: () => void }) {
   const [reason, setReason] = useState("");
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={`why-not-${proposal.id}`} className="text-xs font-normal text-muted-foreground">Why not? (optional)</Label>
       <Textarea id={`why-not-${proposal.id}`} autoFocus rows={2} maxLength={TEAM_REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />
-      <p className="text-xs text-muted-foreground">{proposal.by} reads it, and the item keeps it.</p>
+      <p className="text-xs text-muted-foreground">
+        <RefText text={`${proposal.by} reads it, and the item keeps it.`} />
+      </p>
       <PressRefusal line={error} />
       <div className="mt-0.5 flex flex-wrap gap-2">
-        <Button onClick={() => onDecline(reason.trim() || null)} disabled={busy} focusableWhenDisabled>
-          {busy ? "Saving…" : "Don't add it"}
-        </Button>
-        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
+        </Button>
+        <Button onClick={() => onDecline(reason.trim() || null)} disabled={busy} focusableWhenDisabled>
+          {busy ? "Leaving it out…" : "Don't add it"}
         </Button>
       </div>
     </div>

@@ -181,7 +181,12 @@ export function GuestQuestionPane({ item, onActed, back }: { item: LeanInboxItem
             <RadioList label="Your answer" options={labels} value={picked[0] ?? ""} onChange={(v) => choose(v, true)} />
           )}
           {q.options.map((o) => o.description && picked.includes(o.label) && <p key={o.label} className="text-xs text-muted-foreground">{o.description}</p>)}
-          {picked.includes(OTHER) && <Textarea aria-label="Your own answer" rows={3} value={other} onChange={(e) => setOther(e.target.value)} />}
+          {picked.includes(OTHER) && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="guest-own-answer">Your own answer</Label>
+              <Textarea id="guest-own-answer" rows={3} value={other} onChange={(e) => setOther(e.target.value)} />
+            </div>
+          )}
           <PressRefusal line={error} />
           <div className="flex justify-end">
             <Button onClick={() => void answer()} disabled={!send || !ready || sending} focusableWhenDisabled>

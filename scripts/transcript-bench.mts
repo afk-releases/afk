@@ -212,56 +212,72 @@ function chromiumPath(): string | undefined {
   return undefined;
 }
 
+/** A page with the bench set in it, and CDP where the engine speaks it. */
+async function pageIn(browser: import("@playwright/test").Browser, engine: "chromium" | "webkit") {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
+  await context.addInitScript({ content: IN_PAGE });
+  const page = await context.newPage();
+  const cdp = engine === "chromium" ? await context.newCDPSession(page) : null;
+  if (cdp) await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+  return { page, cdp };
+}
+
+/** Opening: from navigation until the stream's frame is drawn and the page has had 2 s with no long task. */
+async function open(page: Page, args: Args, longTasks: boolean) {
+  const started = Date.now();
+  await page.goto(`${args.url}${args.page}`, { waitUntil: "commit", timeout: 120_000 });
+  await page.waitForFunction(() => (window as unknown as { __bench: { frame: string | null } }).__bench.frame !== null, null, { timeout: 180_000, polling: 100 });
+  await page.locator(".cc-row").first().waitFor({ timeout: 180_000 });
+  let quietSince = Date.now();
+  let seen = 0;
+  while (Date.now() - quietSince < 2_000 && Date.now() - started < 120_000) {
+    await page.waitForTimeout(250);
+    const n = await bench<number>(page, "b.tasks.length");
+    if (n !== seen) [seen, quietSince] = [n, Date.now()];
+  }
+  const tasks = (await bench<[number, number][]>(page, "b.tasks")).map(([, d]) => d);
+  const firstFrameBytes = await bench<number>(page, "new Blob([b.frame]).size");
+  await bench(page, "(b.frame = '', 0)");
+  const drawn = await bench<{ rows: number; elements: number }>(page, "({ rows: document.querySelectorAll('.cc-row').length, elements: document.getElementsByTagName('*').length })");
+  return { firstFrameBytes, ...drawn, opening: longTasks ? openingOf(tasks) : { longestTaskMs: null, blockingMs: null, longTasks: null } };
+}
+
+/** Opening's long tasks, in milliseconds. */
+export function openingOf(tasks: number[]) {
+  return { longestTaskMs: tasks.length ? round(Math.max(...tasks)) : 0, blockingMs: blockingMs(tasks), longTasks: tasks.length };
+}
+
+/** The fake stream alone: half a second to warm, then 3 s read. It feeds on afterwards, for typing. */
+async function streamAlone(page: Page, cdp: Cdp, session: string) {
+  await page.evaluate((id) => (window as unknown as { __bench: { feed: (id: string) => void } }).__bench.feed(id), session);
+  await page.waitForTimeout(500);
+  const [r0, c0, f0] = await bench<[number, number, number]>(page, "[b.renders, b.commits, b.fed]");
+  const m0 = await metrics(cdp);
+  const t0 = Date.now();
+  await page.waitForTimeout(3_000);
+  const m1 = await metrics(cdp);
+  const seconds = (Date.now() - t0) / 1000;
+  const [r1, c1, f1] = await bench<[number, number, number]>(page, "[b.renders, b.commits, b.fed]");
+  return {
+    deltasPerSecond: round((f1 - f0) / seconds),
+    mainThreadShare: m0 && m1 ? round((m1.TaskDuration - m0.TaskDuration) / seconds) : null,
+    frames: c1 - c0,
+    componentsPerFrame: c1 > c0 ? round((r1 - r0) / (c1 - c0)) : 0,
+  };
+}
+
 async function run(args: Args, engine: "chromium" | "webkit") {
   const browser = await launch(engine);
   if (!browser) return { skipped: "Playwright's WebKit is not installed here" };
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true });
-    await context.addInitScript({ content: IN_PAGE });
-    const page = await context.newPage();
-    const cdp = engine === "chromium" ? await context.newCDPSession(page) : null;
-    if (cdp) await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
-
-    // Opening: from navigation until the stream's frame is drawn and the page has had 2 s with no long task.
-    const started = Date.now();
-    await page.goto(`${args.url}${args.page}`, { waitUntil: "commit", timeout: 120_000 });
-    await page.waitForFunction(() => (window as unknown as { __bench: { frame: string | null } }).__bench.frame !== null, null, { timeout: 180_000, polling: 100 });
-    await page.locator(".cc-row").first().waitFor({ timeout: 180_000 });
-    let quietSince = Date.now();
-    let seen = 0;
-    while (Date.now() - quietSince < 2_000 && Date.now() - started < 120_000) {
-      await page.waitForTimeout(250);
-      const n = await bench<number>(page, "b.tasks.length");
-      if (n !== seen) [seen, quietSince] = [n, Date.now()];
-    }
-    const tasks = (await bench<[number, number][]>(page, "b.tasks")).map(([, d]) => d);
-    const firstFrameBytes = await bench<number>(page, "new Blob([b.frame]).size");
-    await bench(page, "(b.frame = '', 0)");
-    const drawn = await bench<{ rows: number; elements: number }>(page, "({ rows: document.querySelectorAll('.cc-row').length, elements: document.getElementsByTagName('*').length })");
-    const opening = engine === "chromium" ? { longestTaskMs: tasks.length ? round(Math.max(...tasks)) : 0, blockingMs: blockingMs(tasks), longTasks: tasks.length } : { longestTaskMs: null, blockingMs: null, longTasks: null };
-
+    const { page, cdp } = await pageIn(browser, engine);
+    const opened = await open(page, args, engine === "chromium");
     const idle = await typeKeys(page, cdp, args.keys);
-
-    // The stream alone: half a second to warm, then 3 s read.
-    await page.evaluate((id) => (window as unknown as { __bench: { feed: (id: string) => void } }).__bench.feed(id), args.session);
-    await page.waitForTimeout(500);
-    const [r0, c0, f0] = await bench<[number, number, number]>(page, "[b.renders, b.commits, b.fed]");
-    const m0 = await metrics(cdp);
-    const t0 = Date.now();
-    await page.waitForTimeout(3_000);
-    const m1 = await metrics(cdp);
-    const seconds = (Date.now() - t0) / 1000;
-    const [r1, c1, f1] = await bench<[number, number, number]>(page, "[b.renders, b.commits, b.fed]");
-    const stream = {
-      deltasPerSecond: round((f1 - f0) / seconds),
-      mainThreadShare: m0 && m1 ? round((m1.TaskDuration - m0.TaskDuration) / seconds) : null,
-      frames: c1 - c0,
-      componentsPerFrame: c1 > c0 ? round((r1 - r0) / (c1 - c0)) : 0,
-    };
+    const stream = await streamAlone(page, cdp, args.session);
     const streaming = await typeKeys(page, cdp, args.keys);
     await bench(page, "(b.stop(), 0)");
     const version = await page.request.get(`${args.url}/api/version`).then((r) => (r.ok() ? r.json() : null)).catch(() => null);
-    return { version, firstFrameBytes, ...drawn, opening, idle, stream, streaming };
+    return { version, ...opened, idle, stream, streaming };
   } finally {
     await browser.close();
   }

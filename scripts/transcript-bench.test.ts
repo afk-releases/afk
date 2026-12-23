@@ -4,7 +4,7 @@
 // it sets in the page, run here on fixture fibers and a stand-in stream.
 
 import { describe, expect, it } from "vitest";
-import { blockingMs, IN_PAGE, median, perKey, readArgs } from "./transcript-bench.mts";
+import { blockingMs, IN_PAGE, median, openingOf, perKey, readArgs } from "./transcript-bench.mts";
 
 type Bench = {
   renders: number;
@@ -30,6 +30,8 @@ describe("transcript-bench", () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([4, 1, 2, 3])).toBe(2.5);
     expect(median([])).toBeNull();
+    expect(openingOf([40, 60, 150.5])).toEqual({ longestTaskMs: 150.5, blockingMs: 110.5, longTasks: 3 });
+    expect(openingOf([])).toEqual({ longestTaskMs: 0, blockingMs: 0, longTasks: 0 });
   });
 
   it("gives each CDP duration a key, in milliseconds", () => {

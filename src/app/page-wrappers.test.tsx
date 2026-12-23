@@ -60,6 +60,19 @@ function hasVariant(token: string): boolean {
   return token.split(":").slice(0, -1).some((v) => v.startsWith("has-"));
 }
 
+/** Where the block whose `{` is at `open` ends, past its `}`. */
+function closing(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+/** An `@media` block for print alone, up to its `{`. */
+const PRINT = /@media(?![^{]*\bscreen\b)[^{;]*\bprint\b[^{;]*\{/;
+
 /**
  * The selectors of `css`'s rules that hold a `:has(`, outside any `@media
  * print` block. A scan of braces rather than a parser: globals.css is
@@ -67,31 +80,9 @@ function hasVariant(token: string): boolean {
  * parser need not know.
  */
 function hasRules(css: string): string[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const out: string[] = [];
-  const walk = (from: number, to: number) => {
-    let start = from;
-    for (let i = from; i < to; i++) {
-      const c = text[i];
-      if (c === ";") start = i + 1;
-      else if (c === "}") start = i + 1;
-      else if (c === "{") {
-        const prelude = text.slice(start, i).trim();
-        let depth = 1;
-        let j = i + 1;
-        for (; j < to && depth > 0; j++) depth += text[j] === "{" ? 1 : text[j] === "}" ? -1 : 0;
-        const printOnly = /^@media\b/.test(prelude) && /\bprint\b/.test(prelude) && !/\bscreen\b/.test(prelude);
-        if (!printOnly) {
-          if (prelude.includes(":has(") && !prelude.startsWith("@")) out.push(prelude);
-          walk(i + 1, j - 1);
-        }
-        i = j - 1;
-        start = j;
-      }
-    }
-  };
-  walk(0, text.length);
-  return out;
+  let text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (let m = PRINT.exec(text); m; m = PRINT.exec(text)) text = text.slice(0, m.index) + text.slice(closing(text, m.index + m[0].length - 1));
+  return [...text.matchAll(/([^{};]+)\{/g)].map((m) => m[1].trim()).filter((prelude) => prelude.includes(":has(") && !prelude.startsWith("@"));
 }
 
 describe("the elements around every page (AFK-14901)", () => {

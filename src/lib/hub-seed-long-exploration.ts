@@ -88,12 +88,17 @@ function normalAt(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
-/**
- * Log-normal sizes whose quantile `atZ` (a z-score) is `at` and whose spread
- * is `sigma`, within [min, max]: each draw the next of the golden ratio's
- * sequence through the quantiles.
- */
-function logNormal(at: number, atZ: number, sigma: number, min: number, max: number): () => number {
+/** A log-normal spread whose quantile `atZ` (a z-score) is `at`, its spread `sigma`, within [min, max]. */
+interface Spread {
+  at: number;
+  atZ: number;
+  sigma: number;
+  min: number;
+  max: number;
+}
+
+/** Sizes drawn from `spread`, each the next of the golden ratio's sequence through its quantiles. */
+function logNormal({ at, atZ, sigma, min, max }: Spread): () => number {
   const mu = Math.log(at) - atZ * sigma;
   let k = 0;
   return () => {
@@ -105,9 +110,9 @@ function logNormal(at: number, atZ: number, sigma: number, min: number, max: num
 
 const Z90 = 1.2816;
 /** Texts: median 768, p90 3,630. */
-const textSizes = () => logNormal(768, 0, Math.log(3630 / 768) / Z90, 40, 20_000);
+const textSizes = () => logNormal({ at: 768, atZ: 0, sigma: Math.log(3630 / 768) / Z90, min: 40, max: 20_000 });
 /** Results: median 1,369, p90 11,763, the top below. */
-const resultSizes = () => logNormal(1369, 0, Math.log(11763 / 1369) / Z90, 2, RESULT_TOP - 1);
+const resultSizes = () => logNormal({ at: 1369, atZ: 0, sigma: Math.log(11763 / 1369) / Z90, min: 2, max: RESULT_TOP - 1 });
 /**
  * Text-carrying inputs' sizes. The calls that take a small input (a
  * picture's Read among them) sit below 239, so the rest are drawn with their
@@ -118,7 +123,7 @@ function inputSizes(): () => number {
   const weight = (tools: [string, number][]) => tools.reduce((n, [, w]) => n + w, 0);
   const small = PICTURE_SHARE + (1 - PICTURE_SHARE) * (weight(TOOL_MIX.filter(([t]) => SMALL_INPUT.has(t))) / weight(TOOL_MIX));
   const [z50, z90] = [0.5, 0.9].map((q) => normalAt((q - small) / (1 - small)));
-  return logNormal(239, z50, Math.log(1669 / 239) / (z90 - z50), 20, 30_000);
+  return logNormal({ at: 239, atZ: z50, sigma: Math.log(1669 / 239) / (z90 - z50), min: 20, max: 30_000 });
 }
 
 const WORDS = (
@@ -149,22 +154,18 @@ function lines(r: () => number, size: number): string {
   return out.slice(0, size);
 }
 
+/** Each kind of part a text holds, by its weight among them. */
+const PARTS: [(r: () => number) => string, number][] = [
+  [(r) => Array.from({ length: 2 + Math.floor(r() * 4) }, () => `- ${sentence(r)}`).join("\n"), 15],
+  [(r) => `\`\`\`ts\n${Array.from({ length: 2 + Math.floor(r() * 6) }, () => `const ${WORDS[Math.floor(r() * 20)]} = ${JSON.stringify(words(r, 3))};`).join("\n")}\n\`\`\``, 10],
+  [(r) => ["| Name | Count | Note |", "|---|---|---|", ...Array.from({ length: 2 + Math.floor(r() * 4) }, () => `| ${words(r, 2)} | ${Math.floor(r() * 1000)} | ${words(r, 3)} |`)].join("\n"), 7],
+  [(r) => Array.from({ length: 1 + Math.floor(r() * 4) }, () => sentence(r)).join(" "), 68],
+];
+
 /** Markdown of about `size` characters: paragraphs, and now and then a list, a code fence or a table. */
 function markdown(r: () => number, size: number): string {
   const parts: string[] = [];
-  let length = 0;
-  while (length < size) {
-    const pick = r();
-    let part: string;
-    if (pick < 0.15) part = Array.from({ length: 2 + Math.floor(r() * 4) }, () => `- ${sentence(r)}`).join("\n");
-    else if (pick < 0.25) part = `\`\`\`ts\n${Array.from({ length: 2 + Math.floor(r() * 6) }, () => `const ${WORDS[Math.floor(r() * 20)]} = ${JSON.stringify(words(r, 3))};`).join("\n")}\n\`\`\``;
-    else if (pick < 0.32) {
-      const rows = Array.from({ length: 2 + Math.floor(r() * 4) }, () => `| ${words(r, 2)} | ${Math.floor(r() * 1000)} | ${words(r, 3)} |`);
-      part = ["| Name | Count | Note |", "|---|---|---|", ...rows].join("\n");
-    } else part = Array.from({ length: 1 + Math.floor(r() * 4) }, () => sentence(r)).join(" ");
-    parts.push(part);
-    length += part.length + 2;
-  }
+  for (let length = 0; length < size; length += parts[parts.length - 1].length + 2) parts.push(pick(r, PARTS)(r));
   return parts.join("\n\n").slice(0, Math.max(size, 1));
 }
 
@@ -175,31 +176,28 @@ function pick<T>(r: () => number, mix: [T, number][]): T {
   return mix[mix.length - 1][0];
 }
 
-/** The input a call of `tool` takes, its text about `size` characters where it carries one. */
-function inputOf(r: () => number, tool: string, n: number, size: number): Record<string, unknown> {
-  const file = `/afk-disk/workspace/fixture/src/${WORDS[n % 20]}/${WORDS[(n * 7) % 20]}.ts`;
-  switch (tool) {
-    case "Read":
-      return { file_path: file };
-    case "mcp__harness__read_doc":
-      return { doc_id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` };
-    case "mcp__harness__read_todo":
-      return { todo_id: `FXC-${(n % 400) + 1}` };
-    case "mcp__harness__read_design":
-      return { design: `design:00000000-0000-4000-9000-${String(n).padStart(12, "0")}` };
-    case "Write":
-      return { file_path: file, content: lines(r, size) };
-    case "Edit":
-      return { file_path: file, old_string: lines(r, Math.ceil(size / 2)), new_string: lines(r, Math.floor(size / 2)) };
-    case "mcp__harness__edit_doc":
-      return { doc_id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, old_string: markdown(r, Math.ceil(size / 2)), new_string: markdown(r, Math.floor(size / 2)) };
-    case "mcp__harness__search_docs":
-    case "mcp__harness__search_todos":
-      return { query: words(r, 3), product_id: "fixture-chain", note: lines(r, Math.max(0, size - 60)) };
-    default:
-      return { command: lines(r, size).trimEnd(), description: sentence(r) };
-  }
-}
+/** A document's id, the same for the same call. */
+const docId = (n: number, kind = 8) => `00000000-0000-4000-${kind}000-${String(n).padStart(12, "0")}`;
+/** A file a call reads or writes. */
+const fileOf = (n: number) => `/afk-disk/workspace/fixture/src/${WORDS[n % 20]}/${WORDS[(n * 7) % 20]}.ts`;
+type Input = (r: () => number, n: number, size: number) => Record<string, unknown>;
+const search: Input = (r, _n, size) => ({ query: words(r, 3), product_id: "fixture-chain", note: lines(r, Math.max(0, size - 60)) });
+
+/** The input each tool takes, its text about `size` characters where it carries one; Bash's is any other's. */
+const INPUTS: Record<string, Input> = {
+  Read: (_r, n) => ({ file_path: fileOf(n) }),
+  mcp__harness__read_doc: (_r, n) => ({ doc_id: docId(n) }),
+  mcp__harness__read_todo: (_r, n) => ({ todo_id: `FXC-${(n % 400) + 1}` }),
+  mcp__harness__read_design: (_r, n) => ({ design: `design:${docId(n, 9)}` }),
+  Write: (r, n, size) => ({ file_path: fileOf(n), content: lines(r, size) }),
+  Edit: (r, n, size) => ({ file_path: fileOf(n), old_string: lines(r, Math.ceil(size / 2)), new_string: lines(r, Math.floor(size / 2)) }),
+  mcp__harness__edit_doc: (r, n, size) => ({ doc_id: docId(n), old_string: markdown(r, Math.ceil(size / 2)), new_string: markdown(r, Math.floor(size / 2)) }),
+  mcp__harness__search_docs: search,
+  mcp__harness__search_todos: search,
+  Bash: (r, _n, size) => ({ command: lines(r, size).trimEnd(), description: sentence(r) }),
+};
+
+const inputOf = (r: () => number, tool: string, n: number, size: number) => (INPUTS[tool] ?? INPUTS.Bash)(r, n, size);
 
 /** The input, its JSON about `size` characters where it carries text: its keys and escapes come out of the text. */
 function sized(r: () => number, tool: string, n: number, size: number): Record<string, unknown> {
@@ -243,60 +241,82 @@ const assistant = (id: string, block: Record<string, unknown>) => ({
   uuid: id,
 });
 
+/** What one transcript is written with: its draws, its sizes and the count its ids run on. */
+interface Writer {
+  r: () => number;
+  n: number;
+  textSize: () => number;
+  resultSize: () => number;
+  inputSize: () => number;
+  picture: string;
+  person: { id: string; name: string } | null;
+}
+
+const system = (w: Writer, subtype: string, extra: Record<string, unknown>): SeedEvent => ({
+  type: "sdk",
+  payload: { type: "system", subtype, ...extra, session_id: "long-exploration", uuid: `sys_${w.n++}` },
+});
+
+/** A message of the model's holding one block. */
+const said = (w: Writer, block: Record<string, unknown>): SeedEvent => ({ type: "sdk", payload: assistant(`msg_long_${w.n++}`, block) });
+
+/** A call's result, a picture with it where `pictured`, and Bash's output as the SDK keeps it beside. */
+function resultOf(w: Writer, { use, tool, text, pictured }: { use: string; tool: string; text: string; pictured: boolean }): SeedEvent {
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: w.picture } };
+  const content = pictured ? [{ type: "text", text }, picture] : text;
+  const output = tool === "Bash" ? { tool_use_result: { stdout: text, stderr: "", interrupted: false, isImage: false } } : {};
+  return {
+    type: "sdk",
+    payload: { type: "user", message: { role: "user", content: [{ tool_use_id: use, type: "tool_result", content }] }, parent_tool_use_id: null, session_id: "long-exploration", uuid: `res_${w.n++}`, ...output },
+  };
+}
+
+/** One call: a thinking block now and then, the CLI's counts, the call and its result, the longest of all where `top`. */
+function callEvents(w: Writer, top: boolean): SeedEvent[] {
+  const { r } = w;
+  const pictured = r() < PICTURE_SHARE;
+  const tool = pictured ? "Read" : pick(r, TOOL_MIX);
+  const events: SeedEvent[] = [];
+  if (r() < THINKING_SHARE) events.push(said(w, { type: "thinking", thinking: "", signature: signature(r) }));
+  const ticks = r() < 0.66 ? 2 : 1;
+  for (let t = 0; t < ticks; t++) events.push(system(w, "thinking_tokens", { estimated_tokens: 40 * (t + 1), estimated_tokens_delta: 40 }));
+  const use = `toolu_long_${w.n++}`;
+  const size = SMALL_INPUT.has(tool) ? 0 : w.inputSize();
+  const id = `msg_long_${w.n++}`;
+  events.push({ type: "sdk", payload: assistant(id, { type: "tool_use", id: use, name: tool, input: sized(r, tool, w.n, size) }) });
+  if (r() < 0.35) events.push(system(w, "status", { status: "requesting" }));
+  events.push(resultOf(w, { use, tool, text: lines(r, top ? RESULT_TOP : w.resultSize()), pictured }));
+  return events;
+}
+
+/** One turn: a person's message where one starts it, a text, its calls, a closing text and the result. */
+function turnEvents(w: Writer, turn: number): SeedEvent[] {
+  const events: SeedEvent[] = [];
+  if (turn % PEOPLE_EVERY === 0) events.push({ type: "user_input", payload: { text: markdown(w.r, 120 + Math.floor(w.r() * 600)), attachments: [], ...(w.person ? { person: w.person } : {}) } });
+  events.push(system(w, "status", { status: "requesting" }));
+  events.push(said(w, { type: "text", text: markdown(w.r, w.textSize()) }));
+  const calls = CALLS_A_TURN - 6 + Math.floor(w.r() * 13);
+  // One result at the top, as AFK-14150 had one.
+  for (let c = 0; c < calls; c++) events.push(...callEvents(w, turn === 3 && c === 0));
+  const closing = markdown(w.r, w.textSize());
+  events.push(said(w, { type: "text", text: closing }));
+  events.push({
+    type: "sdk",
+    payload: { type: "result", subtype: "success", is_error: false, num_turns: calls, result: closing, stop_reason: "end_turn", total_cost_usd: 0, session_id: "long-exploration", uuid: `end_${w.n++}` },
+  });
+  return events;
+}
+
 /**
  * The events of a long exploration, `count` at most and within a turn of
  * it: whole turns, so the last ends with its result. `person` names who
  * sends the people's messages.
  */
 export function longExplorationEvents(count: number, person: { id: string; name: string } | null = null): SeedEvent[] {
-  const r = seeded(14901);
-  const [textSize, resultSize, inputSize] = [textSizes(), resultSizes(), inputSizes()];
-  const picture = seedPicture();
+  const w: Writer = { r: seeded(14901), n: 0, textSize: textSizes(), resultSize: resultSizes(), inputSize: inputSizes(), picture: seedPicture(), person };
   const out: SeedEvent[] = [];
-  let n = 0;
-  const system = (subtype: string, extra: Record<string, unknown>) => ({ type: "sdk" as const, payload: { type: "system", subtype, ...extra, session_id: "long-exploration", uuid: `sys_${n++}` } });
   for (let turn = 0; ; turn++) {
-    const events: SeedEvent[] = [];
-    if (turn % PEOPLE_EVERY === 0) events.push({ type: "user_input", payload: { text: markdown(r, 120 + Math.floor(r() * 600)), attachments: [], ...(person ? { person } : {}) } });
-    events.push(system("status", { status: "requesting" }));
-    events.push({ type: "sdk", payload: assistant(`msg_long_${n++}`, { type: "text", text: markdown(r, textSize()) }) });
-    const calls = CALLS_A_TURN - 6 + Math.floor(r() * 13);
-    for (let c = 0; c < calls; c++) {
-      const pictured = r() < PICTURE_SHARE;
-      const tool = pictured ? "Read" : pick(r, TOOL_MIX);
-      if (r() < THINKING_SHARE) events.push({ type: "sdk", payload: assistant(`msg_long_${n++}`, { type: "thinking", thinking: "", signature: signature(r) }) });
-      const ticks = 1 + (r() < 0.66 ? 1 : 0);
-      for (let t = 0; t < ticks; t++) events.push(system("thinking_tokens", { estimated_tokens: 40 * (t + 1), estimated_tokens_delta: 40 }));
-      const use = `toolu_long_${n++}`;
-      const size = SMALL_INPUT.has(tool) ? 0 : inputSize();
-      events.push({ type: "sdk", payload: assistant(`msg_long_${n++}`, { type: "tool_use", id: use, name: tool, input: sized(r, tool, n, size) }) });
-      if (r() < 0.35) events.push(system("status", { status: "requesting" }));
-      // One result at the top, as AFK-14150 had one.
-      const text = lines(r, turn === 3 && c === 0 ? RESULT_TOP : resultSize());
-      const content = pictured
-        ? [
-            { type: "text", text },
-            { type: "image", source: { type: "base64", media_type: "image/png", data: picture } },
-          ]
-        : text;
-      events.push({
-        type: "sdk",
-        payload: {
-          type: "user",
-          message: { role: "user", content: [{ tool_use_id: use, type: "tool_result", content }] },
-          parent_tool_use_id: null,
-          session_id: "long-exploration",
-          uuid: `res_${n++}`,
-          ...(tool === "Bash" ? { tool_use_result: { stdout: text, stderr: "", interrupted: false, isImage: false } } : {}),
-        },
-      });
-    }
-    const closing = markdown(r, textSize());
-    events.push({ type: "sdk", payload: assistant(`msg_long_${n++}`, { type: "text", text: closing }) });
-    events.push({
-      type: "sdk",
-      payload: { type: "result", subtype: "success", is_error: false, num_turns: calls, result: closing, stop_reason: "end_turn", total_cost_usd: 0, session_id: "long-exploration", uuid: `end_${n++}` },
-    });
+    const events = turnEvents(w, turn);
     if (out.length + events.length > count) return out;
     out.push(...events);
   }

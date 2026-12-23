@@ -295,26 +295,11 @@ export async function compactAssembler(deck: DemoDeck): Promise<boolean> {
   });
 }
 
-/** Whether the idle hold covers a session of this identity (AFK-8246, AFK-8272): a role's or an exploration's at product altitude. */
-const idlesOn = (record: SessionIdentity | null): boolean => record?.altitude === "product" && (isRoleJob(record.job) || record.job === "explore");
+/** Whether this is an exploration's session, at product or client altitude (AFK-14835), whose rest asking a person the idle hold ends too (AFK-13839). A client's conversation reader is no exploration. */
+export const exploresOn = (record: SessionIdentity | null): boolean => (record?.altitude === "product" || record?.altitude === "client") && record.job === "explore";
 
-/** Whether this is an exploration's session at product altitude, whose rest asking a person the idle hold ends too (AFK-13839). */
-const exploresOn = (record: SessionIdentity | null): boolean => record?.altitude === "product" && record.job === "explore";
-
-/**
- * Whether afk may end this session to make room on its cell (AFK-14833):
- * those the idle hold covers, and an exploration at client altitude, which
- * it leaves. A client-level exploration's rests read as a product-level
- * one's there, `needs_you` included.
- */
-const roomEndsOn = (record: SessionIdentity | null): boolean => idlesOn(record) || exploresAtClient(record);
-
-/** Whether this is an exploration's session at client altitude (AFK-14833). */
-const exploresAtClient = (record: SessionIdentity | null): boolean => record?.altitude === "client" && record.job === "explore";
-
-/** Whether the idle hold covers a session, and an exploration's: or, for an end for room, whether `roomEndsOn` does (AFK-14833). */
-const idlingOf = (record: SessionIdentity | null, room: boolean): Pick<RestFacts, "idles" | "explores"> =>
-  room ? { idles: roomEndsOn(record), explores: exploresOn(record) || exploresAtClient(record) } : { idles: idlesOn(record), explores: exploresOn(record) };
+/** Whether the idle hold covers a session of this identity (AFK-8246, AFK-8272): a role's at product altitude, or an exploration's at product or client altitude (AFK-14835). */
+export const idlesOn = (record: SessionIdentity | null): boolean => (record?.altitude === "product" && isRoleJob(record.job)) || exploresOn(record);
 
 /** Whether this is a click op's driver (AFK-10220), whose idle end signs it out (AFK-11406). */
 const isDriver = (record: SessionIdentity | null): boolean => record?.altitude === "product" && JOB_PROFILE[record.job].family === "driver";
@@ -560,8 +545,9 @@ export class SessionTurnEnds {
 
   /**
    * What `guard` and `guardAnswered` are told (AFK-9961): is this a session
-   * afk itself wakes with what it waits on, a role's or an exploration's at
-   * product altitude (`idlesOn`), whose `waiting` rest the idle hold ends?
+   * afk itself wakes with what it waits on, a role's at product altitude or
+   * an exploration's at either (`idlesOn`, AFK-14835), whose `waiting` rest
+   * the idle hold ends?
    */
   private async restReportsBack(): Promise<boolean> {
     return idlesOn(await this.session.identity());
@@ -838,7 +824,7 @@ export class SessionTurnEnds {
 
   /**
    * End this role's or exploration's session, at product or client altitude
-   * (`roomEndsOn`, AFK-14833), now to make room for a session or a check's
+   * (`idlesOn`, AFK-14833, AFK-14835), now to make room for a session or a check's
    * pod waiting on its cell, whose pool can't add a node (AFK-11533, AFK-14628),
    * where it rests as `endsForRoom` reads: the facts the idle hold re-checks
    * on firing, read now. A click op's driver is left to its own idle end,
@@ -848,7 +834,7 @@ export class SessionTurnEnds {
    */
   async endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean> {
     if (isDriver(await this.session.identity())) return false;
-    const facts = await this.restFacts({ idles: true, idleHeld: true, room: true });
+    const facts = await this.restFacts({ idles: true, idleHeld: true });
     if (!endsForRoom(facts)) return false;
     // An exploration asking a person (AFK-13839) is marked so, as the idle hold marks it.
     const asking = facts.explores === true && facts.rest?.state === "needs_you";
@@ -860,7 +846,7 @@ export class SessionTurnEnds {
   /** Whether `endForRoom` would end this session now, read from the same facts and ending nothing (AFK-14642): what `read_queue` says of it. */
   async mayEndForRoom(): Promise<boolean> {
     if (isDriver(await this.session.identity())) return false;
-    return endsForRoom(await this.restFacts({ idles: true, idleHeld: true, room: true }));
+    return endsForRoom(await this.restFacts({ idles: true, idleHeld: true }));
   }
 
   /**
@@ -879,8 +865,8 @@ export class SessionTurnEnds {
   private async restFacts(need: FactsNeeded): Promise<RestFacts> {
     const record = need.todo || need.parkable || need.idles ? await this.session.identity() : null;
     const todo = need.todo && record?.altitude === "todo" ? await getTodo(record.attachId) : null;
-    const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? idlingOf(record, need.room === true) : {};
-    const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record.attachId) : undefined;
+    const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? { idles: idlesOn(record), explores: exploresOn(record) } : {};
+    const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record.altitude === "product" ? record.attachId : null) : undefined;
     return {
       status: this.status,
       rest: this.rest,
@@ -903,13 +889,15 @@ export class SessionTurnEnds {
    * Whether something of this role's or exploration's session's own holds
    * it up, so the idle hold leaves it (AFK-8246): a finding it took and owes a card for
    * (AFK-344), its account's usage window, or the product's open sitting it
-   * presents, the one session a sitting's stage follows (AFK-449). A read
+   * presents, the one session a sitting's stage follows (AFK-449), read only
+   * on a product (`productId`), since a client has no sitting. A read
    * that fails holds it, so the hold only ever ends what it has read.
    */
-  private async idleHeld(productId: string): Promise<boolean> {
+  private async idleHeld(productId: string | null): Promise<boolean> {
     try {
       if (await holdsTakenFinding(this.id, QUESTIONS_TOOL)) return true;
       if ((await listLimitedSessions()).some((s) => s.id === this.id)) return true;
+      if (productId === null) return false;
       const deck = await currentDeckForProduct(productId);
       return !!deck && deck.heldAt === null && deck.presentingSessionId === this.id;
     } catch (e) {

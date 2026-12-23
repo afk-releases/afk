@@ -369,8 +369,8 @@ export interface TurnEnd {
   namedWake?: boolean;
   /**
    * Whether afk itself wakes this session with what it waits on (AFK-9961):
-   * a role's or an exploration's session at product altitude, which hears a
-   * Do it filed or drew, a landing, a delivery, a peer's reply and a routed
+   * a role's session at product altitude or an exploration's at product or
+   * client altitude (AFK-14835), which hears a Do it filed or drew, a landing, a delivery, a peer's reply and a routed
    * answer as tells, and whose `waiting` rest the idle hold ends an hour on.
    * `guard` takes it as it takes `namedWake`; `idlesOn` decides it.
    */

@@ -470,8 +470,8 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * `waitingOnYou` keeps only those whose last rest after a person's turn
    * needs you: the rail's ended half, once its caller leaves out the live
    * and the ones that can't be resumed. `askingUnstarted` keeps, of a
-   * scope's, only those at product altitude whose last rest asks a person
-   * after a turn no person started, with nothing a person wrote or ended
+   * scope's, only those at product or client altitude (AFK-14835) whose
+   * last rest asks a person after a turn no person started, with nothing a person wrote or ended
    * after it, and which can be resumed (AFK-13839): the Inbox's ended half,
    * once its caller leaves out the live.
    *
@@ -586,11 +586,12 @@ export function makeSessions(db: PgDb, identity: Identity) {
   }
 
   /**
-   * An exploration at product altitude whose newest rest asks a person after
-   * a turn no person started, with no person's End and nothing a person
-   * wrote after that rest, holding its resume handle (AFK-13839).
+   * An exploration, at product or client altitude (AFK-14835), whose newest
+   * rest asks a person after a turn no person started, with no person's End
+   * and nothing a person wrote after that rest, holding its resume handle
+   * (AFK-13839). The scope's own clause already keeps it to those two.
    */
-  const ASKING_UNSTARTED = `k.altitude = 'product' AND COALESCE(k.presence_last_turn, 0) = 0 AND k.rest_state = 'needs_you' AND k.handle
+  const ASKING_UNSTARTED = `COALESCE(k.presence_last_turn, 0) = 0 AND k.rest_state = 'needs_you' AND k.handle
             AND (k.ended_seq IS NULL OR k.ended_seq < k.rest_seq) AND (k.written_seq IS NULL OR k.written_seq < k.rest_seq)`;
 
   /**

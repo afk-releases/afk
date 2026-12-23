@@ -30,6 +30,8 @@ import { notifySessionBlocked } from "@/lib/push";
 import { isLiveStatus, needsYou, type RestState } from "@/lib/domain/sessions";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import { classifyRest, classifyPeerTurn, guardAll, REST_MODEL, SETTLE_MS as REST_SETTLE_MS } from "./rest-verdict";
+import { exploresOn, idlesOn } from "./session-turn-ends";
+import type { SessionJob } from "@/lib/domain/jobs";
 import { platformText } from "./platform-text";
 import { notifySessionWaiting, notifyProviderStop } from "@/lib/push";
 import {
@@ -2243,14 +2245,66 @@ describe("the rest verdict", function restVerdict() {
     expect(session.turnEnds.atRest.armed("idle")).toBe(true);
   });
 
-  it("never ends a client's exploration, which saves no message for its next turn", async () => {
-    const cli = new ScriptedCli();
+  /*
+   * AFK-14835: a client's exploration is ended as a product's is. Main never
+   * ended one, since nothing saved a peer's message for its next turn; a
+   * peer's message now is (`peerReaderOf`), so the old expectation went.
+   * The guard reads it as reporting back, as it reads a product's: at main
+   * its `waiting` rest on no task was lifted to `needs_you`, so it never
+   * rested `waiting` at all. A client's conversation reader stays out.
+   */
+  async function atClient(cli: ScriptedCli) {
     const record = await createSession("client", PERSONAL_CLIENT_ID, "a client exploration");
-    const session = new LiveSession(record.id, async () => testSpec(), { query: cli.fn });
-    await waitingOn(cli, session, false);
-    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 3);
+    return { id: record.id, session: new LiveSession(record.id, async () => testSpec(), { query: cli.fn }) };
+  }
+
+  it("ends a client's exploration an hour after it rests waiting on nothing, its verdict left standing", async () => {
+    vi.mocked(classifyRest).mockImplementation(async (turn) => guardAll({ state: "waiting", line: "Waiting on AFK-2's Do" }, turn));
+    const cli = new ScriptedCli();
+    const { id, session } = await atClient(cli);
+    await session.start({ text: "go" });
+    cli.push(initMessage("cli-1"));
+    expect(await until(() => session.status === "running")).toBe(true);
+    vi.useFakeTimers();
+    cli.push(said("Filed AFK-2; waiting on its Do."));
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(restCalls().at(-1)?.[0]).toMatchObject({ reportsBack: true });
+    expect(session.restVerdict).toEqual({ state: "waiting", line: "Waiting on AFK-2's Do" });
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS - 60_000);
     expect(cli.promptStreamEnded).toBe(false);
-    expect(await payloads(record.id, "session_ended")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true }]);
+  });
+
+  it.each([
+    { name: "said nothing", text: null, line: WORDLESS_LINE },
+    { name: "whose verdict came back with none", text: "Filed AFK-2.", line: UNJUDGED_LINE },
+  ])("rests a client's exploration stalled on a turn that $name, and ends it an hour on", async ({ text, line }) => {
+    vi.mocked(classifyRest).mockResolvedValue(null);
+    const cli = new ScriptedCli();
+    const { id, session } = await atClient(cli);
+    await session.start({ text: "go" });
+    cli.push(initMessage("cli-1"));
+    expect(await until(() => session.status === "running")).toBe(true);
+    vi.useFakeTimers();
+    if (text) cli.push(said(text));
+    else cli.push({ type: "assistant", session_id: "cli-1", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: {} }] } } as unknown as SDKMessage);
+    await vi.advanceTimersByTimeAsync(5);
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(session.restVerdict).toEqual({ state: "stalled", line });
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS + 60_000);
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true }]);
+  });
+
+  it("leaves a client's conversation reader out, as a role's session asking stays out of the asking end", () => {
+    const at = (altitude: "product" | "client", job: SessionJob) => ({ altitude, attachId: "x", job, mode: null });
+    expect([idlesOn(at("client", "explore")), exploresOn(at("client", "explore"))]).toEqual([true, true]);
+    expect([idlesOn(at("client", "conversation")), exploresOn(at("client", "conversation"))]).toEqual([false, false]);
+    expect([idlesOn(at("product", "ops_manager")), exploresOn(at("product", "ops_manager"))]).toEqual([true, false]);
   });
 
   /* AFK-14833: afk may end a client's exploration to make room on its cell, though the idle hold leaves it, and spares it as it spares one on a product. */
@@ -2405,15 +2459,61 @@ describe("the rest verdict", function restVerdict() {
     expect(session.turnEnds.atRest.armed("idle")).toBe(true);
   });
 
-  it.each([
-    { name: "a role's session", at: async () => ({ altitude: "product" as const, attachId: (await createProduct(`Asking role ${Math.random().toString(36).slice(2)}`)).id, job: "ops_manager" as const }) },
-    { name: "a client's exploration", at: async () => ({ altitude: "client" as const, attachId: PERSONAL_CLIENT_ID }) },
-  ])("never ends $name asking a person", async ({ at }) => {
-    const { id, cli, session } = await askingAtRest(await at());
+  it("never ends a role's session asking a person", async () => {
+    const product = await createProduct(`Asking role ${Math.random().toString(36).slice(2)}`);
+    const { id, cli, session } = await askingAtRest({ altitude: "product", attachId: product.id, job: "ops_manager" });
     await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 3);
     expect(cli.promptStreamEnded).toBe(false);
     expect(await payloads(id, "session_ended")).toEqual([]);
     expect(session.turnEnds.atRest.armed("idle")).toBe(false);
+  });
+
+  /*
+   * AFK-14835: a client's exploration asking a person is ended as a
+   * product's is, an hour on, marked asking, and spared by a viewer. Main
+   * never ended one, which the old case here held.
+   */
+  it("ends a client's exploration an hour after it rests asking a person", async () => {
+    const { id, cli } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS - 60_000);
+    expect(cli.promptStreamEnded).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true }]);
+  });
+
+  it("spares a client's exploration asking with a viewer on it, and asks again an hour on", async () => {
+    const { id, cli, session } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
+    session.addViewer();
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 1.5);
+    expect(cli.promptStreamEnded).toBe(false);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+    expect(session.turnEnds.atRest.armed("idle")).toBe(true);
+  });
+
+  /*
+   * What `idleHeld` reads spares a client's exploration as it spares a
+   * product's; a client has no sitting, so none is read for it.
+   */
+  it("spares a client's exploration whose taken findings fail to read, and asks again an hour on", async () => {
+    const { id, cli, session } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
+    try {
+      storeOut.findings = true;
+      await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 1.5);
+      expect(cli.promptStreamEnded).toBe(false);
+      expect(await payloads(id, "session_ended")).toEqual([]);
+      expect(session.turnEnds.atRest.armed("idle")).toBe(true);
+    } finally {
+      storeOut.findings = false;
+    }
+  });
+
+  it("ends a client's exploration asking at once to make room, marked asking", async () => {
+    const { id, cli, session } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
+    expect(await session.endForRoom({ ref: "AFK-12", job: "do" })).toBe(true);
+    await drain();
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true, roomFor: { ref: "AFK-12", job: "do" } }]);
   });
 
   it("ends an exploration asking at once to make room, marked asking", async () => {

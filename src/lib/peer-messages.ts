@@ -58,15 +58,18 @@ export const REPLY_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
  * A session a peer's message can be saved for (AFK-7385): a product's
- * standing role, whose sessions share what is saved, or one exploration.
+ * standing role, whose sessions share what is saved, or one exploration,
+ * on a product or at its client's altitude (AFK-14835).
  * `key` is what the store saves it under.
  */
 export type PeerReader =
   | { kind: "role"; key: string; record: HarnessSession; productId: string; clientId: string; product: string; job: RoleJob }
-  | { kind: "explore"; key: string; record: HarnessSession; productId: string; clientId: string; ref: string };
+  | { kind: "explore"; key: string; record: HarnessSession; clientId: string; ref: string };
 
 /** The key a role's or an exploration's messages are saved under, from its session's row, or null for any other session. */
 export function readerKeyOf(row: Pick<HarnessSession, "id" | "altitude" | "attachId" | "job">): string | null {
+  // A client's exploration is saved for as a product's (AFK-14835); a client's conversation reader is no exploration.
+  if (row.altitude === "client") return row.job === "explore" ? `explore:${row.id}` : null;
   if (row.altitude !== "product") return null;
   if (isRoleJob(row.job)) return `role:${row.attachId}:${row.job}`;
   return row.job === "explore" ? `explore:${row.id}` : null;
@@ -80,13 +83,16 @@ export function bareName(to: string): string {
 /**
  * Which role or exploration a peer's name addresses (AFK-7385): this
  * instance's `<slug>/role/<ref>` or `<slug>/explore/<ref>`, by the
- * session's own ref, on the product the slug names. A pass, a Do, a
- * client's exploration or a name nothing matches is null.
+ * session's own ref, on the product the slug names, or `client/<ref>`, a
+ * client's exploration by its own ref (AFK-14835). A pass, a Do, a
+ * client's conversation reader or a name nothing matches is null.
  */
 export async function peerReaderOf(name: string): Promise<PeerReader | null> {
   const within = withinScope(bareName(name));
   if (within === null) return null;
-  const [slug, peer, ref, ...rest] = within.split("/");
+  const parts = within.split("/");
+  if (parts.length === 2 && parts[0] === "client") return await clientReaderOf(parts[1]);
+  const [slug, peer, ref, ...rest] = parts;
   if ((peer !== "role" && peer !== "explore") || !ref || rest.length > 0) return null;
   const record = await getSessionByRef(ref);
   if (!record || record.altitude !== "product") return null;
@@ -98,9 +104,18 @@ export async function peerReaderOf(name: string): Promise<PeerReader | null> {
     return { kind: "role", key, record, productId: product.id, clientId: product.clientId, product: product.name, job: record.job };
   }
   if (peer === "explore" && record.job === "explore") {
-    return { kind: "explore", key, record, productId: product.id, clientId: product.clientId, ref: record.ref ?? ref };
+    return { kind: "explore", key, record, clientId: product.clientId, ref: record.ref ?? ref };
   }
   return null;
+}
+
+/** The exploration at client altitude a `client/<ref>` name addresses (AFK-14835), by its own ref, or null. */
+async function clientReaderOf(ref: string): Promise<PeerReader | null> {
+  if (!ref) return null;
+  const record = await getSessionByRef(ref);
+  if (!record || record.altitude !== "client") return null;
+  const key = readerKeyOf(record);
+  return key ? { kind: "explore", key, record, clientId: record.attachId, ref: record.ref ?? ref } : null;
 }
 
 /**

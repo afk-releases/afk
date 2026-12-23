@@ -209,12 +209,13 @@ export interface RestFacts {
   todoWakes?: boolean | null;
   /**
    * A standing role's session at product altitude (AFK-8246), or an
-   * exploration's (AFK-8272), which the idle hold ends; absent or null where
-   * it was not read.
+   * exploration's (AFK-8272), at product or client altitude (AFK-14835),
+   * which the idle hold ends; absent or null where it was not read.
    */
   idles?: boolean | null;
   /**
-   * An exploration's session at product altitude (AFK-13839), whose
+   * An exploration's session, at product or client altitude (AFK-13839,
+   * AFK-14835), whose
    * `needs_you` rest the idle hold ends too; absent or null where it was
    * not read, and false for a role's.
    */
@@ -758,10 +759,12 @@ class Stepper {
    * nothing ended one, and each held its pod until a person did. It loses
    * nothing either: its Inbox item stays while it can be resumed
    * (`endedAskingItems` in `inbox/stuck.ts`), and a reply from it, a
-   * message or an answer revives it. A role's `needs_you` is left alone,
-   * and so is a client's exploration (`idles`), since nothing saves a
-   * message for its next turn. Over the 14 days to 11 Dec 2026, of 163
-   * `needs_you` rests of explorations at product altitude on Dev Squad's
+   * message or an answer revives it. A role's `needs_you` is left alone.
+   * A client's exploration is ended as a product's is (AFK-14835), on each
+   * of these rests: a peer's message is saved for its next turn, or revives
+   * it, as for a product's (`peerReaderOf`).
+   *
+   * Over the 14 days to 11 Dec 2026, of 163 `needs_you` rests of explorations at product altitude on Dev Squad's
    * hub, 139 woke or were ended by a person within the hour. Of the 22 that
    * woke or were ended later, 16 woke, each of which now costs one revive,
    * and 6 a person ended after 95 idle hours between them; two more had not

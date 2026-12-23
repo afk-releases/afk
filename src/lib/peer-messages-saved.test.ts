@@ -26,7 +26,7 @@ import { savedPeerMessage } from "@/lib/wakes";
 import { peerMessageSent } from "@/lib/domain/peer-outcomes";
 import { sessionManager } from "@/lib/session-manager";
 import { PEER_SAVED_EVENT } from "@/lib/session-messages";
-import { productSessionName } from "@/lib/session-name";
+import { clientSessionName, productSessionName } from "@/lib/session-name";
 import { createClient } from "@/lib/store/bound/clients";
 import { recordPeerSend, savedPeerMessagesFor } from "@/lib/store/bound/peer-messages";
 import { createProduct, getProduct, setProductRole, setTodoOnActivity } from "@/lib/store/bound/products";
@@ -482,6 +482,86 @@ describe("a message to a manager or an exploration that isn't mid-turn (AFK-7385
  * wherever `reach` would start the role fresh for it, and reaches the role
  * as before where `reach` revives the row or tells a live stand-in.
  */
+/*
+ * AFK-14835: an exploration at client altitude, named `client/<ref>`, is
+ * saved for and revived as a product's is, so the idle hold may end it.
+ * Main read no client session (`peerReaderOf` was product-only), so a
+ * message to an idle one went to the relay and to an ended one reached
+ * nobody. A client's conversation reader is no exploration, and stays out.
+ */
+describe("a message to an exploration at client altitude (AFK-14835)", () => {
+  /** An exploration at `clientId`'s altitude that has finished, with its peer name and reader key. */
+  async function aClientExploration(clientId = PERSONAL_CLIENT_ID, job?: "conversation") {
+    const row = await createSession("client", clientId, "A client's exploration", job);
+    await setSessionCliId(row.id, `cli-${row.id}`);
+    await appendSessionEvent(row.id, "session_ended", { by: "finished" });
+    return { row, name: clientSessionName("Personal", row.ref), key: readerKeyOf(row) };
+  }
+
+  it("is saved for one idle or ended, and heard at its next turn", async () => {
+    const { row, name, key } = await aClientExploration();
+    expect(key).toBe(`explore:${row.id}`);
+    const from = "fixture/do/X-20";
+    const sender = aSender(from);
+
+    // Live and idle: saved, and it takes no turn for it.
+    const { cli, session } = await liveAs(row, name);
+    expect(await peerMessages.send(sender, from, name, "Plan for X-20.")).toBe(peerSavedForExplorationReason(row.ref!));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(cli.contents).toHaveLength(1);
+
+    // Ended: saved too, reviving nothing.
+    live.delete(row.id);
+    expect(await peerMessages.send(sender, from, name, "And X-21.")).toBe(peerSavedForExplorationReason(row.ref!));
+    expect(spawned).toEqual([]);
+    expect((await savedPeerMessagesFor(key!)).map((m) => m.text)).toEqual(["Plan for X-20.", "And X-21."]);
+
+    // Its next turn, for any reason, hears both first.
+    live.set(row.id, session);
+    await session.sendUserMessage("Anything new?", [], { id: "p-sam", name: "Sam Okafor" });
+    expect(await until(() => cli.contents.length === 2)).toBe(true);
+    expect(blocksOf(cli, 1)[0]).toContain('"Plan for X-20."');
+    expect(blocksOf(cli, 1)[1]).toContain('"And X-21."');
+    expect(await savedPeerMessagesFor(key!)).toEqual([]);
+  });
+
+  it.each([
+    { name: "the idle hold", end: { by: "afk", idle: true } },
+    { name: "an end for room", end: { by: "afk", idle: true, roomFor: { ref: "AFK-12", job: "do" } } },
+  ])("revives one $name ended to hear a reply", async ({ end }) => {
+    const { row, name, key } = await aClientExploration();
+    const from = "fixture/do/X-22";
+    await recordPeerSend({ sender: name, senderReader: key, to: from, reader: null, text: "Is X-22 green?" });
+    await appendSessionEvent(row.id, "session_ended", end);
+    const reply = peerMessages.send(aSender(from), from, name, "X-22 is green.");
+    expect(await until(() => spawned.some((c) => c.prompts.some((p) => p.includes('"X-22 is green."'))))).toBe(true);
+    spawned.at(-1)!.push(initMessage("cli-revived"));
+    expect(await reply).toBe(peerExplorationDeliveredReason(name));
+    expect(live.has(row.id)).toBe(true);
+    added.push(row.id);
+  });
+
+  it("refuses a sender of another client, saving and reviving nothing", async () => {
+    const other = await createClient(`Another client ${++n}`);
+    const { row, name, key } = await aClientExploration(other.id);
+    await appendSessionEvent(row.id, "session_ended", { by: "afk", idle: true });
+    const from = "fixture/do/X-23";
+    expect(await peerMessages.send(aSender(from), from, name, "Across.")).toMatch(/^Not delivered\./);
+    expect(await peerMessages.deliverToEndedExploration(from, name, "Across.", PERSONAL_CLIENT_ID)).toBe(false);
+    expect(await savedPeerMessagesFor(key!)).toEqual([]);
+    expect(spawned).toEqual([]);
+  });
+
+  it("reads no conversation reader, nor a name with a product's three parts", async () => {
+    const { row } = await aClientExploration(PERSONAL_CLIENT_ID, "conversation");
+    expect(readerKeyOf(row)).toBeNull();
+    const explored = await aClientExploration();
+    expect(await peerReaderOf(`client/explore/${explored.row.ref}`)).toBeNull();
+    expect(await peerReaderOf(`${explored.name}/more`)).toBeNull();
+    expect((await peerReaderOf(explored.name))?.clientId).toBe(PERSONAL_CLIENT_ID);
+  });
+});
+
 describe("a reply to an ended role row (AFK-10937)", () => {
   afterEach(() => vi.restoreAllMocks());
 

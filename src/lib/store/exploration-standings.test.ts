@@ -220,9 +220,12 @@ describe("a kept standing reads as the events do", () => {
 });
 
 /*
- * AFK-13839: the Inbox's ended half, an exploration at product altitude whose
- * last rest asks a person after a turn no person started, with nothing a
- * person wrote or ended after it, and which can be resumed.
+ * AFK-13839: the Inbox's ended half, an exploration whose last rest asks a
+ * person after a turn no person started, with nothing a person wrote or
+ * ended after it, and which can be resumed. AFK-14835: at client altitude
+ * too, since the idle hold now ends a client's exploration asking a person;
+ * main left it out, so one ended so dropped out of the Inbox. A client's
+ * conversation reader is no exploration, and stays out.
  */
 describe("the standings of explorations asking you in a turn nobody started", () => {
   it("keeps only those, whichever way the rest is left", async () => {
@@ -243,14 +246,20 @@ describe("the standings of explorations asking you in a turn nobody started", ()
     await w.store.appendSessionEvent(written.id, "user_input", { text: "Go with B" });
     const stalled = await handled("Stalled", "stalled");
     const noHandle = await exploration(w, "No handle", "needs_you");
-    const client = await w.store.createSession("client", (await w.store.createClient(`Asking client ${Math.random().toString(36).slice(2)}`)).id, "A client's");
-    await w.store.appendSessionEvent(client.id, "user_input", { text: "?" });
-    await w.store.appendSessionEvent(client.id, "rest", { state: "needs_you" });
-    await w.store.setSessionCliId(client.id, "cli-client");
+    const clientId = (await w.store.createClient(`Asking client ${Math.random().toString(36).slice(2)}`)).id;
+    const atClient = async (title: string, job?: "conversation") => {
+      const s = await w.store.createSession("client", clientId, title, job);
+      await w.store.appendSessionEvent(s.id, "user_input", { text: "?" });
+      await w.store.appendSessionEvent(s.id, "rest", { state: "needs_you" });
+      await w.store.setSessionCliId(s.id, `cli-${title}`);
+      return s;
+    };
+    const client = await atClient("A client's");
+    const reader = await atClient("A client's conversation reader", "conversation");
 
     const kept = await w.store.explorationStandings({ scope: w.everywhere }, { askingUnstarted: true });
-    expect(kept.map((s) => s.id).sort()).toEqual([asking.id, ended.id].sort());
-    expect([yours, endedByYou, written, stalled, noHandle, client].some((s) => kept.some((k) => k.id === s.id))).toBe(false);
+    expect(kept.map((s) => s.id).sort()).toEqual([asking.id, ended.id, client.id].sort());
+    expect([yours, endedByYou, written, stalled, noHandle, reader].some((s) => kept.some((k) => k.id === s.id))).toBe(false);
   });
 
   it("leaves out one too old to resume", async () => {

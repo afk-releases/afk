@@ -248,8 +248,9 @@ async function stuckSessionItems(
 }
 
 /**
- * Each exploration at product altitude that ended asking a person in a
- * turn no person started (AFK-13839): the idle hold ends one an hour after
+ * Each exploration, at product or client altitude (AFK-14835), that ended
+ * asking a person in a turn no person started (AFK-13839): the idle hold
+ * ends one an hour after
  * such a rest, and its item stays here, under the key it had while live,
  * so it never settles as ended. Only one that can still be resumed, with
  * nothing a person wrote or ended after that rest, read from the narrow
@@ -272,10 +273,11 @@ async function endedAskingItems(
     const record = records.get(standing.id);
     return record ? [{ standing, record }] : [];
   });
-  const [wheres, hrefs, said] = await Promise.all([
+  const [wheres, hrefs, said, clients] = await Promise.all([
     wheresFor(found.map(({ record }) => record)),
     hrefsForSessions(found.map(({ record }) => record)),
     lastSaidOf(found.map(({ record }) => record.id)),
+    clientsOf(found.map(({ record }) => record)),
   ]);
   return found.map(({ standing, record }): InboxItem => {
     const place = wheres.get(record.id)?.title;
@@ -286,8 +288,8 @@ async function endedAskingItems(
       kind: "stuck",
       ref: record.ref ?? null,
       title: place || record.title,
-      product: named(record.attachId),
-      client: null,
+      product: record.altitude === "product" ? named(record.attachId) : null,
+      ...clientOf(record, clients),
       from: sessionFrom(record, place && place !== "unknown" ? place : ""),
       subject: STUCK_SUBJECT.asking,
       snippet: plainSnippet(lastSaid ?? record.title),

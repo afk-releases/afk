@@ -662,6 +662,31 @@ describe("a stuck item's time, and its cool-down (AFK-791)", () => {
     expect((await readInbox(later(INBOX_STUCK_COOL_MS))).items.find((i) => i.key === key)).toBeUndefined();
   });
 
+  /*
+   * AFK-14835: the idle hold now ends a client's exploration asking you, so
+   * it keeps its item too, under its client and no product. Main listed
+   * none, so its item dropped out once it ended.
+   */
+  it("keeps a client's exploration that ended asking you, named by its client", async () => {
+    const client = await createClient("Ended asking client");
+    const exploration = await createSession("client", client.id, "Which client");
+    await setSessionCliId(exploration.id, "cli-client-asking");
+    await appendSessionEvent(exploration.id, "sdk", { type: "assistant", session_id: "cli-client-asking", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "text", text: "Which product first?" }] } });
+    const rest = await appendSessionEvent(exploration.id, "rest", { state: "needs_you", line: "Asks which product" });
+    await appendSessionEvent(exploration.id, "session_ended", { by: "afk", idle: true, asking: true });
+    vi.spyOn(liveSessions, "listLive").mockReturnValue([]);
+    const key = `stuck:${exploration.id}`;
+    expect((await readInbox(later(INBOX_STUCK_COOL_MS))).items.find((i) => i.key === key)).toMatchObject({
+      kind: "stuck",
+      subject: "Asking you",
+      snippet: "Which product first?",
+      at: rest.createdAt,
+      product: null,
+      client: { id: client.id, name: "Ended asking client" },
+      stuck: { why: "asking", sessionId: exploration.id, live: false },
+    });
+  });
+
   it("leaves out an exploration that ended asking in a person's own turn, or once a person wrote to it", async () => {
     const product = await createProduct("Ended asking, yours");
     const yours = await createSession("product", product.id, "Yours");

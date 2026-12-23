@@ -311,23 +311,25 @@ function LiveLinks({
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {data.shares.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
-              {s.createdBy && <PersonAvatar name={s.createdBy.name} id={s.createdBy.id} size="xs" />}
-              <span className="mr-auto">
-                Version {s.version} · until {momentDayWords(s.expiresAt)}
-                {s.createdBy && <span className="text-muted-foreground"> · made by {s.createdBy.name}</span>}
-              </span>
-              {s.url && (
-                <Button variant="ghost" size="sm" onClick={() => onCopy(s.url!, s.id)}>
-                  {copied === s.url ? "Copied" : "Copy"}
-                </Button>
-              )}
-              {onRevoke && (
-                <Button variant="ghost" size="sm" className="text-destructive" disabled={revoking === s.id} focusableWhenDisabled onClick={() => onRevoke(s.id)}>
-                  {revoking === s.id ? "Revoking…" : "Revoke"}
-                </Button>
-              )}
-              {rowError?.id === s.id && <PressRefusal line={rowError.line} className="basis-full" />}
+            <li key={s.id} className="py-1.5 text-sm">
+              <div className="flex items-center gap-2">
+                {s.createdBy && <PersonAvatar name={s.createdBy.name} id={s.createdBy.id} size="xs" />}
+                <span className="mr-auto">
+                  Version {s.version} · until {momentDayWords(s.expiresAt)}
+                  {s.createdBy && <span className="text-muted-foreground"> · made by {s.createdBy.name}</span>}
+                </span>
+                {s.url && (
+                  <Button variant="ghost" size="sm" onClick={() => onCopy(s.url!, s.id)}>
+                    {copied === s.url ? "Copied" : "Copy"}
+                  </Button>
+                )}
+                {onRevoke && (
+                  <Button variant="ghost" size="sm" className="text-destructive" disabled={revoking === s.id} focusableWhenDisabled onClick={() => onRevoke(s.id)}>
+                    {revoking === s.id ? "Revoking…" : "Revoke"}
+                  </Button>
+                )}
+              </div>
+              {rowError?.id === s.id && <PressRefusal line={rowError.line} />}
             </li>
           ))}
         </ul>

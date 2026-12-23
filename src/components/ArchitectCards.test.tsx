@@ -4,7 +4,7 @@
 // drawing waiting on you, and once accepted, what waits on you and the
 // architecture with its view switch, parts and weekly check.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns/format";
 import type { ArchitectPayload } from "@/lib/domain/sessions";
@@ -219,7 +219,8 @@ describe("the architect's cards", () => {
     render(<Drawing onOpenDoc={(id) => opened.push(id)} />);
     const text = document.body.textContent!;
     // The day is the reader's own, as the page words it in the browser's zone.
-    const order = [INTRO, `Accepted ${format(new Date(at), "d MMM")}`, "History", "Open the document", "Checked ", "2 drifted", "Checks the views against the repos every", "Server"];
+    // A phone's rows of the parts lead, before the role's line (AFK-14989).
+    const order = ["Parts · 2", INTRO, `Accepted ${format(new Date(at), "d MMM")}`, "History", "Open the document", "Checked ", "2 drifted", "Checks the views against the repos every"];
     const where = order.map((w) => text.indexOf(w));
     expect(where.every((n) => n >= 0)).toBe(true);
     expect([...where].sort((a, b) => a - b)).toEqual(where);
@@ -237,6 +238,26 @@ describe("the architect's cards", () => {
     expect(screen.queryByText("gone: image:app/old/Dockerfile")).toBeNull();
     // The key sits in the frame.
     expect(screen.getByRole("region", { name: "Diagram" }).querySelector('[aria-label="What the outlines mean"]')).toBeTruthy();
+  });
+
+  it("draws no parts table beneath an accepted Architecture, its parts rows a phone alone shows (AFK-14989)", () => {
+    view.data = payload({});
+    render(<Drawing />);
+    expect(screen.queryByRole("table")).toBeNull();
+    const rows = screen.getByRole("heading", { name: "Parts · 2" }).closest("section")!;
+    expect(rows.parentElement!.className).toContain("lg:hidden");
+    expect(within(rows).getAllByRole("button", { name: /^(Server|Postgres)/ })).toHaveLength(2);
+  });
+
+  it("keeps every part listed beneath a first drawing under review (AFK-14989)", () => {
+    view.data = payload({ doc: { id: "doc-1", content: CONTENT, acceptedAt: null }, baseline: { item: "amendment:a-1", ref: "FIX-9", content: CONTENT, at, answered: false, why: "", repos: 1, read: [] } });
+    render(<Drawing />);
+    const table = screen.getByRole("table");
+    // It opens at the first view, Context, and lists its every part.
+    expect(within(table).getAllByRole("row").slice(1).map((r) => r.firstElementChild!.textContent)).toEqual(["Fixture shop"]);
+    fireEvent.click(screen.getByRole("button", { name: /^Containers/ }));
+    expect(within(screen.getByRole("table")).getAllByRole("row").slice(1).map((r) => r.firstElementChild!.textContent)).toEqual(["Server", "Postgres"]);
+    expect(screen.queryByRole("heading", { name: /^Parts · / })).toBeNull();
   });
 
   it("says nothing drifted, or that it hasn't checked, as plain words (AFK-14987)", () => {

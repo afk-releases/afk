@@ -207,7 +207,8 @@ function Beneath({ children }: { children: React.ReactNode }) {
  * *desk-whole*, *desk-first-drawing* and *phone-containers*): the accepted
  * views, or its first drawing while it waits for you, drawn at the main
  * area's width, then beneath them at reading width the role's line and what
- * goes with the drawing. With nothing to draw, the role's line alone.
+ * goes with the drawing, led on a phone by the accepted views' parts
+ * (AFK-14989). With nothing to draw, the role's line alone.
  */
 export function ArchitectPageDrawing({
   productId,
@@ -236,8 +237,10 @@ export function ArchitectPageDrawing({
       view={view}
       beneath={(parts) => (
         <Beneath>
+          {/* A phone's parts follow the drawing as rows; a desk's are in the Parts panel (AFK-14989). */}
+          <div className="lg:hidden">{parts}</div>
           {line}
-          <ArchitectureLines productId={productId} onOpenDoc={onOpenDoc} parts={parts} />
+          <ArchitectureLines productId={productId} onOpenDoc={onOpenDoc} />
         </Beneath>
       )}
     />
@@ -322,9 +325,9 @@ function checkedWhen(at: string): string {
  * Beneath the accepted views, at reading width (AFK-14987, board
  * *desk-whole*): when you accepted them, with History and the document; the
  * check's line, whose count of drift opens what drifted; the lane readings;
- * the check's interval and Check now; and the parts.
+ * the check's interval and Check now.
  */
-function ArchitectureLines({ productId, onOpenDoc, parts }: { productId: string; onOpenDoc: (id: string) => void; parts: React.ReactNode }) {
+function ArchitectureLines({ productId, onOpenDoc }: { productId: string; onOpenDoc: (id: string) => void }) {
   const { data, refresh } = useArchitect(productId);
   const [drifted, setDrifted] = useState(false);
   const doc = acceptedDoc(data);
@@ -348,7 +351,6 @@ function ArchitectureLines({ productId, onOpenDoc, parts }: { productId: string;
       {drift && drifted && <DriftLines drift={drift} />}
       <LaneLines lane={data.lane} pairs={data.pairs} />
       <CheckInterval productId={productId} days={data.checkIntervalDays} refresh={refresh} />
-      <div className="border-t border-border pt-3">{parts}</div>
     </div>
   );
 }

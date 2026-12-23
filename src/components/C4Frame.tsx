@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Maximize, Maximize2, Minimize, Minus, MoveHorizontal, Plus, X } from "lucide-react";
-import Markdown, { MermaidDiagram } from "./Markdown";
+import { List, Maximize, Maximize2, Minimize, Minus, MoveHorizontal, Plus, X } from "lucide-react";
+import { MermaidDiagram } from "./Markdown";
+import { PartBody, PartsPanel, panelWidth, type C4PartInfo } from "./C4Part";
 import { Button } from "@/components/ui/button";
 import { inertBeneath } from "@/components/ui/inert-beneath";
 import { useBelowLg } from "@/hooks/use-below-lg";
@@ -10,6 +11,7 @@ import { NUDGE, STEP, clampScale as clampWithin, clampView, zoomAt as zoomWithin
 import { shapesInRow, wideRows, withRow } from "@/lib/c4-row";
 
 export type { FrameView };
+export type { C4PartInfo };
 
 /**
  * A C4 view in a frame of its own (AFK-3548, P2 of AFK-3531's plan, boards 3
@@ -17,8 +19,10 @@ export type { FrameView };
  * frame, never shrunk to fit it. It opens at the frame's width on a desk,
  * between 80% and 100%, and at 80% on a phone. A drag moves it, a pinch or
  * ⌘/Ctrl with the wheel zooms it, and with focus the arrow keys move it and
- * + and − zoom it. A chosen part is outlined in mauve and its row opens
- * beside it: a popover on a desk, a sheet over the lower half on a phone.
+ * + and − zoom it. A chosen part is outlined in mauve and its row opens:
+ * on a desk in the Parts panel over the frame's right edge, which *Parts*
+ * also opens as a list of every part (AFK-14989), and on a phone in a sheet
+ * over the lower half.
  * Where it is, `FrameView`, is the caller's, so a change's Before and After
  * share one. So is how many shapes it draws in a row (AFK-14969): it tells
  * the caller what its width holds, and draws with the count it is given,
@@ -27,21 +31,6 @@ export type { FrameView };
  * width, its toolbar sticks while the drawing shows and folds to one row,
  * and from `lg` the frame runs to the foot of the box the page scrolls in.
  */
-
-/** What a chosen part shows: its row in the parts, and the lines the view draws from it. */
-export interface C4PartInfo {
-  name: string;
-  /** Its type and technology: "Container: Next.js". */
-  kind: string;
-  /** The boundary or node it is drawn in. */
-  where?: string;
-  described?: string;
-  evidence?: string;
-  /** "Postgres, reads and writes, over SQL". */
-  lines: string[];
-  /** False where the parts beneath have no row for it, as for a part a change removes. */
-  row?: boolean;
-}
 
 export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 4;
@@ -243,6 +232,8 @@ export interface C4FrameProps {
   grouped?: boolean;
   /** What a view taller than the frame opens on, 16px below the frame's top: the product's own part or its boundary (AFK-14988). */
   opensOn?: C4Opening;
+  /** A part chosen from outside the frame, as a row beneath it on a phone: each new `n` chooses it again. */
+  pick?: { alias: string; n: number } | null;
 }
 
 /** What a view opens on: a part by alias, or a boundary by its label, since Mermaid gives a boundary no id. */
@@ -276,7 +267,7 @@ function openedOn(svg: SVGSVGElement, opensOn: C4Opening): Element | null {
   return "part" in opensOn ? svg.querySelector(`[id="${svg.id}-${opensOn.part}"]`) : boundaryOf(svg, opensOn.boundary);
 }
 
-export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn }: C4FrameProps) {
+export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn, pick }: C4FrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const chart = useMemo(() => withRow(source, shapes, grouped), [source, shapes, grouped]);
@@ -284,17 +275,21 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   const box = useFrameBox(frame);
   const [full, setFull] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  // The Parts panel opened by *Parts* with no part chosen.
+  const [listed, setListed] = useState(false);
   const [overview, setOverview] = useState<string | null>(null);
-  const [anchor, setAnchor] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const phone = useBelowLg();
   const root = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const pageHeight = usePageHeight(root, page && !phone);
   const fold = useFold(row, page && !phone);
+  const panelOpen = !!chosen || listed;
+  // What the Parts panel covers of the frame's right side.
+  const inset = panelOpen && box && !phone ? panelWidth(box.w) : 0;
 
   // Listeners on the drawing and the window read these, never a stale render's.
-  const latest = useRef({ view, onView, size, box, parts, phone, opensOn });
-  latest.current = { view, onView, size, box, parts, phone, opensOn };
+  const latest = useRef({ view, onView, size, box, parts, phone, opensOn, inset });
+  latest.current = { view, onView, size, box, parts, phone, opensOn, inset };
   const dragged = useRef(false);
 
   const set = useCallback((v: FrameView) => {
@@ -329,12 +324,30 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
     [partOf],
   );
 
+  /** A part out of sight, or under the Parts panel's `inset`, is moved into what is left in sight. */
+  const reveal = useCallback(
+    (alias: string, inset: number) => {
+      const { view: v, box: b } = latest.current;
+      if (!v || !b) return;
+      const r = rectOf(alias);
+      const w = b.w - inset;
+      if (!r || inSight(r, w, b.h)) return;
+      set({ ...v, x: v.x + w / 2 - (r.left + r.right) / 2, y: v.y + b.h / 2 - (r.top + r.bottom) / 2 });
+    },
+    [rectOf, set],
+  );
+
   const choose = useCallback(
     (alias: string) => {
       setChosen(alias);
       const { phone: onPhone, view: v, box: b } = latest.current;
+      // On a desk the panel opens over the right side, so a part it would hide moves left of it.
+      if (!onPhone) {
+        if (b) reveal(alias, panelWidth(b.w));
+        return;
+      }
       const r = rectOf(alias);
-      if (!onPhone || !v || !b || !r) return;
+      if (!v || !b || !r) return;
       // The sheet covers the lower half, so the part moves to the frame's upper part and the page follows.
       const cx = b.w / 2;
       const cy = Math.min(b.h * 0.3, b.h / 2 - (r.bottom - r.top) / 2);
@@ -347,19 +360,7 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
         if (over > 0) window.scrollBy({ top: over });
       });
     },
-    [rectOf, set],
-  );
-
-  /** A part that takes the keyboard's focus out of sight is moved into it. */
-  const reveal = useCallback(
-    (alias: string) => {
-      const { view: v, box: b } = latest.current;
-      const r = rectOf(alias);
-      if (!v || !b || !r) return;
-      if (r.left >= 0 && r.top >= 0 && r.right <= b.w && r.bottom <= b.h) return;
-      set({ ...v, x: v.x + b.w / 2 - (r.left + r.right) / 2, y: v.y + b.h / 2 - (r.top + r.bottom) / 2 });
-    },
-    [rectOf, set],
+    [rectOf, reveal, set],
   );
 
   // Once drawn and framed, it is sized as drawn, and each part becomes a button.
@@ -408,28 +409,30 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
         });
         // Only a keyboard's focus moves it: a pointer's would move the part from under the click it is making.
         el.addEventListener("focus", () => {
-          if (el.matches(":focus-visible")) reveal(alias);
+          if (el.matches(":focus-visible")) reveal(alias, latest.current.inset);
         });
       }
     },
     [label, partOf, choose, reveal, setSize],
   );
 
-  // The chosen part wears the ring, and its row opens beside it.
+  // The chosen part wears the ring.
   useLayoutEffect(() => {
     const svg = svgRef.current;
     svg?.querySelectorAll(".c4-chosen").forEach((el) => el.classList.remove("c4-chosen"));
-    if (!svg || !chosen) return setAnchor(null);
-    partOf(svg, chosen)?.classList.add("c4-chosen");
-    setAnchor(rectOf(chosen));
-  }, [chosen, view, box, size, partOf, rectOf]);
+    if (svg && chosen) partOf(svg, chosen)?.classList.add("c4-chosen");
+  }, [chosen, size, partOf]);
 
+  // The panel or sheet goes away, and focus goes back to the part it showed, or to the drawing.
   const close = useCallback(() => {
     const svg = svgRef.current;
-    const was = chosen;
+    const was = chosen && svg ? (partOf(svg, chosen) as SVGGraphicsElement | null) : null;
     setChosen(null);
-    if (svg && was) (partOf(svg, was) as SVGGraphicsElement | null)?.focus({ preventScroll: true });
+    setListed(false);
+    (was ?? frame.current)?.focus({ preventScroll: true });
   }, [chosen, partOf]);
+
+  usePick(pick, frame, choose);
 
   useWheelZoom(frame, latest, set);
 
@@ -502,9 +505,10 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!view) return;
+    // Keys typed in the Parts panel, such as − in Find a part, are the panel's.
+    if (!view || inRow(e.target)) return;
     const pan: Record<string, [number, number]> = { ArrowLeft: [NUDGE, 0], ArrowRight: [-NUDGE, 0], ArrowUp: [0, NUDGE], ArrowDown: [0, -NUDGE] };
-    if (pan[e.key] && !(e.target instanceof HTMLElement && e.target.closest("[data-c4-row]"))) {
+    if (pan[e.key]) {
       e.preventDefault();
       set({ ...view, x: view.x + pan[e.key][0], y: view.y + pan[e.key][1] });
     } else if (e.key === "+" || e.key === "=") {
@@ -516,11 +520,11 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
     }
   };
 
-  // Escape puts a chosen part away, then leaves Full screen, from anywhere inside; in Full screen Tab stays inside.
+  // Escape puts the Parts panel or a chosen part away, then leaves Full screen, from anywhere inside; in Full screen Tab stays inside.
   const onRootKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape" && (chosen || full)) {
+    if (e.key === "Escape" && (panelOpen || full)) {
       e.preventDefault();
-      if (chosen) close();
+      if (panelOpen) close();
       else setFull(false);
       return;
     }
@@ -554,11 +558,15 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
     };
   }, [full]);
 
-  const toRow = (alias: string) => {
-    setChosen(null);
-    setFull(false);
-    onRow?.(alias);
-  };
+  // Where the drawing has a table beneath, a chosen part's row there; none where it has none.
+  const toRow =
+    onRow &&
+    ((alias: string) => {
+      setChosen(null);
+      setListed(false);
+      setFull(false);
+      onRow(alias);
+    });
 
   // The drawing's own element is kept across pans, so its buttons and ring survive a render; a new chart draws afresh.
   const drawing = useMemo(
@@ -578,6 +586,8 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
       onFitWidth={fitWidth}
       onFitWhole={fitWhole}
       onFull={() => setFull(!full)}
+      parts={panelOpen}
+      onParts={() => (panelOpen ? close() : setListed(true))}
     />
   );
 
@@ -615,32 +625,54 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
         >
           {drawing}
         </div>
-        {!full && (
-          <Button variant="outline" size="icon" className="absolute top-2 right-2 bg-background/90 lg:hidden" aria-label="Full screen" onClick={() => setFull(true)}>
-            <Maximize aria-hidden />
-          </Button>
-        )}
-        {!full && (
-          <div role="group" aria-label="Zoom" className="absolute right-2 bottom-2 flex flex-col overflow-hidden rounded-lg border border-border bg-background/90 lg:hidden">
-            <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => zoomBy(STEP)}>
-              <Plus aria-hidden />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => zoomBy(1 / STEP)}>
-              <Minus aria-hidden />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label="Fit the whole view" onClick={fitWhole}>
-              <Maximize2 aria-hidden />
-            </Button>
-          </div>
-        )}
+        {!full && <PhoneTools onFull={() => setFull(true)} onZoom={zoomBy} onFitWhole={fitWhole} />}
         {legend && <div className="absolute bottom-2 left-2 max-w-[calc(100%-4rem)] rounded-md border border-border bg-background/90 px-2 py-1">{legend}</div>}
-        {overview && view && size && <Overview src={overview} view={view} size={size} box={box} />}
-        {info && chosen && !phone && anchor && box && (
-          <PartPopover info={info} anchor={anchor} box={box} onClose={close} onRow={onRow && info.row !== false ? () => toRow(chosen) : undefined} />
-        )}
-        {info && chosen && phone && <PartSheet info={info} onClose={close} onRow={onRow && info.row !== false ? () => toRow(chosen) : undefined} />}
+        {overview && view && size && <Overview src={overview} view={view} size={size} box={box} inset={inset} />}
+        {inset > 0 && <PartsPanel parts={parts} chosen={chosen} width={inset} onChoose={choose} onClose={close} onRow={toRow} />}
+        {info && phone && <PartSheet alias={chosen!} info={info} onClose={close} onRow={toRow} />}
       </div>
     </div>
+  );
+}
+
+/** Whether a box in the frame's pixels lies wholly within its first `w` × `h`. */
+function inSight(r: { left: number; top: number; right: number; bottom: number }, w: number, h: number): boolean {
+  return Math.min(r.left, r.top) >= 0 && Math.max(r.right - w, r.bottom - h) <= 0;
+}
+
+/** Whether a key or pointer event comes from inside the Parts panel or the sheet, whose keys are their own. */
+function inRow(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest("[data-c4-row]");
+}
+
+/** Chooses each part picked from outside the frame, each new pick once, bringing the frame into sight first. */
+function usePick(pick: { alias: string; n: number } | null | undefined, frame: React.RefObject<HTMLDivElement | null>, choose: (alias: string) => void) {
+  useEffect(() => {
+    if (!pick) return;
+    frame.current?.scrollIntoView({ block: "start" });
+    choose(pick.alias);
+  }, [pick, frame, choose]);
+}
+
+/** Below `lg`, in the frame: Full screen at its top right, and zoom in, zoom out and Fit the whole view at its foot. */
+function PhoneTools({ onFull, onZoom, onFitWhole }: { onFull: () => void; onZoom: (factor: number) => void; onFitWhole: () => void }) {
+  return (
+    <>
+      <Button variant="outline" size="icon" className="absolute top-2 right-2 bg-background/90 lg:hidden" aria-label="Full screen" onClick={onFull}>
+        <Maximize aria-hidden />
+      </Button>
+      <div role="group" aria-label="Zoom" className="absolute right-2 bottom-2 flex flex-col overflow-hidden rounded-lg border border-border bg-background/90 lg:hidden">
+        <Button variant="ghost" size="icon" aria-label="Zoom in" onClick={() => onZoom(STEP)}>
+          <Plus aria-hidden />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Zoom out" onClick={() => onZoom(1 / STEP)}>
+          <Minus aria-hidden />
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Fit the whole view" onClick={onFitWhole}>
+          <Maximize2 aria-hidden />
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -718,7 +750,11 @@ function FrameBar({
   );
 }
 
-/** Zoom out, its level, zoom in, Fit the width and Full screen: on a desk, and in Full screen at every width. */
+/**
+ * Zoom out, its level, zoom in, Fit the width, Parts and Full screen: on a
+ * desk, and in Full screen at every width, Parts from `lg` alone, since a
+ * phone's parts are the rows beneath its drawing.
+ */
 function ZoomTools({
   full,
   fold,
@@ -727,6 +763,8 @@ function ZoomTools({
   onFitWidth,
   onFitWhole,
   onFull,
+  parts,
+  onParts,
 }: {
   full: boolean;
   fold: number;
@@ -735,8 +773,11 @@ function ZoomTools({
   onFitWidth: () => void;
   onFitWhole: () => void;
   onFull: () => void;
+  /** Whether the Parts panel is open. */
+  parts: boolean;
+  onParts: () => void;
 }) {
-  // Folded to its second step, the zoom level hides and Fit the width is its icon alone.
+  // Folded to its second step, the zoom level hides, and Fit the width and Parts are their icons alone.
   const tight = fold >= 2;
   return (
     <div className={`${full ? "flex" : "hidden lg:flex"} ml-auto shrink-0 items-center gap-1`}>
@@ -758,6 +799,7 @@ function ZoomTools({
           <Maximize2 aria-hidden />
         </Button>
       </div>
+      <PartsToggle tight={tight} open={parts} onParts={onParts} />
       <Button variant="outline" size="icon-sm" aria-label={full ? "Leave full screen" : "Full screen"} onClick={onFull}>
         {full ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
       </Button>
@@ -765,8 +807,25 @@ function ZoomTools({
   );
 }
 
-/** The whole view small in the frame's corner, on a desk, with what is in sight outlined in mauve. */
-function Overview({ src, view, size, box }: { src: string; view: FrameView; size: { w: number; h: number }; box: { w: number; h: number } | null }) {
+/** *Parts*, which opens the Parts panel with every part listed, and closes it: its icon alone once the toolbar folds to its second step. */
+function PartsToggle({ tight, open, onParts }: { tight: boolean; open: boolean; onParts: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      size={tight ? "icon-sm" : "sm"}
+      className={`hidden lg:inline-flex ${open ? "border-primary/60 bg-primary-soft dark:border-primary/60 dark:bg-primary-soft" : ""}`}
+      aria-pressed={open}
+      aria-label={tight ? "Parts" : undefined}
+      onClick={onParts}
+    >
+      <List aria-hidden />
+      {!tight && "Parts"}
+    </Button>
+  );
+}
+
+/** The whole view small in the frame's corner, on a desk, left of the Parts panel's `inset`, with what is in sight outlined in mauve. */
+function Overview({ src, view, size, box, inset }: { src: string; view: FrameView; size: { w: number; h: number }; box: { w: number; h: number } | null; inset: number }) {
   if (!box) return null;
   const pct = (n: number, of: number) => `${Math.min(100, Math.max(0, (n / of) * 100))}%`;
   const left = -view.x / view.scale;
@@ -774,7 +833,11 @@ function Overview({ src, view, size, box }: { src: string; view: FrameView; size
   const right = left + box.w / view.scale;
   const bottom = top + box.h / view.scale;
   return (
-    <div aria-hidden className="c4-overview pointer-events-none absolute right-2 bottom-2 hidden w-44 overflow-hidden rounded-md border border-border bg-card/90 p-1 lg:block">
+    <div
+      aria-hidden
+      className="c4-overview pointer-events-none absolute right-2 bottom-2 hidden w-44 overflow-hidden rounded-md border border-border bg-card/90 p-1 lg:block"
+      style={inset ? { right: inset + 8 } : undefined}
+    >
       <div className="relative">
         <img src={src} alt="" className="block max-h-36 w-full object-contain object-top-left" />
         <span
@@ -791,90 +854,8 @@ function Overview({ src, view, size, box }: { src: string; view: FrameView; size
   );
 }
 
-/** What a chosen part's row says, as the popover and the sheet show it. */
-function PartBody({ info, lines, onRow }: { info: C4PartInfo; lines: boolean; onRow?: () => void }) {
-  return (
-    <>
-      <p className="text-xs text-muted-foreground">
-        {info.kind}
-        {info.where && ` · in ${info.where}`}
-      </p>
-      {info.described && <p>{info.described}</p>}
-      <div className="flex flex-col gap-1">
-        <h4 className="text-2xs uppercase tracking-wide text-muted-foreground">What shows it exists</h4>
-        <div className="text-xs">{info.evidence ? <Markdown>{info.evidence}</Markdown> : <span className="text-muted-foreground">Not given</span>}</div>
-      </div>
-      {lines && info.lines.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h4 className="text-2xs uppercase tracking-wide text-muted-foreground">It talks to</h4>
-          <ul className="flex flex-col gap-0.5">
-            {info.lines.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {onRow && (
-        <button type="button" onClick={onRow} className="min-h-11 self-start text-sm text-primary hover:underline lg:min-h-0">
-          Row in the parts
-        </button>
-      )}
-    </>
-  );
-}
-
-const POPOVER_WIDTH = 320;
-
-/** On a desk, beside the part: to its left where there is room, else its right, else below it. */
-function PartPopover({
-  info,
-  anchor,
-  box,
-  onClose,
-  onRow,
-}: {
-  info: C4PartInfo;
-  anchor: { left: number; top: number; right: number; bottom: number };
-  box: { w: number; h: number };
-  onClose: () => void;
-  onRow?: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const gap = 12;
-  const height = ref.current?.offsetHeight ?? 0;
-  let left: number;
-  let top = anchor.top;
-  if (anchor.left - gap - POPOVER_WIDTH >= 8) left = anchor.left - gap - POPOVER_WIDTH;
-  else if (anchor.right + gap + POPOVER_WIDTH <= box.w - 8) left = anchor.right + gap;
-  else {
-    left = anchor.left;
-    top = anchor.bottom + gap;
-  }
-  left = Math.max(8, Math.min(left, box.w - POPOVER_WIDTH - 8));
-  top = Math.max(8, Math.min(top, box.h - height - 8));
-  return (
-    <div
-      ref={ref}
-      role="dialog"
-      aria-label={info.name}
-      data-c4-row
-      onPointerDown={(e) => e.stopPropagation()}
-      className="absolute z-10 flex max-h-[calc(100%-1rem)] flex-col gap-2 overflow-y-auto rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10"
-      style={{ left, top, width: POPOVER_WIDTH }}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="font-medium">{info.name}</h3>
-        <Button variant="ghost" size="icon-xs" aria-label="Close" onClick={onClose}>
-          <X aria-hidden />
-        </Button>
-      </div>
-      <PartBody info={info} lines={false} onRow={onRow} />
-    </div>
-  );
-}
-
 /** On a phone, a sheet over the lower half; Close, a swipe down or a tap on the drawing puts it away. */
-function PartSheet({ info, onClose, onRow }: { info: C4PartInfo; onClose: () => void; onRow?: () => void }) {
+function PartSheet({ alias, info, onClose, onRow }: { alias: string; info: C4PartInfo; onClose: () => void; onRow?: (alias: string) => void }) {
   const [drop, setDrop] = useState(0);
   const from = useRef<number | null>(null);
   return (
@@ -907,13 +888,13 @@ function PartSheet({ info, onClose, onRow }: { info: C4PartInfo; onClose: () => 
       >
         <span aria-hidden className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40" />
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-lg font-semibold">{info.name}</h3>
+          <h2 className="text-lg font-semibold">{info.name}</h2>
           <Button variant="outline" size="icon" aria-label="Close" onClick={onClose}>
             <X aria-hidden />
           </Button>
         </div>
       </div>
-      <PartBody info={info} lines onRow={onRow} />
+      <PartBody info={info} onRow={onRow && info.row !== false ? () => onRow(alias) : undefined} />
     </div>
   );
 }

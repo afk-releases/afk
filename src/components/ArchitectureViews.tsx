@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import Markdown from "./Markdown";
 import { Switch } from "@/components/ui/switch";
 import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Frame";
+import { PartRows } from "./C4Part";
 import {
   C4_LABEL,
   C4_MARK,
@@ -94,9 +95,14 @@ export function kindOf(type: string, techn?: string): string {
 /** A label read mid-sentence: "Places orders with" as "places orders with", where its first word isn't an acronym. */
 const midSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 
-/** Each part a view draws, by alias, as a chosen part shows it: its row, where it is, and the lines it draws. */
+/**
+ * Each part a view draws, by alias, as a chosen part shows it: its row, where
+ * it is, and its lines both ways, those it draws out and those drawn to it
+ * (AFK-14989), each named by the part at its other end.
+ */
 export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, described: Record<string, string>): Record<string, C4PartInfo> {
   const nameOf = (alias: string) => diagram.elements.find((e) => e.alias === alias)?.name ?? alias;
+  const line = (other: string, r: C4Diagram["rels"][number]) => [nameOf(other), r.label && midSentence(r.label), r.techn && `over ${r.techn}`].filter(Boolean).join(", ");
   const out: Record<string, C4PartInfo> = {};
   for (const e of diagram.elements) {
     if (e.type.endsWith("Boundary")) continue;
@@ -106,9 +112,8 @@ export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, de
       where: e.parent ? nameOf(e.parent) : undefined,
       described: described[e.alias],
       evidence: evidence[e.alias],
-      lines: diagram.rels
-        .filter((r) => r.from === e.alias)
-        .map((r) => [nameOf(r.to), r.label && midSentence(r.label), r.techn && `over ${r.techn}`].filter(Boolean).join(", ")),
+      calls: diagram.rels.filter((r) => r.from === e.alias).map((r) => line(r.to, r)),
+      calledBy: diagram.rels.filter((r) => r.to === e.alias).map((r) => line(r.from, r)),
     };
   }
   return out;
@@ -156,7 +161,7 @@ function useFrameViews() {
   return { placed: placed.views, place, shapes: placed.shapes, fit };
 }
 
-/** A row to open in the parts: the alias, and a count so the same row opens again. */
+/** A row to open in the parts, or a part to choose from its row: the alias, and a count so the same one opens again. */
 type Reveal = { alias: string; n: number };
 
 function useReveal() {
@@ -237,6 +242,11 @@ function Parts({
   );
 }
 
+/** A drawing's parts' table: every part while a first drawing is reviewed, else three and *All N parts*. */
+function ViewParts({ diagram, views, review, reveal }: { diagram: C4Diagram; views: ReturnType<typeof readArchitecture>; review: boolean; reveal: Reveal | null }) {
+  return <Parts diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />;
+}
+
 /** The view the drawing opens at: the one asked for where it draws it, else Containers, or the first view while a first drawing is reviewed. */
 function firstView(drawn: C4View[], view: C4View | undefined, review: boolean): C4View {
   if (view && drawn.includes(view)) return view;
@@ -254,7 +264,10 @@ export const partCount = (diagram: C4Diagram) => diagram.elements.filter((e) => 
  * AFK-3549, board 2 of AFK-3531's design), it opens at the first view, and
  * every part is listed. As the page's own drawing (`page`, AFK-14987), it
  * takes the page's width with the key in the frame, and `beneath` places the
- * parts at the page's reading width.
+ * parts at the page's reading width. An accepted page's drawing has no table
+ * beneath it, since its Parts panel holds every part (AFK-14989): on a phone
+ * its parts are rows that choose a part in the drawing, and the panel and the
+ * sheet link to no row.
  */
 export function ArchitectureDrawing({
   content,
@@ -270,7 +283,7 @@ export function ArchitectureDrawing({
   view?: C4View;
   review?: boolean;
   page?: boolean;
-  /** What sits beneath the page's drawing, given the parts' table to place. */
+  /** What sits beneath the page's drawing, given the parts' table, or a phone's rows, to place. */
   beneath?: (parts: React.ReactNode) => React.ReactNode;
 }) {
   const views = useMemo(() => readArchitecture(content), [content]);
@@ -280,9 +293,12 @@ export function ArchitectureDrawing({
   const put = beneath ?? ((x: React.ReactNode) => x);
   const { placed, place, shapes, fit } = useFrameViews();
   const [reveal, open] = useReveal();
+  const [pick, choose] = useReveal();
   const diagram = views.diagrams[shown];
   const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
   const drawing = useMemo(() => framed(diagram, productName), [diagram, productName]);
+  // Only an accepted page's drawing goes without its table.
+  const rows = page && !review;
   if (!diagram) return <>{put(<p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>)}</>;
   const switcher = <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />;
   const legend = <C4Legend marks={false} productName={productName} />;
@@ -297,7 +313,7 @@ export function ArchitectureDrawing({
         legend: undefined,
         className: "flex flex-col gap-3",
       };
-  const table = <Parts key={`parts-${shown}`} diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />;
+  const table = rows ? <PartRows key={`rows-${shown}`} parts={parts} onChoose={choose} /> : <ViewParts key={`parts-${shown}`} diagram={diagram} views={views} review={review} reveal={reveal} />;
   return (
     <div className={keyed.className}>
       <C4Frame
@@ -309,7 +325,8 @@ export function ArchitectureDrawing({
         view={placed[shown] ?? null}
         onView={place(shown, "drawing")}
         parts={parts}
-        onRow={open}
+        onRow={rows ? undefined : open}
+        pick={pick}
         head={keyed.head}
         legend={keyed.legend}
         page={page}

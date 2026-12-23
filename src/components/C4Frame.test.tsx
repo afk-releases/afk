@@ -4,13 +4,14 @@
 // frame's width between 80% and 100%, zooms and moves by its controls and
 // keys, and a chosen part opens its row beside it. AFK-14969: it tells
 // how many shapes a row of its width holds and draws with the count it is
-// given, redrawing in place.
+// given, redrawing in place. AFK-14989: the row opens in the Parts panel
+// over the frame's right edge on a desk, and in a sheet on a phone.
 
 import { useEffect, useRef, useState } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./test-a11y";
-import type { FrameView } from "./C4Frame";
+import type { C4PartInfo, FrameView } from "./C4Frame";
 
 /** Each chart the stand-in was handed, in order, and whether it was drawn wide. */
 const charts: string[] = [];
@@ -87,12 +88,13 @@ afterEach(() => {
 });
 
 const PARTS = {
-  web: { name: "Server", kind: "Container: Next.js", where: "Shop", described: "The back office", evidence: "`image:app/Dockerfile`", lines: ["Postgres, reads and writes"] },
+  web: { name: "Server", kind: "Container: Next.js", where: "Shop", described: "The back office", evidence: "`image:app/Dockerfile`", calls: ["Postgres, reads and writes"], calledBy: ["Owner, signs in"] },
 };
 
 /** A frame as its callers hold it: the count it tells is the count it draws with, and a new count reopens the view. */
 function Framed({
   onRow,
+  parts = PARTS,
   source = "C4Container",
   told,
   page,
@@ -102,6 +104,7 @@ function Framed({
   opensOn,
 }: {
   onRow?: (alias: string) => void;
+  parts?: Record<string, C4PartInfo>;
   source?: string;
   told?: string[];
   page?: boolean;
@@ -124,7 +127,7 @@ function Framed({
       name="Diagram"
       view={view}
       onView={setView}
-      parts={PARTS}
+      parts={parts}
       onRow={onRow}
       head={<span>Containers</span>}
       shapes={shapes}
@@ -243,23 +246,166 @@ describe("a C4 view in its frame", () => {
     await expectAccessible(document.body, "C4Frame");
   });
 
-  it("makes each part a button whose popover says its row and links to it, and Escape puts it away", async () => {
+  // The popover this replaced was a dialog named for the part, beside it; the panel is the frame's own, so none opens (AFK-14989).
+  it("opens a chosen part's row in the Parts panel over the frame's right edge, with its lines both ways, and Escape and Close put it away", async () => {
     const rows: string[] = [];
     render(<Framed onRow={(alias) => rows.push(alias)} />);
     const part = screen.getByRole("button", { name: "Server" });
     act(() => part.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    const popover = screen.getByRole("dialog", { name: "Server" });
-    expect(popover.textContent).toContain("Container: Next.js · in Shop");
-    expect(popover.textContent).toContain("The back office");
+    const panel = screen.getByRole("complementary", { name: "Parts" });
+    expect(screen.getByRole("region", { name: "Diagram" }).contains(panel)).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
+    // 360px, since 45% of 1,100 is more, with the overview left of it.
+    expect(panel.style.width).toBe("360px");
+    expect(document.querySelector<HTMLElement>(".c4-overview")!.style.right).toBe("368px");
+    expect(within(panel).getByRole("heading", { level: 2, name: "Server" })).toBeTruthy();
+    // Chosen, then its name, kind and place, description and what shows it exists, in that order.
+    expect(panel.textContent).toMatch(/Chosen\s*Server\s*Container: Next\.js · in Shop\s*The back office[\s\S]*What shows it exists/);
+    expect(within(panel).getByRole("heading", { name: "Its lines · 1 out, 1 in" })).toBeTruthy();
+    const listUnder = (name: string) => within(panel).getByRole("heading", { name }).nextElementSibling!.textContent;
+    expect(listUnder("It calls")).toBe("Postgres, reads and writes");
+    expect(listUnder("It is called by")).toBe("Owner, signs in");
     expect(part.classList.contains("c4-chosen")).toBe(true);
     await expectAccessible(document.body, "C4Frame chosen");
-    fireEvent.click(screen.getByRole("button", { name: "Row in the parts" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Row in the parts" }));
     expect(rows).toEqual(["web"]);
-    expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
     act(() => part.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
-    expect(screen.getByRole("dialog", { name: "Server" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Parts" })).toBeTruthy();
     fireEvent.keyDown(part, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
+    expect(part.classList.contains("c4-chosen")).toBe(false);
+    act(() => part.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Parts" })).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
+    expect(document.activeElement).toBe(part);
+  });
+
+  it("links a chosen part to no row where the drawing has no table, and leaves a part a change removes unlinked", () => {
+    const { unmount } = render(<Framed />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(within(screen.getByRole("complementary", { name: "Parts" })).queryByRole("button", { name: "Row in the parts" })).toBeNull();
+    unmount();
+    render(<Framed onRow={() => {}} parts={{ web: { ...PARTS.web, row: false } }} />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(within(screen.getByRole("complementary", { name: "Parts" })).queryByRole("button", { name: "Row in the parts" })).toBeNull();
+  });
+
+  it("is 45% of a frame narrower than 800px", () => {
+    width = 700;
+    render(<Framed />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(screen.getByRole("complementary", { name: "Parts" }).style.width).toBe("315px");
+  });
+
+  it("opens from Parts with every part listed, finds by name or kind, and choosing one chooses it; Parts again puts it away", () => {
+    render(<Framed parts={{ ...PARTS, db: { name: "Postgres", kind: "Container: Postgres database", calls: [], calledBy: ["Server, reads and writes"] } }} />);
+    const toggle = screen.getByRole("button", { name: "Parts" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const panel = screen.getByRole("complementary", { name: "Parts" });
+    const find = within(panel).getByRole("searchbox", { name: "Find a part" });
+    expect(document.activeElement).toBe(find);
+    const listed = () => within(panel).queryAllByRole("listitem").map((li) => li.textContent);
+    expect(listed()).toEqual(["ServerContainer: Next.js", "PostgresContainer: Postgres database"]);
+    fireEvent.change(find, { target: { value: "DATABASE" } });
+    expect(listed()).toEqual(["PostgresContainer: Postgres database"]);
+    fireEvent.change(find, { target: { value: "serv" } });
+    expect(listed()).toEqual(["ServerContainer: Next.js"]);
+    fireEvent.change(find, { target: { value: "nothing like it" } });
+    expect(panel.textContent).toContain("No part matches.");
+    fireEvent.change(find, { target: { value: "serv" } });
+    // A pointer's press focuses the list's button, as a browser does, before the click.
+    const listedServer = within(panel).getByRole("button", { name: /^Server/ });
+    listedServer.focus();
+    fireEvent.click(listedServer);
+    expect(within(panel).getByRole("heading", { level: 2, name: "Server" })).toBeTruthy();
+    expect((find as HTMLInputElement).value).toBe("");
+    // Focus stays in the panel once the list's button goes, so Escape still puts it away.
+    expect(document.activeElement).toBe(find);
+    expect(screen.getByRole("button", { name: "Server" }).classList.contains("c4-chosen")).toBe(true);
+    // Words searched with a part chosen list the parts again in its place.
+    fireEvent.change(find, { target: { value: "post" } });
+    expect(listed()).toEqual(["PostgresContainer: Postgres database"]);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("leaves keys typed in Find a part to it, never zooming or moving the drawing", () => {
+    render(<Framed />);
+    fireEvent.click(screen.getByRole("button", { name: "Parts" }));
+    const zoom = screen.getByRole("status", { name: "Zoom level" }).textContent;
+    const before = layer().style.transform;
+    const find = screen.getByRole("searchbox", { name: "Find a part" });
+    for (const key of ["-", "+", "ArrowLeft"]) fireEvent.keyDown(find, { key });
+    expect(screen.getByRole("status", { name: "Zoom level" }).textContent).toBe(zoom);
+    expect(layer().style.transform).toBe(before);
+    fireEvent.keyDown(find, { key: "Escape" });
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
+    // No part was chosen, so focus goes back to the drawing.
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Diagram" }));
+  });
+
+  it("moves a part the panel would hide into what is left in sight, and leaves one in sight where it is", () => {
+    // The part sits at 900 to 1,000 of the frame's 1,100, under the 360px panel.
+    let left = 900;
+    // On SVGElement and HTMLElement each, since another case leaves a getBoundingClientRect of SVGElement's own.
+    const rectOf = function (this: Element) {
+      if (this.id === "mermaid-t-web") return { left, right: left + 100, top: 100, bottom: 200, width: 100, height: 100 } as DOMRect;
+      return { left: 0, right: 1100, top: 0, bottom: 600, width: 1100, height: 600 } as DOMRect;
+    };
+    const rects = [vi.spyOn(SVGElement.prototype, "getBoundingClientRect").mockImplementation(rectOf), vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(rectOf)];
+    render(<Framed />);
+    const before = layer().style.transform;
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    // Its middle, 950 across and 150 down, goes to the middle of the 740 × 600 left of the panel, 370 and 300.
+    expect(before).toContain("translate(0px, 0px)");
+    expect(layer().style.transform).toBe(before.replace("translate(0px, 0px)", "translate(-580px, 150px)"));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    left = 100;
+    const still = layer().style.transform;
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(layer().style.transform).toBe(still);
+    for (const r of rects) r.mockRestore();
+  });
+
+  it("cuts a long description to four lines, and More shows it whole", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("line-clamp-4") ? 900 : 0;
+    });
+    render(<Framed />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const described = screen.getByText("The back office");
+    expect(described.className).toContain("line-clamp-4");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(described.className).not.toContain("line-clamp-4");
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+    tall.mockRestore();
+  });
+
+  it("opens a phone's chosen part in a sheet that lists its lines both ways, with no Parts panel", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    render(<Framed />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const sheet = screen.getByRole("dialog", { name: "Server" });
+    expect(within(sheet).getByRole("heading", { name: "It calls" }).nextElementSibling!.textContent).toBe("Postgres, reads and writes");
+    expect(within(sheet).getByRole("heading", { name: "It is called by" }).nextElementSibling!.textContent).toBe("Owner, signs in");
+    expect(screen.queryByRole("complementary", { name: "Parts" })).toBeNull();
+  });
+
+  it("links a phone's sheet to the part's row where it has one", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    const rows: string[] = [];
+    const { unmount } = render(<Framed onRow={(alias) => rows.push(alias)} />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Server" })).getByRole("button", { name: "Row in the parts" }));
+    expect(rows).toEqual(["web"]);
+    unmount();
+    render(<Framed onRow={(alias) => rows.push(alias)} parts={{ web: { ...PARTS.web, row: false } }} />);
+    act(() => screen.getByRole("button", { name: "Server" }).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(within(screen.getByRole("dialog", { name: "Server" })).queryByRole("button", { name: "Row in the parts" })).toBeNull();
   });
 
   it("keeps Tab inside Full screen, makes the page beneath inert, and Escape from its own button leaves it, focus back on Full screen", () => {
@@ -403,10 +549,10 @@ describe("how many shapes it draws in a row (AFK-14969)", () => {
     expect(layer().className).not.toContain("invisible");
     const part = screen.getByRole("button", { name: "Server" });
     act(() => part.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(screen.getByRole("dialog", { name: "Server" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Server" })).toBeTruthy();
     rerender(<Placed source="C4Context" />);
     expect(layer().className).toContain("invisible");
-    expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 2, name: "Server" })).toBeNull();
     act(() => vi.advanceTimersByTime(50));
     expect(layer().className).not.toContain("invisible");
   });

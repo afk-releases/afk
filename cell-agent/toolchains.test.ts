@@ -121,6 +121,34 @@ describe("the push forwarder's scope", () => {
     expect(ok("GET", `/v2/${repo}/tags/list?n=10`)?.path).toBe(`/v2/${repo}/tags/list?n=10`);
   });
 
+  it("passes reads of Zot's mirrors, by tag or digest, and nothing else under mirror/ (AFK-14923)", () => {
+    const d = `sha256:${"f".repeat(64)}`;
+    const node = "mirror/ghcr.io/devcontainers/features/node";
+    const debian = "mirror/docker.io/library/debian";
+    const passed: [string, string, { path: string; name: string }][] = [
+      ["GET", `/v2/${node}/manifests/1`, { path: `/v2/${node}/manifests/1`, name: node }],
+      ["HEAD", `/v2/${debian}/manifests/${d}`, { path: `/v2/${debian}/manifests/${d}`, name: debian }],
+      ["GET", `/v2/${debian}/blobs/${d}`, { path: `/v2/${debian}/blobs/${d}`, name: debian }],
+      // Its query goes nowhere.
+      ["GET", `/v2/${node}/manifests/1?ns=x`, { path: `/v2/${node}/manifests/1`, name: node }],
+    ];
+    expect(passed.map(([m, u]) => ok(m, u))).toEqual(passed.map(([, , want]) => want));
+    const refused: [string, string][] = [
+      // Never written, listed, uploaded to or deleted.
+      ["PUT", `/v2/${node}/manifests/1`],
+      ["DELETE", `/v2/${debian}/blobs/${d}`],
+      ["POST", `/v2/${debian}/blobs/uploads/`],
+      ["GET", `/v2/${debian}/tags/list`],
+      ["GET", `/v2/${debian}/referrers/${d}`],
+      // A registry with no repository, a climb, and another tree of the Zot.
+      ["GET", "/v2/mirror/docker.io/manifests/latest"],
+      ["GET", "/v2/mirror/../products/other/toolchain/manifests/latest"],
+      ["GET", "/v2/mirrors/docker.io/library/debian/manifests/latest"],
+      ["GET", "/v2/afk/mirror/docker.io/library/debian/manifests/latest"],
+    ];
+    expect(refused.filter(([m, u]) => ok(m, u) !== null)).toEqual([]);
+  });
+
   it("strips a cross-repository mount, so BuildKit uploads the blob instead", () => {
     const r = ok("POST", `/v2/${repo}/blobs/uploads/?mount=sha256:${"d".repeat(64)}&from=products/other/toolchain`);
     expect(r?.path).toBe(`/v2/${repo}/blobs/uploads/`);

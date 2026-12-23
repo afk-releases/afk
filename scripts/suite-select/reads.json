@@ -136,6 +136,7 @@
   "examples/vm/system/components.test.ts",
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
+  "images/builder/registry-mirror.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
   "images/k3s-upgrade/node.test.ts",
@@ -2248,6 +2249,7 @@
   "examples/vm/values.test.ts",
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
+  "images/builder/registry-mirror.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
   "images/k3s-upgrade/node.test.ts",
@@ -8777,6 +8779,9 @@
   "images/builder/__snapshots__/gateway.test.ts.snap": [
    "images/builder/gateway.test.ts"
   ],
+  "images/builder/__snapshots__/registry-mirror.test.ts.snap": [
+   "images/builder/registry-mirror.test.ts"
+  ],
   "images/builder/*": [
    "scripts/check-reach.test.ts",
    "scripts/github-stand-in/no-image.test.ts",
@@ -8792,6 +8797,7 @@
   ],
   "images/builder/Dockerfile": [
    "cell-agent/buildkit-room.test.ts",
+   "images/builder/registry-mirror.test.ts",
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/agent-images/toolchain-base.test.ts",
    "src/lib/cells/release.test.ts"
@@ -15636,6 +15642,9 @@
   ],
   "src/lib/gateway/*": [
    "scripts/check-reach.test.ts"
+  ],
+  "src/lib/gateway/base-list.ts": [
+   "images/builder/registry-mirror.test.ts"
   ],
   "src/lib/guardrails/__snapshots__/acp-hooks.test.ts.snap": [
    "src/lib/guardrails/acp-hooks.test.ts"

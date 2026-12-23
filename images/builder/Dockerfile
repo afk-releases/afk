@@ -75,7 +75,7 @@ RUN sed 's/^Suites: trixie trixie-updates$/Suites: trixie-updates/' /etc/apt/sou
   && rm -rf /var/lib/apt/lists/* /tmp/afk-fixes.sources /tmp/afk-no-parts
 # At their paths in afk's tree, so build.mts imports them as it does there.
 COPY src/lib/agent-images/devcontainer.ts src/lib/agent-images/probe.ts /opt/afk-builder/src/lib/agent-images/
-COPY images/builder/build.mts images/builder/gateway.mts /opt/afk-builder/images/builder/
+COPY images/builder/build.mts images/builder/gateway.mts images/builder/registry-mirror.mts /opt/afk-builder/images/builder/
 USER node
 WORKDIR /home/node
 CMD ["node", "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "/opt/afk-builder/images/builder/build.mts"]

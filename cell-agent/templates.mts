@@ -1154,6 +1154,18 @@ export function registryEnv(cfg: Pick<Config, "registries">): Record<string, str
   };
 }
 
+/**
+ * Where a build's devcontainers CLI reads images and Features, on a cell with
+ * registries of its own (AFK-14923): the public registries its Zot mirrors,
+ * which `images/builder/registry-mirror.mts` reads through the push
+ * forwarder, since the cell's base list holds none of them. Empty where the
+ * cell names none, and the CLI reads the public registries through the
+ * gateway as before.
+ */
+export function imageMirrorEnv(cfg: Pick<Config, "registries" | "mirrors">): Record<string, string> {
+  return cfg.registries && cfg.mirrors.length > 0 ? { AFK_IMAGE_MIRRORS: cfg.mirrors.join(",") } : {};
+}
+
 /** A check's Secret (AFK-1531): its run's proxy URL, which only its pod's forwarder reads (AFK-9774), made for it and removed with it. */
 export function checkSecret(cfg: Config, client: CellClient, name: string, gw: RunGateway, evalRun = false): Record<string, any> {
   // An eval's beside its pod, in the sessions namespace, and gone with it (AFK-4320).
@@ -4137,7 +4149,7 @@ function buildEnv(cfg: Config, a: ToolchainBuildArgs, way: WayOut, o: { platform
     AFK_PUSH_CONFIG: "/push/config.json",
     HOME: "/home/node",
     // The builder writes the CA bundle these name; its own reads go by its forwarder.
-    ...(way.gateway ? { ...registryEnv(cfg), ...forwardedEnv(cfg, way.gateway, [buildkitHost(buildkit)]), ...caEnv(o.gatewayCa, "/tmp/afk-ca") } : {}),
+    ...(way.gateway ? { ...registryEnv(cfg), ...imageMirrorEnv(cfg), ...forwardedEnv(cfg, way.gateway, [buildkitHost(buildkit)]), ...caEnv(o.gatewayCa, "/tmp/afk-ca") } : {}),
   };
 }
 
@@ -4173,10 +4185,21 @@ export function buildResult(log: string): Record<string, any> | null {
 }
 
 /**
+ * A read of a public registry's mirror in the cell's Zot (AFK-14923): an
+ * image's or a Feature's manifest or blob under `mirror/<registry>/`, by tag
+ * or digest, and never its tags, an upload or another route. It is what a
+ * build's devcontainers CLI reads of a base image and its Features on a cell
+ * with registries of its own, which the fenced BuildKit's own pulls already
+ * read there, unsigned.
+ */
+const MIRROR_READ = /^\/v2\/(mirror\/[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+)\/(manifests\/[A-Za-z0-9_][A-Za-z0-9._-]{0,127}|manifests\/sha256:[0-9a-f]{64}|blobs\/sha256:[0-9a-f]{64})$/;
+
+/**
  * What the push forwarder passes to the cell's Zot, for a build that may push
  * only under `repository` (`products/<slug>/toolchain`) and the services' one
- * level below it: the registry's ping, and that repository's manifests,
- * blobs, uploads and tags. Nothing else answers across repositories here: no
+ * level below it: the registry's ping, that repository's manifests,
+ * blobs, uploads and tags, and reads of Zot's mirrors ({@link MIRROR_READ}).
+ * Nothing else answers across repositories here: no
  * catalog, no extension, no referrers, no other name. A cross-repository
  * mount is stripped (BuildKit uploads instead); an upload under way keeps
  * the state its Location gave it, and a new upload or a tag list only the
@@ -4190,7 +4213,8 @@ export function pushForwardable(method: string, url: string, repository: string)
   const query = new URLSearchParams(q < 0 ? "" : url.slice(q + 1));
   // Decoded once, by refusing anything encoded: a registry's names need none.
   if (p.includes("%") || p.includes("..") || p.includes("//") || p.includes("\\")) return null;
-  if (p === "/v2/" || p === "/v2") return m === "GET" || m === "HEAD" ? { path: "/v2/", name: null } : null;
+  const open = openRead(m, p);
+  if (open !== undefined) return open;
   if (!p.startsWith(`/v2/${repository}/`)) return null;
   const rest = p.slice(`/v2/${repository}`.length);
   const own = /^(\/[a-z0-9]+(?:[._-][a-z0-9]+)*)?\/(manifests\/[A-Za-z0-9_][A-Za-z0-9._-]{0,127}|manifests\/sha256:[0-9a-f]{64}|blobs\/sha256:[0-9a-f]{64}|blobs\/uploads\/|blobs\/uploads\/[A-Za-z0-9._=-]{1,200}|tags\/list)$/.exec(rest);
@@ -4204,19 +4228,40 @@ export function pushForwardable(method: string, url: string, repository: string)
     : route.startsWith("blobs/") ? m === "GET" || m === "HEAD"
     : m === "GET";
   if (!ok) return null;
-  // An upload's session keeps the query its Location gave it (a registry's
-  // own state); a new upload, only its digest; a tag list, its paging.
-  const keep = new URLSearchParams();
-  if (route.startsWith("blobs/uploads/") && route !== "blobs/uploads/") {
-    for (const [k, v] of query) if (k !== "mount" && k !== "from") keep.append(k, v);
-  } else {
-    for (const k of route === "tags/list" ? ["n", "last"] : route === "blobs/uploads/" ? ["digest"] : []) {
-      const v = query.get(k);
-      if (v !== null) keep.set(k, v);
-    }
-  }
-  const s = keep.toString();
+  const s = keptQuery(route, query);
   return { path: `/v2/${name}/${route}${s ? `?${s}` : ""}`, name };
+}
+
+/**
+ * What {@link pushForwardable} passes whatever a build's scope: the
+ * registry's ping, and a read of Zot's mirrors ({@link MIRROR_READ}), each
+ * by GET or HEAD alone (null for any other method); undefined for any other
+ * path, which the scope decides.
+ */
+function openRead(method: string, p: string): { path: string; name: string | null } | null | undefined {
+  const read = method === "GET" || method === "HEAD";
+  if (p === "/v2/" || p === "/v2") return read ? { path: "/v2/", name: null } : null;
+  const mirror = MIRROR_READ.exec(p);
+  if (!mirror) return undefined;
+  return read ? { path: `/v2/${mirror[1]}/${mirror[2]}`, name: mirror[1] } : null;
+}
+
+/** The query keys a new upload and a tag list keep: its digest, and its paging. */
+const KEPT_KEYS: Record<string, string[]> = { "blobs/uploads/": ["digest"], "tags/list": ["n", "last"] };
+
+/**
+ * The query {@link pushForwardable} sends on: an upload's session keeps the
+ * query its Location gave it (a registry's own state) but a mount; a new
+ * upload and a tag list, their {@link KEPT_KEYS}; anything else, none.
+ */
+function keptQuery(route: string, query: URLSearchParams): string {
+  if (route.startsWith("blobs/uploads/") && route !== "blobs/uploads/") return new URLSearchParams([...query].filter(([k]) => k !== "mount" && k !== "from")).toString();
+  const keep = new URLSearchParams();
+  for (const k of KEPT_KEYS[route] ?? []) {
+    const v = query.get(k);
+    if (v !== null) keep.set(k, v);
+  }
+  return keep.toString();
 }
 
 /**

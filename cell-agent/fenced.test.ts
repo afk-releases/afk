@@ -214,6 +214,17 @@ describe("a toolchain build's pod behind the gateway (AFK-1457)", () => {
     expect(pod.spec.dnsConfig.nameservers).toEqual(["10.0.0.53"]);
   });
 
+  it("reads images and Features through Zot's mirrors on a cell with registries of its own, and as before on any other (AFK-14923)", () => {
+    const registries = JSON.stringify({ codeartifact: { domain: "afk-fixture", owner: "444455556666", region: "eu-west-2", npm: "npm", pypi: "pypi", assets: "assets-444455556666-eu-west-2" } });
+    const own = readConfig({ ...env, CELL_REGISTRIES: registries, CELL_MIRRORS: JSON.stringify(["docker.io", "ghcr.io", "quay.io"]) });
+    const e = envOf(buildPod(own, client, build, { name: "afk-build-abc", secret: "afk-build-abc", platform: "linux/arm64", net }).spec.containers[0]);
+    expect(e.AFK_IMAGE_MIRRORS).toBe("docker.io,ghcr.io,quay.io");
+    // The push forwarder it reads them through is kept off the proxy, as its pushes are.
+    expect(e.NO_PROXY.split(",")).toContain("afk-cell-agent.afk-cell-fixture.svc");
+    // A cell that names no registries of its own reads the public registries through the gateway, as before.
+    expect(envOf(buildPod(cfg, client, build, { name: "afk-build-abc", secret: "afk-build-abc", platform: "linux/arm64", net }).spec.containers[0])).not.toHaveProperty("AFK_IMAGE_MIRRORS");
+  });
+
   it("is never made open, and is as it was in a cell with no gateway", () => {
     expect(() => buildPod(cfg, client, { ...build, gateway: undefined }, { name: "afk-build-abc", secret: "afk-build-abc", platform: "linux/arm64", net })).toThrow(/no gateway token/);
     expect(() => buildPod({ ...cfg, fencedBuildkit: false }, client, build, { name: "afk-build-abc", secret: "afk-build-abc", platform: "linux/arm64", net })).toThrow(/no fenced BuildKit/);

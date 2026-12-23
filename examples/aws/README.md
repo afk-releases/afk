@@ -228,11 +228,14 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
   is what keeps them to your caches. A network with no NAT adds interface
   endpoints for `ecr.api`, `ecr.dkr`, `codeartifact.api` and
   `codeartifact.repositories`, and a gateway endpoint for S3.
-- ECR caches no MCR image, so a cell with registries of its own mirrors none:
-  a check or build naming one is refused. Copy the image into your own ECR,
-  or use a base on a registry the cache serves. Dev Container Features on
-  ghcr.io aren't reachable from a toolchain build either: bake them into the
-  toolchain's image.
+- A toolchain build on a cell with registries of its own builds from any
+  base image or Dev Container Feature on a registry its Zot mirrors through
+  the cache (Docker Hub, ghcr.io, quay.io, registry.k8s.io and public ECR),
+  the Features those Features install after included. ECR caches no MCR
+  image, so such a cell mirrors none: a check or build naming one is
+  refused, and the toolchain build's error names the image and this limit.
+  Copy the image into your own ECR, or use a base on a registry the cache
+  serves.
 - CodeArtifact here serves npm and PyPI. Other package registries (crates.io,
   RubyGems, the Go proxy), the toolchains' own downloads, OS package mirrors
   and GitHub stay on the gateway's list.
@@ -356,4 +359,6 @@ without the public registries, and its pods' package managers point at the
 domain. The cell's Zot mirrors each public registry through ECR's cache as
 its own Pod Identity role, and the image mirror rewrites every other pod's
 public image, a cell's clients' namespaces apart, where the cell's own
-policies hold every image to its Zot.
+policies hold every image to its Zot. A toolchain build's BuildKit pulls
+through Zot's mirrors too, and the devcontainers CLI in its builder reads a
+base image and its Features there, through the cell agent's push forwarder.

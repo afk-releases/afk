@@ -37,6 +37,10 @@
 //   AFK_STEP_PROXY   where the cell runs a gateway, the RUN steps' proxy: the
 //                    agent's step forwarder, with this build's step credential
 //                    (AFK-10183); the builder's own proxy is its pod's forwarder
+//   AFK_IMAGE_MIRRORS  on a cell with registries of its own, the registries its
+//                    Zot mirrors, which the devcontainers CLI and the services'
+//                    pins read through the push forwarder (AFK-14923,
+//                    registry-mirror.mts)
 
 import { constants as bufferConstants } from "node:buffer";
 import { execFile, spawn } from "node:child_process";
@@ -48,6 +52,7 @@ import { getHeapStatistics } from "node:v8";
 import { buildConfig, composeFilesOf, readToolchain, type ServiceSpec, type ToolchainSpec } from "../../src/lib/agent-images/devcontainer.ts";
 import { factsOf, probeDockerfile, type ImageFacts } from "../../src/lib/agent-images/probe.ts";
 import { dockerConfig, redacted, trustGateway } from "./gateway.mts";
+import { cliEnv, mirrorReference, mirrorsOf, refusalWords } from "./registry-mirror.mts";
 
 /**
  * How much output one child the builder runs may hand back (AFK-8990): a
@@ -212,9 +217,16 @@ export async function joinPlatforms(repository: string, tag: string, platforms: 
   say(`▶ joined ${platforms.join(" and ")} under ${name}:${tag}`);
 }
 
-/** An image as `tag@digest`, the manifest its tag names now; as it was where the registry won't say. */
-async function pinned(image: string, env: NodeJS.ProcessEnv): Promise<string> {
+/**
+ * An image as `tag@digest`, the manifest its tag names now; as it was where
+ * the registry won't say. On a cell with registries of its own, an image on
+ * a registry its Zot mirrors is read there, through the push forwarder
+ * (AFK-14923), since the cell's base list holds no public registry.
+ */
+async function pinned(image: string, env: NodeJS.ProcessEnv, forwarder: string, signIn: string): Promise<string> {
   if (image.includes("@sha256:")) return image;
+  const mirrored = mirrorReference(image, mirrorsOf(env));
+  if (mirrored) return digestOf(`${forwarder}/${mirrored.repository}`, mirrored.ref, signIn).then((d) => `${image}@${d}`, () => image);
   try {
     const { stdout } = await exec("docker", ["buildx", "imagetools", "inspect", image, "--format", "{{json .Manifest}}"], { env, timeout: 60_000 });
     const digest = (JSON.parse(stdout) as { digest?: string }).digest;
@@ -252,6 +264,30 @@ export function serviceFiles(repoDir: string, services: ServiceSpec[]): { files:
     Object.assign(files, mine);
   }
   return { files, refused };
+}
+
+/**
+ * The toolchain itself, from its config with Compose taken out (the CLI
+ * won't push a Compose config), beside the original, so its lock file
+ * applies; its digest once each platform's build is joined. On a cell with
+ * registries of its own, the CLI reads images and Features through Zot's
+ * mirrors (AFK-14923), and a build that read a registry Zot doesn't mirror
+ * fails naming that limit.
+ */
+async function buildToolchain(a: { work: string; config: string; spec: ToolchainSpec; repository: string; tag: string; platform: string; env: NodeJS.ProcessEnv; signIn: string }): Promise<string> {
+  const { work, repository, tag, platform, signIn } = a;
+  const derived = path.join(work, path.dirname(a.config), "afk-toolchain.json");
+  writeFileSync(derived, JSON.stringify(buildConfig(a.spec), null, 2));
+  const refusals = path.join(mkdtempSync(path.join(tmpdir(), "mirror-")), "refused");
+  const cli = cliEnv(a.env, splitRepository(repository).host, refusals);
+  try {
+    for (const args of toolchainBuilds({ work, config: derived, repository, tag, platform })) await run("devcontainer", args, { env: cli, cwd: work });
+  } catch (e) {
+    const why = refusalWords(existsSync(refusals) ? readFileSync(refusals, "utf8").split("\n") : [], mirrorsOf(a.env));
+    throw why ? new Error(why) : e;
+  }
+  if (platformsOf(platform).length > 1) await joinPlatforms(repository, tag, platformsOf(platform), signIn);
+  return digestOf(repository, tag, signIn);
 }
 
 async function main(): Promise<void> {
@@ -305,7 +341,7 @@ async function main(): Promise<void> {
   const meta = mkdtempSync(path.join(tmpdir(), "meta-"));
   for (const svc of spec.services) {
     if (!svc.build) {
-      serviceImages[svc.name] = await pinned(svc.image!, env);
+      serviceImages[svc.name] = await pinned(svc.image!, env, splitRepository(repository).host, signIn);
       continue;
     }
     const target = serviceRepository(repository, svc.name);
@@ -330,13 +366,8 @@ async function main(): Promise<void> {
     serviceImages[svc.name] = `${splitRepository(target).name}@${digest}`;
   }
 
-  // 4. The toolchain, from its config with Compose taken out (the CLI won't
-  // push a Compose config), beside the original, so its lock file applies.
-  const derived = path.join(path.dirname(config), "afk-toolchain.json");
-  writeFileSync(path.join(work, derived), JSON.stringify(buildConfig(spec), null, 2));
-  for (const args of toolchainBuilds({ work, config: path.join(work, derived), repository, tag, platform })) await run("devcontainer", args, { env, cwd: work });
-  if (platformsOf(platform).length > 1) await joinPlatforms(repository, tag, platformsOf(platform), signIn);
-  const digest = await digestOf(repository, tag, signIn);
+  // 4. The toolchain.
+  const digest = await buildToolchain({ work, config, spec, repository, tag, platform, env, signIn });
 
   // 5. What a pod needs from the image, read by a probe stage on it.
   const probe = mkdtempSync(path.join(tmpdir(), "probe-"));

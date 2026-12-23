@@ -2,5 +2,6 @@
 **
 !images/builder/build.mts
 !images/builder/gateway.mts
+!images/builder/registry-mirror.mts
 !src/lib/agent-images/devcontainer.ts
 !src/lib/agent-images/probe.ts

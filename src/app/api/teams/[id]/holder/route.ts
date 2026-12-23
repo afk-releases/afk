@@ -41,28 +41,35 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const at = await teamAt(id);
   if (!at) return NOT_FOUND();
-  const admin = may(sightFrom(req), "admin", { kind: "client", id: at.clientId });
   try {
     const body = await bodyOf(req);
     const said = fromIn(body);
     if ("error" in said) return NextResponse.json({ error: said.error }, { status: 400 });
-    if (body.pending !== undefined) return await namePending(req, id, at.clientId, readPending(body.pending), said.from);
-    const holder = readHolder(body.holderId);
-    if (!(await holderAllowed(at.clientId, holder, admin))) {
-      return NextResponse.json({ error: "A team's holder is someone with a role at the team's client, or at a product of that client. Only an Admin names a Guest." }, { status: 400 });
-    }
-    const set = await setHolderFrom(id, holder, said.from);
-    if (!set) return NOT_FOUND();
-    if (set.removed) await recordEntry(await actorFrom(req), set.removed, "removed");
-    return await answer(req, id);
+    const named = { req, teamId: id, clientId: at.clientId, from: said.from };
+    return await (body.pending !== undefined ? namePending(named, readPending(body.pending)) : nameHolder(named, readHolder(body.holderId)));
   } catch (e) {
     if (e instanceof HolderMoved) return await moved(id, e.now);
     return refusedAnswer(e);
   }
 }
 
+/** What naming a holder is handed: the request, the team and its client, and whom the press saw it with (`from`), where it said. */
+type Naming = { req: Request; teamId: string; clientId: string; from: string | null | undefined };
+
+/** Name someone in afk as the holder, or nobody: one who may hold a team of the client, a Guest only by an Admin. */
+async function nameHolder({ req, teamId, clientId, from }: Naming, holder: string | null): Promise<Response> {
+  const admin = may(sightFrom(req), "admin", { kind: "client", id: clientId });
+  if (!(await holderAllowed(clientId, holder, admin))) {
+    return NextResponse.json({ error: "A team's holder is someone with a role at the team's client, or at a product of that client. Only an Admin names a Guest." }, { status: 400 });
+  }
+  const set = await setHolderFrom(teamId, holder, from);
+  if (!set) return NOT_FOUND();
+  if (set.removed) await recordEntry(await actorFrom(req), set.removed, "removed");
+  return answer(req, teamId);
+}
+
 /** Name someone not in afk yet as the holder (AFK-14304): an Admin's act, which takes the team's holder away until they sign in. */
-async function namePending(req: Request, teamId: string, clientId: string, who: { name: string; email: string }, from: string | null | undefined): Promise<Response> {
+async function namePending({ req, teamId, clientId, from }: Naming, who: { name: string; email: string }): Promise<Response> {
   const actor = await actorFrom(req);
   const refusal = pendingRefusal(await loadRoleWorld(), actor, clientId);
   if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });

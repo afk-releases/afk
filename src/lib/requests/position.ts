@@ -39,6 +39,12 @@ export const daysSince = (then: string, now: Date): number => Math.floor((now.ge
 /** "Raised 12 days ago": calendar days, as a person counts them. */
 const calendarDays = (then: string, now: Date): number => differenceInCalendarDays(now, new Date(then));
 
+/** A team's conversations as the stall lines read them: when it last had one, and when its next is booked, each null for none. */
+export interface TeamConversations {
+  last: string | null;
+  next: string | null;
+}
+
 /** An open request as the check reads it: when it was filed, and its raises and answers. */
 export interface CheckedRequest {
   id: string;
@@ -51,16 +57,16 @@ export interface CheckedRequest {
  * by key: a request not raised past 3 days; a raised request with no answer
  * 7 days after its latest raise; no conversation past 14 days while requests
  * wait; and a first conversation to book for a team never met, while none
- * is booked ahead (`next`, the team's next conversation). A tracker request
+ * is booked ahead. A tracker request
  * is raised by filing, so only its unanswered line can show.
  */
-export function stallKeys(requests: readonly CheckedRequest[], lastConversationAt: string | null, now: Date, next: string | null): string[] {
+export function stallKeys(requests: readonly CheckedRequest[], conversations: TeamConversations, now: Date): string[] {
   if (requests.length === 0) return [];
   const lines = requests.flatMap((r) => {
     const kind = requestLine(r, now);
     return kind ? [`${kind}:${r.id}`] : [];
   });
-  const team = teamLine(lastConversationAt, next, now);
+  const team = teamLine(conversations.last, conversations.next, now);
   return team ? [...lines, team] : lines;
 }
 
@@ -93,9 +99,9 @@ function teamLine(lastConversationAt: string | null, next: string | null, now: D
  * or a first conversation is booked ahead (never met), or met within the
  * figure (no conversation).
  */
-export function stallHolds(key: string, open: readonly CheckedRequest[], lastConversationAt: string | null, now: Date, next: string | null): boolean {
+export function stallHolds(key: string, open: readonly CheckedRequest[], conversations: TeamConversations, now: Date): boolean {
   const { kind, requestId } = stallOf(key);
-  if (kind === "kickoff" || kind === "quiet") return open.length > 0 && teamLine(lastConversationAt, next, now) === kind;
+  if (kind === "kickoff" || kind === "quiet") return open.length > 0 && teamLine(conversations.last, conversations.next, now) === kind;
   const r = open.find((x) => x.id === requestId);
   if (!r) return false;
   return kind === "not_raised" ? raisesOf(r.events) === null : requestLine(r, now) === "unanswered";

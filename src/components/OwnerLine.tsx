@@ -237,7 +237,7 @@ function AssignItems({
 }) {
   const you = useYou();
   const read = useDetail<unknown>(url, { pollMs: null });
-  const data: AssignMenu | null = read.data ? (readMenu ? readMenu(read.data as never) : (read.data as AssignMenu)) : null;
+  const data = menuOf(read.data, readMenu);
   if (!data) return <Loading failure={read.failure} className="px-2 py-1.5 text-xs" />;
   const mine = data.people.find((p) => p.id === you?.id);
   return (
@@ -270,12 +270,24 @@ function AssignItems({
           <DropdownMenuItem onClick={() => onPick(null)}>{nobody}</DropdownMenuItem>
         </>
       )}
-      {notInAfk && data.pending && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={notInAfk}>Someone not in afk yet…</DropdownMenuItem>
-        </>
-      )}
+      {data.pending && <NotInAfkRow onPick={notInAfk} />}
+    </>
+  );
+}
+
+/** The menu from its read, turned where the read answers something else; null while it waits. */
+function menuOf(read: unknown, readMenu: ((read: never) => AssignMenu) | undefined): AssignMenu | null {
+  if (!read) return null;
+  return readMenu ? readMenu(read as never) : (read as AssignMenu);
+}
+
+/** *Someone not in afk yet…*, last, where the press offers it (AFK-14974). */
+function NotInAfkRow({ onPick }: { onPick?: () => void }) {
+  if (!onPick) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onPick}>Someone not in afk yet…</DropdownMenuItem>
     </>
   );
 }

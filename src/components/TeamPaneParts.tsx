@@ -2,11 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { format } from "date-fns/format";
 import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, Clock, ListChecks, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
+import type { Actor } from "@/lib/domain/jobs";
 import type { BriefAsk, BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
 import { isNamedKey } from "@/lib/domain/team-holder";
 import { answeredLine, dayOf, latestAnswer, mergedWords, raisesLine, recordedBy, roleWords } from "@/lib/requests/words";
@@ -304,11 +304,7 @@ export function Answered({ data, me, presses, onCorrect }: { data: TeamBrief; me
 export function Foot({ item, data }: { item: LeanInboxItem; data: TeamBrief }) {
   const you = useYou();
   const { shown, keep } = useKeptOwner(data.team.holder ?? data.named ?? null);
-  // Whom the press names is drawn at once (AFK-13835), a face only for one who is in afk.
-  const pending = !!shown && isNamedKey(shown.id);
-  const faces = shown && !pending ? [shown] : (item.to?.who ?? []).slice(0, 3);
-  // As the team's page names them (`holderWords`).
-  const named = pending ? ` ${shown!.name} · Guest · ${NOT_SIGNED_IN}.` : "";
+  const faces = facesOf(shown, item);
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
       {faces.length > 0 && (
@@ -318,8 +314,18 @@ export function Foot({ item, data }: { item: LeanInboxItem; data: TeamBrief }) {
           ))}
         </span>
       )}
-      <span className="min-w-0 flex-1">{`${footLine({ ...item, at: item.team?.oldestAt ?? item.at }, null, you?.id ?? null)}${named}`}</span>
+      <span className="min-w-0 flex-1">{`${footLine({ ...item, at: item.team?.oldestAt ?? item.at }, null, you?.id ?? null)}${namedWords(shown)}`}</span>
       <TeamAssign team={data.team} client={data.client} current={shown} onChanged={keep} />
     </div>
   );
+}
+
+/** The foot's faces: whom the press names, drawn at once (AFK-13835), where they are in afk; else those it waits on, at most 3. */
+function facesOf(shown: Actor | null, item: LeanInboxItem): Actor[] {
+  return shown && !isNamedKey(shown.id) ? [shown] : (item.to?.who ?? []).slice(0, 3);
+}
+
+/** A holder named before sign-in, as the team's page names them (`holderWords`); nothing for anyone else. */
+function namedWords(shown: Actor | null): string {
+  return shown && isNamedKey(shown.id) ? ` ${shown.name} · Guest · ${NOT_SIGNED_IN}.` : "";
 }

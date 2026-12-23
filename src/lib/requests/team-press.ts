@@ -225,6 +225,6 @@ export async function clearStalls(teamId: string): Promise<void> {
   const events = await requestEvents(open.map((r) => r.id));
   const checked = open.map((r) => ({ id: r.id, createdAt: r.createdAt, events: events.get(r.id)! }));
   const now = new Date();
-  const keep = (stalls.get(teamId) ?? []).filter((s) => stallHolds(s.key, checked, last.get(teamId)?.at ?? null, now, team?.nextConversationAt ?? null)).map((s) => s.key);
+  const keep = (stalls.get(teamId) ?? []).filter((s) => stallHolds(s.key, checked, { last: last.get(teamId)?.at ?? null, next: team?.nextConversationAt ?? null }, now)).map((s) => s.key);
   await setStalls(teamId, keep, now.toISOString(), { addNone: true });
 }

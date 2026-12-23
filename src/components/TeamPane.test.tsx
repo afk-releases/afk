@@ -554,16 +554,14 @@ describe("a Team's foot and Assign… (AFK-14974)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Someone not in afk yet…" }));
     const dialog = screen.getByRole("dialog", { name: "Someone not in afk yet" });
-    expect(within(dialog).getByText("Who holds Payments platform, by name and email address.")).toBeTruthy();
-    expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel", "Name them"]);
-    expect(within(dialog).getByRole("button", { name: "Name them" }).getAttribute("aria-disabled")).toBe("true");
+    const opened = { words: dialog.textContent?.includes("Who holds Payments platform, by name and email address."), presses: within(dialog).getAllByRole("button").map((b) => b.textContent), locked: within(dialog).getByRole("button", { name: "Name them" }).getAttribute("aria-disabled") };
+    expect(opened).toEqual({ words: true, presses: ["Cancel", "Name them"], locked: "true" });
     fireEvent.change(within(dialog).getByLabelText("Their name"), { target: { value: "Nia Ade" } });
     fireEvent.change(within(dialog).getByLabelText("Their email address"), { target: { value: "nia@acme.example" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Name them" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ method: "PUT", url: "/api/teams/t1/holder", body: { pending: { name: "Nia Ade", email: "nia@acme.example" }, from: "jo" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.body.textContent).toContain("Nia Ade · Guest · hasn't signed in yet.");
+    // What the press sent, and the foot naming them as the team's page does.
+    expect({ sent, named: document.body.textContent?.includes("Nia Ade · Guest · hasn't signed in yet.") }).toMatchObject({ sent: [{ method: "PUT", url: "/api/teams/t1/holder", body: { pending: { name: "Nia Ade", email: "nia@acme.example" }, from: "jo" } }], named: true });
     await expectAccessible(document.body, "TeamPane: Assign…");
   });
 
@@ -573,9 +571,8 @@ describe("a Team's foot and Assign… (AFK-14974)", () => {
     expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
     cleanup();
     render(<Pane sight={ADMIN} left="This is no longer waiting on you. It moves to History when you open something else." />);
-    expect(document.body.textContent).toContain("This is no longer waiting on you. It moves to History when you open something else.");
-    expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Mark raised…" })).toBeNull();
-    expect(document.body.textContent).not.toContain("waiting 12 days");
+    const text = document.body.textContent ?? "";
+    const drawn = { left: text.includes("This is no longer waiting on you. It moves to History when you open something else."), assign: screen.queryByRole("button", { name: "Assign…" }), raise: screen.queryByRole("button", { name: "Mark raised…" }), foot: text.includes("waiting 12 days") };
+    expect(drawn).toEqual({ left: true, assign: null, raise: null, foot: false });
   });
 });

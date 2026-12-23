@@ -24,7 +24,7 @@ export async function checkStalls(now: Date = new Date()): Promise<number> {
   for (const teamId of teams) {
     const requests = (byTeam.get(teamId) ?? []).map((r) => ({ id: r.id, createdAt: r.createdAt, events: events.get(r.id)! }));
     try {
-      put += (await setStalls(teamId, stallKeys(requests, last.get(teamId)?.at ?? null, now, next.get(teamId) ?? null), now.toISOString())).length;
+      put += (await setStalls(teamId, stallKeys(requests, { last: last.get(teamId)?.at ?? null, next: next.get(teamId) ?? null }, now), now.toISOString())).length;
     } catch (e) {
       log.warn("requests", `the daily check could not set team ${teamId}'s stall lines: ${(e as Error).message}`);
     }

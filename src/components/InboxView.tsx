@@ -803,16 +803,6 @@ function fromRefAt(from: { lead: string; trail: string | null; byRef: boolean })
   return from.trail && isRef(refOfPart(from.trail).ref) ? "trail" : null;
 }
 
-/** The phone's back row's content: the way back to the list, then whom the item is from (AFK-986). */
-function BackFrom({ item, back }: { item: LeanInboxItem; back: ReactNode }) {
-  return (
-    <>
-      {back}
-      <span className="min-w-0 shrink-[5] truncate text-[13px] font-semibold"><FromLine item={item} /></span>
-    </>
-  );
-}
-
 /** From as one line, its ref with its icon: the phone's back header and the pane's "from …" chip. */
 function FromLine({ item }: { item: LeanInboxItem }) {
   const from = fromParts(item);
@@ -1137,17 +1127,25 @@ function GuestOrItemPane(props: PaneBodyProps) {
   return <ItemPaneBody {...props} />;
 }
 
+/** A New team's or a Team's pane, each its own, with the why chip grey in Others' (AFK-14974); null for any other item. */
+function teamPaneOf({ item, left, readOnly, onActed, back }: PaneBodyProps): ReactNode {
+  const others = tabOf(item) === "others";
+  const leftLine = left ? LEFT_LINE : null;
+  // A proposed team's is its own (AFK-14771): anyone who steers at its client presses it, from Others' too.
+  if (item.newTeam && item.client) return <NewTeamPane item={item} readOnly={left || !!item.settled} left={leftLine} others={others} onActed={onActed} back={back} />;
+  // A team's item is its own pane (AFK-14296), with the shared Assign…, which names a new holder (AFK-14974); its back row names it, as every item's does.
+  if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} left={leftLine} others={others} onActed={onActed} back={back} from={<FromLine item={item} />} />;
+  return null;
+}
+
 function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
   if (item.session && (item.kind === "question" || item.kind === "stuck")) {
     return <SessionItemPane item={item} session={item.session} left={left} readOnly={readOnly} onActed={onActed} back={back} />;
   }
   // A notice's is its own (AFK-7227): the change, the judge's line, the why, and Undo….
   if (item.notice && item.product) return <NoticePane item={item} onActed={onActed} back={back} />;
-  const others = tabOf(item) === "others";
-  // A proposed team's is its own (AFK-14771): anyone who steers at its client presses it, from Others' too.
-  if (item.newTeam && item.client) return <NewTeamPane item={item} readOnly={left || !!item.settled} left={left ? LEFT_LINE : null} others={others} onActed={onActed} back={back} />;
-  // A team's item is its own pane (AFK-14296), with the shared Assign…, which names a new holder (AFK-14974); its back row names it, as every item's does.
-  if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} left={left ? LEFT_LINE : null} others={others} onActed={onActed} back={back && <BackFrom item={item} back={back} />} />;
+  const team = teamPaneOf({ item, left, readOnly, onActed, back });
+  if (team) return team;
   const Own = ownPaneOf(item);
   if (Own) {
     return <WithAssign item={item} left={left}><Own item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} /></WithAssign>;
@@ -1157,7 +1155,8 @@ function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       {back && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">
-          <BackFrom item={item} back={back} />
+          {back}
+          <span className="min-w-0 shrink-[5] truncate text-[13px] font-semibold"><FromLine item={item} /></span>
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">

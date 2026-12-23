@@ -46,6 +46,7 @@ export function TeamPane({
   others = false,
   onActed,
   back,
+  from,
 }: {
   item: LeanInboxItem;
   readOnly: boolean;
@@ -54,12 +55,18 @@ export function TeamPane({
   /** In the reader's Others', where its why chip is grey. */
   others?: boolean;
   onActed: () => Promise<unknown>;
-  /** The phone's back row: the way back to the list and whom it is from. */
+  /** The phone's back row: the way back to the list, then `from`, whom it is from. */
   back?: ReactNode;
+  from?: ReactNode;
 }) {
   const { data, missing, failure, refresh } = useDetail<TeamBrief>(`/api/teams/${encodeURIComponent(item.team!.id)}/brief`);
   const [dialog, setDialog] = useState<PaneDialog | null>(null);
-  const backRow = back && <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">{back}</div>;
+  const backRow = back && (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">
+      {back}
+      <span className="min-w-0 shrink-[5] truncate text-[13px] font-semibold">{from}</span>
+    </div>
+  );
   if (!data) return <PaneWaiting backRow={backRow} failure={failure} missing={missing} />;
   const done = async () => {
     setDialog(null);
@@ -104,10 +111,7 @@ const meOf = (data: TeamBrief): string | null => (data.holds ? (data.team.holder
 /** The brief: who they are, the next conversation, the team's stall lines, the presses, the open requests, Answered and the foot. */
 function Brief({ item, data, left, others, may, onDialog, onRead }: { item: LeanInboxItem; data: TeamBrief; left: string | null; others: boolean; may: ReturnType<typeof pressesOf>; onDialog: (d: PaneDialog) => void; onRead: () => Promise<unknown> }) {
   const presses = may.requests;
-  const foot = useInboxReadOnly();
   const me = meOf(data);
-  // A reader who steers nowhere under the client reads a Viewer's line (the plan's Viewer arm).
-  const readLine = foot && (!data.steersUnder && !data.holds ? VIEWER_LINE : foot);
   // A never-met team's first conversation is booked from its stall line, its one Set a date… (AFK-14974).
   const kickoff = data.stalls.some((s) => s.key === "kickoff");
   const setDate = () => onDialog({ kind: "next" });
@@ -118,20 +122,47 @@ function Brief({ item, data, left, others, may, onDialog, onRead }: { item: Lean
       {data.stalls.map((s) => (
         <StallLine key={s.key} words={s.words} press={presses && s.key === "kickoff" ? <Button size="sm" variant="secondary" onClick={setDate}>Set a date…</Button> : null} />
       ))}
-      {!left && <Presses data={data} raises={presses && data.requests.length > 0} files={may.files} onDialog={onDialog} />}
+      {!left && <BriefPresses data={data} may={may} onDialog={onDialog} />}
+      <OpenRequests data={data} me={me} />
+      {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
+      <Unread data={data} files={may.files} onRead={onRead} />
+      <BriefEnd item={item} data={data} left={left} />
+    </article>
+  );
+}
+
+/**
+ * The brief's presses, for a reader the Team waits on: the holder's, a
+ * Guest of its people's Record an answer…, or, read only, the line saying
+ * who acts, on a line of its own as other items say it.
+ */
+function BriefPresses({ data, may, onDialog }: { data: TeamBrief; may: ReturnType<typeof pressesOf>; onDialog: (d: PaneDialog) => void }) {
+  const readLine = readLineOf(data, useInboxReadOnly());
+  const open = data.requests.length > 0;
+  return (
+    <>
+      <Presses data={data} raises={may.requests && open} files={may.files} onDialog={onDialog} />
       {/* One of the team's people who holds Guest records answers typed in afk, and nothing else (AFK-14304). */}
-      {!presses && may.answers && data.requests.length > 0 && (
+      {open && !may.requests && may.answers && (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => onDialog({ kind: "answer", picked: null })}>Record an answer…</Button>
         </div>
       )}
-      {readLine && !left && <p className="text-xs text-muted-foreground">{readLine}</p>}
-      <OpenRequests data={data} me={me} />
-      {data.answered.length > 0 && <Answered data={data} me={me} presses={presses} onCorrect={(r, a) => onDialog({ kind: "answer", picked: r.id, correcting: a })} />}
-      <Unread data={data} files={may.files} onRead={onRead} />
-      {left ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">{left}</p> : !item.settled && <Foot item={item} data={data} />}
-    </article>
+      {readLine && <p className="text-xs text-muted-foreground">{readLine}</p>}
+    </>
   );
+}
+
+/** Who acts, where the reader only reads the Team: a Viewer's line for a reader who steers nowhere under the client (the plan's Viewer arm), else the read-only line; null where they act. */
+function readLineOf(data: TeamBrief, foot: string | null): string | null {
+  if (!foot) return null;
+  return !data.steersUnder && !data.holds ? VIEWER_LINE : foot;
+}
+
+/** The brief's end: the no-longer-waiting line once it stopped waiting on the reader, else the shared foot while it is open. */
+function BriefEnd({ item, data, left }: { item: LeanInboxItem; data: TeamBrief; left: string | null }) {
+  if (left) return <p className="border-t border-border pt-3 text-sm text-muted-foreground">{left}</p>;
+  return item.settled ? null : <Foot item={item} data={data} />;
 }
 
 /** The pane's head: the Team chip and the Inbox's why chip, the team's name, and its people and what it runs. */

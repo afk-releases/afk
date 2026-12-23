@@ -49,9 +49,43 @@ describe("an Architecture change, drawn", () => {
     await expectAccessible(document.body, "ArchitectureViews");
   });
 
+  it("opens on Only what changed, with the view's name and how many parts it touches, and the switch puts the whole view back (AFK-14992)", async () => {
+    render(<ArchitectureChange before={BEFORE} after={AFTER} productName="Fixture shop" />);
+    const only = screen.getByRole("switch", { name: "Only what changed" });
+    expect(only.getAttribute("aria-checked")).toBe("true");
+    // One view changed, so no view switch: its name stands beside the switch.
+    expect(screen.getByText("Containers")).toBeTruthy();
+    // Website added, Postgres changed, and Server at the other end of the line it draws.
+    expect(screen.getByText("The 3 parts this change touches, and the lines between them.")).toBeTruthy();
+    await expectAccessible(document.body, "ArchitectureViews");
+    fireEvent.click(only);
+    expect(screen.getByRole("switch", { name: "Only what changed" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(/this change touches/)).toBeNull();
+  });
+
+  it("counts a part the change removes, and a boundary that only holds a part not at all (AFK-14992)", () => {
+    const boxed = (body: string[]) => ["## Containers", "```mermaid", "C4Container", '  System_Boundary(shop, "Fixture shop") {', ...body, "  }", "```"].join("\n");
+    const was = boxed(['    Container(server, "Server", "Next.js", "the back office")', '    ContainerDb(db, "Postgres", "Postgres", "sales")']);
+    render(<ArchitectureChange before={was} after={boxed(['    Container(server, "Server", "Next.js", "the back office")'])} productName="Fixture shop" />);
+    expect(screen.getByText("The 1 part this change touches, and the lines between them.")).toBeTruthy();
+  });
+
+  it("offers no Only what changed where the change touches no part, as where it changes only the title (AFK-14992)", () => {
+    const titled = BEFORE.replace("C4Container\n", "C4Container\n  title Fixture shop\n");
+    render(<ArchitectureChange before={BEFORE} after={titled} />);
+    expect(screen.getByRole("region", { name: "Diagram, after" })).toBeTruthy();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText(/this change touches/)).toBeNull();
+  });
+
   it("draws a baseline's views with After alone, and its parts", async () => {
     render(<ArchitectureChange before={null} after={AFTER} />);
     expect(screen.queryByRole("button", { name: "Before" })).toBeNull();
+    // A first drawing doesn't offer Only what changed (AFK-14992).
+    expect(screen.queryByRole("switch")).toBeNull();
+    // Nor does it say in words what it adds, though it shows what shows each part.
+    expect(screen.queryByText("What changes")).toBeNull();
+    expect(screen.getByText("What shows it")).toBeTruthy();
     expect(screen.getByText("What shows it exists")).toBeTruthy();
     await expectAccessible(document.body, "ArchitectureViews");
   });

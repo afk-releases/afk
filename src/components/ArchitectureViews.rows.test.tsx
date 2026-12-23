@@ -151,8 +151,41 @@ describe("the parts outside the product, grouped (AFK-14988)", () => {
     cleanup();
     drawn.clear();
     render(<ArchitectureChange before={SHOP} after={SHOP.replace('"the back office"', '"the till"')} productName="Fixture shop" />);
+    fireEvent.click(screen.getByRole("switch", { name: "Only what changed" }));
     expect(order(drawn.get("Diagram, before"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
     expect(order(drawn.get("Diagram, after"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+  });
+
+  it("draws only what a change touches, grouped, in Before and After, and the whole view once it is switched off (AFK-14992)", () => {
+    render(<ArchitectureChange before={SHOP} after={SHOP.replace('"charges through"', '"pays through"')} productName="Fixture shop" />);
+    // The line it changes and both its ends, the product's boundary holding one of them, and the owner left out.
+    expect(order(drawn.get("Diagram, before"))).toEqual(["shop", "server", "called", "bank"]);
+    expect(order(drawn.get("Diagram, after"))).toEqual(["shop", "server", "called", "bank"]);
+    expect(drawn.get("Diagram, after")).toContain('$c4BoundaryInRow="1"');
+    fireEvent.click(screen.getByRole("switch", { name: "Only what changed" }));
+    expect(order(drawn.get("Diagram, before"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+    expect(order(drawn.get("Diagram, after"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+  });
+
+  it("keeps where each way was moved to apart, so the whole view never opens where the narrowed one was zoomed (AFK-14992)", () => {
+    render(<ArchitectureChange before={CONTAINERS} after={CHANGED} />);
+    const zoom = () => screen.getAllByRole("status", { name: "Zoom level" })[1].textContent;
+    const fitted = zoom();
+    fireEvent.click(screen.getAllByRole("button", { name: "Zoom in" })[1]);
+    const zoomed = zoom();
+    expect(zoomed).not.toBe(fitted);
+    fireEvent.click(screen.getByRole("switch", { name: "Only what changed" }));
+    expect(zoom()).toBe(fitted);
+    fireEvent.click(screen.getByRole("switch", { name: "Only what changed" }));
+    expect(zoom()).toBe(zoomed);
+  });
+
+  it("draws a pick that leaves the product out as written, neither grouped nor outlined as the product (AFK-14992)", () => {
+    const LOOSE = ["## Context", "```mermaid", "C4Context", '  Person(owner, "Owner", "runs the shop")', '  System(shop, "Fixture shop", "sells things")', '  System_Ext(bank, "Bank", "takes payments")', '  Rel(owner, shop, "sells through")', "```"].join("\n");
+    render(<ArchitectureChange before={LOOSE} after={LOOSE.replace('"takes payments"', '"takes cards"')} productName="Fixture shop" />);
+    expect(order(drawn.get("Diagram, after"))).toEqual(["bank"]);
+    expect(drawn.get("Diagram, after")).not.toContain("UpdateElementStyle(shop");
+    expect(drawn.get("Diagram, after")).toContain('$c4BoundaryInRow="2"');
   });
 
   it("draws a whole Deployment, and a view with nothing named for the product, as written", () => {

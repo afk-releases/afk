@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import Markdown from "./Markdown";
+import { Switch } from "@/components/ui/switch";
 import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Frame";
 import {
   C4_LABEL,
   C4_MARK,
   C4_VIEWS,
+  changedParts,
   compareViews,
   groupedView,
   markDiagram,
   ownAliases,
+  pickedView,
   readArchitecture,
+  touchedCount,
   type C4Diagram,
   type C4View,
   type OwnPart,
@@ -113,11 +117,15 @@ export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, de
 /** What a grouped view opens on: the product's boundary, or its own part where it is drawn as one (AFK-14988). */
 const openingOf = (own: OwnPart | null): C4Opening | undefined => (own ? (own.boundary ? { boundary: own.label } : { part: own.alias }) : undefined);
 
-/** A view as its frame draws it: grouped around the product where it can be, with the product's own outline, and what it opens on; nothing for no view. */
-function framed(diagram: C4Diagram | undefined, productName: string | undefined, marks: Omit<Parameters<typeof markDiagram>[1], "own"> = {}) {
+/**
+ * A view as its frame draws it: grouped around the product where it can be, with the product's own outline, and what it opens on; nothing for no view.
+ * With `parts`, only those parts and the lines between them, grouped and opened on the product only where the pick keeps it (AFK-14992).
+ */
+function framed(diagram: C4Diagram | undefined, productName: string | undefined, marks: Omit<Parameters<typeof markDiagram>[1], "own"> = {}, parts?: ReadonlySet<string>) {
   if (!diagram) return { source: "", grouped: false, opensOn: undefined };
-  const { source, own } = groupedView(diagram, productName);
-  return { source: markDiagram(source, { ...marks, own: ownAliases(diagram, productName) }), grouped: own !== null, opensOn: openingOf(own) };
+  const { source, own, kept } = parts ? pickedView(diagram, productName, parts) : { ...groupedView(diagram, productName), kept: null };
+  const ownOutline = ownAliases(diagram, productName).filter((a) => !kept || kept.has(a));
+  return { source: markDiagram(source, { ...marks, own: ownOutline }), grouped: own !== null, opensOn: openingOf(own) };
 }
 
 type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
@@ -334,95 +342,71 @@ function changeWords(change: ViewChange): string[] {
 }
 
 /**
- * An Architecture change drawn (boards 3 and 5): each view it changes,
- * before and after, side by side on a screen wide enough to read both
- * (`2xl`) and as a Before and After toggle below it, 44pt below `lg`; what changed in words, and what shows each element it
- * adds. With no `before` it is the baseline's create card: every view,
- * After alone.
+ * *Only what changed* on a change's view (AFK-14992): the parts it touches,
+ * how many of them are parts, whether it is on (on when a view opens, and
+ * kept for each view), what it picks, and each way's own place in the
+ * frame. A baseline touches nothing.
  */
-export function ArchitectureChange({ before, after, productName }: { before: string | null; after: string; productName?: string }) {
-  const changes = useMemo(() => compareViews(before === null ? null : readArchitecture(before), readArchitecture(after)), [before, after]);
-  const { evidence, described } = useMemo(() => readArchitecture(after), [after]);
-  const views = changes.map((c) => c.view);
-  const [view, setView] = useState<C4View | null>(null);
-  const [side, setSide] = useState<"before" | "after">("after");
-  const { placed, place, shapes, fit } = useFrameViews();
-  const [reveal, open] = useReveal();
-  const change = changes.find((c) => c.view === view) ?? changes[0];
-  const afterParts = useMemo(() => (change?.after ? partsOf(change.after, evidence, described) : {}), [change, evidence, described]);
-  const beforeParts = useMemo(() => {
-    if (!change?.before) return {};
-    // What the Before drew is told as it was, beside what the After's table says of it.
-    const was = before === null ? null : readArchitecture(before);
-    const parts = partsOf(change.before, was?.evidence ?? {}, was?.described ?? {});
-    // A part the change removes has no row in the After's table to open.
-    for (const alias of Object.keys(parts)) if (!change.after?.elements.some((e) => e.alias === alias)) parts[alias].row = false;
-    return parts;
-  }, [change, before]);
-  if (!change) return <p className="text-sm text-muted-foreground">It changes no view&apos;s drawing.</p>;
-  const baseline = before === null;
-  const marked =
-    change.after &&
-    framed(
-      change.after,
-      productName,
-      baseline ? {} : { added: change.added, changed: change.changed, addedRels: change.addedRels, changedRels: change.changedRels },
-    );
-  const was = change.before && framed(change.before, productName);
+function useOnlyWhatChanged(change: ViewChange | undefined, baseline: boolean) {
+  const [whole, setWhole] = useState<Partial<Record<C4View, boolean>>>({});
+  const wholeFrames = useFrameViews();
+  const onlyFrames = useFrameViews();
+  const picked = useMemo(() => (change ? changedParts(change) : new Set<string>()), [change]);
+  const touched = change && !baseline ? touchedCount(change, picked) : 0;
+  const only = touched > 0 && !whole[change!.view];
+  const setOnly = (on: boolean) => setWhole((w) => ({ ...w, [change!.view]: !on }));
+  return { touched, only, pick: only ? picked : undefined, frames: only ? onlyFrames : wholeFrames, way: only ? "only" : "whole", setOnly };
+}
+
+/** The switch, where the change touches a part, with the view's name before it where no view switch names it. */
+function OnlyWhatChanged({ views, view, narrow }: { views: C4View[]; view: C4View; narrow: ReturnType<typeof useOnlyWhatChanged> }) {
+  const id = useId();
+  if (narrow.touched === 0) return null;
+  return (
+    <div className="flex items-center gap-2.5 text-sm">
+      {views.length < 2 && <span className="font-medium">{C4_LABEL[view]}</span>}
+      <Switch id={id} checked={narrow.only} onCheckedChange={narrow.setOnly} />
+      <label htmlFor={id}>Only what changed</label>
+    </div>
+  );
+}
+
+/** Beneath the frames while it is on: how many parts the change touches. */
+function TouchedLine({ narrow }: { narrow: ReturnType<typeof useOnlyWhatChanged> }) {
+  if (!narrow.only) return null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      The {narrow.touched === 1 ? "1 part" : `${narrow.touched} parts`} this change touches, and the lines between them.
+    </p>
+  );
+}
+
+/** Before or After, below `2xl`, where the two don't sit side by side. */
+function SideToggle({ side, onSide }: { side: "before" | "after"; onSide: (s: "before" | "after") => void }) {
+  return (
+    <div role="group" aria-label="Before or after" className="grid grid-cols-2 overflow-hidden rounded-md border border-border 2xl:hidden">
+      {(["before", "after"] as const).map((s) => (
+        <button
+          key={s}
+          type="button"
+          aria-pressed={side === s}
+          onClick={() => onSide(s)}
+          className={`min-h-11 text-sm lg:min-h-8 ${side === s ? "bg-accent font-medium text-foreground" : "text-muted-foreground"}`}
+        >
+          {s === "before" ? "Before" : "After"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What a change does in words, but on a baseline, and what shows each element it adds. */
+function ChangeNotes({ change, baseline, evidence }: { change: ViewChange; baseline: boolean; evidence: Record<string, string> }) {
   const words = baseline ? [] : changeWords(change);
   const shows = change.added.filter((a) => evidence[a]);
   const nameOf = (alias: string) => change.after?.elements.find((e) => e.alias === alias)?.name ?? alias;
-  const switcher = <ViewSwitch views={views} shown={change.view} onShow={setView} />;
-  const column = (which: "before" | "after", drawn: ReturnType<typeof framed> | null) => (
-    <div className={`${side === which || baseline ? "flex" : "hidden"} min-w-0 flex-1 flex-col gap-1 2xl:flex`}>
-      {drawn ? (
-        <C4Frame
-          source={drawn.source}
-          grouped={drawn.grouped}
-          opensOn={drawn.opensOn}
-          label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
-          name={baseline ? "Diagram" : `Diagram, ${which}`}
-          view={placed[change.view] ?? null}
-          onView={place(change.view, which)}
-          parts={which === "before" ? beforeParts : afterParts}
-          onRow={open}
-          head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}
-          fullHead={switcher}
-          shapes={shapes}
-          onShapes={fit(which)}
-        />
-      ) : (
-        <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
-          {which === "before" ? "Not drawn before" : "No longer drawn"}
-        </p>
-      )}
-    </div>
-  );
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {switcher}
-        <C4Legend marks={!baseline} productName={productName} />
-      </div>
-      {!baseline && (
-        <div role="group" aria-label="Before or after" className="grid grid-cols-2 overflow-hidden rounded-md border border-border 2xl:hidden">
-          {(["before", "after"] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={side === s}
-              onClick={() => setSide(s)}
-              className={`min-h-11 text-sm lg:min-h-8 ${side === s ? "bg-accent font-medium text-foreground" : "text-muted-foreground"}`}
-            >
-              {s === "before" ? "Before" : "After"}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-col gap-3 2xl:flex-row">
-        {!baseline && column("before", was ?? null)}
-        {column("after", marked ?? null)}
-      </div>
+    <>
       {words.length > 0 && (
         <div className="flex flex-col gap-1">
           <h4 className="text-2xs uppercase tracking-wide text-muted-foreground">What changes</h4>
@@ -446,6 +430,99 @@ export function ArchitectureChange({ before, after, productName }: { before: str
           </ul>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * An Architecture change drawn (boards 3 and 5): each view it changes,
+ * before and after, side by side on a screen wide enough to read both
+ * (`2xl`) and as a Before and After toggle below it, 44pt below `lg`; what changed in words, and what shows each element it
+ * adds. With no `before` it is the baseline's create card: every view,
+ * After alone.
+ *
+ * Each view a change touches opens with *Only what changed* on (AFK-14992,
+ * board *inbox-amendment* of AFK-14961's design): Before and After draw only
+ * the parts it adds, removes or changes, the part at the other end of each
+ * line it adds, removes or changes, and every line between them. Off, the
+ * whole view. A baseline, or a view whose change touches no part, doesn't
+ * offer it. Each way keeps its own place in the frame.
+ */
+export function ArchitectureChange({ before, after, productName }: { before: string | null; after: string; productName?: string }) {
+  const changes = useMemo(() => compareViews(before === null ? null : readArchitecture(before), readArchitecture(after)), [before, after]);
+  const { evidence, described } = useMemo(() => readArchitecture(after), [after]);
+  const views = changes.map((c) => c.view);
+  const [view, setView] = useState<C4View | null>(null);
+  const [side, setSide] = useState<"before" | "after">("after");
+  const [reveal, open] = useReveal();
+  const change = changes.find((c) => c.view === view) ?? changes[0];
+  const narrow = useOnlyWhatChanged(change, before === null);
+  const afterParts = useMemo(() => (change?.after ? partsOf(change.after, evidence, described) : {}), [change, evidence, described]);
+  const beforeParts = useMemo(() => {
+    if (!change?.before) return {};
+    // What the Before drew is told as it was, beside what the After's table says of it.
+    const was = before === null ? null : readArchitecture(before);
+    const parts = partsOf(change.before, was?.evidence ?? {}, was?.described ?? {});
+    // A part the change removes has no row in the After's table to open.
+    for (const alias of Object.keys(parts)) if (!change.after?.elements.some((e) => e.alias === alias)) parts[alias].row = false;
+    return parts;
+  }, [change, before]);
+  if (!change) return <p className="text-sm text-muted-foreground">It changes no view&apos;s drawing.</p>;
+  const baseline = before === null;
+  const { pick } = narrow;
+  const { placed, place, shapes, fit } = narrow.frames;
+  const marked =
+    change.after &&
+    framed(
+      change.after,
+      productName,
+      baseline ? {} : { added: change.added, changed: change.changed, addedRels: change.addedRels, changedRels: change.changedRels },
+      pick,
+    );
+  const was = change.before && framed(change.before, productName, {}, pick);
+  const switcher = <ViewSwitch views={views} shown={change.view} onShow={setView} />;
+  const column = (which: "before" | "after", drawn: ReturnType<typeof framed> | null) => (
+    <div className={`${side === which || baseline ? "flex" : "hidden"} min-w-0 flex-1 flex-col gap-1 2xl:flex`}>
+      {drawn ? (
+        <C4Frame
+          source={drawn.source}
+          grouped={drawn.grouped}
+          opensOn={drawn.opensOn}
+          label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
+          name={baseline ? "Diagram" : `Diagram, ${which}`}
+          key={narrow.way}
+          view={placed[change.view] ?? null}
+          onView={place(change.view, which)}
+          parts={which === "before" ? beforeParts : afterParts}
+          onRow={open}
+          head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}
+          fullHead={switcher}
+          shapes={shapes}
+          onShapes={fit(which)}
+        />
+      ) : (
+        <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+          {which === "before" ? "Not drawn before" : "No longer drawn"}
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {switcher}
+          <OnlyWhatChanged views={views} view={change.view} narrow={narrow} />
+        </div>
+        <C4Legend marks={!baseline} productName={productName} />
+      </div>
+      {!baseline && <SideToggle side={side} onSide={setSide} />}
+      <div className="flex flex-col gap-3 2xl:flex-row">
+        {!baseline && column("before", was ?? null)}
+        {column("after", marked ?? null)}
+      </div>
+      <TouchedLine narrow={narrow} />
+      <ChangeNotes change={change} baseline={baseline} evidence={evidence} />
       {change.after && <Parts key={change.view} diagram={change.after} evidence={evidence} described={described} limit={baseline ? undefined : 3} reveal={reveal} />}
     </div>
   );

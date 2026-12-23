@@ -548,6 +548,35 @@ export function groupedView(diagram: C4Diagram, productName: string | undefined)
 }
 
 /**
+ * The parts a change touches in its view (AFK-14992, P6 of AFK-14961's
+ * plan): those it adds, removes or changes, and both ends of each line it
+ * adds, removes or changes, by alias, Before's and After's together.
+ */
+export function changedParts(change: ViewChange): Set<string> {
+  const ends = [...change.addedRels, ...change.changedRels, ...change.removedRels].flatMap((k) => k.split("->"));
+  return new Set([...change.added, ...change.changed, ...change.removed, ...ends]);
+}
+
+/** How many of the picked aliases are parts, Before or After, a boundary not counted, as a view's count of parts leaves it out. */
+export function touchedCount(change: ViewChange, parts: ReadonlySet<string>): number {
+  const counted = new Set<string>();
+  for (const d of [change.before, change.after]) for (const e of d?.elements ?? []) if (parts.has(e.alias) && !e.type.endsWith("Boundary")) counted.add(e.alias);
+  return counted.size;
+}
+
+/**
+ * A view drawn with only the picked parts, every line between them and
+ * whatever holds them, grouped around the product's own part where the
+ * pick keeps it (AFK-14992); `kept` is every alias it draws.
+ */
+export function pickedView(diagram: C4Diagram, productName: string | undefined, parts: ReadonlySet<string>): { source: string; own: OwnPart | null; kept: Set<string> } {
+  const kept = keptAliases(diagram, parts);
+  const found = ownPart(diagram, productName);
+  const own = found && kept.has(found.alias) ? found : null;
+  return { source: writeView(diagram, own, { parts }), own, kept };
+}
+
+/**
  * A diagram's source with what a change added outlined green and what it
  * changed peach, by `UpdateElementStyle` and `UpdateRelStyle` lines added at
  * its end. The document itself never carries them.

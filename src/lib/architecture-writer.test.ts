@@ -3,7 +3,7 @@
 // beneath, the title and style lines kept, and no layout written.
 
 import { describe, expect, it } from "vitest";
-import { groupedView, ownPart, readDiagram, writeView } from "./architecture";
+import { changedParts, compareViews, groupedView, ownPart, pickedView, readArchitecture, readDiagram, touchedCount, writeView } from "./architecture";
 
 const CONTAINERS = [
   "C4Container",
@@ -174,5 +174,36 @@ describe("what the writer draws of a pick", () => {
     // Staff and the courier have no line drawn now, so they sit above with the callers; Stripe stays beneath.
     expect(source.slice(source.indexOf("Boundary(called"))).toContain("stripe");
     expect(source.slice(0, source.indexOf("System_Boundary"))).toContain("courier");
+  });
+});
+
+describe("what a change touches (AFK-14992)", () => {
+  const doc = (source: string) => readArchitecture(["## Containers", "```mermaid", source, "```"].join("\n"));
+  const ADDED = CONTAINERS.replace('  Rel(web, stripe, "Charges cards through")', '  Rel(web, stripe, "Charges cards through")\n  Container(stock, "Stock service", "Node", "Stock")\n  Rel(web, stock, "Asks for stock")');
+
+  it("is what it adds, changes and removes, and both ends of each line it adds, changes or removes", () => {
+    const after = ADDED.replace('"Reads and writes"', '"Writes"').replace('  Rel(courier, web, "Reports drop-offs to")\n', "");
+    const [change] = compareViews(doc(CONTAINERS), doc(after));
+    expect([...changedParts(change)].sort()).toEqual(["courier", "db", "stock", "web"]);
+    // Every one is a part; the shop's boundary, which holds two of them, isn't counted.
+    expect(touchedCount(change, changedParts(change))).toBe(4);
+    expect(touchedCount(change, new Set(["shop", "web"]))).toBe(1);
+  });
+
+  it("draws the picked parts and every line between them, grouped around the product it keeps", () => {
+    const diagram = readDiagram("containers", ADDED);
+    const { source, own, kept } = pickedView(diagram, "Shop", new Set(["web", "stock", "stripe"]));
+    expect(own).toEqual({ alias: "shop", label: "Shop", boundary: true });
+    expect([...kept].sort()).toEqual(["shop", "stock", "stripe", "web"]);
+    // The unchanged line from the web app to Stripe is between two picked parts, so it draws too.
+    expect(source.match(/Rel\(\w+, \w+/g)).toEqual(["Rel(web, stripe", "Rel(web, stock"]);
+    expect(source).toContain('Boundary(called, "", "")');
+    expect(source).not.toMatch(/staff|courier|\bdb\b/);
+  });
+
+  it("draws a pick that leaves out the product's own part ungrouped", () => {
+    const { source, own } = pickedView(readDiagram("context", CONTEXT), "Shop", new Set(["stripe"]));
+    expect(own).toBeNull();
+    expect(source).toBe(["C4Context", "  title Shop: who uses it", '  System_Ext(stripe, "Stripe", "Card payments")'].join("\n"));
   });
 });

@@ -13,9 +13,9 @@ that builds it:
 
 | Step | What it builds | Todo |
 |---|---|---|
-| ① Closed network | PrivateLink from the cell to the hub's door, the door on an internal load balancer, and the clusters' APIs closed. Built and proven. The Bedrock VPC endpoints are built too, and stay dashed until AFK-3804 proves a session's call through them. | AFK-2148, AFK-3804 |
+| ① Closed network | PrivateLink from the cell to the hub's door, the door on an internal load balancer, and the clusters' APIs closed. Built and proven, the Bedrock VPC endpoints included: AFK-3804 read a session's call and Check's in CloudTrail, each through its own endpoint. | AFK-2148, AFK-3804 |
 | ② No public registry | Packages and images through caches in your own account: CodeArtifact for npm and PyPI, and ECR's pull-through cache for every public image the nodes and Zot pull. Built. | AFK-2149 |
-| ③ No stored model key | The gateway signs Bedrock calls through IAM Roles Anywhere, with short-lived role credentials from a certificate your installation's own CA issues | AFK-3804 |
+| ③ No stored model key | The gateway signs Bedrock calls through IAM Roles Anywhere, with short-lived role credentials from a certificate your installation's own CA issues. Built, and proven on the rehearsal. | AFK-2634, AFK-3804 |
 | ④ Signed releases | afk's releases pulled into your ECR, and checked before anything runs | AFK-2154 |
 | ⑤ Residency enforced | Check and every session's start refuse a model outside the account's residency. Built. | AFK-2152 |
 | ⑥ Operator access | Operator roles through your SSO, with EKS access entries, and every act in CloudTrail | AFK-2150 |
@@ -72,12 +72,17 @@ from these modules and charts (AFK-2146, AFK-5551). It proved:
 - with the network closed (AFK-2148): the cell joining its hub through
   PrivateLink, with the door on an internal load balancer and no public
   listener; a person signing in from inside the hub's VPC; and a Do session
-  in the EKS cell landing a change.
+  in the EKS cell landing a change;
+- Bedrock through IAM Roles Anywhere (AFK-3804): Check refused while the
+  role trusted only the cell's subject and passed once it trusted the hub's,
+  a session's call answered through the cell's gateway, CloudTrail naming
+  each call's certificate and its endpoint by `vpcEndpointId`, the cell's
+  for the session and the hub's for Check, and Check naming the trust
+  anchor once it was disabled.
 
-Not yet proven on AWS: a session's Bedrock call through the VPC endpoints,
-shown in CloudTrail by `vpcEndpointId` (AFK-3804); the gateway signing a
-session's Bedrock calls with the invoke-only key, which is proven on AKS
-(AFK-1078); and the one-account trial.
+Not yet proven on AWS: the gateway signing a session's Bedrock calls with
+the invoke-only key, which is proven on AKS (AFK-1078); and the one-account
+trial.
 
 ## Before you start
 
@@ -208,8 +213,8 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
      bootstrap makes an invoke-only user, whose key a person mints, and
      `aws-bootstrap`'s `bedrock_web_identity` makes a keyless role that
      trusts the board's own issuer. The rehearsal proved Bedrock's Check
-     keyless, before its network was closed; a session's Bedrock calls are
-     not yet proven on AWS.
+     keyless, before its network was closed, and a session's Bedrock calls
+     through IAM Roles Anywhere (③) with the network closed.
 
 ## Your choices
 
@@ -243,8 +248,8 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
   release from, until ④ pulls signed releases into your ECR.
 
 - Keyless Bedrock needs its issuer, the board, reachable by AWS: behind a
-  closed network's internal door AWS can't fetch it. Use a key, or ③ once
-  built, there.
+  closed network's internal door AWS can't fetch it. Use a key, or ③,
+  there.
 - AWS won't delete a load balancer an endpoint service fronts. Take the
   installation down in this order: the cell's fence, then the cell root,
   then the hub root with `door_host` unset, which removes the endpoint

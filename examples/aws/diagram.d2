@@ -238,8 +238,8 @@ middle: "" {
           **Load balancer**&nbsp;&nbsp;<br/>the door's, internal,&nbsp;&nbsp;<br/>with a PrivateLink endpoint&nbsp;&nbsp;<br/>service for your cells&nbsp;&nbsp;
         | {class: cloud}
         endpoint: |md
-          **① VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for Check;&nbsp;&nbsp;<br/>built, its proof AFK-3804's&nbsp;&nbsp;
-        | {class: cloud-next}
+          **VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for Check&nbsp;&nbsp;
+        | {class: cloud}
         logs: |md
           **CloudWatch Logs**&nbsp;&nbsp;<br/>the cluster's control plane&nbsp;&nbsp;
         | {class: cloud}
@@ -339,8 +339,8 @@ middle: "" {
           **VPC endpoint**&nbsp;&nbsp;<br/>the hub's door at its names,&nbsp;&nbsp;<br/>through PrivateLink&nbsp;&nbsp;
         | {class: cloud}
         bedrock_endpoint: |md
-          **① VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for the gateway;&nbsp;&nbsp;<br/>built, its proof AFK-3804's&nbsp;&nbsp;
-        | {class: cloud-next}
+          **VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for the gateway&nbsp;&nbsp;
+        | {class: cloud}
       }
     }
     vpc -> boot {class: hidden}
@@ -360,8 +360,8 @@ target: "The target, step by step" {
       **② No public registry**&nbsp;&nbsp;<br/>packages and images&nbsp;&nbsp;<br/>through caches in&nbsp;&nbsp;<br/>your own account&nbsp;&nbsp;<br/>AFK-2149 · built&nbsp;&nbsp;
     | {class: step-built}
     s3: |md
-      **③ No stored model key**&nbsp;&nbsp;<br/>the gateway signs Bedrock&nbsp;&nbsp;<br/>calls through IAM Roles&nbsp;&nbsp;<br/>Anywhere, from your CA&nbsp;&nbsp;<br/>AFK-3804&nbsp;&nbsp;
-    | {class: step}
+      **③ No stored model key**&nbsp;&nbsp;<br/>the gateway signs Bedrock&nbsp;&nbsp;<br/>calls through IAM Roles&nbsp;&nbsp;<br/>Anywhere, from your CA&nbsp;&nbsp;<br/>AFK-2634 · built&nbsp;&nbsp;
+    | {class: step-built}
     s4: |md
       **④ Signed releases**&nbsp;&nbsp;<br/>pulled into your ECR,&nbsp;&nbsp;<br/>and checked before&nbsp;&nbsp;<br/>anything runs&nbsp;&nbsp;<br/>AFK-2154&nbsp;&nbsp;
     | {class: step}
@@ -388,5 +388,5 @@ middle.cell_account.vpc.eks.zot -> middle.cell_account.boot.row.pullthrough {cla
 outside.registries <- middle.cell_account.boot.row.codeartifact {class: wire}
 outside.registries <- middle.cell_account.boot.row.pullthrough {class: wire}
 outside.registries <- middle.hub_account.boot.row.pullthrough {class: wire}
-middle.cell_account.vpc.eks.egress -> outside.bedrock: "sessions' calls, through the VPC endpoint: not yet proven on AWS; AFK-3804" {class: wire-next}
+middle.cell_account.vpc.eks.egress -> outside.bedrock: "sessions' calls, through the VPC endpoint" {class: wire}
 middle.who.operator -> middle.hub_account: administers {class: wire}

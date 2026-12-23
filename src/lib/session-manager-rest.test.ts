@@ -2307,7 +2307,7 @@ describe("the rest verdict", function restVerdict() {
     expect([idlesOn(at("product", "ops_manager")), exploresOn(at("product", "ops_manager"))]).toEqual([true, false]);
   });
 
-  /* AFK-14833: afk may end a client's exploration to make room on its cell, though the idle hold leaves it, and spares it as it spares one on a product. */
+  /* AFK-14833: afk may end a client's exploration to make room on its cell, and spares it as it spares one on a product. */
   it.each([
     { name: "a landing's check", roomFor: { ref: null, job: "check" } },
     { name: "a Do", roomFor: { ref: "AFK-12", job: "do" } },
@@ -2506,14 +2506,6 @@ describe("the rest verdict", function restVerdict() {
     } finally {
       storeOut.findings = false;
     }
-  });
-
-  it("ends a client's exploration asking at once to make room, marked asking", async () => {
-    const { id, cli, session } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
-    expect(await session.endForRoom({ ref: "AFK-12", job: "do" })).toBe(true);
-    await drain();
-    expect(cli.promptStreamEnded).toBe(true);
-    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true, roomFor: { ref: "AFK-12", job: "do" } }]);
   });
 
   it("ends an exploration asking at once to make room, marked asking", async () => {

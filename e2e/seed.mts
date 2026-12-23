@@ -175,6 +175,10 @@ await seedLongWords(connection, client.id);
 const { seedAskLines } = await import("./ask-lines-seed");
 await seedAskLines(store, client.id);
 
+// A Team in the Inbox with requests not raised, raised and answered, for its still (AFK-14974).
+const { seedTeamItem } = await import("./team-item-seed");
+await seedTeamItem(store, client.id);
+
 // A click op on the board's own stand-in platform, which journey AFK-10217 approves and signs in to (AFK-10221).
 // On a product of its own, so the Journeys product's refs and lists stay as the other journeys read them.
 const { seedClickOp } = await import("./click-op-seed");

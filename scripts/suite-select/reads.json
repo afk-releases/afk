@@ -18396,7 +18396,9 @@
   "src/lib/delivery/published-gate.global.test.ts": [],
   "src/lib/delivery/raised-requests.test.ts": [],
   "src/lib/delivery/range-review.test.ts": [],
-  "src/lib/delivery/registry-copy.test.ts": [],
+  "src/lib/delivery/registry-copy.test.ts": [
+   ""
+  ],
   "src/lib/delivery/release-check-run.global.test.ts": [],
   "src/lib/delivery/release-check-run.test.ts": [],
   "src/lib/delivery/release-check-search.test.ts": [],

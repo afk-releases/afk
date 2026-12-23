@@ -21,6 +21,9 @@
   "src/app/api/explorations/route.test.ts": [
    "src/lib/wiki-attachments/worker.mts"
   ],
+  "src/app/page-wrappers.test.tsx": [
+   "src/app/globals.css"
+  ],
   "src/lib/action-budgets/clients.test.ts": [
    "src/app/api/clients/[id]/connections/[connectionId]/host-key/route.ts",
    "src/app/api/clients/[id]/connections/[connectionId]/land/route.ts",

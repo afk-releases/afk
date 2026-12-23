@@ -2,7 +2,8 @@
 {{/*
 Who goes first when a node runs short (AFK-2626): the cell's own parts,
 then its clients' environments and its BuildKit, which preempt nobody
-(AFK-6952), then the sessions a person waits on (AFK-4497), then other conversations,
+(AFK-6952), then the sessions a person waits on (AFK-4497), then, where the sessions'
+room is fixed, lander checks beside them (AFK-14862), then other conversations,
 roles' and passes', then an incident's Do (AFK-3999), then a Do back for its Verify's verdict (AFK-6072),
 then landings, then Dos, those preempted more often first (AFK-7449). Cluster-wide, so named for the
 cell like the rest of its fence, at the same values in every cell, so cells
@@ -103,6 +104,24 @@ metadata:
 value: 5000
 preemptionPolicy: Never
 description: "afk's cell {{ $cell }}: lander checks waiting for room beside sessions"
+{{- end }}
+{{- if include "afk-cell.fixedCheckClass" . }}
+---
+# A check's pod beside Dos where their room is fixed (AFK-14862): ranked
+# above a conversation, so a conversation or a role that finds no room
+# waits for an idle session to end rather than preempt a running check and
+# cost its landing a rerun, and below a person's session, which still may.
+# It evicts nobody, so a check waiting for room waits; and it goes before a
+# conversation waiting there once room frees. The agent names it only once
+# it reads it here (rbac.yaml), and the check class until then.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-fixed-check
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 15000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: lander checks beside Dos whose room is fixed, which no conversation preempts"
 {{- end }}
 {{- range $tier := list 1 2 3 }}
 ---

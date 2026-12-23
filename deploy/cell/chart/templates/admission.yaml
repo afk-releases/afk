@@ -880,6 +880,10 @@ spec:
         {{- if include "afk-cell.checkClass" . }} ||
         (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-check")
         {{- end }}
+        {{- /* Where the sessions have a fixed room (AFK-14862), a check's its fixed-room check class, in a checks namespace alone. */}}
+        {{- if include "afk-cell.fixedCheckClass" . }} ||
+        (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-fixed-check")
+        {{- end }}
       messageExpression: >-
         "a pod in a " + (variables.purpose == "" ? "client" : variables.purpose) + " namespace of cell {{ $cell }} may not name PriorityClass " + variables.class
 ---

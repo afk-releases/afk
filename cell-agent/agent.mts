@@ -507,7 +507,9 @@ import {
   DO_BACK_TIERS,
   standingClassName,
   checkClassName,
+  fixedCheckClassName,
   checkPodClass,
+  fixedCheckRoom,
   fixedRoom,
   type CheckPodClass,
   type WarmTokens,
@@ -4344,6 +4346,8 @@ export class Agent {
   personClassAt = { found: 0, missed: 0, said: null as boolean | null };
   /** The same, for the check class (AFK-5532). */
   checkClassAt = { found: 0, missed: 0, said: null as boolean | null };
+  /** The same, for the fixed-room check class (AFK-14862). */
+  fixedCheckClassAt = { found: 0, missed: 0, said: null as boolean | null };
   /** When the cell's verdict class was last found, and last looked for and missed (AFK-6072). */
   verdictClassAt = { found: 0, missed: 0, said: null as boolean | null };
   /** The same, for the incident class (AFK-3999). */
@@ -4907,6 +4911,17 @@ export class Agent {
   async checkClass(now = Date.now()): Promise<boolean> {
     if (!sharedPool(this.cfg) && !fixedRoom(this.cfg)) return false;
     return this.classThere(checkClassName(this.cfg), this.checkClassAt, now, "checks on the shared pool", "in the landing class");
+  }
+
+  /**
+   * Whether this cell's fixed-room check class is there to name (AFK-14862),
+   * read as the person class is: only where its sessions have a fixed room
+   * and share no pool with checks ({@link fixedCheckRoom}), and until it is,
+   * a check's pod there takes the check class, as before.
+   */
+  async fixedCheckClass(now = Date.now()): Promise<boolean> {
+    if (!fixedCheckRoom(this.cfg)) return false;
+    return this.classThere(fixedCheckClassName(this.cfg), this.fixedCheckClassAt, now, "checks beside Dos whose room is fixed", "in the check class");
   }
 
   /**
@@ -6930,13 +6945,15 @@ const base=process.env.BAO;
    * pool its cell's sessions share (AFK-5532), it waits for a node in the
    * check class, which evicts nobody, where the fence has made it, as it does
    * on the cell's pool where its sessions have a fixed room (AFK-14623),
-   * where nothing makes it again; a Verify ask's own pod among Dos waits in
+   * where nothing makes it again, and there in the fixed-room check class,
+   * which no conversation preempts, once the fence makes it (AFK-14862); a
+   * Verify ask's own pod among Dos waits in
    * the Do class where the fence hasn't (AFK-14079).
    */
   private async checkRunOf(ask: CheckAsk, out: CheckOutputs, placed: CheckPlace): Promise<CheckRun> {
     const { client, args } = ask;
     const shared = placed.onPool !== null && sharedPool(this.cfg);
-    const cls = checkPodClass(args, { onPool: placed.onPool !== null, shared, fixed: fixedRoom(this.cfg), checkClass: await this.checkClass() });
+    const cls = checkPodClass(args, { onPool: placed.onPool !== null, shared, fixed: fixedRoom(this.cfg), checkClass: await this.checkClass(), fixedCheckClass: await this.fixedCheckClass() });
     const keep = await this.keepFor(client, out.args, keepArch({ ...placed, args }));
     const warm = this.warmFor(client, args);
     const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, warm: warm.tokens, onPool: placed.onPool, toEnvironments: placed.toEnvironments, cls });
@@ -7122,8 +7139,8 @@ const base=process.env.BAO;
    * No node of the check pods' pool took it in time (AFK-4739): out of
    * quota, or out of Azure's capacity. It runs on the cell's pool instead, as
    * a new pod of the same name, never one the scheduler may put on either,
-   * in the check class where the cell's sessions have a fixed room
-   * (AFK-14623), else in the Do class where it is a Verify ask's own
+   * in the fixed-room check class or the check class where the cell's
+   * sessions have a fixed room (AFK-14623, AFK-14862), else in the Do class where it is a Verify ask's own
    * (AFK-14079). One naming
    * an architecture the cell's pool lacks keeps waiting for the checks pool
    * (AFK-6471).
@@ -7140,7 +7157,7 @@ const base=process.env.BAO;
     checkFellBack(w, refused, unscheduled, {});
     await this.tellCheckRoom(w, "cell");
     w.keep = await this.keepFor(w.client, w.out.args, w.args.arch ?? null);
-    w.cls = checkPodClass(w.args, { onPool: false, shared: false, fixed: fixedRoom(this.cfg), checkClass: await this.checkClass() });
+    w.cls = checkPodClass(w.args, { onPool: false, shared: false, fixed: fixedRoom(this.cfg), checkClass: await this.checkClass(), fixedCheckClass: await this.fixedCheckClass() });
     await this.remakeCheckPod(w, null, w.cls);
     return true;
   }

@@ -22,7 +22,7 @@ import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 vi.stubEnv("CELL_CHECK_POLL_MS", "10");
 vi.stubEnv("CELL_CHECKS_POOL_WAIT_MS", "1500");
 vi.stubEnv("CELL_CHECK_ROOM_GRACE_MS", "0");
-const { Agent, BUILD_RESULT_MARK, buildPod, checkPod, fixedRoom, poolArchitectures, readConfig, recordPool, sessionSandbox, sharedPool, toolchainPlatforms } = await import("./agent.mts");
+const { Agent, BUILD_RESULT_MARK, buildPod, checkPod, fixedCheckRoom, fixedRoom, poolArchitectures, readConfig, recordPool, sessionSandbox, sharedPool, toolchainPlatforms } = await import("./agent.mts");
 const { checkResultOf } = await import("../src/lib/cells/checks.ts");
 type Kube = import("./agent.mts").Kube;
 
@@ -159,9 +159,9 @@ const ADDING = { reason: "TriggeredScaleUp", message: "pod triggered scale-up: [
 /**
  * An agent on `cfg` whose first pod no node takes until it is removed, or
  * until `place` is called; a second pod ends at once. `classes` says whether
- * the cluster has the check class.
+ * the cluster has the check classes, or which of them by name.
  */
-function agentWith(cfg: typeof shared, events: Record<string, any>[], classes = true) {
+function agentWith(cfg: typeof shared, events: Record<string, any>[], classes: boolean | ((name: string) => boolean) = true) {
   const made: Record<string, any>[] = [];
   let gone = false;
   let placed = false;
@@ -174,7 +174,10 @@ function agentWith(cfg: typeof shared, events: Record<string, any>[], classes = 
       return body;
     },
     get: async (p: string) => {
-      if (p.startsWith("/apis/scheduling.k8s.io/")) return classes ? { metadata: { name: p.split("/").pop() } } : null;
+      if (p.startsWith("/apis/scheduling.k8s.io/")) {
+        const name = p.split("/").pop()!;
+        return (typeof classes === "function" ? classes(name) : classes) ? { metadata: { name } } : null;
+      }
       if (!p.endsWith(`/pods/${args.name}`)) return null;
       return made.length > 1 || placed ? ENDED : gone ? null : PENDING;
     },
@@ -359,8 +362,21 @@ describe("a check beside Dos whose room is fixed (AFK-14623)", () => {
     expect(fixedRoom(readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify({ ...sessions, reserve: "0Mi" }) }))).toBe(false);
   });
 
-  it("waits in the check class, and is never made again in the landing class, however full the node", async () => {
+  // A fence from before AFK-14862 makes the check class there but not the fixed-room one.
+  const checkOnly = (name: string) => !name.endsWith("-fixed-check");
+
+  it("waits in the fixed-room check class, which no conversation preempts, and is never made again, however full the node (AFK-14862)", async () => {
     const { agent, made, place } = agentWith(oneNode, [FULL]);
+    const ran = agent.check(args);
+    await settle(2_000);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-fixed-check"]);
+    place();
+    const r = await ran;
+    expect({ made: made.length, error: r.error }).toEqual({ made: 1, error: null });
+  });
+
+  it("waits in the check class, and is never made again in the landing class, however full the node, where the fence doesn't make the fixed-room check class yet", async () => {
+    const { agent, made, place } = agentWith(oneNode, [FULL], checkOnly);
     const ran = agent.check(args);
     await settle(2_000);
     expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-check"]);
@@ -370,11 +386,23 @@ describe("a check beside Dos whose room is fixed (AFK-14623)", () => {
     expect({ made: made.length, error: r.error, fellBackAt: r.times?.fellBackAt }).toEqual({ made: 1, error: null, fellBackAt: undefined });
   });
 
-  it("puts a Verify ask's own pod in the check class too", async () => {
-    const { agent, made, place } = agentWith(oneNode, []);
-    place();
-    await agent.check({ ...args, evictsNoDo: true });
-    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-check"]);
+  it("reads the fixed-room check class only where the room is fixed and shared with no checks pool (AFK-14862)", async () => {
+    const asked = async (cfg: typeof shared) => {
+      const reads: string[] = [];
+      const kube = { get: async (p: string) => (reads.push(p), { metadata: { name: p.split("/").pop() } }) } as unknown as Kube;
+      return { there: await new Agent(cfg, kube).fixedCheckClass(), reads };
+    };
+    expect(await asked(oneNode)).toEqual({ there: true, reads: ["/apis/scheduling.k8s.io/v1/priorityclasses/afk-cell-ws-fixed-check"] });
+    for (const cfg of [apart, shared, sessionless]) expect(await asked(cfg)).toEqual({ there: false, reads: [] });
+  });
+
+  it("puts a Verify ask's own pod in the same class", async () => {
+    for (const [classes, cls] of [[true, "afk-cell-ws-fixed-check"], [checkOnly, "afk-cell-ws-check"]] as const) {
+      const { agent, made, place } = agentWith(oneNode, [], classes);
+      place();
+      await agent.check({ ...args, evictsNoDo: true });
+      expect(made.map((p) => p.spec.priorityClassName)).toEqual([cls]);
+    }
   });
 
   it("runs in the landing class, as before, where the cluster lacks the check class, as before the fence delivery that makes it", async () => {
@@ -384,10 +412,10 @@ describe("a check beside Dos whose room is fixed (AFK-14623)", () => {
     expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing"]);
   });
 
-  it("keeps the landing class on a checks pool of its own, and falls back to the cell's pool in the check class", async () => {
+  it("keeps the landing class on a checks pool of its own, and falls back to the cell's pool in the fixed-room check class", async () => {
     const { agent, made } = agentWith(oneNodeWithChecksPool, [REFUSED]);
     const r = await agent.check(args);
-    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing", "afk-cell-ws-check"]);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing", "afk-cell-ws-fixed-check"]);
     expect(made[1].spec.nodeSelector).toEqual({ "afk.dev-squad.com/cell": "ws" });
     expect(r.times).toMatchObject({ pool: "cell", fellBackOn: "word" });
   });
@@ -538,7 +566,7 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, toleration: { key: afk.dev
   });
 
   // The chart and the agent each decide where the check class is (AFK-14623): both read the same values.
-  it("makes the check class, lets the agent read it and a checks namespace name it, exactly where the agent reads its sessions' room as fixed or its pool as shared", () => {
+  it("makes the check class, lets the agent read it and a checks namespace name it, exactly where the agent reads its sessions' room as fixed or its pool as shared, and the fixed-room check class where it reads the room as fixed beside no shared pool", () => {
     const oneNode = `name: ws
 hub: { machines: https://m.example.test, join: https://j.example.test }
 zot: { hostname: zot.ws.example.test }
@@ -550,6 +578,7 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }
       ["one node with no reserve", `${oneNode}sessions: { memory: 6144Mi, reserve: "0" }\n`, false],
       ["a pool that can add a node", apartValues, false],
       ["a pool that can add a node, beside a `sessions.memory` it gives way to", `${oneNode.replace("pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }", "pool: { nodeSelector: { afk.dev-squad.com/cell: ws }, node: { memory: 57Gi, most: 4 } }")}sessions: { memory: 6144Mi, reserve: 1536Mi }\n`, false],
+      // The chart's own reserve gives the shared pool's values a fixed room as well, but its checks keep their own wait there.
       ["a pool shared with checks", sharedValues, true],
     ];
     for (const [what, values, made] of cases) {
@@ -559,6 +588,8 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }
       const rbac = fence.flatMap((d) => (d.kind === "ClusterRole" ? d.rules : [])).find((r: any) => r.resources.includes("priorityclasses"));
       const rule = named(fence, "ValidatingAdmissionPolicy", "afk-cell-ws-priority").spec.validations[0].expression as string;
       const check = named(fence, "PriorityClass", "afk-cell-ws-check");
+      const fixed = named(fence, "PriorityClass", "afk-cell-ws-fixed-check");
+      const fixedMade = made && !what.startsWith("a pool shared");
       expect({
         what,
         agent: fixedRoom(cfg) || sharedPool(cfg),
@@ -566,6 +597,14 @@ pool: { nodeSelector: { afk.dev-squad.com/cell: ws } }
         read: rbac.resourceNames.includes("afk-cell-ws-check"),
         named: rule.includes('(variables.purpose == "checks" && variables.class == "afk-cell-ws-check")'),
       }).toEqual({ what, agent: made, cls: made ? [5000, "Never"] : null, read: made, named: made });
+      // The fixed-room check class (AFK-14862) exactly where the agent reads the room as fixed and shared with no checks pool.
+      expect({
+        what,
+        agent: fixedCheckRoom(cfg),
+        cls: fixed ? [fixed.value, fixed.preemptionPolicy] : null,
+        read: rbac.resourceNames.includes("afk-cell-ws-fixed-check"),
+        named: rule.includes('(variables.purpose == "checks" && variables.class == "afk-cell-ws-fixed-check")'),
+      }).toEqual({ what, agent: fixedMade, cls: fixedMade ? [15000, "Never"] : null, read: fixedMade, named: fixedMade });
     }
   });
 });

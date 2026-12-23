@@ -46,6 +46,18 @@ rather than evict one. Empty anywhere else, which renders as before.
 {{- if or (include "afk-cell.sharedPool" .) (include "afk-cell.fixedRoom" .) -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+"true" where the fence makes the fixed-room check class, which ranks above a
+conversation but evicts nobody, and lets a checks namespace name it
+(AFK-14862): on a cell whose sessions have a fixed room and whose pool they
+share with no checks pool, so a lander's check on the cell's own pool beside
+its Dos is never preempted by a conversation. The agent reads the same
+(`fixedCheckRoom` in cell-agent/templates.mts). Empty anywhere else.
+*/}}
+{{- define "afk-cell.fixedCheckClass" -}}
+{{- if and (include "afk-cell.fixedRoom" .) (not (include "afk-cell.sharedPool" .)) -}}true{{- end -}}
+{{- end -}}
+
 {{/* A label of the namespace a session identity's request targets (AFK-1933), as CEL: the namespace it is in, or the one it changes. */}}
 {{- define "afk-cell.sessionsKubeNsLabel" -}}
 namespaceObject != null && has(namespaceObject.metadata.labels) && "{{ . }}" in namespaceObject.metadata.labels

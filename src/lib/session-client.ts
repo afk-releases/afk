@@ -271,8 +271,8 @@ export const UNHEARD: Record<Press, string> = {
   compact: "afk took Compact, but the session hasn't reported compacting yet. Pressing it again sends another.",
 };
 
-/** Whether a transcript's rows are still the ones drawn, row for row. */
-function sameRows(shown: Item[], rows: Item[]): boolean {
+/** Whether two lists hold the same row objects, in order: a row an event changed is a new one. */
+export function sameRows(shown: readonly Item[], rows: readonly Item[]): boolean {
   return shown.length === rows.length && shown.every((row, i) => row === rows[i]);
 }
 

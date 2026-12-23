@@ -34,6 +34,9 @@ export function useStartMargin(
   scrollRef: React.RefObject<HTMLElement | null>,
 ): number {
   const [margin, setMargin] = useState(0);
+  // What it was last set to: a render that measures the same sets nothing, so
+  // it costs no second render (AFK-14903).
+  const set = useRef(0);
   useLayoutEffect(() => {
     const list = listRef.current;
     const scroller = scrollRef.current;
@@ -41,7 +44,10 @@ export function useStartMargin(
     const measure = () => {
       const top =
         list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-      setMargin(Math.max(0, Math.round(top)));
+      const next = Math.max(0, Math.round(top));
+      if (next === set.current) return;
+      set.current = next;
+      setMargin(next);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;

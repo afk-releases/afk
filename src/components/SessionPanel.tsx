@@ -1,15 +1,20 @@
 "use client";
 
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
 } from "react";
+import { Virtualizer } from "virtua";
 import Markdown from "./Markdown";
 import { isStoredResult, STORED_LINE } from "@/lib/stored-line";
 import { heldLine } from "@/lib/held-line";
@@ -20,7 +25,7 @@ import { useDraft } from "./useDraft";
 import { cardDraftPrefix, cardDraftsGone, clearDraft, draftKeys } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
 import type { KiroCatalogueNote } from "@/lib/kiro-catalogue";
-import { effortLevelsOf, useLiveSession, type LiveSessionView } from "@/lib/session-client";
+import { effortLevelsOf, sameRows, useLiveSession, type LiveSessionView } from "@/lib/session-client";
 import { useDelayed } from "@/lib/client-data";
 import Loading, { ReadFailed } from "./Loading";
 import { cardSlot } from "@/lib/panel-slot";
@@ -76,6 +81,7 @@ import { usePressFailure } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import { ScrollRegion } from "./ScrollRegion";
 import { usePageWaits } from "./usePageWaits";
+import { useStartMargin } from "./windowed";
 import {
   AnsweredBy,
   CARD_BUTTON,
@@ -192,9 +198,34 @@ function StopIcon() {
 
 /* ---------- tool rendering ---------- */
 
+/**
+ * What a person opened in the transcript's rows, by row id and part
+ * (AFK-14903). Only the rows near the screen are drawn, so a row scrolled out
+ * of the window unmounts, and mounts again as it was left. The panel holds
+ * one for each session it shows.
+ */
+const RowsOpen = createContext<Map<string, boolean> | null>(null);
+
+/** A row's own open state, kept by `key` while the row is out of the window; a row with no id keeps it only while mounted. */
+function useRowOpen(key: string | null): [boolean, Dispatch<SetStateAction<boolean>>] {
+  const kept = useContext(RowsOpen);
+  const [open, setOpen] = useState(() => (key !== null && kept?.get(key)) || false);
+  useEffect(() => {
+    if (key === null || !kept) return;
+    if (open) kept.set(key, true);
+    else kept.delete(key);
+  }, [kept, key, open]);
+  return [open, setOpen];
+}
+
+/** The key a row's part is kept under, or null for a row with no id. */
+function partKey(id: string | undefined, part: string): string | null {
+  return id === undefined ? null : `${id}:${part}`;
+}
+
 /** Grid row with the extension's IN/OUT label + 60px mask-fade clip. */
-function ToolBodyRow({ label, text, error }: { label: string; text: string; error?: boolean }) {
-  const [expanded, setExpanded] = useState(false);
+function ToolBodyRow({ label, text, error, openKey }: { label: string; text: string; error?: boolean; openKey: string | null }) {
+  const [expanded, setExpanded] = useRowOpen(openKey);
   const long = text.length > 250 || text.split("\n").length > 3;
   const shown = text.length > 6000 && !expanded ? text.slice(0, 6000) + "\n…" : text;
   return (
@@ -372,7 +403,7 @@ function ToolRow({
   // Below `lg` the row starts as its header line and this opens the detail;
   // at `lg` and up the media query stops honouring it and the detail is
   // always there, which is why the toggle is the only thing keyed to state.
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRowOpen(partKey(item.id, "detail"));
   const pending = item.result === undefined;
   // Extension rule: a tool with no result that is no longer live = failure.
   const dot = item.isError
@@ -459,9 +490,9 @@ function ToolRow({
       {wiki && <WikiOutput detail={detail} view={wiki} />}
       {hasBodies && (
         <div {...detail} className="mt-2 mr-2 rounded-[5px] border border-border bg-card overflow-hidden">
-          {inContent !== null && <ToolBodyRow label="IN" text={inContent} />}
+          {inContent !== null && <ToolBodyRow label="IN" text={inContent} openKey={partKey(item.id, "in")} />}
           {showOut && (
-            <ToolBodyRow label="OUT" text={out ?? ""} error={item.isError} />
+            <ToolBodyRow label="OUT" text={out ?? ""} error={item.isError} openKey={partKey(item.id, "out")} />
           )}
         </div>
       )}
@@ -1400,11 +1431,7 @@ function SessionPanelView({
   // each row's id, so a row keeps its place, and its own state, as rows
   // around it are replaced.
   const groups = useMemo(() => {
-    const out: (
-      | { group: true; key: string; items: Item[] }
-      | { group: false; key: string; item: Item }
-      | { group: "run"; key: string; items: RunItem[]; stamp: string | null }
-    )[] = [];
+    const out: RowGroup[] = [];
     // People's messages run together (AFK-1038): one person's, with nothing
     // between and no gap, are one stack of bubbles; a gap earns a time. Their
     // answers to the session's questions are their words too (AFK-1323), and
@@ -1723,19 +1750,8 @@ function SessionPanelView({
                 {redactions === 1 ? "1 secret redacted" : `${redactions} secrets redacted`}
               </p>
             )}
-            {groups.map((g) =>
-              g.group === "run" ? (
-                <PeopleRun key={g.key} items={g.items} stamp={g.stamp} sessionId={sessionId} />
-              ) : g.group ? (
-                <TimelineGroup key={g.key} items={g.items} active={active} authorise={authorise} />
-              ) : (
-                // Override is a Member's (AFK-1267): a Viewer reads the origin's answer.
-                // In a box of no layout of its own, so a row that draws nothing still carries its id (AFK-14906).
-                <div key={g.key} className="contents" data-row={g.item.id}>
-                  <SoloRow item={g.item} live={live && !viewer} sessionId={sessionId} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
-                </div>
-              ),
-            )}
+            {/* Override is a Member's (AFK-1267): a Viewer reads the origin's answer. */}
+            <TranscriptRows groups={groups} scrollerRef={scrollerRef} sessionId={sessionId} active={active} authorise={authorise} live={live && !viewer} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
             {busy && !slot.parked && <WorkingRow compaction={compaction} engine={engine} />}
           </div>
         </ScrollRegion>
@@ -1963,44 +1979,96 @@ function MessageBox({
 
 /* ---------- row renderers ---------- */
 
-/**
- * A run of timeline rows. Re-rendered only when one of its rows is a new
- * object, so a streaming frame renders the last group and leaves the rest
- * (AFK-730): the array is rebuilt every frame, its rows are not.
- */
-const TimelineGroup = memo(
-  function TimelineGroup({
-    items,
-    active,
-    authorise,
-  }: {
-    items: Item[];
-    active: boolean;
-    authorise: AuthoriseChannel;
-  }) {
-    return (
-      // The group carries its last row's id, so the newest row is found by its id (AFK-14906).
-      <div className="cc-group" data-row={items[items.length - 1].id}>
-        {items.map((item, idx) => (
-          <TimelineRow
-            key={item.id ?? idx}
-            item={item}
-            active={active}
-            // Only a refused row reads it, so only a refused row is handed
-            // it: a new channel then re-renders those and nothing else.
-            authorise={item.kind === "tool" && item.denial ? authorise : undefined}
-          />
-        ))}
-      </div>
-    );
-  },
-  (a, b) =>
-    a.active === b.active && a.authorise === b.authorise && sameRows(a.items, b.items),
-);
+/** A run of the transcript's rows: the agent's timeline, a run of people's messages, or a row alone. */
+type RowGroup =
+  | { group: true; key: string; items: Item[] }
+  | { group: false; key: string; item: Item }
+  | { group: "run"; key: string; items: RunItem[]; stamp: string | null };
 
-/** Whether two runs hold the same row objects, in order: a row an event changed is a new one. */
-function sameRows(a: readonly Item[], b: readonly Item[]): boolean {
-  return a.length === b.length && a.every((item, i) => item === b[i]);
+/**
+ * What the window draws one at a time (AFK-14903): a row of the timeline on
+ * its own, since one stretch of the agent's work can run to hundreds of rows,
+ * with where it sits in its stretch for the line that joins them; a run of
+ * people's messages; or a row alone.
+ */
+type DrawnRow =
+  | { group: true; key: string; item: Item; first: boolean; last: boolean }
+  | Exclude<RowGroup, { group: true }>;
+
+function drawnRows(groups: RowGroup[]): DrawnRow[] {
+  return groups.flatMap((g): DrawnRow[] =>
+    g.group === true
+      ? g.items.map((item, i) => ({ group: true, key: `${g.key}.${item.id ?? i}`, item, first: i === 0, last: i === g.items.length - 1 }))
+      : [g],
+  );
+}
+
+/** The class that joins a timeline row to the rows beside it in its stretch, as the extension's connector does. */
+function stretchClass(first: boolean, last: boolean): string {
+  return `cc-group${first ? " cc-group-start" : ""}${last ? " cc-group-end" : ""}`;
+}
+
+/**
+ * The transcript's rows, of which only those near the screen are drawn
+ * (AFK-14903): the earlier ones as a person scrolls up to them, from the fold
+ * already here. What a person opened in a row is kept for it while it is out
+ * of the window.
+ */
+function TranscriptRows({
+  groups,
+  scrollerRef,
+  sessionId,
+  active,
+  authorise,
+  live,
+  scope,
+  startAgain,
+}: {
+  groups: RowGroup[];
+  scrollerRef: React.RefObject<HTMLDivElement | null>;
+  sessionId: string;
+  active: boolean;
+  authorise: AuthoriseChannel;
+  live: boolean;
+  scope: RoleScope | null;
+  startAgain: (() => Promise<string | null>) | null;
+}) {
+  // Below the lines above the rows, whose height virtua must know.
+  const listRef = useRef<HTMLDivElement>(null);
+  const startMargin = useStartMargin(listRef, scrollerRef);
+  // One for each session shown.
+  const rowsOpen = useMemo(() => new Map<string, boolean>(), [sessionId]);
+  const rows = useMemo(() => drawnRows(groups), [groups]);
+  return (
+    <div ref={listRef}>
+      <RowsOpen.Provider value={rowsOpen}>
+        {/* One for each session, so another's rows take none of its measures. */}
+        <Virtualizer key={sessionId} data={rows} scrollRef={scrollerRef} startMargin={startMargin}>
+          {(g) =>
+            g.group === "run" ? (
+              <PeopleRun key={g.key} items={g.items} stamp={g.stamp} sessionId={sessionId} />
+            ) : g.group ? (
+              // Each row carries its id, so the newest is found by it (AFK-14906).
+              <div key={g.key} className={stretchClass(g.first, g.last)} data-row={g.item.id}>
+                <TimelineRow
+                  item={g.item}
+                  active={active}
+                  // Only a refused row reads it, so only a refused row is handed
+                  // it: a new channel then re-renders those and nothing else.
+                  authorise={g.item.kind === "tool" && g.item.denial ? authorise : undefined}
+                />
+              </div>
+            ) : (
+              // In a box of no layout of its own, so a row that draws nothing still carries its id (AFK-14906).
+              <div key={g.key} className="contents" data-row={g.item.id}>
+                <SoloRow item={g.item} live={live} sessionId={sessionId} scope={scope} startAgain={startAgain} />
+              </div>
+            )
+          }
+        </Virtualizer>
+      </RowsOpen.Provider>
+    </div>
+  );
 }
 
 const TimelineRow = memo(function TimelineRow({
@@ -2024,25 +2092,31 @@ const TimelineRow = memo(function TimelineRow({
     );
   }
   if (item.kind === "thinking") {
-    return (
-      <div className={`cc-row ${item.streaming ? "cc-dot-progress" : "cc-dot-success"}`}>
-        <details>
-          <summary className="inline-flex min-h-11 cursor-pointer select-none list-none items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:min-h-0 [&::-webkit-details-marker]:hidden">
-            {item.streaming ? "Thinking..." : "Thinking"}
-            <Chevron />
-          </summary>
-          <div className="cc-md mt-1 text-muted-foreground">
-            <Markdown streaming={item.streaming}>{item.text}</Markdown>
-          </div>
-        </details>
-      </div>
-    );
+    return <ThinkingRow item={item} />;
   }
   if (item.kind === "tool") {
     return <ToolRow item={item} active={active} authorise={authorise} />;
   }
   return null;
 });
+
+/** A thinking block, folded until a person opens it. */
+function ThinkingRow({ item }: { item: Extract<Item, { kind: "thinking" }> }) {
+  const [open, setOpen] = useRowOpen(partKey(item.id, "open"));
+  return (
+    <div className={`cc-row ${item.streaming ? "cc-dot-progress" : "cc-dot-success"}`}>
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="inline-flex min-h-11 cursor-pointer select-none list-none items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:min-h-0 [&::-webkit-details-marker]:hidden">
+          {item.streaming ? "Thinking..." : "Thinking"}
+          <Chevron />
+        </summary>
+        <div className="cc-md mt-1 text-muted-foreground">
+          <Markdown streaming={item.streaming}>{item.text}</Markdown>
+        </div>
+      </details>
+    </div>
+  );
+}
 
 /** Who an answer's row names: afk's go-ahead check by its label (AFK-10942), any other answerer as the answer recorded it. */
 function answererName(item: Extract<Item, { kind: "origin_answer" }>): string {
@@ -2331,7 +2405,7 @@ const PeopleRun = memo(function PeopleRun({
     </div>
   );
 },
-// As `TimelineGroup` compares its rows: the run's array is new every frame, its rows are not (AFK-14902).
+// The run's array is new every frame, its rows are not (AFK-14902): it renders again only when one of its rows is a new object.
 (a, b) =>
   a.stamp === b.stamp && a.sessionId === b.sessionId && sameRows(a.items, b.items),
 );
@@ -2384,7 +2458,7 @@ const PROMPT_CLAMPED_CHARS = 3000;
  * reader can't see.
  */
 function PromptRow({ item }: { item: Extract<Item, { kind: "prompt" }> }) {
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useRowOpen(partKey(item.id, "all"));
   const [overflows, setOverflows] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const cut = !all && item.text.length > PROMPT_CLAMPED_CHARS;

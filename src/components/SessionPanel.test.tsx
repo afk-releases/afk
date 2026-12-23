@@ -20,6 +20,9 @@ import type { SessionEvent } from "@/lib/domain/chrome-status";
 import { expectAccessible } from "./test-a11y";
 import { STORED_LINE } from "@/lib/stored-line";
 
+// Every row of the transcript drawn, as before it was windowed (AFK-14903).
+vi.mock("virtua", async (real) => ({ ...(await real()), ...(await import("./test-virtua")) }));
+
 /**
  * Every Markdown the panel renders, counted, its text recorded, and passed
  * through to the real one: a finished text row is a Markdown, so a count that

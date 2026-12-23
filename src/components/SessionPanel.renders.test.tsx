@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SessionPanel from "./SessionPanel";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
 
+// Every row of the transcript drawn, as before it was windowed (AFK-14903).
+vi.mock("virtua", async (real) => ({ ...(await real()), ...(await import("./test-virtua")) }));
+
 class FakeEventSource {
   static last: FakeEventSource;
   onmessage: ((e: MessageEvent) => void) | null = null;

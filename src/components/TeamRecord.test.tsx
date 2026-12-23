@@ -19,7 +19,9 @@ let choices: TeamChoices | null = null;
 const asked: string[] = [];
 /** What each page of older notes answers, by its URL (`?before=`); a URL with none reads as still waiting. */
 const older = new Map<string, TeamPayload>();
-vi.mock("@/lib/client-data", () => ({
+vi.mock("@/lib/client-data", async (actual) => ({
+  // The rest as it is: Assign…'s kept answer reads the request deadline (AFK-14974).
+  ...(await actual<typeof import("@/lib/client-data")>()),
   useReadOnce: (url: string | null) => {
     if (url?.includes("?before=")) asked.push(url);
     const data = url === null ? null : url.includes("?before=") ? (older.get(url) ?? null) : choices;

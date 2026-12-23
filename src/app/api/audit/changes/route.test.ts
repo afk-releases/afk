@@ -1,4 +1,9 @@
-import { gunzipSync } from "node:zlib";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request, type IncomingMessage } from "node:http";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -25,7 +30,37 @@ vi.mock("@/lib/change-record", async (original) => {
 const db = { ...(await import("@/lib/store/bound/audit")), ...(await import("@/lib/store/bound/people")), ...(await import("@/lib/store/bound/products")) };
 const { GET, POST } = await import("./route");
 const { GET: auditGET } = await import("../route");
-const { forgetRecordBuilds } = await import("@/lib/change-record-builds");
+const { changeRecordDir, forgetRecordBuilds } = await import("@/lib/change-record-builds");
+
+/* Next's own pieces in the order router-server.js runs them, as route-compression.test.ts drives them (AFK-14947). */
+const nextRequire = createRequire(import.meta.url);
+const compression = nextRequire("next/dist/compiled/compression") as () => (req: IncomingMessage, res: import("node:http").ServerResponse, next: () => void) => void;
+const { NodeNextRequest, NodeNextResponse } = nextRequire("next/dist/server/base-http/node");
+const { sendResponse } = nextRequire("next/dist/server/send-response");
+
+/** Send a route's answer through Next's compression and sendResponse to a reader taking `acceptEncoding`: what reached it, and its bytes as they came. */
+async function throughNext(answer: Response, acceptEncoding: string): Promise<{ headers: IncomingMessage["headers"]; bytes: Buffer }> {
+  const server = createServer((req, res) => {
+    compression()(req, res, () => {});
+    void sendResponse(new NodeNextRequest(req), new NodeNextResponse(res), answer);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = request({ port: (server.address() as AddressInfo).port, host: "127.0.0.1", headers: { "accept-encoding": acceptEncoding } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => resolve({ headers: res.headers, bytes: Buffer.concat(chunks) }));
+        res.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
 
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -96,7 +131,7 @@ describe("POST and GET /api/audit/changes", () => {
     expect(await db.listDecisions({ productId: p.id, kind: "export" })).toEqual([]);
   });
 
-  it("gives an Admin the built record as a page whose policy lets nothing run, or as JSON, gzipped, and records each download first", async () => {
+  it("gives an Admin the built record as a page whose policy lets nothing run, or as JSON, plain for Next to compress, and records each download first", async () => {
     vi.stubEnv("AFK_HUB", "1");
     const { p, headers } = await admin();
     expect((await POST(new Request(ask(p.id, "html"), { method: "POST", headers }))).status).toBe(202);
@@ -104,19 +139,18 @@ describe("POST and GET /api/audit/changes", () => {
     expect(html.failed).toBeNull();
     const page = await GET(new Request(`${list(p.id)}&export=${html.id}`, { headers }));
     expect(page.status).toBe(200);
-    expect(page.headers.get("content-encoding")).toBe("gzip");
+    expect(page.headers.get("content-encoding")).toBeNull();
+    expect(page.headers.get("content-length")).toBeNull();
     expect(page.headers.get("content-security-policy")).toMatch(/^default-src 'none'/);
     expect(page.headers.get("content-disposition")).toMatch(/^attachment; filename="afk-changes-shop-[a-z0-9-]+-2026-10\.html"$/);
-    const body = Buffer.from(await page.arrayBuffer());
-    expect(page.headers.get("content-length")).toBe(String(body.length));
-    expect(gunzipSync(body).toString("utf8")).toContain("Taken");
+    expect(await page.text()).toContain("Taken");
 
     // Asking again replaces the build: the page's id no longer finds anything.
     expect((await POST(new Request(ask(p.id, "json"), { method: "POST", headers }))).status).toBe(202);
     const json = await ready(p.id, headers);
     expect((await GET(new Request(`${list(p.id)}&export=${html.id}`, { headers }))).status).toBe(404);
     const taken = await GET(new Request(`${list(p.id)}&export=${json.id}`, { headers }));
-    expect(JSON.parse(gunzipSync(Buffer.from(await taken.arrayBuffer())).toString("utf8"))).toMatchObject({
+    expect(JSON.parse(await taken.text())).toMatchObject({
       format: "afk change record 1",
       product: { id: p.id },
       month: "2026-10",
@@ -130,6 +164,48 @@ describe("POST and GET /api/audit/changes", () => {
       ["Alex Admin", "export"],
     ]);
     expect(recorded.map((d) => d.what).sort()).toEqual([expect.stringMatching(/for 2026-10 as HTML$/), expect.stringMatching(/for 2026-10 as JSON$/)]);
+  });
+
+  it("reaches a reader through Next's compression gzipped once, so one decode is the record, and plain to one that takes no gzip (AFK-14947)", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    const { p, headers } = await admin();
+    const take = async (format: "html" | "json") => {
+      await POST(new Request(ask(p.id, format), { method: "POST", headers }));
+      const build = await ready(p.id, headers);
+      return () => GET(new Request(`${list(p.id)}&export=${build.id}`, { headers }));
+    };
+    const json = await take("json");
+    const zipped = await throughNext(await json(), "gzip, deflate, br");
+    expect(zipped.headers["content-encoding"]).toBe("gzip");
+    expect(zipped.headers["content-type"]).toBe("application/json; charset=utf-8");
+    const once = gunzipSync(zipped.bytes);
+    expect([once[0], once[1]]).not.toEqual([0x1f, 0x8b]);
+    expect(JSON.parse(once.toString("utf8"))).toMatchObject({ format: "afk change record 1", product: { id: p.id }, month: "2026-10" });
+    const plain = await throughNext(await json(), "identity");
+    expect(plain.headers["content-encoding"]).toBeUndefined();
+    expect(JSON.parse(plain.bytes.toString("utf8"))).toMatchObject({ format: "afk change record 1" });
+
+    const html = await take("html");
+    const page = await throughNext(await html(), "gzip");
+    expect(page.headers["content-encoding"]).toBe("gzip");
+    expect(gunzipSync(page.bytes).toString("utf8")).toContain("Taken");
+  });
+
+  it("breaks the download, rather than ending it as though whole, where the stored file won't gunzip or can't be read (AFK-14947)", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    const { p, headers } = await admin();
+    await POST(new Request(ask(p.id, "json"), { method: "POST", headers }));
+    const build = await ready(p.id, headers);
+    const [file] = readdirSync(changeRecordDir());
+    const whole = gzipSync(Buffer.from(JSON.stringify({ rows: Array.from({ length: 5000 }, (_, i) => `row ${i}`) })));
+    writeFileSync(path.join(changeRecordDir(), file), whole.subarray(0, whole.length / 2));
+    const res = await GET(new Request(`${list(p.id)}&export=${build.id}`, { headers }));
+    expect(res.status).toBe(200);
+    await expect(res.text()).rejects.toThrow();
+
+    rmSync(path.join(changeRecordDir(), file));
+    const gone = await GET(new Request(`${list(p.id)}&export=${build.id}`, { headers }));
+    await expect(gone.text()).rejects.toThrow(/ENOENT/);
   });
 
   it("lets only the person who asked take the build, and only while they are still an Admin of the product", async () => {

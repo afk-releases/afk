@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
+import { createGunzip } from "node:zlib";
 import { NextResponse } from "next/server";
 import { getProduct } from "@/lib/store/bound/products";
 import { exportName, monthWindow } from "@/lib/audit";
@@ -30,10 +31,12 @@ export const dynamic = "force-dynamic";
  *   words while it runs, why it failed, or that it is ready.
  *   It reads this server's memory, which no memo's vector sees, so it reads
  *   it afresh on every nudge, with no memo.
- * - `GET ?product=&export=<id>` takes a ready build, gzipped, as a file to
- *   download. Taking it is recorded first, as an Exports decision: where that
- *   record can't be written, nothing is sent. A build nobody takes records
- *   nothing, so it never reads as exported.
+ * - `GET ?product=&export=<id>` takes a ready build as a file to download:
+ *   the stored file is gunzipped on the way out, and Next's compression
+ *   gzips it once for a reader that takes gzip (AFK-14947), since Next drops
+ *   a route's own Content-Encoding. Taking it is recorded first, as an
+ *   Exports decision: where that record can't be written, nothing is sent.
+ *   A build nobody takes records nothing, so it never reads as exported.
  */
 
 async function exporter(req: Request, q: URLSearchParams) {
@@ -86,10 +89,10 @@ async function take(product: Product, person: { id: string; name: string }, id: 
   await recordDecisionOrThrow({ person, kind: "export", what: `Exported ${product.name}'s record of changes for ${ready.month} as ${ready.format.toUpperCase()}`, scope, as, world });
   const headers: Record<string, string> = {
     "Content-Type": ready.format === "html" ? "text/html; charset=utf-8" : "application/json; charset=utf-8",
-    "Content-Encoding": "gzip",
-    "Content-Length": String(ready.compressedBytes),
     "Content-Disposition": `attachment; filename="${ready.name}"`,
   };
   if (ready.format === "html") headers["Content-Security-Policy"] = CHANGE_RECORD_CSP;
-  return new Response(Readable.toWeb(createReadStream(/*turbopackIgnore: true*/ ready.file)) as ReadableStream, { headers });
+  // pipeline passes a read or gunzip error on, so the reader sees a break rather than a file that ends early.
+  const body = pipeline(createReadStream(/*turbopackIgnore: true*/ ready.file), createGunzip(), () => {});
+  return new Response(Readable.toWeb(body) as ReadableStream, { headers });
 }

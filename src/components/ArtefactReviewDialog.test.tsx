@@ -22,10 +22,11 @@ vi.mock("@/lib/client-data", async (actual) => ({
 }));
 const drawn: string[] = [];
 vi.mock("./diagram-png", () => ({
-  diagramPng: async (source: string) => {
-    drawn.push(source);
-    return PNG;
-  },
+  fencePngs: async (fences: { source: string }[]) =>
+    fences.map((f) => {
+      drawn.push(f.source);
+      return PNG;
+    }),
 }));
 
 const { default: ArtefactReviewDialog } = await import("./ArtefactReviewDialog");

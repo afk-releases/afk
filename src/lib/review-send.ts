@@ -3,8 +3,10 @@ import type { ReviewDiagram, ReviewHow } from "./domain/artefact-reviews";
 /**
  * A send of an artefact's version for review as it travels (AFK-14486):
  * its bounds, the Security standard's *Routes* (AFK-14473), and its frame,
- * which the review dialog writes and the route reads. Nothing here reaches
- * past the bytes, so the browser imports it too.
+ * which the review dialog writes and the route reads. A Publish press
+ * travels in the same frame under the same bounds, carrying the diagrams
+ * where the version holds none (AFK-14935). Nothing here reaches past the
+ * bytes, so the browser imports it too.
  */
 
 /** At most this many diagrams to a version: distinct fences, since identical ones share one file. */
@@ -43,8 +45,16 @@ export interface SendHeader {
   diagrams: { hash: string; bytes: number }[];
 }
 
-/** A send's body, framed: the header's length as 4 bytes big-endian, the header's JSON, then each PNG's bytes in the header's order. */
-export function frameSend(header: SendHeader, pngs: Uint8Array[]): Uint8Array {
+/** What a Publish press asks for, from its header: the version and the place its dialog showed, and the diagrams it drew, where the version holds none. */
+export interface PressHeader {
+  version: number;
+  space: string;
+  parent: string;
+  diagrams: { hash: string; bytes: number }[];
+}
+
+/** A send's or a press's body, framed: the header's length as 4 bytes big-endian, the header's JSON, then each PNG's bytes in the header's order. */
+export function frameSend(header: SendHeader | PressHeader, pngs: Uint8Array[]): Uint8Array {
   const json = new TextEncoder().encode(JSON.stringify(header));
   const total = 4 + json.length + pngs.reduce((a, p) => a + p.length, 0);
   const out = new Uint8Array(total);
@@ -67,8 +77,17 @@ const refuse = (why: string): never => {
 
 /** A send's body read back: its header and each PNG by its hash, or why it is refused. */
 export function readSend(body: Uint8Array): { header: SendHeader; diagrams: ReviewDiagram[] } | { refused: string } {
+  return readFrame(body, headerOf);
+}
+
+/** A Publish press's body read back, as a send's is: its header and each PNG by its hash, or why it is refused. */
+export function readPress(body: Uint8Array): { header: PressHeader; diagrams: ReviewDiagram[] } | { refused: string } {
+  return readFrame(body, pressHeaderOf);
+}
+
+function readFrame<H extends { diagrams: { hash: string; bytes: number }[] }>(body: Uint8Array, read: (h: Record<string, unknown>) => H): { header: H; diagrams: ReviewDiagram[] } | { refused: string } {
   try {
-    const { header, at } = framedHeader(body);
+    const { header, at } = framedHeader(body, read);
     return { header, diagrams: pngsOf(body, header, at) };
   } catch (e) {
     if (e instanceof Refused) return { refused: e.message };
@@ -77,7 +96,7 @@ export function readSend(body: Uint8Array): { header: SendHeader; diagrams: Revi
 }
 
 /** The header the frame opens with, read only once its length is within the cap, and where the PNGs start. */
-function framedHeader(body: Uint8Array): { header: SendHeader; at: number } {
+function framedHeader<H>(body: Uint8Array, read: (h: Record<string, unknown>) => H): { header: H; at: number } {
   if (body.length < 4) refuse("the send carries no header");
   const length = new DataView(body.buffer, body.byteOffset, body.byteLength).getUint32(0);
   if (length > MAX_HEADER_BYTES || 4 + length > body.length) refuse("the send's header is longer than afk takes");
@@ -87,11 +106,11 @@ function framedHeader(body: Uint8Array): { header: SendHeader; at: number } {
   } catch {
     refuse("the send's header isn't JSON");
   }
-  return { header: headerOf((raw ?? {}) as Record<string, unknown>), at: 4 + length };
+  return { header: read((raw ?? {}) as Record<string, unknown>), at: 4 + length };
 }
 
 /** Each PNG the header names, in its order, the bytes after the header holding exactly them. */
-function pngsOf(body: Uint8Array, header: SendHeader, from: number): ReviewDiagram[] {
+function pngsOf(body: Uint8Array, header: { diagrams: { hash: string; bytes: number }[] }, from: number): ReviewDiagram[] {
   const diagrams: ReviewDiagram[] = [];
   let at = from;
   for (const d of header.diagrams) {
@@ -108,9 +127,14 @@ function headerOf(h: Record<string, unknown>): SendHeader {
   return { version: versionOf(h.version), how: howOf(h.how), days: daysOf(h.days), diagrams: diagramsOf(h.diagrams) };
 }
 
-function versionOf(v: unknown): number {
+function pressHeaderOf(h: Record<string, unknown>): PressHeader {
+  if (typeof h.space !== "string" || typeof h.parent !== "string") refuse("a press names the version, the space and the parent page the dialog showed");
+  return { version: versionOf(h.version, "publish"), space: h.space as string, parent: h.parent as string, diagrams: diagramsOf(h.diagrams ?? []) };
+}
+
+function versionOf(v: unknown, act = "send"): number {
   const version = Number(v);
-  if (!Number.isInteger(version) || version < 1) refuse("say which version to send");
+  if (!Number.isInteger(version) || version < 1) refuse(`say which version to ${act}`);
   return version;
 }
 

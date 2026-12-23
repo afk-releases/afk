@@ -3,7 +3,8 @@
 // AFK-14736. Publish to Confluence… and Send for review… sit side by side on
 // an artefact's page and read through one shared cache: a send re-reads the
 // publish view, so the press appears after a first send with no reload, and
-// a later send's newer version is the one the publish dialog names.
+// a later send's newer version is the one the publish dialog names. A new
+// version written, sent or not, re-reads it too (AFK-14935).
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +32,7 @@ const { PublishPress } = await import("./ArtefactPublish");
 
 const ARCH = { space: "ARCH", parent: "123456" };
 const notSent: ArtefactPublishView = { place: ARCH, target: null, published: null, refusal: null, publishing: false, use: true, edit: null };
-const sentAt = (version: number): ArtefactPublishView => ({ ...notSent, target: { version, title: "High-level design", place: ARCH } });
+const sentAt = (version: number): ArtefactPublishView => ({ ...notSent, target: { version, title: "High-level design", place: ARCH, draw: [] } });
 
 let publish: ArtefactPublishView = notSent;
 const reads: string[] = [];
@@ -91,5 +92,23 @@ describe("Publish to Confluence… after a send (AFK-14736)", () => {
     await waitFor(() => expect(reads.filter((r) => r === "/api/docs/a1/publish")).toHaveLength(2));
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "Publish version 2 to Confluence" })).toBeTruthy());
+  });
+});
+
+describe("Publish to Confluence… after a version is written (AFK-14935)", () => {
+  const pressAt = (at: string) => (
+    <SightProvider sight={admin}>
+      <PublishPress docId="a1" productId="p1" at={at} />
+    </SightProvider>
+  );
+
+  it("appears once a new version is written, unsent, with no reload", async () => {
+    const { rerender } = render(pressAt("2026-12-23T10:00:00.000Z"));
+    await waitFor(() => expect(reads).toEqual(["/api/docs/a1/publish"]));
+    expect(screen.queryByRole("button", { name: "Publish to Confluence" })).toBeNull();
+    publish = sentAt(2);
+    rerender(pressAt("2026-12-23T10:05:00.000Z"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Publish to Confluence" })).toBeTruthy());
+    expect(reads).toEqual(["/api/docs/a1/publish", "/api/docs/a1/publish"]);
   });
 });

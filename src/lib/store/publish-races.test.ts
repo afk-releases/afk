@@ -9,6 +9,7 @@ import { makeClients } from "./clients";
 import { makeDocs } from "./docs";
 import { makeConnections } from "./connections";
 import { CLAIM_LAPSE_MS, LAPSED_WORDS, makeArtefactPublishes } from "./artefact-publishes";
+import { makeArtefactReviews } from "./artefact-reviews";
 import { scanGuard } from "./scan-guard";
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -16,7 +17,9 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 /**
  * AFK-14487. Two presses of Publish at once, and two writes of a product's
  * publish use at once: one claim an artefact holds, a lapsed claim's page
- * record refused, and one publish use a product holds. Each order, one
+ * record refused, and one publish use a product holds; and two writes of
+ * a version's diagrams at once, the first's set never replaced (AFK-14935).
+ * Each order, one
  * after the other, is held on PGlite; the interleavings, one side held
  * mid-write while the other waits on its row or its key, only on a real
  * Postgres (`AFK_TEST_STORE=postgres`), since PGlite has one connection
@@ -29,7 +32,7 @@ function open(url = process.env.AFK_TEST_PG_URL ?? "") {
   const identity = makeIdentity(db);
   const products = makeProducts(db, identity, () => false);
   const clients = makeClients(db, identity);
-  return { db, products, docs: makeDocs(db, identity, clients, products), connections: makeConnections(db), publishes: makeArtefactPublishes(db) };
+  return { db, products, docs: makeDocs(db, identity, clients, products), connections: makeConnections(db), publishes: makeArtefactPublishes(db), reviews: makeArtefactReviews(db) };
 }
 
 const ARCH = { space: "ARCH", parent: "123" };
@@ -150,5 +153,23 @@ describe.runIf(realPostgres)("two publishes and two publish uses at once, on a r
     });
     await second;
     expect((await driver.query("SELECT count(*)::int AS n FROM connection_uses WHERE product_id = $1 AND purpose = 'publish'", [product.id])).rows).toEqual([{ n: 1 }]);
+  });
+
+  it("keeps the first of two diagram sets written at once, and tells the second it lost (AFK-14935)", async () => {
+    const store = open();
+    const { doc } = await world(store);
+    const hash = "e".repeat(64);
+    const png = (last: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, last]);
+    const driver = await another(store);
+    let second: Promise<boolean> | null = null;
+    await driver.begin(async (tx) => {
+      // A send or a press mid-write: it read none, and its set is inserted, uncommitted.
+      await tx.query("INSERT INTO artefact_diagrams (document_id, version, hash, bytes, created_at) VALUES ($1, 1, $2, $3, now())", [doc.id, hash, Buffer.from(png(1))]);
+      second = store.reviews.keepArtefactDiagrams(doc.id, 1, [{ hash, bytes: png(2) }]);
+      await untilWaiting(driver, "INSERT INTO artefact_diagrams");
+    });
+    expect(await second).toBe(false);
+    const rows = (await driver.query("SELECT bytes FROM artefact_diagrams WHERE document_id = $1", [doc.id])).rows as { bytes: Buffer }[];
+    expect(rows.map((r) => [...new Uint8Array(r.bytes)].at(-1))).toEqual([1]);
   });
 });

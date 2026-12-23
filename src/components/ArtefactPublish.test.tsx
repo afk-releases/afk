@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 //
 // AFK-14487. An artefact's Publish to Confluence… press, for an Admin of its
-// product alone, and only while a version sent for review is newer than the
-// one published: a 44px icon named Publish to Confluence on a phone. Its
-// dialog shows the space, the parent page, the page title and the version,
-// and sends that place with the press; a refusal shows as role="alert". The
-// Confluence row names where the artefact goes before a publish, and after
-// one the version, when, by whom, where and Open in Confluence.
+// product alone, and only while its newest version is newer than the one
+// published, sent for review or not (AFK-14935): a 44px icon named Publish
+// to Confluence on a phone. Its dialog shows the space, the parent page, the
+// page title and the version, and sends that place with the press, with the
+// version's diagrams drawn where afk holds none; a refusal shows as
+// role="alert". The Confluence row names where the artefact goes before a
+// publish, and after one the version, when, by whom, where and Open in
+// Confluence.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -28,7 +30,31 @@ vi.mock("@/lib/client-data", async (actual) => ({
   },
 }));
 
+const drawn: string[] = [];
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+/** How drawing ends: drawn at once, held until `release`, or failing as a fence mermaid won't draw. */
+const drawing = { held: null as Promise<void> | null, fails: false };
+vi.mock("./diagram-png", () => ({
+  fencePngs: async (fences: { source: string; alt: string }[], words: (n: number, alt: string, why: string) => string) => {
+    if (drawing.held) await drawing.held;
+    if (drawing.fails) throw new Error(words(1, fences[0].alt, "Parse error on line 2"));
+    return fences.map((f) => {
+      drawn.push(f.source);
+      return PNG;
+    });
+  },
+}));
+
 const { ConfluenceFact, PublishPress, PublishRefusal } = await import("./ArtefactPublish");
+const { readPress } = await import("@/lib/review-send");
+
+/** What a press sent: its header, and the PNGs' sizes by hash. */
+const pressed = (body: unknown) => {
+  const read = readPress(body as Uint8Array);
+  if ("refused" in read) throw new Error(read.refused);
+  const { version, space, parent } = read.header;
+  return read.diagrams.length > 0 ? { version, space, parent, diagrams: read.diagrams.map((d) => [d.hash, d.bytes.length]) } : { version, space, parent };
+};
 
 let zone: string | undefined;
 beforeAll(() => {
@@ -45,13 +71,16 @@ afterEach(() => {
   view = null;
   parentRead = null;
   asked.length = 0;
+  drawn.length = 0;
+  drawing.held = null;
+  drawing.fails = false;
   vi.unstubAllGlobals();
 });
 
 const ARCH = { space: "ARCH", parent: "123456" };
 const inReview = (over: Partial<ArtefactPublishView> = {}): ArtefactPublishView => ({
   place: ARCH,
-  target: { version: 4, title: "High-level design: order notifications", place: ARCH },
+  target: { version: 4, title: "High-level design: order notifications", place: ARCH, draw: [] },
   published: null,
   refusal: null,
   publishing: false,
@@ -93,7 +122,7 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     view = inReview();
     const sent: unknown[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)));
+      sent.push(pressed(init.body));
       return new Response(JSON.stringify({ publish: { version: 4, at: published.at, by: "Laurence Hartgill", words: null } }), { status: 201 });
     });
     pressFor("admin");
@@ -111,6 +140,65 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     await waitFor(() => expect(sent).toEqual([{ version: 4, space: "ARCH", parent: "123456" }]));
   });
 
+  it("draws the version's diagrams in the print colours where afk holds none, and sends them with the press (AFK-14935)", async () => {
+    const fence = { hash: "a".repeat(64), source: "flowchart LR\n  a --> b", alt: "Diagram 1" };
+    view = inReview({ target: { ...inReview().target!, draw: [fence] } });
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(pressed(init.body));
+      return new Response(JSON.stringify({ publish: { version: 4, at: published.at, by: "Laurence Hartgill", words: null } }), { status: 201 });
+    });
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(sent).toEqual([{ version: 4, space: "ARCH", parent: "123456", diagrams: [[fence.hash, PNG.length]] }]));
+    expect(drawn).toEqual([fence.source]);
+  });
+
+  it("reads Drawing the diagrams… while the browser draws them, and words a diagram that won't draw as the plan's Written screens do (AFK-14935)", async () => {
+    const fence = { hash: "c".repeat(64), source: "flowchart LR\n  a -->", alt: "Diagram 1" };
+    view = inReview({ target: { ...inReview().target!, draw: [fence] } });
+    let release = () => {};
+    drawing.held = new Promise((done) => (release = done));
+    drawing.fails = true;
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(init.body);
+      return new Response("{}", { status: 500 });
+    });
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    expect(await screen.findByRole("button", { name: "Drawing the diagrams…" })).toBeTruthy();
+    release();
+    expect((await screen.findByRole("alert")).textContent).toBe("Diagram 1 wouldn't draw in this browser, so nothing was published. Check the diagram's mermaid in the artefact.");
+    expect(sent).toEqual([]);
+  });
+
+  it("sends the same drawing again while afk checks the version for secrets, drawing it once (AFK-14935)", async () => {
+    const fence = { hash: "b".repeat(64), source: "flowchart TD\n  c --> d", alt: "Diagram 1" };
+    view = inReview({ target: { ...inReview().target!, draw: [fence] } });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(pressed(init.body));
+      const body = sent.length === 1 ? { checking: true } : { publish: { version: 4, at: published.at, by: "Laurence Hartgill", words: null } };
+      return new Response(JSON.stringify(body), { status: sent.length === 1 ? 202 : 201 });
+    });
+    try {
+      pressFor("admin");
+      fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(3_000);
+      await waitFor(() => expect(sent).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(sent[1]).toEqual(sent[0]);
+    expect(drawn).toEqual([fence.source]);
+  });
+
   it("says it writes over an edit made in Confluence that a person decided, naming whose and who decided it (AFK-14492)", async () => {
     const decision = { kind: "turned_down" as const, by: "Sam Hill", at: "2026-12-21T09:00:00.000Z", version: null };
     view = inReview({ published, edit: { pageVersion: 5, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", read: true, decision } });
@@ -123,8 +211,9 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     expect((await screen.findByRole("dialog")).textContent).toContain(
-      "Version 4 doesn’t hold Priya Shah’s edit of 20 Dec 2026 in Confluence, which Sam Hill took in as version 5, so afk refuses to write over it. Send version 5 for review first.",
-    );    cleanup();
+      "Version 4 doesn’t hold Priya Shah’s edit of 20 Dec 2026 in Confluence, which Sam Hill took in as version 5, so afk refuses to write over it. Close this and open Publish to Confluence… again to publish version 5.",
+    );
+    cleanup();
     view = inReview({ published, edit: { pageVersion: 5, by: "Priya Shah", at: null, read: true, decision: null } });
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
@@ -139,7 +228,7 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The dialog showed page 1 in space ARCH, and version 4 records page 2 in space ARCH, so nothing was published.");
     cleanup();
-    view = inReview({ target: { version: 4, title: "HLD", place: null } });
+    view = inReview({ target: { version: 4, title: "HLD", place: null, draw: [] } });
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     const dialog = await screen.findByRole("dialog");
@@ -167,7 +256,7 @@ describe("the Confluence row and the refusal (AFK-14487)", () => {
   });
 
   it("shows the newest refusal as an alert naming the version, until a later press", async () => {
-    view = inReview({ published, target: { version: 5, title: "HLD", place: ARCH }, refusal: { version: 5, at: "2026-12-20T15:00:00.000Z", by: "Laurence Hartgill", words: "Priya Shah edited the page in Confluence on 20 Dec 2026 at 14:05 UTC, after afk published version 4, so afk left the page as it is" } });
+    view = inReview({ published, target: { version: 5, title: "HLD", place: ARCH, draw: [] }, refusal: { version: 5, at: "2026-12-20T15:00:00.000Z", by: "Laurence Hartgill", words: "Priya Shah edited the page in Confluence on 20 Dec 2026 at 14:05 UTC, after afk published version 4, so afk left the page as it is" } });
     const { container } = render(<PublishRefusal docId="a1" />);
     expect(screen.getByRole("alert").textContent).toBe(
       "Version 5 wasn’t published. Priya Shah edited the page in Confluence on 20 Dec 2026 at 14:05 UTC, after afk published version 4, so afk left the page as it is. Open in Confluence",
@@ -188,7 +277,7 @@ describe("the parent page by title (AFK-14528)", () => {
     parentRead = { parentTitle: "Solution designs" };
     const sent: unknown[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)));
+      sent.push(pressed(init.body));
       return new Response(JSON.stringify({ publish: { version: 4, at: published.at, by: "Laurence Hartgill", words: null } }), { status: 201 });
     });
     pressFor("admin");
@@ -216,7 +305,7 @@ describe("the parent page by title (AFK-14528)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456");
     cleanup();
-    parentRead = { target: { version: 4, title: "HLD", place: { space: "ARCH", parent: "999" } }, parentTitle: "Elsewhere" };
+    parentRead = { target: { version: 4, title: "HLD", place: { space: "ARCH", parent: "999" }, draw: [] }, parentTitle: "Elsewhere" };
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456");

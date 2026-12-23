@@ -9,12 +9,12 @@ import { PersonAvatar } from "@/components/PersonAvatar";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { momentDayWords } from "@/lib/moment-words";
-import { frameSend, MAX_DIAGRAM_BYTES, type SendHeader } from "@/lib/review-send";
+import { frameSend, type SendHeader } from "@/lib/review-send";
 import type { ReviewHow } from "@/lib/domain/artefact-reviews";
 import Loading from "./Loading";
 import { useWrite, type Sent } from "./useWrite";
 import PressRefusal from "./PressRefusal";
-import { diagramPng } from "./diagram-png";
+import { fencePngs } from "./diagram-png";
 
 /** A review link as the dialog and the Review row show it. */
 export interface ReviewShareRow {
@@ -130,18 +130,6 @@ function LinkMaker({
 /** What a send answers: its review once sent, or that gitleaks is still reading it. */
 type SendAnswer = { review?: { share: ReviewShareRow }; checking?: boolean; error?: string };
 
-/** Each fence drawn in the print colours, in order; a fence that won't draw is refused in words naming it. */
-async function drawn(fences: ArtefactReviewView["fences"]): Promise<Uint8Array[]> {
-  const pngs: Uint8Array[] = [];
-  for (const [i, f] of fences.entries()) {
-    const png = await diagramPng(f.source, f.hash.slice(0, 12), MAX_DIAGRAM_BYTES).catch((e: unknown) => {
-      throw new Error(`Couldn't draw diagram ${i + 1} (${f.alt}): ${e instanceof Error ? e.message : String(e)}`);
-    });
-    pngs.push(png);
-  }
-  return pngs;
-}
-
 /** The send posted, and posted again every few seconds while afk answers that gitleaks is still reading it, up to its wait. */
 async function sentUntilChecked(postOnce: () => Promise<Sent<SendAnswer>>, stage: (s: Stage) => void): Promise<ReviewShareRow> {
   const until = Date.now() + CHECK_WAIT_MS;
@@ -188,7 +176,7 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
     if (!data) return null;
     try {
       setBusy({ how, stage: "drawing" });
-      const pngs = await drawn(data.fences);
+      const pngs = await fencePngs(data.fences);
       const header: SendHeader = { version, how, days: Number(days), diagrams: data.fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) };
       const body = frameSend(header, pngs);
       return await sentUntilChecked(() => post<SendAnswer>({ body }), (stage) => setBusy({ how, stage }));

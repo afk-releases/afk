@@ -5,6 +5,7 @@ import { connection } from "./connection";
 export const artefactReviewsArea = makeArtefactReviews(connection.db);
 
 export const {
+  keepArtefactDiagrams,
   sendForReview,
   listLiveArtefactShares,
   getArtefactShare,

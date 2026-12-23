@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDoc } from "@/lib/store/bound/docs";
-import { getDocVersion, latestDocVersion } from "@/lib/store/bound/doc-versions";
+import { artefactVersion as versionOf, newestArtefactVersion } from "@/lib/artefact-versions";
 import { latestArtefactReview, listLiveArtefactShares, sendForReview } from "@/lib/store/bound/artefact-reviews";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
@@ -62,12 +62,6 @@ async function artefactOf(id: string): Promise<DocMeta> {
   return doc;
 }
 
-/** A version of the artefact as it was written, or null where it has none by that number that was an artefact's. */
-async function versionOf(id: string, version: number) {
-  const v = await getDocVersion(id, version);
-  return v && v.artefact && v.kind !== "delete" && v.kind !== "purge" ? v : null;
-}
-
 /**
  * An artefact's review (AFK-14486): its newest version's diagrams, as the
  * dialog draws them and the send must match, by the hashes the server
@@ -81,8 +75,7 @@ export const GET = answering(async (req: Request, { params }: Params) => {
   if (refused) return refused;
   const { id } = await params;
   await artefactOf(id);
-  const latest = await latestDocVersion(id);
-  const version = latest ? await versionOf(id, latest.version) : null;
+  const version = await newestArtefactVersion(id);
   const [shares, review] = await Promise.all([listLiveArtefactShares(id), latestArtefactReview(id)]);
   return NextResponse.json(
     {

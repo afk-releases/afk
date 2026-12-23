@@ -43,6 +43,7 @@ const { PERSON_HEADER } = await import("@/lib/sign-in");
 const { SIGHT_HEADER } = await import("@/lib/access");
 const { signInPerson } = await import("@/lib/store/bound/people");
 const publish = await import("../publish/route");
+const { frameSend } = await import("@/lib/review-send");
 const { GET, POST } = await import("./route");
 
 // The Admin who publishes, and a Member who decides, as the proxy names people signed in.
@@ -71,7 +72,9 @@ async function again(make: () => Promise<Response>) {
   return res;
 }
 
-const published = (id: string, version: number) => again(() => publish.POST(new Request(`http://x/api/docs/${id}/publish`, json({ version, ...ARCH }, admin)), params(id)));
+/** A Publish press as the dialog frames it, carrying no pictures: each version here was sent for review, which kept its own. */
+const pressOf = (version: number) => ({ method: "POST", headers: { "content-type": "application/octet-stream", ...admin }, body: frameSend({ version, ...ARCH, diagrams: [] }, []) as BodyInit });
+const published = (id: string, version: number) => again(() => publish.POST(new Request(`http://x/api/docs/${id}/publish`, pressOf(version)), params(id)));
 const row = async (id: string) => (await publish.GET(new Request(`http://x/api/docs/${id}/publish`, { headers: admin }), params(id))).json();
 const shown = async (id: string) => (await GET(new Request(`http://x/api/docs/${id}/confluence-edit`, { headers: admin }), params(id))).json();
 const decide = (id: string, body: Record<string, unknown>, headers: Record<string, string>) =>
@@ -116,7 +119,7 @@ beforeEach(() => {
 afterEach(() => resetTestConnections());
 
 describe("an edit made in Confluence, brought back to its artefact (AFK-14492)", () => {
-  it("reads the page back, a person takes it in, and the version sent for review publishes over the page holding both", async () => {
+  it("reads the page back, a person takes it in, and the take publishes over the page holding both", async () => {
     const { product, doc } = await anEditedWorld();
     // The refusal read the page back, beside the version afk published.
     expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 3, by: "Priya Shah", at: "2026-12-20T14:05:00.000Z", base: 1, decision: null, body: expect.stringContaining("a reviewer's sentence") });
@@ -140,14 +143,11 @@ describe("an edit made in Confluence, brought back to its artefact (AFK-14492)",
     expect(holds(taken)).toEqual({ edit: true, newest: true, diagram: true });
     expect(await latestDocVersion(doc.id)).toMatchObject({ version: 3, personName: "Sam Hill" });
 
-    // Version 2, still the newest sent for review, doesn't hold the edit, so it never writes over it.
-    expect(await said(await published(doc.id, 2))).toMatchObject({
-      status: 422,
-      body: { error: "Priya Shah's edit of the page was taken in as version 3, and version 2 doesn't hold it, so afk left the page as it is. Send version 3 or later for review, then publish" },
-    });
+    // Version 3, the take, is the newest at once, sent or not (AFK-14935), so version 2, which doesn't hold the edit, never writes over it.
+    expect((await row(doc.id)).target).toMatchObject({ version: 3 });
+    expect(await said(await published(doc.id, 2))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^version 3 is the newest version, not version 2/) } });
     expect(await confluenceEditOf(doc.id)).toMatchObject({ pageVersion: 3, decision: { kind: "taken", version: 3 } });
     await sendIt(doc.id, 3, taken);
-    expect((await row(doc.id)).target).toMatchObject({ version: 3 });
     expect((await published(doc.id, 3)).status).toBe(201);
     const page = publishedPage("confluence", SITE, "90001")!;
     expect({ ...holds(page.body), diagram: true, page: await artefactPageOf(doc.id) }).toMatchObject({ edit: true, newest: true, page: { documentVersion: 3, pageVersion: 4 } });

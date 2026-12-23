@@ -1,28 +1,29 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getDoc } from "@/lib/store/bound/docs";
-import { artefactPlaceOf, getDocVersion } from "@/lib/store/bound/doc-versions";
+import { artefactPlaceOf } from "@/lib/store/bound/doc-versions";
 import { getProduct } from "@/lib/store/bound/products";
 import { publishUseOf } from "@/lib/store/bound/connections";
-import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf, newestSentVersion } from "@/lib/store/bound/artefact-publishes";
+import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf } from "@/lib/store/bound/artefact-publishes";
+import { artefactDiagramHashes, keepArtefactDiagrams } from "@/lib/store/bound/artefact-reviews";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
-import { readCappedJson } from "@/lib/capped-body";
+import { readCappedBytes } from "@/lib/capped-body";
 import { may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
 import { scanVersion } from "@/lib/artefact-scan";
+import { diagramsRefusal, reviewFences, type ReviewFence } from "@/lib/artefact-review";
+import { artefactVersion, newestArtefactVersion } from "@/lib/artefact-versions";
+import { readPress, SEND_BODY_MAX } from "@/lib/review-send";
 import { movedRefusal, parentTitleOf, runPublish, spaceOfPage, type PublishRun } from "@/lib/artefact-publish";
 import { outsideRequest } from "@/lib/request-note";
 import { log } from "@/lib/log";
 import type { ArtefactPlace, DocMeta } from "@/lib/domain/documents";
 import type { ArtefactPage, ArtefactPublish, ConfluenceEdit } from "@/lib/domain/artefact-publishes";
+import type { ReviewDiagram } from "@/lib/domain/artefact-reviews";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
-
-/** The most a press's body holds: a version's number and a place. */
-const PRESS_MAX = 4 * 1024;
 
 /** How long a press waits for its publish to end before answering 202, well inside the door's 15 s cut. */
 const PRESS_WAIT_MS = 8_000;
@@ -55,12 +56,29 @@ async function artefactOf(id: string): Promise<DocMeta & { productId: string }> 
   return doc as DocMeta & { productId: string };
 }
 
-/** What Publish would publish: the newest version sent for review, while it is newer than the one published, with its place. */
+/**
+ * What Publish would publish: the artefact's newest version, sent for
+ * review or not, while it is newer than the one published (AFK-14935),
+ * with its place, and `draw`, its diagrams the dialog draws and the press
+ * carries where afk holds no pictures of them yet.
+ */
 async function targetOf(id: string, published: number | null) {
-  const sent = await newestSentVersion(id);
-  if (sent === null || sent <= (published ?? 0)) return null;
-  const [version, place] = await Promise.all([getDocVersion(id, sent), artefactPlaceOf(id, sent)]);
-  return version ? { version: sent, title: version.title, place } : null;
+  const version = await newestArtefactVersion(id);
+  if (!version || version.version <= (published ?? 0)) return null;
+  const [place, held] = await Promise.all([artefactPlaceOf(id, version.version), artefactDiagramHashes(id, version.version)]);
+  return { version: version.version, title: version.title, place, draw: undrawn(version.content, held) };
+}
+
+/**
+ * The version's fences to draw: none where afk holds its pictures, since a
+ * send or a press keeps a version's whole set in one write or nothing,
+ * and none where its body names no mermaid; else each fence, parsed from
+ * the body, which on a large artefact holds the server's thread for tens
+ * of milliseconds, so a version whose pictures are kept never parses.
+ */
+function undrawn(content: string, held: string[]): ReviewFence[] {
+  if (held.length > 0 || !content.includes("mermaid")) return [];
+  return reviewFences(content);
 }
 
 const pressView = (p: ArtefactPublish) => ({ version: p.version, at: p.endedAt ?? p.at, by: p.by?.name ?? null, words: p.words });
@@ -152,16 +170,21 @@ async function parentRead(req: Request, productId: string, target: { place: Arte
   return "title" in read ? { parentTitle: read.title } : { parentUnread: read.unread };
 }
 
-/** What a press carries: the version and the place its dialog showed. */
-const PRESS = z.object({ version: z.number().int(), space: z.string(), parent: z.string() });
+/** What a press carries: the version and the place its dialog showed, and the diagrams it drew where the version holds none. */
+interface Press {
+  version: number;
+  place: ArtefactPlace;
+  diagrams: ReviewDiagram[];
+}
 
-/** A press's body, read under its cap. */
-async function pressOf(req: Request): Promise<{ version: number; place: ArtefactPlace }> {
-  const body = await readCappedJson(req, PRESS_MAX);
-  if ("tooLarge" in body) return refuse(`a press is at most ${PRESS_MAX} bytes`, 413);
-  const read = PRESS.safeParse(body.json);
-  if (!read.success) return refuse("a press names the version, the space and the parent page the dialog showed", 400);
-  return { version: read.data.version, place: { space: read.data.space, parent: read.data.parent } };
+/** A press's body, the frame a send travels in (`readPress`), read under a send's cap before anything of it is parsed. */
+async function pressOf(req: Request): Promise<Press> {
+  const body = await readCappedBytes(req, SEND_BODY_MAX);
+  if ("tooLarge" in body) return refuse(`a press is at most ${SEND_BODY_MAX} bytes`, 413);
+  const read = readPress(body.bytes);
+  if ("refused" in read) return refuse(read.refused, 400);
+  const { version, space, parent } = read.header;
+  return { version, place: { space, parent }, diagrams: read.diagrams };
 }
 
 const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
@@ -169,12 +192,15 @@ const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
 /**
  * *Publish to Confluence…* (AFK-14487, the Security standard's *Routes*, an
  * artefact's publishing): a person's press alone, an Admin of the product's.
- * It publishes the newest version sent for review, at the place that
- * version records, which must be the one the dialog showed and, once afk
- * has made the artefact's page, the page's own. The scans read the version
- * again, then the press takes the artefact's one claim and writes the page
- * outside the request: answered with the outcome where it ends within
- * {@link PRESS_WAIT_MS}, and 202 otherwise, and the dialog reads it again.
+ * It publishes the artefact's newest version, sent for review or not
+ * (AFK-14935), at the place that version records, which must be the one the
+ * dialog showed and, once afk has made the artefact's page, the page's own.
+ * Where the version holds no pictures of its diagrams, the press carries
+ * them, held to a send's bounds. The scans read the version again; only
+ * once they pass are those pictures kept, then the press takes the
+ * artefact's one claim and writes the page outside the request: answered
+ * with the outcome where it ends within {@link PRESS_WAIT_MS}, and 202
+ * otherwise, and the dialog reads it again.
  */
 export const POST = answering(async function publish(req: Request, { params }: Params) {
   const refused = notAPersonRefusal(req, "Publishing an artefact to Confluence");
@@ -182,12 +208,15 @@ export const POST = answering(async function publish(req: Request, { params }: P
   const { id } = await params;
   const doc = await artefactOf(id);
   if (!may(sightFrom(req), "admin", { kind: "product", id: doc.productId })) refuse("Only an Admin of the product publishes the product's artefacts", 403);
-  const { target, place } = await pressedPlace(id, await pressOf(req));
+  const press = await pressOf(req);
+  const { target, place } = await pressedPlace(id, press);
   const { product, use } = await publishingThrough(doc.productId);
-  const version = (await getDocVersion(id, target.version))!;
+  const version = (await artefactVersion(id, target.version))!;
+  diagramsMatched(target, press.diagrams);
   const scan = await scanVersion(doc, version);
   if (scan.state === "running") return NextResponse.json({ checking: true }, { status: 202 });
   if (scan.state === "refused") refuse(`${scan.words}, so version ${target.version} wasn't published.`);
+  await diagramsKept(id, target.version, press.diagrams);
   const claim = (await claimPublish({ documentId: id, version: target.version, place, by: await actorFrom(req) })) ?? refuse("another publish of this artefact is under way: wait for it to end.", 409);
   const run = outsideRequest(() => runPublish({ claim, doc: { id, productId: doc.productId, clientId: product.clientId }, version, place, connection: use.connection })).catch((e: unknown) => {
     // Nothing awaits it once the press has answered 202: what ended it is logged, and its claim lapses.
@@ -198,15 +227,15 @@ export const POST = answering(async function publish(req: Request, { params }: P
 });
 
 /**
- * The version a press publishes and the place it goes: the newest sent for
- * review, while newer than the one published, at the place it records,
+ * The version a press publishes and the place it goes: the newest, while
+ * newer than the one published, at the place it records,
  * which must be the one the press carries and, once afk has made the
  * artefact's page, the page's own (AFK-14470's term d).
  */
-async function pressedPlace(id: string, press: { version: number; place: ArtefactPlace }) {
+async function pressedPlace(id: string, press: Press) {
   const page = await artefactPageOf(id);
   const target = (await targetOf(id, page?.documentVersion ?? null)) ?? refuse(await nothingToPublish(id, page?.documentVersion ?? null));
-  if (press.version !== target.version) refuse(`version ${target.version} is the newest sent for review, not version ${press.version}, so nothing was published. Open Publish to Confluence… again.`, 409);
+  if (press.version !== target.version) refuse(`version ${target.version} is the newest version, not version ${press.version}, so nothing was published. Open Publish to Confluence… again.`, 409);
   const place = target.place ?? refuse(`version ${target.version} names no place in Confluence, so nothing was published. The session writing the artefact sets one.`);
   if (placeWords(place) !== placeWords(press.place)) {
     refuse(`the dialog showed ${placeWords(press.place)}, and version ${target.version} records ${placeWords(place)}, so nothing was published. Open Publish to Confluence… again.`, 409);
@@ -231,9 +260,32 @@ async function answerOf(run: Promise<ArtefactPublish | null>): Promise<NextRespo
   return NextResponse.json({ publish: pressView(ended) }, { status: 201 });
 }
 
-/** Why there is nothing to publish: no version sent for review, or the newest sent is published already. */
+/** Why there is nothing to publish: the artefact's newest version is deleted, or published already. */
 async function nothingToPublish(id: string, published: number | null): Promise<string> {
-  const sent = await newestSentVersion(id);
-  if (sent === null) return "no version of this artefact has been sent for review, and only a version sent for review is published";
-  return `version ${published} is published already, and no newer version has been sent for review`;
+  const newest = await newestArtefactVersion(id);
+  if (!newest) return "this artefact has no version to publish";
+  return `version ${published} is published already, and the artefact has no newer version`;
+}
+
+/**
+ * The press's diagrams held to the version (the Security standard's
+ * *Routes*, an artefact's diagrams): none where afk holds the version's
+ * pictures, which are never replaced; else one PNG for each of its fences,
+ * as a send's are (`diagramsRefusal`).
+ */
+function diagramsMatched(target: { version: number; draw: ReviewFence[] }, sent: ReviewDiagram[]): void {
+  const again = "so nothing was published. Open Publish to Confluence… again.";
+  if (target.draw.length === 0) {
+    if (sent.length > 0) refuse(`afk holds the pictures of version ${target.version}'s diagrams already, and never replaces them, ${again}`, 409);
+    return;
+  }
+  if (sent.length === 0) refuse(`afk holds no pictures of version ${target.version}'s diagrams, and the press carried none, ${again}`, 409);
+  const wrong = diagramsRefusal(target.draw, sent);
+  if (wrong) refuse(`${wrong}, so nothing was published.`);
+}
+
+/** The press's diagrams kept with the version, where it carried any: refused where another press or send kept a set first. */
+async function diagramsKept(id: string, version: number, sent: ReviewDiagram[]): Promise<void> {
+  if (sent.length === 0) return;
+  if (!(await keepArtefactDiagrams(id, version, sent))) refuse(`another press kept pictures of version ${version}'s diagrams first, so nothing was published. Open Publish to Confluence… again.`, 409);
 }

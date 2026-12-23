@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CloudUpload } from "lucide-react";
 import { useDetail } from "@/lib/client-data";
 import { mayWrite } from "@/lib/write-gate";
 import { momentDayWords } from "@/lib/moment-words";
+import { frameSend } from "@/lib/review-send";
 import type { ArtefactPlace } from "@/lib/domain/documents";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { useSight } from "./SightProvider";
 import { useWrite, type Sent } from "./useWrite";
 import PressRefusal from "./PressRefusal";
+import { fencePngs } from "./diagram-png";
 
 /** A press of Publish as the row and the refusal read it. */
 interface PressView {
@@ -24,8 +26,13 @@ interface PressView {
 export interface ArtefactPublishView {
   /** Where its newest version goes, or null where none is set. */
   place: ArtefactPlace | null;
-  /** What Publish would publish: the newest version sent for review, while it is newer than the one published. */
-  target: { version: number; title: string; place: ArtefactPlace | null } | null;
+  /**
+   * What Publish would publish: the artefact's newest version, sent for
+   * review or not, while it is newer than the one published (AFK-14935),
+   * with `draw`, its diagrams the press draws and carries where afk holds no
+   * pictures of them yet.
+   */
+  target: { version: number; title: string; place: ArtefactPlace | null; draw: { hash: string; source: string; alt: string }[] } | null;
   /** `parentTitle` is the parent page's title as the publish read it, null where it hasn't. */
   published: (PressView & { place: ArtefactPlace; parentTitle: string | null; url: string }) | null;
   /** The newest press, where it was refused. */
@@ -65,14 +72,22 @@ const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.sli
 /**
  * *Publish to Confluence…* on an artefact's page (AFK-14487, the design
  * 7e6981a1@3's `artefact-in-review.html`), after *Send for review…*, for an
- * Admin of the product alone, and only while a version sent for review is
- * newer than the one published: below `lg` a 44px icon named *Publish to
- * Confluence*. It opens the publish dialog.
+ * Admin of the product alone, and only while the artefact's newest version
+ * is newer than the one published, sent for review or not (AFK-14935):
+ * below `lg` a 44px icon named *Publish to Confluence*. It opens the publish
+ * dialog. `at`, the artefact's last write, reads the view again once a new
+ * version is written, so the press appears without a reload.
  */
-export function PublishPress({ docId, productId }: { docId: string; productId: string }) {
+export function PublishPress({ docId, productId, at }: { docId: string; productId: string; at?: string }) {
   const may = mayWrite(useSight(), "POST", publishOf(docId), { kind: "product", id: productId });
   const { data, refresh } = useDetail<ArtefactPublishView>(publishOf(docId), { pollMs: null });
   const [open, setOpen] = useState(false);
+  const readAt = useRef(at);
+  useEffect(() => {
+    if (readAt.current === at) return;
+    readAt.current = at;
+    void refresh();
+  }, [at, refresh]);
   if (!may || !data?.target) return null;
   return (
     <>
@@ -89,6 +104,17 @@ export function PublishPress({ docId, productId }: { docId: string; productId: s
       {open && <PublishDialog docId={docId} productId={productId} view={data} onClose={() => setOpen(false)} onDone={() => refresh().then(() => setOpen(false))} />}
     </>
   );
+}
+
+/** A diagram that won't draw at the press, as the plan's *Written screens for R1 and R2* word it. */
+const UNDRAWN = (n: number) => `Diagram ${n} wouldn't draw in this browser, so nothing was published. Check the diagram's mermaid in the artefact.`;
+
+/** The press's body: the version and the place the dialog shows, and the version's diagrams where afk holds no pictures of them, drawn in the print colours. */
+async function pressBody(target: NonNullable<ArtefactPublishView["target"]>, place: ArtefactPlace, stage: (s: string) => void): Promise<Uint8Array> {
+  if (target.draw.length > 0) stage("Drawing the diagrams…");
+  const pngs = await fencePngs(target.draw, UNDRAWN);
+  const diagrams = target.draw.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length }));
+  return frameSend({ version: target.version, space: place.space, parent: place.parent, diagrams }, pngs);
 }
 
 /** What a press answers: the publish once it ended, that afk is still checking or writing, or why not. */
@@ -164,7 +190,8 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
         const res = await fetch(endpoint, { cache: "no-store" });
         return res.ok ? ((await res.json()) as ArtefactPublishView) : null;
       };
-      await published(() => post<PressAnswer>({ body: { version: target.version, space: place.space, parent: place.parent } }), read, setBusy);
+      const body = await pressBody(target, place, setBusy);
+      await published(() => post<PressAnswer>({ body }), read, setBusy);
       await onDone();
     } catch (e) {
       setError(sentence(e instanceof Error ? e.message : String(e)));
@@ -226,7 +253,7 @@ function WritesOver({ edit, version }: { edit: ArtefactPublishView["edit"]; vers
   if (newer !== null && newer > version) {
     return (
       <p className="text-xs text-warning">
-        Version {version} doesn&rsquo;t hold {whose} in Confluence, which {d.by} took in as version {newer}, so afk refuses to write over it. Send version {newer} for review first.
+        Version {version} doesn&rsquo;t hold {whose} in Confluence, which {d.by} took in as version {newer}, so afk refuses to write over it. Close this and open Publish to Confluence… again to publish version {newer}.
       </p>
     );
   }

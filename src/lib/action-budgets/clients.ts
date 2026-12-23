@@ -222,7 +222,7 @@ const ACTIONS: Record<string, ActionBudget> = {
       return { params: { id: doc }, body: frameSend({ version: 1, how: "link", days: 30, diagrams: fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) }, pngs), headers: you(b) };
     },
   },
-  // A publish of an artefact's version sent for review (AFK-14487), its gitleaks verdict in hand, to Confluence as the stand-in plays it: a new artefact each call, titled apart, as a space refuses a title twice.
+  // A publish of an artefact's newest version (AFK-14487, AFK-14935), sent for review so its pictures are kept, its gitleaks verdict in hand, to Confluence as the stand-in plays it: a new artefact each call, titled apart, as a space refuses a title twice.
   "POST /api/docs/[id]/publish": {
     status: 201,
     arrange: async (b) => {
@@ -231,7 +231,7 @@ const ACTIONS: Record<string, ActionBudget> = {
       const doc = (await createDoc({ productId: p.id, artefact: true }, title, REVIEWED, "", null, { confluence: JSON.stringify(PUBLISHED_AT) })).id;
       await passedScan(doc);
       await sendForReview({ documentId: doc, version: 1, how: "link", lastsMs: 86_400_000, diagrams: reviewFences(REVIEWED).map((f) => ({ hash: f.hash, bytes: aPng() })), by: null });
-      return { params: { id: doc }, body: { version: 1, ...PUBLISHED_AT }, headers: you(b) };
+      return { params: { id: doc }, body: frameSend({ version: 1, ...PUBLISHED_AT, diagrams: [] }, []), headers: you(b) };
     },
   },
   // A person's Take it in of an edit made in Confluence (AFK-14492), on a new artefact each call: version 1 published, version 2 written, and the refused press that read the page back, with gitleaks' verdict on the version the take writes in hand.

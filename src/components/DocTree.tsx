@@ -353,7 +353,7 @@ function OpenDoc({ doc, onSelect }: { doc: DocWithWriter; onSelect: (id: string)
           doc.artefact && doc.productId ? (
             <>
               <SendForReviewPress docId={doc.id} productId={doc.productId} />
-              <PublishPress docId={doc.id} productId={doc.productId} />
+              <PublishPress docId={doc.id} productId={doc.productId} at={doc.updatedAt} />
             </>
           ) : undefined
         }

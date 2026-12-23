@@ -288,13 +288,7 @@ export function makeArtefactPublishes(db: PgDb) {
     })();
   }
 
-  /** The newest version of an artefact sent for review, by a link or a print, or null where none was. */
-  async function newestSentVersion(documentId: string): Promise<number | null> {
-    const row = (await db.prepare("SELECT max(version) AS version FROM artefact_reviews WHERE document_id = ?").get(documentId)) as { version: number | null } | undefined;
-    return row?.version ?? null;
-  }
-
-  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, newestSentVersion, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit };
+  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit };
 }
 
 export type ArtefactPublishes = ReturnType<typeof makeArtefactPublishes>;

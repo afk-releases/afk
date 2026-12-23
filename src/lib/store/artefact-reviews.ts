@@ -67,9 +67,39 @@ export interface ReviewSend {
  */
 export function makeArtefactReviews(db: PgDb) {
   /**
-   * One send, in one transaction with nothing slow inside it: each diagram
-   * written over its key, so a second send of a version takes the same
-   * keys, then the link and the record of who sent it.
+   * A version's diagrams written where it holds none: how many rows went in.
+   * A version's stored set is never replaced (AFK-14935, the Security
+   * standard's *Routes*), so a later send or Publish press can't swap the
+   * pictures a link shows or a page was written with. Two writers that both
+   * find none meet on the key, and the one that comes second writes nothing.
+   * Run inside the caller's transaction.
+   */
+  async function keepDiagrams(documentId: string, version: number, diagrams: ReviewDiagram[], now: string): Promise<number> {
+    const held = (await db.prepare("SELECT count(*) AS n FROM artefact_diagrams WHERE document_id = ? AND version = ?").get(documentId, version)) as { n: number | string };
+    if (Number(held.n) > 0) return 0;
+    const put = db.prepare("INSERT INTO artefact_diagrams (document_id, version, hash, bytes, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (document_id, version, hash) DO NOTHING");
+    let kept = 0;
+    for (const d of diagrams) kept += (await put.run(documentId, version, d.hash, Buffer.from(d.bytes), now)).changes;
+    return kept;
+  }
+
+  /**
+   * A Publish press's diagrams for a version that holds none (AFK-14935):
+   * true where this press stored the whole set, false where the version
+   * held one already or another write stored it first.
+   */
+  async function keepArtefactDiagrams(documentId: string, version: number, diagrams: ReviewDiagram[]): Promise<boolean> {
+    let kept = 0;
+    await db.transaction(async () => {
+      kept = await keepDiagrams(documentId, version, diagrams, new Date().toISOString());
+    })();
+    return kept === diagrams.length;
+  }
+
+  /**
+   * One send, in one transaction with nothing slow inside it: its diagrams
+   * where the version holds none, a stored set standing as it is, then the
+   * link and the record of who sent it.
    */
   async function sendForReview(send: ReviewSend): Promise<ArtefactReview> {
     const id = randomUUID();
@@ -79,11 +109,8 @@ export function makeArtefactReviews(db: PgDb) {
     const now = new Date(at).toISOString();
     const expiresAt = new Date(at + send.lastsMs).toISOString();
     const by = send.by;
-    const putDiagram = db.prepare(
-      "INSERT INTO artefact_diagrams (document_id, version, hash, bytes, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (document_id, version, hash) DO UPDATE SET bytes = excluded.bytes, created_at = excluded.created_at",
-    );
     await db.transaction(async () => {
-      for (const d of send.diagrams) await putDiagram.run(send.documentId, send.version, d.hash, Buffer.from(d.bytes), now);
+      await keepDiagrams(send.documentId, send.version, send.diagrams, now);
       await db
         .prepare(
           "INSERT INTO artefact_shares (id, token, document_id, version, purpose, expires_at, created_at, created_by_person_id, created_by_person_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -149,6 +176,7 @@ export function makeArtefactReviews(db: PgDb) {
   }
 
   return {
+    keepArtefactDiagrams,
     sendForReview,
     listLiveArtefactShares,
     getArtefactShare,

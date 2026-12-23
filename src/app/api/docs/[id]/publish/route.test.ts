@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Publishing an artefact's version to its client's Confluence (AFK-14487,
  * the Security standard's *Routes*, an artefact's publishing), against the
  * test adapter playing Confluence: a person's press alone, an Admin of the
- * product's; the newest version sent for review, at the place it records,
- * which the press must carry; the scans again; the page and its diagrams
- * under the parent, recorded by the artefact; and a later version refused
- * where someone edited the page in Confluence since. Each refusal is held.
+ * product's; the artefact's newest version, sent for review or not
+ * (AFK-14935), at the place it records, which the press must carry, with
+ * its diagrams where afk holds none, held to a send's bounds and never
+ * replacing a stored set; the scans again; the page and its diagrams under
+ * the parent, recorded by the artefact; and a later version refused where
+ * someone edited the page in Confluence since. Each refusal is held.
  */
 vi.hoisted(() => {
   const fs = require("node:fs");
@@ -32,7 +34,8 @@ vi.mock("@/lib/check-place", () => ({ placeFor: () => ({ where: "cell" }) }));
 const { createClient } = await import("@/lib/store/bound/clients");
 const { createProduct, createProductRepo, getProduct } = await import("@/lib/store/bound/products");
 const { createDoc, updateDoc } = await import("@/lib/store/bound/docs");
-const { sendForReview } = await import("@/lib/store/bound/artefact-reviews");
+const { artefactDiagramHashes, getArtefactDiagram, sendForReview } = await import("@/lib/store/bound/artefact-reviews");
+const { frameSend, MAX_DIAGRAM_BYTES, SEND_BODY_MAX } = await import("@/lib/review-send");
 const { artefactPageOf, artefactPublishes, claimPublish } = await import("@/lib/store/bound/artefact-publishes");
 const { connectClient, useForPublishing } = await import("@/lib/connections/connect");
 const { readConnectionCredential, writeConnectionCredential } = await import("@/lib/connections/credential");
@@ -63,10 +66,13 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 const admin: Record<string, string> = { [PERSON_HEADER]: `person:${jo.id}` };
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const read = async (id: string, headers: Record<string, string> = admin) => (await GET(new Request(`http://x/api/docs/${id}/publish`, { headers }), params(id))).json();
-const press = (id: string, body: Record<string, unknown>, headers: Record<string, string> = admin) =>
-  POST(new Request(`http://x/api/docs/${id}/publish`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), params(id));
-/** A press made again while the scan reads the version, as the dialog asks again. */
-async function pressed(id: string, body: Record<string, unknown>, headers: Record<string, string> = admin) {
+/** A press as the dialog frames it (`frameSend`): the version and the place, and the PNGs it drew, each under its fence's hash. */
+type PressBody = { version: number; space: string; parent: string; pngs?: { hash: string; bytes: Uint8Array }[] };
+const framed = ({ pngs = [], ...head }: PressBody) => frameSend({ ...head, diagrams: pngs.map((p) => ({ hash: p.hash, bytes: p.bytes.length })) }, pngs.map((p) => p.bytes));
+const press = (id: string, body: PressBody, headers: Record<string, string> = admin) =>
+  POST(new Request(`http://x/api/docs/${id}/publish`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: framed(body) as BodyInit }), params(id));
+/** A press made again while the scan reads the version, as the dialog asks again with the same body. */
+async function pressed(id: string, body: PressBody, headers: Record<string, string> = admin) {
   let res = await press(id, body, headers);
   for (let i = 0; res.status === 202 && i < 20; i++) {
     await new Promise((done) => setImmediate(done));
@@ -74,6 +80,8 @@ async function pressed(id: string, body: Record<string, unknown>, headers: Recor
   }
   return res;
 }
+/** One PNG for each of a body's diagrams, as the dialog draws them. */
+const drawnFor = (content: string, bytes = PNG) => reviewFences(content).map((f) => ({ hash: f.hash, bytes }));
 const said = async (res: Response) => ({ status: res.status, body: (await res.json()) as Record<string, unknown> });
 
 /** A managed product of its own client, with a repo, publishing through the client's Confluence connection, and an artefact at ARCH. */
@@ -195,14 +203,16 @@ describe("/api/docs/[id]/publish (AFK-14487)", () => {
     expect((await artefactPublishes(doc.id)).latest).toBeNull();
   });
 
-  it("refuses a version not sent for review, a press naming another version, and one with nothing newer to publish", async () => {
+  it("refuses an older version than the newest, sent or not, and one with nothing newer to publish (AFK-14935)", async () => {
     const { doc } = await aWorld();
-    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/no version of this artefact has been sent for review/) } });
     await sendIt(doc.id);
-    await updateDoc(doc.id, { content: `${BODY}\nUnsent.\n` });
-    expect(await said(await press(doc.id, { ...at(), version: 2 }))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/version 1 is the newest sent for review, not version 2/) } });
-    expect((await pressed(doc.id, at())).status).toBe(201);
-    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/version 1 is published already/) } });
+    const unsent = `${BODY}\nUnsent.\n`;
+    await updateDoc(doc.id, { content: unsent });
+    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/version 2 is the newest version, not version 1/) } });
+    expect((await pressed(doc.id, { ...at(), version: 2, pngs: drawnFor(unsent) })).status).toBe(201);
+    expect(await said(await press(doc.id, at()))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/version 2 is published already, and the artefact has no newer version/) } });
+    expect(await said(await press(doc.id, { ...at(), version: 2 }))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/version 2 is published already/) } });
+    expect(await read(doc.id)).toMatchObject({ target: null, published: { version: 2 } });
   });
 
   it("refuses a press whose place differs from the one the version records, and a version that records none", async () => {
@@ -351,15 +361,17 @@ describe("the parent page's title (AFK-14528)", () => {
     }
   });
 
-  it("reads the parent of the version Publish would publish, not the newest version's", async () => {
+  it("reads the parent of the version Publish would publish, the newest, sent or not (AFK-14935)", async () => {
     const { doc } = await aWorld();
     await sendIt(doc.id);
     await updateDoc(doc.id, { content: `${BODY}\nMoved.\n`, confluence: JSON.stringify({ space: "OPS", parent: "77" }) });
-    expect(await readParent(doc.id)).toMatchObject({ place: { space: "OPS", parent: "77" }, target: { version: 1, place: ARCH }, parentTitle: "Solution designs" });
+    expect(await readParent(doc.id)).toMatchObject({ place: { space: "OPS", parent: "77" }, target: { version: 2, place: { space: "OPS", parent: "77" } }, parentTitle: "Runbooks" });
   });
 
   it("reads nothing where there is no target, no place or no use", async () => {
     const unsent = await aWorld();
+    await sendIt(unsent.doc.id);
+    expect((await pressed(unsent.doc.id, at())).status).toBe(201);
     const noPlace = await aWorld({ place: null });
     await sendIt(noPlace.doc.id);
     const noUse = await aWorld({ use: false });
@@ -389,5 +401,100 @@ describe("the parent page's title (AFK-14528)", () => {
     expect((await pressed(doc.id, at())).status).toBe(201);
     await connection.db.prepare("UPDATE wiki_pages SET parent_title = NULL WHERE document_id = ?").run(doc.id);
     expect(await read(doc.id)).toMatchObject({ published: { version: 1, place: ARCH, parentTitle: null } });
+  });
+});
+
+describe("publishing a version nobody sent for review (AFK-14935)", () => {
+  it("names the newest version's diagrams to draw, publishes the press's PNGs, and keeps them with the version", async () => {
+    const { doc } = await aWorld();
+    const fences = reviewFences(BODY);
+    expect(await read(doc.id)).toMatchObject({ target: { version: 1, place: ARCH, draw: fences.map((f) => ({ hash: f.hash, source: f.source, alt: f.alt })) } });
+    const drawn = new Uint8Array([...PNG, 9]);
+    expect(await said(await pressed(doc.id, { ...at(), pngs: drawnFor(BODY, drawn) }))).toMatchObject({ status: 201, body: { publish: { version: 1, by: "Jo Bloggs" } } });
+    expect(new Uint8Array((await getArtefactDiagram(doc.id, 1, fences[0].hash))!)).toEqual(drawn);
+    // The stand-in keeps each file's size: 12 bytes is the press's PNG, never the 11 of a send's.
+    expect(publishedPage("confluence", SITE, "90001")!.files.get(`${fences[0].hash}.png`)).toBe(drawn.length);
+    // A later send of the version shows the pictures that were published, never its own.
+    await sendIt(doc.id);
+    expect(new Uint8Array((await getArtefactDiagram(doc.id, 1, fences[0].hash))!)).toEqual(drawn);
+  });
+
+  it("names nothing to draw where a send kept the version's pictures, and publishes those", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect(await read(doc.id)).toMatchObject({ target: { version: 1, draw: [] } });
+    expect((await pressed(doc.id, at())).status).toBe(201);
+    expect(publishedPage("confluence", SITE, "90001")!.files.get(`${reviewFences(BODY)[0].hash}.png`)).toBe(PNG.length);
+  });
+
+  it("publishes a version with no diagrams carrying none", async () => {
+    const { doc } = await aWorld();
+    await updateDoc(doc.id, { content: "## Context\n\nPlain words.\n" });
+    expect(await read(doc.id)).toMatchObject({ target: { version: 2, draw: [] } });
+    expect((await pressed(doc.id, { ...at(), version: 2 })).status).toBe(201);
+  });
+
+  it("refuses a set that doesn't match the version, and keeps nothing of it", async () => {
+    const { doc } = await aWorld();
+    const [fence] = reviewFences(BODY);
+    const notPng = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    const big = new Uint8Array(MAX_DIAGRAM_BYTES + 1);
+    big.set(PNG);
+    const answers = {
+      none: await said(await press(doc.id, at())),
+      extra: await said(await press(doc.id, { ...at(), pngs: [...drawnFor(BODY), { hash: "f".repeat(64), bytes: PNG }] })),
+      twice: await said(await press(doc.id, { ...at(), pngs: [...drawnFor(BODY), ...drawnFor(BODY)] })),
+      notPng: await said(await press(doc.id, { ...at(), pngs: [{ hash: fence.hash, bytes: notPng }] })),
+      big: (await press(doc.id, { ...at(), pngs: [{ hash: fence.hash, bytes: big }] })).status,
+      kept: await artefactDiagramHashes(doc.id, 1),
+      page: await artefactPageOf(doc.id),
+    };
+    expect(answers).toEqual({
+      none: { status: 409, body: { error: "afk holds no pictures of version 1's diagrams, and the press carried none, so nothing was published. Open Publish to Confluence… again." } },
+      extra: { status: 422, body: { error: `the diagram ${"f".repeat(12)} is none of this version's, so nothing was published.` } },
+      twice: { status: 422, body: { error: `the diagram ${fence.hash.slice(0, 12)} was sent twice, so nothing was published.` } },
+      notPng: { status: 422, body: { error: `the diagram ${fence.hash.slice(0, 12)} isn't a PNG, so nothing was published.` } },
+      big: 400,
+      kept: [],
+      page: null,
+    });
+  });
+
+  it("refuses a press carrying pictures for a version that holds them, leaving the stored set", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    const other = new Uint8Array([...PNG, 5]);
+    expect(await said(await press(doc.id, { ...at(), pngs: drawnFor(BODY, other) }))).toEqual({
+      status: 409,
+      body: { error: "afk holds the pictures of version 1's diagrams already, and never replaces them, so nothing was published. Open Publish to Confluence… again." },
+    });
+    expect(new Uint8Array((await getArtefactDiagram(doc.id, 1, reviewFences(BODY)[0].hash))!)).toEqual(PNG);
+  });
+
+  it("keeps the pictures only once the scan passes, so the same body asked again while it runs publishes", async () => {
+    const { doc } = await aWorld();
+    const body = { ...at(), pngs: drawnFor(BODY) };
+    const first = await press(doc.id, body);
+    expect([first.status, await artefactDiagramHashes(doc.id, 1)]).toEqual([202, []]);
+    expect((await pressed(doc.id, body)).status).toBe(201);
+    expect(await artefactDiagramHashes(doc.id, 1)).toEqual([reviewFences(BODY)[0].hash]);
+  });
+
+  it("refuses where a send kept the version's pictures while the press waited on the scan", async () => {
+    const { doc } = await aWorld();
+    const body = { ...at(), pngs: drawnFor(BODY, new Uint8Array([...PNG, 5])) };
+    expect((await press(doc.id, body)).status).toBe(202);
+    await sendIt(doc.id);
+    expect(await said(await pressed(doc.id, body))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/already, and never replaces them/) } });
+    expect(new Uint8Array((await getArtefactDiagram(doc.id, 1, reviewFences(BODY)[0].hash))!)).toEqual(PNG);
+  });
+
+  it("refuses a secret before keeping any picture, and a body past its cap before reading it", async () => {
+    const { doc } = await aWorld();
+    scan.found = true;
+    expect(await said(await pressed(doc.id, { ...at(), pngs: drawnFor(BODY) }))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/wasn't published\.$/) } });
+    expect(await artefactDiagramHashes(doc.id, 1)).toEqual([]);
+    const res = await press(doc.id, at(), { ...admin, "content-length": String(SEND_BODY_MAX + 1) });
+    expect(res.status).toBe(413);
   });
 });

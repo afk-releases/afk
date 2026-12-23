@@ -86,12 +86,12 @@ export async function parentTitleOf(through: Through, place: ArtefactPlace): Pro
   }
 }
 
-/** The version's diagrams, as the PNGs its send for review kept, each under the name its storage body gives it. */
+/** The version's diagrams, as the PNGs a send for review or a Publish press kept (AFK-14935), each under the name its storage body gives it. */
 async function diagramsOf(run: PublishRun): Promise<{ name: string; bytes: Uint8Array }[]> {
   const out: { name: string; bytes: Uint8Array }[] = [];
   for (const f of reviewFences(run.version.content)) {
     const bytes = await getArtefactDiagram(run.doc.id, run.version.version, f.hash);
-    if (!bytes) throw new ConnectionRefused(`afk holds no picture of a diagram of version ${run.version.version}: send it for review again, then publish`);
+    if (!bytes) throw new ConnectionRefused(`afk holds no picture of a diagram of version ${run.version.version}: open Publish to Confluence… again, and it draws them`);
     out.push({ name: `${f.hash}.png`, bytes: new Uint8Array(bytes) });
   }
   return out;
@@ -209,7 +209,7 @@ async function filed(run: PublishRun, w: Writing, pageId: string, read: number):
 async function overEdit(run: PublishRun, w: Writing, made: ArtefactPage, stands: PublishedPage): Promise<void> {
   const decided = await decidedEditAt(run.doc.id, stands.version);
   if (decided && covers(decided, run.version.version)) return;
-  if (decided?.kind === "taken") throw new ConnectionRefused(`${stands.by ?? "Someone"}'s edit of the page was taken in as version ${decided.version}, and version ${run.version.version} doesn't hold it, so afk left the page as it is. Send version ${decided.version} or later for review, then publish`);
+  if (decided?.kind === "taken") throw new ConnectionRefused(`${stands.by ?? "Someone"}'s edit of the page was taken in as version ${decided.version}, and version ${run.version.version} doesn't hold it, so afk left the page as it is. Publish version ${decided.version} or later`);
   throw new EditedRefusal(editedWords(stands, made), await readBack(w, made, stands));
 }
 

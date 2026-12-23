@@ -1,10 +1,14 @@
 "use client";
 
+import { MAX_DIAGRAM_BYTES } from "@/lib/review-send";
+
 /**
  * A mermaid diagram drawn again in the print colours and taken as a PNG
  * (AFK-14486, the plan's Decided 10): what *Send for review…* sends for each
- * of a version's diagrams, since the share page, its PDF and Confluence are
- * white paper. Only the sender's browser draws mermaid: no server does.
+ * of a version's diagrams, and *Publish to Confluence…* where afk holds none
+ * of the version's yet (AFK-14935), since the share page, its PDF and
+ * Confluence are white paper. Only the presser's browser draws mermaid: no
+ * server does.
  *
  * Ink on white, AFK-13840's print tokens (Catppuccin Latte's greys, Mocha's
  * crust as the ink), every name `MERMAID_CONFIG` in `Markdown.tsx` sets
@@ -105,6 +109,21 @@ export async function diagramPng(source: string, id: string, maxBytes: number): 
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** How a send words a fence that won't draw: its number, its alt and why. */
+const SEND_UNDRAWN = (n: number, alt: string, why: string) => `Couldn't draw diagram ${n} (${alt}): ${why}`;
+
+/** Each fence drawn in the print colours, in order; a fence that won't draw is refused in `words`, naming it (a send's unless told otherwise). */
+export async function fencePngs(fences: { hash: string; source: string; alt: string }[], words = SEND_UNDRAWN): Promise<Uint8Array[]> {
+  const pngs: Uint8Array[] = [];
+  for (const [i, f] of fences.entries()) {
+    const png = await diagramPng(f.source, f.hash.slice(0, 12), MAX_DIAGRAM_BYTES).catch((e: unknown) => {
+      throw new Error(words(i + 1, f.alt, e instanceof Error ? e.message : String(e)));
+    });
+    pngs.push(png);
+  }
+  return pngs;
 }
 
 /** The drawing as a file of its own, given the size its viewBox names, since an image of it has none otherwise. */

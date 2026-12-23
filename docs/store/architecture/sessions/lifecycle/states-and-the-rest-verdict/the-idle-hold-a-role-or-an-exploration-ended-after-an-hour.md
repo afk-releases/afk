@@ -39,8 +39,22 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   for its next turn, a reply revives it (`deliverToEndedExploration`),
   and an answer to its Questions or a Do's routed question revives it,
   since an idle end is not `endedForGood`. Its place on Explorations reads
-  no end but a person's, so it stays where it was. A client-altitude
-  exploration takes no hold, since no message to it is saved.
+  no end but a person's, so it stays where it was. From the `hub`
+  delivery that carries AFK-14835's change, an exploration at client
+  altitude (job `explore`, named `client/<ref>`) takes the same hold, with
+  the same spares, and every other effect `idlesOn` and `exploresOn` in
+  `session-turn-ends.ts` decide: the guard reads it as reporting back
+  (`reportsBack`), so its `waiting` rest on no task stands rather than
+  being lifted to `needs_you`, and a wordless or unjudged turn rests it
+  `stalled`. `idleHeld` reads no sitting for it, since a client has none.
+  It loses nothing either: `peerReaderOf` in `peer-messages.ts` reads a
+  `client/<ref>` name, keyed `explore:<id>` by `readerKeyOf`, so a peer's
+  message to it is saved for its next turn and a reply revives it after an
+  idle end or an end for room, as for one at product altitude; a sender of
+  another client is refused as before. A client's `conversation` reader is
+  no exploration and takes none of this. Before that delivery a
+  client-altitude exploration takes no hold, since no message to it is
+  saved.
 - **Ended sooner where work waits for room** (AFK-11533). From the `hub`
   delivery that carried AFK-11533's change at 08:12 UTC on 30 Nov 2026, on a cell whose pool can't add
   a node (`doRoomKept`), while a Do's or a Verify's pod waits there for
@@ -78,14 +92,19 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   `restFacts`, `asksIdle` in `rest-holds.ts`), with the same hour and the
   same spares, re-armed on firing as above, and armed at an adoption from
   the rest the session came to before the restart. Its `session_ended`
-  carries `asking: true`. A role's `needs_you` rest is left alone, and so
-  is a client-altitude exploration, which takes no hold. From the same
+  carries `asking: true`. A role's `needs_you` rest is left alone. A
+  client-altitude exploration takes no hold until the `hub` delivery that
+  carries AFK-14835's change, from which its `needs_you` rest is ended the
+  same way, and its ended item stays in the Inbox as below, under its
+  client and no product. From the same
   delivery `endsForRoom` takes such a rest too, with the same spares.
   The end loses nothing: from that delivery, where the rest came in a turn
   no person started, its Inbox item stays "Asking you" under the
   `stuck:<id>` key it had while live (`endedAskingItems` in
   `inbox/stuck.ts`), read from `exploration_standings` with
-  `askingUnstarted`: an exploration at product altitude whose last rest
+  `askingUnstarted`: an exploration at product altitude (or, from the
+  `hub` delivery that carries AFK-14835's change, at client altitude, its
+  item naming its client through `clientOf`) whose last rest
   reads `needs_you` after a turn no person was in, holding its resume
   handle, still resumable, with no End by a person and nothing a person
   wrote after that rest. A reply from its pane revives it, and End it

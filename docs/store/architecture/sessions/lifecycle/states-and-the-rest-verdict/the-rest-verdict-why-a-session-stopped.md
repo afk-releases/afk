@@ -485,7 +485,10 @@ read-only, cannot write a row by driving the same function.
   itself reports back to (`reportsBack`, AFK-9961: a role's or a
   product-altitude exploration's, `idlesOn`, which hears a Do it filed, a
   landing, a delivery, a peer's reply and a routed answer as tells, and
-  whose taskless `waiting` the idle hold ends an hour on) — **and none of
+  whose taskless `waiting` the idle hold ends an hour on; from the `hub`
+  delivery that carries AFK-14835's change, a client-altitude
+  exploration's too, wherever this document names a product-altitude
+  one) — **and none of
   the live tasks is waiting on a person**. `REST_RUBRIC` says the same to
   the model: only a Do needs a listed task to be `waiting`, and a session
   of any other kind waits on such work too, while a turn that asks the

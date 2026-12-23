@@ -604,6 +604,10 @@ const COUNTED = (alias: string) => `${alias}.session_id IS NOT NULL`;
  */
 const WHOLE_RUN = (c: string, l: string) =>
   `${c}.selected_files IS NULL AND ((${c}.landing_id IS NOT NULL AND ${COUNTED(l)}) OR (${c}.kind = 'release' AND ${c}.landing_id IS NULL))`;
+/** A check run's whole run: its landing where it is one shard of several, else itself (AFK-4129). */
+const RUN_OF = (c: string) => `CASE WHEN ${c}.shards IS NOT NULL AND ${c}.landing_id IS NOT NULL THEN ${c}.landing_id ELSE ${c}.id END`;
+/** Whether a whole run's rows hold every shard it has, a shard the line lost included once it passed on its run again (AFK-5099). */
+const COMPLETE = (r: string) => `bool_and(${r}.shards IS NULL) OR count(DISTINCT ${r}.shard) = min(${r}.shards)`;
 const MS = (interval: string) => `(extract(epoch FROM (${interval})) * 1000)::float8`;
 /**
  * When a landing's own work ended (AFK-10415): its end, or for one through a
@@ -1042,7 +1046,7 @@ export function makeLineSpeed(db: PgDb) {
     -- by product, repo and check it spilled three times the time to disk.
     runs AS MATERIALIZED (
       SELECT w.i, dense_rank() OVER (ORDER BY c.product_id, c.repo_name, c.name)::int AS k, c.product_id, c.repo_name, c.name, c.id, c.ended_at, t.whole,
-        CASE WHEN c.shards IS NOT NULL AND c.landing_id IS NOT NULL THEN c.landing_id ELSE c.id END AS run, c.shard, c.shards
+        ${RUN_OF("c")} AS run, c.shard, c.shards
       FROM w JOIN check_runs c ON c.ended_at >= w.f AND c.ended_at < w.t AND c.state = 'passed'
       LEFT JOIN landings l ON l.id = c.landing_id
       JOIN test_file_times t ON t.check_run_id = c.id
@@ -1058,7 +1062,7 @@ export function makeLineSpeed(db: PgDb) {
     -- a shard the line lost included once it passed on its run again (AFK-5099).
     whole_runs AS (
       SELECT r.i, r.k, r.run, max(r.ended_at) AS ended_at,
-        bool_and(r.shards IS NULL) OR count(DISTINCT r.shard) = min(r.shards) AS complete
+        ${COMPLETE("r")} AS complete
       FROM runs r
       GROUP BY r.i, r.k, r.run
     ),
@@ -1134,6 +1138,28 @@ export function makeLineSpeed(db: PgDb) {
     SELECT 'conflicts', i, product_id, repo_name, NULL, count(*)::int, 0, 0 FROM ld WHERE state = 'conflict' GROUP BY i, product_id, repo_name
     UNION ALL
     SELECT 'pairs', i, product_id, repo_name, NULL, count(*)::int, 0, 0 FROM pairs GROUP BY i, product_id, repo_name
+  `);
+
+  /**
+   * One check's file times from its newest complete whole run of the repo,
+   * every shard of it joined, for the suite reach gate before a Verify round
+   * (AFK-14849): a whole run as per-file history reads it, so the times
+   * weigh the whole suite, never a landing's selection.
+   */
+  const newestWholeTimesStmt = db.prepare(`
+    WITH runs AS MATERIALIZED (
+      SELECT c.id, c.ended_at, ${RUN_OF("c")} AS run, c.shard, c.shards
+      FROM check_runs c
+      LEFT JOIN landings l ON l.id = c.landing_id
+      WHERE c.product_id = @product AND c.repo_name = @repo AND c.name = @check AND c.state = 'passed' AND ${WHOLE_RUN("c", "l")}
+        AND EXISTS (SELECT 1 FROM test_file_times t WHERE t.check_run_id = c.id)
+    ),
+    latest AS (
+      SELECT r.run, max(r.ended_at) AS ended_at FROM runs r GROUP BY r.run HAVING ${COMPLETE("r")} ORDER BY max(r.ended_at) DESC LIMIT 1
+    )
+    SELECT x.run::text AS run, x.ended_at AS "endedAt", e.key AS file, e.value::float8 AS ms
+    FROM latest x JOIN runs r ON r.run = x.run
+    JOIN test_file_times t ON t.check_run_id = r.id, jsonb_each_text(t.files) AS e(key, value)
   `);
 
   /**
@@ -1444,6 +1470,14 @@ export function makeLineSpeed(db: PgDb) {
         whole: r.whole === true || Number(r.whole) === 1,
         gone: r.gone === true || Number(r.gone) === 1,
       }));
+    },
+
+    /** A check's file times from its newest complete whole run of the repo, and when that run ended; null where none was timed (AFK-14849). */
+    async newestWholeTimes(productId: string, repo: string, check: string): Promise<{ run: string; endedAt: string; files: [string, number][] } | null> {
+      const rows = (await newestWholeTimesStmt.all({ product: productId, repo, check })) as { run: string; endedAt: string | Date; file: string; ms: number }[];
+      if (rows.length === 0) return null;
+      const endedAt = rows[0].endedAt instanceof Date ? rows[0].endedAt.toISOString() : String(rows[0].endedAt);
+      return { run: rows[0].run, endedAt, files: rows.map((r) => [r.file, Number(r.ms)]) };
     },
 
     /** Each window's landings that landed by product and repo, with the test files and other files they changed (AFK-3328). */

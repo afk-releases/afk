@@ -1875,6 +1875,9 @@
   "src/lib/stretch-costs.global.test.ts",
   "src/lib/stretch-costs.test.ts",
   "src/lib/subject-form.test.ts",
+  "src/lib/suite-reach-times.test.ts",
+  "src/lib/suite-reach/gate.test.ts",
+  "src/lib/suite-reach/read.test.ts",
   "src/lib/surface-sweep.test.ts",
   "src/lib/sw.test.ts",
   "src/lib/sweep-names.test.ts",
@@ -4214,6 +4217,9 @@
   "src/lib/stretch-costs.global.test.ts",
   "src/lib/stretch-costs.test.ts",
   "src/lib/subject-form.test.ts",
+  "src/lib/suite-reach-times.test.ts",
+  "src/lib/suite-reach/gate.test.ts",
+  "src/lib/suite-reach/read.test.ts",
   "src/lib/surface-sweep.test.ts",
   "src/lib/sw.test.ts",
   "src/lib/sweep-names.test.ts",
@@ -14029,6 +14035,9 @@
   "src/lib/__snapshots__/subject-form.test.ts.snap": [
    "src/lib/subject-form.test.ts"
   ],
+  "src/lib/__snapshots__/suite-reach-times.test.ts.snap": [
+   "src/lib/suite-reach-times.test.ts"
+  ],
   "src/lib/__snapshots__/surface-sweep.test.ts.snap": [
    "src/lib/surface-sweep.test.ts"
   ],
@@ -17208,6 +17217,7 @@
    "src/lib/stored-rewrite.test.ts",
    "src/lib/stretch-costs.global.test.ts",
    "src/lib/stretch-costs.test.ts",
+   "src/lib/suite-reach-times.test.ts",
    "src/lib/surface-sweep.test.ts",
    "src/lib/sweep-starts.test.ts",
    "src/lib/tab-title-server.test.ts",
@@ -17338,6 +17348,15 @@
   ],
   "src/lib/store/sessions.ts": [
    "src/lib/siem-export.test.ts"
+  ],
+  "src/lib/suite-reach/__snapshots__/gate.test.ts.snap": [
+   "src/lib/suite-reach/gate.test.ts"
+  ],
+  "src/lib/suite-reach/__snapshots__/read.test.ts.snap": [
+   "src/lib/suite-reach/read.test.ts"
+  ],
+  "src/lib/suite-reach/*": [
+   "scripts/check-reach.test.ts"
   ],
   "src/lib/terminal-cast.ts": [
    "src/lib/journey-kit.test.ts",
@@ -18710,6 +18729,7 @@
   "src/lib/start-press.test.ts": [],
   "src/lib/still-answer.test.ts": [],
   "src/lib/still-take.test.ts": [],
+  "src/lib/suite-reach/gate.test.ts": [],
   "src/lib/sweep-starts.test.ts": [],
   "src/lib/test-shape-gate.test.ts": [],
   "src/lib/test-times.test.ts": [],

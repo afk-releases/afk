@@ -17,6 +17,7 @@ export type VerifyGate =
   | "test_shape"
   | "test_times"
   | "doc_anchors"
+  | "suite_reach"
   | "eval_cases"
   | "main_unread";
 

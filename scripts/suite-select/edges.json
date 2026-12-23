@@ -1155,6 +1155,9 @@
   "src/lib/subject-form.test.ts": [
    "src/lib/subject-form.cases.json"
   ],
+  "src/lib/suite-reach/gate.test.ts": [
+   "src/lib/suite-reach/worker.mts"
+  ],
   "src/lib/tools/assets.test.ts": [
    "src/lib/wiki-attachments/worker.mts"
   ],
@@ -1162,7 +1165,9 @@
    "src/lib/wiki-attachments/worker.mts"
   ],
   "src/lib/verify-before-round.test.ts": [
-   "src/lib/exec-relay-thread-testing.mjs"
+   "src/lib/doc-anchors/worker.mts",
+   "src/lib/exec-relay-thread-testing.mjs",
+   "src/lib/suite-reach/worker.mts"
   ],
   "src/lib/wiki-attachments/pdf.test.ts": [
    "src/lib/wiki-attachments/worker.mts"
@@ -1330,11 +1335,16 @@
   "src/lib/exec-relay-testing.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],
+  "src/lib/suite-reach/gate.ts": [
+   "plugin/afk/skills/improve-codebase-architecture/reach.mjs",
+   "src/lib/suite-reach/worker.mts"
+  ],
   "src/lib/wiki-attachments/read.ts": [
    "src/lib/wiki-attachments/worker.mts"
   ],
   "src/lib/worker-answer.ts": [
-   "src/lib/doc-anchors/worker.mts"
+   "src/lib/doc-anchors/worker.mts",
+   "src/lib/suite-reach/worker.mts"
   ]
  }
 }

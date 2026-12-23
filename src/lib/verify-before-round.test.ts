@@ -151,6 +151,16 @@ vi.mock("./doc-anchors/gate", async (orig) => {
   };
 });
 
+/** The suite reach gate's worker (AFK-14849): its own unless a case sets a stand-in that throws. */
+const reachRun = vi.hoisted(() => ({ worker: null as string | null }));
+vi.mock("./suite-reach/gate", async (orig) => {
+  const real = await orig<typeof import("./suite-reach/gate")>();
+  return {
+    ...real,
+    suiteReachBefore: (at: import("./suite-reach/gate").ReachChange, timesOf: import("./suite-reach/gate").SuiteTimesOf) => real.suiteReachBefore(at, timesOf, { worker: reachRun.worker ?? undefined }),
+  };
+});
+
 // The subject's git, which `askVerify` and the lander's scan run with `execFile`, starts from a small process of the
 // file's own (AFK-6046), as a fork of a worker holding PGlite costs several times one from a bare node (AFK-9667).
 // The fixtures' `execFileSync` calls stay forks.
@@ -1198,5 +1208,65 @@ describe("the doc anchors check, before the round (AFK-12957)", () => {
     const late = await ask(hung);
     if (typeof late === "string") throw new Error(late);
     expect(late.notice).toContain("The doc anchors check (`scripts/doc-anchors.mts`) gave no answer within 0.3 s, so this round opened unread");
+  });
+});
+
+describe("the suite reach gate, before the round (AFK-14849)", () => {
+  const CHECKS = ["image: node:24", "checks:", "  suite:", "    run: vitest run", "    report: test-results/vitest.json", "    tests:", '      files: ["**/*.test.ts"]', "      run: vitest run $AFK_TEST_FILES", ""].join("\n");
+  /** Main: a transcript the wide test loads, a domain slice only its own narrow test loads. */
+  const MAIN = {
+    ".afk/checks.yaml": CHECKS,
+    "src/transcript.ts": 'export const NEW_TEAM = "New team";\n',
+    "src/domain/teams.ts": 'export const SETTLED_WORDS = { added: "Added as proposed" };\n',
+    "src/wide.test.ts": 'import { NEW_TEAM } from "./transcript";\n',
+    "src/teams.test.ts": 'import { SETTLED_WORDS } from "./domain/teams";\n',
+  };
+  /** The transcript taking the slice's constant at run time, as AFK-14771's 19e69adc2 did. */
+  const TAKES = { "src/transcript.ts": 'import { SETTLED_WORDS } from "./domain/teams";\nexport const NEW_TEAM = "New team";\nexport const W = SETTLED_WORDS;\n' };
+
+  /** The suite's whole run on main, timed: the wide test 90% of it, the narrow one 10%. */
+  async function timedSuite(w: World): Promise<void> {
+    const landing = await db.createLanding({ productId: w.product.id, repoName: w.repoName, sessionId: w.doSession.id, ref: w.todo.ref, branch: "earlier", headSha: "abc" });
+    const run = await db.startCheckRun({ productId: w.product.id, repoName: w.repoName, landingId: landing.id, name: "suite", trigger: "land", sha: "abc" });
+    await db.recordTestFileTimes(run.id, [{ file: "src/wide.test.ts", ms: 90 }, { file: "src/teams.test.ts", ms: 10 }], 2, true);
+    await db.finishCheckRun(run.id, "passed", "");
+  }
+
+  it("refuses an import that takes a narrow module past half the suite's time, and opens the round once a commit explains it", async () => {
+    const w = await world(MAIN);
+    await timedSuite(w);
+    pushFiles(w, "The transcript says how a team settled", TAKES);
+    const refused = await ask(w);
+    if (typeof refused !== "string") throw new Error(`no refusal: ${JSON.stringify(refused)}`);
+    expect(refused).toContain("`src/transcript.ts` (90.0% at the head) imports `src/domain/teams.ts` at run time, which takes it from 10.0% of the suite's time at the merge base to 100.0% at the head.");
+    expect(refused).toContain("No Verify was asked for.");
+    expect(await rounds(w)).toBe(0);
+
+    pushFiles(w, "The reason is written down\n\nThe suite reach of `src/domain/teams.ts` rises: its words can't move.", { "README.md": "why\n" });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toContain("which your Verify judges against rule 6.11");
+    expect(await ended(w)).toEqual(["refused: suite_reach", "opened"]);
+  });
+
+  it("opens the round with a notice where no whole run was timed, or its worker fails", async () => {
+    const untimed = await world(MAIN);
+    pushFiles(untimed, "The transcript says how a team settled", TAKES);
+    const unread = await ask(untimed);
+    if (typeof unread === "string") throw new Error(unread);
+    expect(unread.notice).toContain("`suite`, the check main's .afk/checks.yaml declares `tests:` on, has no whole run with its files timed. This round opened unread");
+
+    const dir = path.join(sandbox.home, "reach-workers");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "throws.mjs"), 'throw new Error("the graph broke");\n');
+    reachRun.worker = path.join(dir, "throws.mjs");
+    onTestFinished(() => void (reachRun.worker = null));
+    const broke = await world(MAIN);
+    await timedSuite(broke);
+    pushFiles(broke, "The transcript says how a team settled", TAKES);
+    const failed = await ask(broke);
+    if (typeof failed === "string") throw new Error(failed);
+    expect(failed.notice).toContain("afk's suite reach reading couldn't run: the graph broke. This round opened unread");
   });
 });

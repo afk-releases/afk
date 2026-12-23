@@ -132,7 +132,9 @@ function nodePtyBinaries(): string[] {
 // release starts then dies on ERR_MODULE_NOT_FOUND. The wiki attachment
 // worker (AFK-10338) runs the same way, from
 // process.cwd()/src/lib/wiki-attachments/worker.mts, so it is walked too, as
-// is the doc anchors worker (AFK-12957), from src/lib/doc-anchors/worker.mts.
+// are the doc anchors worker (AFK-12957), from src/lib/doc-anchors/worker.mts,
+// and the suite reach worker (AFK-14849), from src/lib/suite-reach/worker.mts,
+// whose reach.mjs ships with the plugin below.
 function runnerImports(): string[] {
   const seen = new Set<string>();
   const walk = (file: string) => {
@@ -150,6 +152,7 @@ function runnerImports(): string[] {
   }
   walk(path.join(import.meta.dirname, "src", "lib", "wiki-attachments", "worker.mts"));
   walk(path.join(import.meta.dirname, "src", "lib", "doc-anchors", "worker.mts"));
+  walk(path.join(import.meta.dirname, "src", "lib", "suite-reach", "worker.mts"));
   return [...seen]
     .map((file) => `./${path.relative(import.meta.dirname, file)}`)
     .filter((rel) => rel.startsWith("./src/"));

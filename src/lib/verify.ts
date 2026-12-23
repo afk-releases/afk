@@ -47,6 +47,8 @@ import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal, 
 import { listedNotes, listedRefusal, unexplainedListed } from "./listed-times";
 import { run as runCommand } from "./run-command";
 import { docAnchorsBefore } from "./doc-anchors/gate";
+import { suiteReachBefore, type SuiteTimes } from "./suite-reach/gate";
+import { newestWholeTimes } from "./store/bound/line-speed";
 import { evalCasesRefusal, type UncoveredCase } from "./eval-cases";
 import { evalCasesOfBranch, type EvalCasesAsk, type EvalCasesRun } from "./eval-cases-run";
 export type { VerifyVerdict } from "./verify-types";
@@ -253,13 +255,13 @@ async function beforeTheRound(
   if (first.why.length > 0) return refusedBy(first.why);
   const settled = await runs.settled();
   if (settled) {
-    const notice = [...[first.shape, first.anchored].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
+    const notice = [...[first.shape, first.anchored, first.reached].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
     return notice ? { notice, settled } : { settled };
   }
   const pods = await podGates({ product, todo, repo, head, listed: listedFilesOf(first.shape) }, runs, asked);
   if (pods.why.length > 0) return refusedBy(pods.why);
   const { secrets, reading, evals, times } = pods.said;
-  const notice = [...[secrets, reading, first.shape, first.anchored, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
+  const notice = [...[secrets, reading, first.shape, first.anchored, first.reached, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
   return notice ? { notice } : {};
 }
 
@@ -275,7 +277,10 @@ async function beforeTheRound(
  * ahead of the hub (AFK-10308); a rise in the calls a file on the Test shape
  * files list asserts that no commit message explains (AFK-11532); and, where
  * main holds `scripts/doc-anchors.mts`, a doc comment the branch left above
- * a declaration it doesn't describe (AFK-12957). The lander keeps its own
+ * a declaration it doesn't describe (AFK-12957); and, where a check of
+ * main's checks file declares `tests:`, a run-time import that takes a module
+ * past half the suite's time from a module already past it that no commit
+ * message explains (AFK-14849), read beside the doc anchors. The lander keeps its own
  * copies of the cap and the guard, the backstop for a landing no Verify
  * gates.
  */
@@ -288,15 +293,26 @@ async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRep
   const ahead = docsAhead(product, todo, repo, git, base, head);
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });
+  const reach = suiteReachBefore({ git, main, base, head }, (check) => suiteTimesOf(product, repo, check));
   why.push(...(await subjectRefusals(product, ref, at)));
   const leaked = repo.public ? await guardBranch(product, repo, git, main, await readChange(git, base, head)) : await meetsBranch(at);
   if (leaked) why.push({ gate: "public_guard", words: leaked });
   const found = await ahead;
   if (found.length > 0) why.push({ gate: "documents_ahead", words: docHubAheadRefusal(found) });
-  const [shape, anchored] = await Promise.all([listed, anchors]);
-  if ("refused" in shape) why.push({ gate: "test_shape", words: shape.refused });
-  if ("refused" in anchored) why.push({ gate: "doc_anchors", words: anchored.refused });
-  return { why, shape, anchored };
+  const [shape, anchored, reached] = await Promise.all([listed, anchors, reach]);
+  const read: [VerifyGate, { refused: string } | { notice?: string }][] = [
+    ["test_shape", shape],
+    ["doc_anchors", anchored],
+    ["suite_reach", reached],
+  ];
+  for (const [gate, r] of read) if ("refused" in r) why.push({ gate, words: r.refused });
+  return { why, shape, anchored, reached };
+}
+
+/** A check's file times from its newest whole run of the repo, for the suite reach gate (AFK-14849), named for its refusal. */
+async function suiteTimesOf(product: Product, repo: ProductRepo, check: string): Promise<SuiteTimes | null> {
+  const run = await newestWholeTimes(product.id, repo.name, check);
+  return run && { run: `the file times of \`${check}\`'s newest whole run, which ended at ${run.endedAt.slice(0, 16).replace("T", " ")} UTC`, times: run.files };
 }
 
 /**

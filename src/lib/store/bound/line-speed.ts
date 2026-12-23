@@ -25,4 +25,5 @@ export const {
   landerRows,
   installWindows,
   landingRunsFrom,
+  newestWholeTimes,
 } = lineSpeedArea;

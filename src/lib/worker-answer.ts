@@ -3,17 +3,18 @@ import { Worker } from "node:worker_threads";
 /**
  * A worker thread's one answer (AFK-14849, from the doc anchors check's
  * worker, AFK-12957): `module` started under an old-generation heap of
- * `heapMb` with `data`, its first message read by `read`, which throws on a
- * message saying it failed, and the worker ended exactly once: at its
- * answer, its error or exit, or at `signal`. The gates before a Verify round
- * that read a change off the server's thread run their workers through it.
+ * `heapMb`, and a young generation of `youngMb` where it names one, with
+ * `data`, its first message read by `read`, which throws on a message
+ * saying it failed, and the worker ended exactly once: at its answer, its
+ * error or exit, or at `signal`. The gates before a Verify round that read
+ * a change off the server's thread run their workers through it.
  */
-export function workerAnswer<T>(module: string, o: { data: unknown; heapMb: number; signal: AbortSignal; read: (message: unknown) => T }): Promise<T> {
+export function workerAnswer<T>(module: string, o: { data: unknown; heapMb: number; youngMb?: number; signal: AbortSignal; read: (message: unknown) => T }): Promise<T> {
   return new Promise((resolve, reject) => {
     let done = false;
     const w = new Worker(module, {
       workerData: o.data,
-      resourceLimits: { maxOldGenerationSizeMb: o.heapMb },
+      resourceLimits: { maxOldGenerationSizeMb: o.heapMb, ...(o.youngMb === undefined ? {} : { maxYoungGenerationSizeMb: o.youngMb }) },
       // The worker's .ts imports, under a package.json with no "type", print a warning on each start; it says nothing a reader needs.
       execArgv: ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"],
     });

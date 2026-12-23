@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { failureOf, usePressFailure } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import Link from "next/link";
@@ -328,30 +328,38 @@ function SessionStageView({
   header: (end: React.ReactNode) => (toggle: React.ReactNode) => React.ReactNode;
 }) {
   const live = useLiveSession(sessionId, useWriter());
-  const { screens, folded, toggle } = useSessionScreens(sessionId, live.status !== "ended" && live.status !== "error");
-  const end = (
-    <>
-      <ScreensButton count={screens.length} folded={folded} onToggle={toggle} />
-      {/* Until the stream's first frame, and while a failed first open stands, its status is only the hook's default (AFK-8506). */}
-      <StageEnd productId={productId} sessionId={sessionId} status={live.status} known={live.heard} />
-    </>
+  const { status, heard } = live;
+  const { screens, folded, toggle } = useSessionScreens(sessionId, status !== "ended" && status !== "error");
+  // One header while what it shows holds, so a stream frame renders the transcript and leaves it (AFK-14902).
+  const headed = useCallback(
+    (t: React.ReactNode) => (
+      <>
+        {header(
+          <>
+            <ScreensButton count={screens.length} folded={folded} onToggle={toggle} />
+            {/* Until the stream's first frame, and while a failed first open stands, its status is only the hook's default (AFK-8506). */}
+            <StageEnd productId={productId} sessionId={sessionId} status={status} known={heard} />
+          </>,
+        )(t)}
+        <ScreenStrip sessionId={sessionId} screens={screens} folded={folded} />
+      </>
+    ),
+    [header, screens, folded, toggle, productId, sessionId, status, heard],
   );
   return (
     <StageSession
       sessionId={sessionId}
       productId={productId}
       chatClassName="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-      header={(t) => (
-        <>
-          {header(end)(t)}
-          <ScreenStrip sessionId={sessionId} screens={screens} folded={folded} />
-        </>
-      )}
-      onRevived={() => {}}
+      header={headed}
+      onRevived={noRevive}
       live={live}
     />
   );
 }
+
+/** A product manager's stage revives nothing of its own. */
+function noRevive() {}
 
 /**
  * End on the stage (AFK-473): the session header's End, since product

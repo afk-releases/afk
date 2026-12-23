@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns/format";
 import { formatDistanceStrict } from "date-fns/formatDistanceStrict";
@@ -40,6 +40,29 @@ import RefText from "./RefText";
  */
 export type RowRead = { loaded: boolean; failure: string | null };
 
+/**
+ * What the pane reads of a session's stream: its rows as of the last event
+ * that was not a streamed delta, and the figures Vitals and Here now show.
+ */
+export type DetailsLive = Pick<
+  LiveSessionView,
+  "items" | "itemsVersion" | "loading" | "here" | "model" | "startedOn" | "models" | "usage" | "status" | "engine" | "failure" | "heard"
+>;
+
+/**
+ * The pane's view of a stream, a new object only where something it shows
+ * moved (AFK-14902): a frame that only grows a row renders no Details.
+ */
+export function useDetailsLive(live: LiveSessionView): DetailsLive {
+  const { items, itemsVersion, loading, here, model, startedOn, models, usage, status, engine, failure, heard } = live;
+  return useMemo(
+    () => ({ items, itemsVersion, loading, here, model, startedOn, models, usage, status, engine, failure, heard }),
+    // `itemsVersion`, not `items`: no delta touches what the pane scans (AFK-730).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [itemsVersion, loading, here, model, startedOn, models, usage, status, engine, failure, heard],
+  );
+}
+
 /** A prompt longer than this is clamped behind Show all. */
 const PROMPT_CLAMP_CHARS = 280;
 
@@ -59,7 +82,7 @@ const PROMPT_CLAMP_CHARS = 280;
  * is moved by other sessions, which this transcript never sees — and again
  * the moment a platform tool call lands here, so its own filing is instant.
  */
-export default function ExplorationDetailsPane({
+function ExplorationDetailsPane({
   sessionId,
   row,
   rowRead,
@@ -75,7 +98,7 @@ export default function ExplorationDetailsPane({
   /** Whether the host's read of the row has answered: until it has, the status is unknown (AFK-8506). */
   rowRead: RowRead;
   statusWord: string;
-  live: LiveSessionView;
+  live: DetailsLive;
   /** A Do's todo: its ref heads the pane as the link to it (AFK-9314). */
   todoRef?: string;
   onClose: () => void;
@@ -133,6 +156,9 @@ export default function ExplorationDetailsPane({
     </div>
   );
 }
+
+/** Memoised (AFK-14902): its host renders on every stream frame, and the pane only where what it shows moved. */
+export default memo(ExplorationDetailsPane);
 
 /**
  * How many platform tool calls have come back — the pane's cue that the store
@@ -221,7 +247,7 @@ function Vitals({
   row: Exploration | null;
   rowRead: RowRead;
   statusWord: string;
-  live: LiveSessionView;
+  live: DetailsLive;
   todoRef?: string;
   /** `live.items` as the scans read them — see the pane. */
   items: Item[];

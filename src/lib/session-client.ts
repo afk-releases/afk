@@ -271,6 +271,16 @@ export const UNHEARD: Record<Press, string> = {
   compact: "afk took Compact, but the session hasn't reported compacting yet. Pressing it again sends another.",
 };
 
+/** Whether a transcript's rows are still the ones drawn, row for row. */
+function sameRows(shown: Item[], rows: Item[]): boolean {
+  return shown.length === rows.length && shown.every((row, i) => row === rows[i]);
+}
+
+/** Whether two readings of the context's use say the same. */
+function sameUsage(a: Transcript["usage"], b: Transcript["usage"]): boolean {
+  return a.totalTokens === b.totalTokens && a.contextWindow === b.contextWindow && a.maxOutputTokens === b.maxOutputTokens;
+}
+
 export function useLiveSession(sessionId: string, writer: Writer): LiveSessionView {
   const [items, setItems] = useState<Item[]>([]);
   const [itemsVersion, setItemsVersion] = useState(0);
@@ -409,8 +419,9 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
       const sync = (effortMoved: boolean) => {
         const t = transcriptRef.current;
         // A new array of the same rows: only a row an event changed is a new
-        // object, so a memoised row with nothing new skips its render.
-        setItems(t.items.slice());
+        // object, so a memoised row with nothing new skips its render. None
+        // where no row moved, as for a status alone (AFK-14902).
+        setItems((shown) => (sameRows(shown, t.items) ? shown : t.items.slice()));
         // Moved when the transcript did, or when a fold replaced it outright.
         if (t !== seenRef.current.transcript || t.version !== seenRef.current.version) {
           seenRef.current = { transcript: t, version: t.version, n: seenRef.current.n + 1 };
@@ -426,7 +437,8 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
         setCompactQueued(t.compactQueued);
         setRedactions(t.redactions);
         setContextRemaining(t.contextRemaining);
-        setUsage({ ...t.usage });
+        // A copy only where a figure moved: a new object every frame renders whatever reads it (AFK-14902).
+        setUsage((u) => (sameUsage(u, t.usage) ? u : { ...t.usage }));
       };
 
       /**

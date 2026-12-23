@@ -949,3 +949,37 @@ describe("a model read that fails (AFK-8504)", () => {
     expect(result.current.effort).toBe("high");
   });
 });
+
+/**
+ * AFK-14902: a frame sets only the values it changed, so whatever reads one
+ * that held renders nothing new: the context's use was a new object every
+ * frame, and a status alone gave the rows a new array.
+ */
+describe("a frame sets only what it changed", () => {
+  const statusEvent = (seq: number, status: string): SessionEvent => ({ seq, sessionId: "s1", type: "status", payload: { status }, createdAt: "2026-08-27T00:00:00.000Z" });
+  const delta = (seq: number, text: string) =>
+    sdkEvent(seq, { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } });
+
+  it("keeps the rows and the context's use where a frame moved neither", () => {
+    const { result } = renderHook(() => useLiveSession("s1", everyWrite));
+    act(() => FakeEventSource.last.emit(textEvent(1, "hello")));
+    const { items, usage } = result.current;
+    act(() => FakeEventSource.last.emit(statusEvent(2, "running")));
+    expect(result.current.status).toBe("running");
+    expect(result.current.items).toBe(items);
+    expect(result.current.usage).toBe(usage);
+  });
+
+  it("gives the rows a new array on a streamed delta, and keeps the context's use", () => {
+    const { result } = renderHook(() => useLiveSession("s1", everyWrite));
+    act(() => {
+      FakeEventSource.last.emit(sdkEvent(1, { type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text" } } }));
+      FakeEventSource.last.emit(delta(2, "so"));
+    });
+    const { items, usage } = result.current;
+    act(() => FakeEventSource.last.emit(delta(3, " far")));
+    expect(result.current.items).not.toBe(items);
+    expect(result.current.items[0]).toMatchObject({ kind: "text", text: "so far" });
+    expect(result.current.usage).toBe(usage);
+  });
+});

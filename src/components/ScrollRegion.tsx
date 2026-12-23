@@ -18,22 +18,51 @@ function watch(el: Element, check: () => void): () => void {
   observer ??= new ResizeObserver((entries) => {
     for (const entry of entries) watched.get(entry.target)?.forEach((f) => f());
   });
+  const ro = observer;
   // Its element children beside it: a box at its cap keeps its size while
   // what it holds grows, as a live log does.
-  const targets = [el, ...Array.from(el.children)];
-  for (const t of targets) {
+  const targets = new Set<Element>();
+  const add = (t: Element) => {
+    if (targets.has(t)) return;
+    targets.add(t);
     const checks = watched.get(t) ?? new Set();
-    if (checks.size === 0) observer.observe(t);
+    if (checks.size === 0) ro.observe(t);
     checks.add(check);
     watched.set(t, checks);
-  }
-  return () => {
-    for (const t of targets) {
-      const checks = watched.get(t);
-      checks?.delete(check);
-      if (checks?.size === 0) observer?.unobserve?.(t);
-    }
   };
+  const drop = (t: Element) => {
+    targets.delete(t);
+    const checks = watched.get(t);
+    checks?.delete(check);
+    if (checks?.size === 0) ro.unobserve?.(t);
+  };
+  add(el);
+  for (const child of Array.from(el.children)) add(child);
+  const kept = keepChildren(el, add, drop, check);
+  return () => {
+    kept?.disconnect();
+    for (const t of Array.from(targets)) drop(t);
+  };
+}
+
+/**
+ * A child added after the region mounts is watched as the first ones are,
+ * and one taken out is let go (AFK-14902). A `pre`'s lines grow wider with
+ * no box resized, so its text changing reads it again too.
+ */
+function keepChildren(el: Element, add: (t: Element) => void, drop: (t: Element) => void, check: () => void): MutationObserver | null {
+  if (typeof MutationObserver !== "function") return null;
+  const pre = el.tagName === "PRE";
+  const mo = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.target !== el) continue;
+      r.addedNodes.forEach((n) => n instanceof Element && add(n));
+      r.removedNodes.forEach((n) => n instanceof Element && drop(n));
+    }
+    if (pre) check();
+  });
+  mo.observe(el, pre ? { childList: true, subtree: true, characterData: true } : { childList: true });
+  return mo;
 }
 
 /** Whether a key's target is a region this primitive drew, whose arrows scroll it: a card that takes the arrows lets them through there. */
@@ -46,8 +75,9 @@ export function isScrollRegion(target: EventTarget | null): boolean {
  * taller than it, it takes keyboard focus and is a region named for what it
  * holds, so a keyboard can scroll it too (WCAG 2.1.1, axe's
  * `scrollable-region-focusable`). While its content fits it is none of these,
- * so a short code block is no Tab stop. Its size is read again on every
- * render and whenever it or a child is resized, as a pane is.
+ * so a short code block is no Tab stop. Its size is read as it mounts and
+ * again whenever it or a child is resized, as a pane is, or a `pre`'s text
+ * changes (AFK-14902).
  *
  * Its focus ring is afk's (3px of `--ring` at half, as `ui/button.tsx` draws
  * it) drawn inset, so a scroller it sits flush in can't clip it. It is an
@@ -86,9 +116,14 @@ export function ScrollRegion({
     },
     [ref],
   );
-  // No deps: what it holds can grow past its cap with no resize, as a log does.
-  useLayoutEffect(check);
-  useLayoutEffect(() => (el.current ? watch(el.current, check) : undefined), [check]);
+  // Read once as it mounts, and then only as it or a child resizes, or a
+  // `pre`'s text changes: never after every render, which forced a layout
+  // per frame of a long transcript (AFK-14902).
+  useLayoutEffect(() => {
+    if (!el.current) return;
+    check();
+    return watch(el.current, check);
+  }, [check]);
 
   const Element = Tag as "div";
   return (

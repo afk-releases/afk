@@ -29,7 +29,8 @@ import { ScreenHost } from "./Screens";
 import Stage from "./Stage";
 import DocByline, { DocDescription } from "./DocByline";
 import { clearDocView, DOC_VIEW_KEYS, DocTabs, useDocBack } from "./DocHistory";
-import ExplorationDetailsPane, { type RowRead } from "./ExplorationDetails";
+import ExplorationDetailsPane, { useDetailsLive, type RowRead } from "./ExplorationDetails";
+import type { HereView } from "@/lib/domain/delivery-chains";
 import {
   ageWords,
   SessionComposer,
@@ -862,6 +863,32 @@ function ExplorationSession({
   const [sheetOpen, setSheetOpen] = useState(false);
   const status = row?.status ?? live.status;
   const you = useYou();
+  // What the header, the open document and Details read, apart from the
+  // rows: a stream frame that only moves rows renders none of them (AFK-14902).
+  const detailsLive = useDetailsLive(live);
+  const toggleDetails = useStableCallback(() => {
+    if (isCompactViewport()) setSheetOpen((o) => !o);
+    else onDetailsOpenChange(!detailsOpen);
+  });
+  const closeDetails = useStableCallback(() => {
+    if (isCompactViewport()) setSheetOpen(false);
+    else onDetailsOpenChange(false);
+  });
+  const openOwnDoc = useStableCallback((id: string) => {
+    // Below `lg` the pane is a sheet over the chat, and the document
+    // opens in the chat.
+    setSheetOpen(false);
+    // A push, so Back (afk's or the browser's) returns to the
+    // transcript (AFK-985).
+    onSelectDoc(id, "push");
+  });
+  const toTranscript = useStableCallback(() => onSelectDoc(null, "push"));
+  const here = live.here;
+  const headed = useMemo(
+    () => header(<DetailsToggle here={here} detailsOpen={detailsOpen} sheetOpen={sheetOpen} onToggle={toggleDetails} />),
+    [header, here, detailsOpen, sheetOpen, toggleDetails],
+  );
+  const kept = useMemo(() => doc && <KeptDocument doc={doc} onUp={toTranscript} />, [doc, toTranscript]);
 
   // A standing role's session leaves the Explorations payload outright
   // (`listExplorations`, AFK-380, AFK-701) — `openId` included — so `row` is
@@ -878,41 +905,11 @@ function ExplorationSession({
   }, [roleSession, router, sessionId]);
   if (roleSession) return <div className={chatClassName} />;
 
-  const toggleDetails = () => {
-    if (isCompactViewport()) setSheetOpen((o) => !o);
-    else onDetailsOpenChange(!detailsOpen);
-  };
-  const closeDetails = () => {
-    if (isCompactViewport()) setSheetOpen(false);
-    else onDetailsOpenChange(false);
-  };
-
-  const toggle = (
-    <>
-    {/* Who is here now, on a phone, where Details is a sheet away (AFK-1038). */}
-    <HereStack here={live.here} className="lg:hidden" />
-    <Button
-      variant="ghost"
-      size="xs"
-      // The pressed state is the column's at `lg` and the sheet's below it;
-      // each breakpoint's button says its own.
-      className={`text-muted-foreground ${
-        detailsOpen ? "lg:bg-muted lg:text-foreground" : ""
-      } ${sheetOpen ? "max-lg:bg-muted max-lg:text-foreground" : ""}`}
-      title={detailsOpen ? "Hide details" : "Show details"}
-      onClick={toggleDetails}
-    >
-      <PanelRight />
-      Details
-    </Button>
-    </>
-  );
-
   return (
     <>
       <div className={chatClassName}>
-        {header(toggle)}
-        {doc && <KeptDocument doc={doc} onUp={() => onSelectDoc(null, "push")} />}
+        {headed}
+        {kept}
         <div className={doc ? "hidden" : "contents"}>
           <SessionPanel sessionId={sessionId} onRevived={onRevived} live={live} ownPage />
         </div>
@@ -932,19 +929,36 @@ function ExplorationSession({
           row={row}
           rowRead={rowRead}
           statusWord={statusWordFor(explorationWord(status, row?.rest, row?.asks ?? 0, row), waitsOn(row) ?? live.reader?.owner, you)}
-          live={live}
+          live={detailsLive}
           todoRef={todoRef}
           onClose={closeDetails}
-          onOpenOwnDoc={(id) => {
-            // Below `lg` the pane is a sheet over the chat, and the document
-            // opens in the chat.
-            setSheetOpen(false);
-            // A push, so Back (afk's or the browser's) returns to the
-            // transcript (AFK-985).
-            onSelectDoc(id, "push");
-          }}
+          onOpenOwnDoc={openOwnDoc}
         />
       </div>
+    </>
+  );
+}
+
+/**
+ * Details' toggle in the session's header, with who is here now on a phone,
+ * where Details is a sheet away (AFK-1038). The pressed state is the
+ * column's at `lg` and the sheet's below it; each breakpoint's button says
+ * its own.
+ */
+function DetailsToggle({ here, detailsOpen, sheetOpen, onToggle }: { here: HereView[]; detailsOpen: boolean; sheetOpen: boolean; onToggle: () => void }) {
+  return (
+    <>
+      <HereStack here={here} className="lg:hidden" />
+      <Button
+        variant="ghost"
+        size="xs"
+        className={`text-muted-foreground ${detailsOpen ? "lg:bg-muted lg:text-foreground" : ""} ${sheetOpen ? "max-lg:bg-muted max-lg:text-foreground" : ""}`}
+        title={detailsOpen ? "Hide details" : "Show details"}
+        onClick={onToggle}
+      >
+        <PanelRight />
+        Details
+      </Button>
     </>
   );
 }
@@ -1034,16 +1048,15 @@ export function StageSession({
 }) {
   const { size: transcriptWidth, panelRef, separator } = useSplitter(STAGE_SPLITTER);
   const [tab, setTab] = useState<"stage" | "conversation">("stage");
+  // None of these reads the stream: a frame that renders the transcript leaves them (AFK-14902).
+  const headed = useMemo(() => header(null), [header]);
+  const tabs = useMemo(() => <StageTabs tab={tab} onTab={setTab} />, [tab]);
+  const stage = useMemo(() => <Stage productId={productId} />, [productId]);
 
   return (
     <div className={chatClassName}>
-      {header(null)}
-      <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="shrink-0 px-4 pt-2 lg:hidden">
-        <TabsList className="w-full" aria-label="Kick-off">
-          <TabsTrigger value="stage">Slides</TabsTrigger>
-          <TabsTrigger value="conversation">Conversation</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      {headed}
+      {tabs}
       <div
         className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row"
         style={{ "--stage-transcript-w": `${transcriptWidth}px` } as React.CSSProperties}
@@ -1053,7 +1066,7 @@ export function StageSession({
             tab === "stage" ? "flex" : "hidden"
           }`}
         >
-          <Stage productId={productId} />
+          {stage}
         </div>
         <div className="hidden lg:flex">{separator}</div>
         <div
@@ -1070,6 +1083,18 @@ export function StageSession({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Slides or Conversation, below `lg` (AFK-520). */
+function StageTabs({ tab, onTab }: { tab: "stage" | "conversation"; onTab: (tab: "stage" | "conversation") => void }) {
+  return (
+    <Tabs value={tab} onValueChange={(v) => onTab(v as typeof tab)} className="shrink-0 px-4 pt-2 lg:hidden">
+      <TabsList className="w-full" aria-label="Kick-off">
+        <TabsTrigger value="stage">Slides</TabsTrigger>
+        <TabsTrigger value="conversation">Conversation</TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 

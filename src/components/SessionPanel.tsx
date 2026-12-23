@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import Markdown from "./Markdown";
@@ -918,7 +919,8 @@ function SessionPanelView({
     setSendError(null);
     return resolveCard(...args).then(sayPress);
   };
-  const [input, setInput] = useState("");
+  /** The box's words, which the box alone draws (AFK-14902): read here only at a card's arrival and at a send. */
+  const [box] = useState(boxText);
   /**
    * The box's draft (AFK-3092), one per session wherever its panel is
    * mounted, so its own page and the Inbox pane share it. A restored draft
@@ -927,11 +929,11 @@ function SessionPanelView({
    */
   const draftKey = `session:${sessionId}`;
   const draft = useDraft(draftKey, (kept) => {
-    setInput(kept.text);
+    box.set(kept.text);
     if (!opensOpen(kept.text)) setFoldState((f) => ({ ...f, folded: true }));
   });
   const type = (text: string) => {
-    setInput(text);
+    box.set(text);
     draft.save(text);
   };
   const files = useAttachments(draftKey);
@@ -1048,7 +1050,7 @@ function SessionPanelView({
   if (cardId !== foldState.id) {
     setFoldState({
       id: cardId,
-      folded: !cardId || cardId === "grill-routed" || !opensOpen(input),
+      folded: !cardId || cardId === "grill-routed" || !opensOpen(box.get()),
     });
   }
   const folded = foldState.folded;
@@ -1206,7 +1208,6 @@ function SessionPanelView({
     return answerStored(id, { labels: [accept ? CARD_ANSWERS.accept : CARD_ANSWERS.decline], ...(reason ? { note: reason } : {}) });
   };
 
-  useAutoGrow(inputRef, input, pendingPermission);
   // How long this page keeps its reader waiting (AFK-14906): an opening, and each key in the box.
   usePageWaits({ sessionId, loading, items, scrollerRef, inputRef });
   // A message on its way (AFK-4707): Send reads Sending… and locks until afk
@@ -1222,13 +1223,13 @@ function SessionPanelView({
   }, [claimComposer, pendingPermission]);
 
   async function send() {
-    const text = input.trim();
+    const text = box.get().trim();
     // One message at a time: a second press while the first is out sends
     // nothing, so a slow revive behind it can't be doubled (AFK-4707).
     if (!text || delivering.current) return;
     followEnd();
     const attachments = files.uploads();
-    setInput("");
+    box.set("");
     setSendError(null);
     historyRef.current = { index: null, draft: "" };
     delivering.current = true;
@@ -1239,7 +1240,7 @@ function SessionPanelView({
     });
     if (!res.ok) {
       setSendError(res.error ?? "message could not be delivered");
-      setInput(text);
+      box.set(text);
       // The chips stay put on a failure — undelivered means unsent, and a
       // retry should not need the files finding again. The kept draft was
       // never cleared, so it is there for a return after leaving too.
@@ -1342,23 +1343,23 @@ function SessionPanelView({
     if (dir === -1) {
       if (userTexts.length === 0) return false;
       if (h.index === null) {
-        h.draft = input;
+        h.draft = box.get();
         h.index = userTexts.length - 1;
       } else if (h.index > 0) {
         h.index -= 1;
       } else {
         return true; // already at the oldest; swallow the key
       }
-      setInput(userTexts[h.index]);
+      box.set(userTexts[h.index]);
       return true;
     }
     if (h.index === null) return false;
     if (h.index < userTexts.length - 1) {
       h.index += 1;
-      setInput(userTexts[h.index]);
+      box.set(userTexts[h.index]);
     } else {
       h.index = null;
-      setInput(h.draft);
+      box.set(h.draft);
     }
     return true;
   }
@@ -1484,7 +1485,7 @@ function SessionPanelView({
   // card down as not run and interrupts the turn, where End was the only
   // way out of a card nobody could answer.
   // Not while a message is out: Send holds the button, reading Sending…, until afk answers (AFK-4707).
-  const showStop = active && !sending && input.trim().length === 0;
+  // The box decides, from its own words (`SendOrStop`).
 
   /** The live question's card, held in the panel or stepped aside (AFK-1283). */
   const liveGrillCard = (g: GrillView, cardFolded: boolean, onToggleFold: () => void) => (
@@ -1761,37 +1762,18 @@ function SessionPanelView({
           )}
           {viewer && !readOnly && <ViewerLine reader={liveView.reader ?? null} />}
           {showComposer && (
-            // `shrink-0` so a squeezed column takes it out of the card rather
-            // than out of both: the card scrolls its own body and keeps its
-            // buttons, where a shrunken composer only loses rows of a
-            // textarea that grows back the moment you type.
-            <div className="shrink-0">
-              <div className="cc-composer rounded-lg border border-border bg-secondary shadow-sm transition-[border-color,box-shadow]">
-                <AttachmentTray drafts={files.drafts} onRemove={files.remove} />
-                <textarea
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => type(e.target.value)}
-                  onKeyDown={onInputKeyDown}
-                  onPaste={files.onPaste}
-                  placeholder={
-                    detached
-                      ? resumable
-                        ? "Session ended — sending resumes it"
-                        : unresumable === "too_old"
-                          ? "Too old to resume"
-                          : "Session is no longer live"
-                      : busy
-                        ? "Queue another message…"
-                        : engine === "kiro"
-                          ? "Ask the agent…"
-                          : "Ask Claude…"
-                  }
-                  disabled={detached && !resumable}
-                  rows={1}
-                  className="block w-full resize-none bg-transparent px-3.5 py-2.5 text-sm leading-normal outline-none placeholder:text-muted-foreground disabled:opacity-40"
-                />
-                <div className="flex items-center gap-1 border-t border-border px-1.5 py-1">
+            <MessageBox
+              box={box}
+              inputRef={inputRef}
+              pendingPermission={pendingPermission}
+              tray={<AttachmentTray drafts={files.drafts} onRemove={files.remove} />}
+              onType={type}
+              onKeyDown={onInputKeyDown}
+              onPaste={files.onPaste}
+              placeholder={boxPlaceholder(liveView)}
+              disabled={detached && !resumable}
+              tools={
+                <>
                   <AttachMenu
                     disabled={detached && !resumable}
                     onFiles={files.addFiles}
@@ -1826,24 +1808,153 @@ function SessionPanelView({
                     // was built to the same rule.
                     info="This conversation only — the defaults in Settings stay put."
                   />
-                  <div className="flex-1" />
-                  {/* Send while its message is out turns to the spinning
-                      glyph and Sending…, and locks (AFK-4707); Stop does
-                      the same as Stopping… until the session reports
-                      (AFK-5923). */}
-                  <button
-                    onClick={showStop ? interrupt : send}
-                    disabled={(detached && !resumable) || (showStop ? stopping : sending || !input.trim())}
-                    aria-label={showStop ? (stopping ? "Stopping…" : "Stop") : sending ? "Sending…" : "Send"}
-                    title={showStop ? (stopping ? "Stopping…" : "Stop (Esc)") : sending ? "Sending…" : "Send (Enter)"}
-                    className="flex h-11 w-11 items-center justify-center rounded-[5px] bg-primary text-primary-foreground hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 lg:h-[26px] lg:w-[26px]"
-                  >
-                    {(showStop ? stopping : sending) ? <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> : showStop ? <StopIcon /> : <SendIcon />}
-                  </button>
-                </div>
-              </div>
-            </div>
+                </>
+              }
+              press={{ active, sending, stopping, onStop: interrupt, onSend: send }}
+            />
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- the message box ---------- */
+
+/**
+ * The message box's words (AFK-14902), kept by the panel so they outlive
+ * the box while a card owns the bottom, and drawn by the box alone, so a
+ * key renders nothing else of the panel.
+ */
+type BoxText = { get: () => string; set: (text: string) => void; subscribe: (heard: () => void) => () => void };
+
+function boxText(): BoxText {
+  let text = "";
+  const listeners = new Set<() => void>();
+  return {
+    get: () => text,
+    set: (next) => {
+      if (next === text) return;
+      text = next;
+      for (const heard of listeners) heard();
+    },
+    subscribe: (heard) => {
+      listeners.add(heard);
+      return () => {
+        listeners.delete(heard);
+      };
+    },
+  };
+}
+
+/** What the empty box says, by where the session is. */
+function boxPlaceholder({ detached, resumable, unresumable, busy, engine }: LiveSessionView): string {
+  if (detached) {
+    if (resumable) return "Session ended — sending resumes it";
+    return unresumable === "too_old" ? "Too old to resume" : "Session is no longer live";
+  }
+  if (busy) return "Queue another message…";
+  return engine === "kiro" ? "Ask the agent…" : "Ask Claude…";
+}
+
+/** What Send or Stop reads, whether its press is out, and its glyph. */
+const PRESS_FACES = {
+  stop: { label: "Stop", title: "Stop (Esc)", out: false, stops: true, icon: <StopIcon /> },
+  stopping: { label: "Stopping…", title: "Stopping…", out: true, stops: true, icon: <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> },
+  send: { label: "Send", title: "Send (Enter)", out: false, stops: false, icon: <SendIcon /> },
+  sending: { label: "Sending…", title: "Sending…", out: true, stops: false, icon: <LoaderCircle aria-hidden className="size-3.5 animate-spin" /> },
+};
+
+type BoxPress = { active: boolean; sending: boolean; stopping: boolean; onStop: () => void; onSend: () => void };
+
+/**
+ * Stop while the turn is out and the box is empty (a session parked on a
+ * card is stoppable too, AFK-817), and Send otherwise; but never Stop while
+ * a message is out, since Send holds the button until afk answers (AFK-4707).
+ */
+function pressFace(press: BoxPress, empty: boolean): keyof typeof PRESS_FACES {
+  if (press.sending) return "sending";
+  if (!press.active || !empty) return "send";
+  return press.stopping ? "stopping" : "stop";
+}
+
+/**
+ * Send while its message is out turns to the spinning glyph and Sending…,
+ * and locks (AFK-4707); Stop does the same as Stopping… until the session
+ * reports (AFK-5923).
+ */
+function SendOrStop({ empty, disabled, press }: { empty: boolean; disabled: boolean; press: BoxPress }) {
+  const face = pressFace(press, empty);
+  const { label, title, out, stops, icon } = PRESS_FACES[face];
+  return (
+    <button
+      onClick={stops ? press.onStop : press.onSend}
+      disabled={disabled || out || (face === "send" && empty)}
+      aria-label={label}
+      title={title}
+      className="flex h-11 w-11 items-center justify-center rounded-[5px] bg-primary text-primary-foreground hover:brightness-110 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 lg:h-[26px] lg:w-[26px]"
+    >
+      {icon}
+    </button>
+  );
+}
+
+/**
+ * The message box (AFK-14902): its words, the attachment tray, the tools
+ * beneath (attach, the context pie, the model picker) and Send or Stop. It
+ * alone hears the words, so a key renders it and none of the transcript;
+ * the tray and tools come drawn, and a key leaves them as they are.
+ */
+function MessageBox({
+  box,
+  inputRef,
+  pendingPermission,
+  tray,
+  tools,
+  placeholder,
+  disabled,
+  onType,
+  onKeyDown,
+  onPaste,
+  press,
+}: {
+  box: BoxText;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  pendingPermission: unknown;
+  tray: ReactNode;
+  tools: ReactNode;
+  placeholder: string;
+  disabled: boolean;
+  onType: (text: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  onPaste: (e: React.ClipboardEvent) => void;
+  press: BoxPress;
+}) {
+  const input = useSyncExternalStore(box.subscribe, box.get, box.get);
+  useAutoGrow(inputRef, input, pendingPermission);
+  // `shrink-0` so a squeezed column takes it out of the card rather
+  // than out of both: the card scrolls its own body and keeps its
+  // buttons, where a shrunken composer only loses rows of a
+  // textarea that grows back the moment you type.
+  return (
+    <div className="shrink-0">
+      <div className="cc-composer rounded-lg border border-border bg-secondary shadow-sm transition-[border-color,box-shadow]">
+        {tray}
+        <textarea
+          ref={inputRef}
+          value={input}
+          onChange={(e) => onType(e.target.value)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
+          placeholder={placeholder}
+          disabled={disabled}
+          rows={1}
+          className="block w-full resize-none bg-transparent px-3.5 py-2.5 text-sm leading-normal outline-none placeholder:text-muted-foreground disabled:opacity-40"
+        />
+        <div className="flex items-center gap-1 border-t border-border px-1.5 py-1">
+          {tools}
+          <div className="flex-1" />
+          <SendOrStop empty={input.trim().length === 0} disabled={disabled} press={press} />
         </div>
       </div>
     </div>
@@ -1884,11 +1995,13 @@ const TimelineGroup = memo(
     );
   },
   (a, b) =>
-    a.active === b.active &&
-    a.authorise === b.authorise &&
-    a.items.length === b.items.length &&
-    a.items.every((item, i) => item === b.items[i]),
+    a.active === b.active && a.authorise === b.authorise && sameRows(a.items, b.items),
 );
+
+/** Whether two runs hold the same row objects, in order: a row an event changed is a new one. */
+function sameRows(a: readonly Item[], b: readonly Item[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
 
 const TimelineRow = memo(function TimelineRow({
   item,
@@ -2217,7 +2330,11 @@ const PeopleRun = memo(function PeopleRun({
       </div>
     </div>
   );
-});
+},
+// As `TimelineGroup` compares its rows: the run's array is new every frame, its rows are not (AFK-14902).
+(a, b) =>
+  a.stamp === b.stamp && a.sessionId === b.sessionId && sameRows(a.items, b.items),
+);
 
 /**
  * One message a person typed, as a bubble in their run, with the line afk

@@ -149,40 +149,56 @@ const noBase = (base: number | null) => `afk holds no version ${base === null ? 
 function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string; productId: string; edit: ConfluenceEditView; onClose: () => void; onDone: () => Promise<unknown> }) {
   const { data, failure } = useDetail<EditDiffView>(confluenceEditOf(docId), { pollMs: null });
   const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: edit.pageVersion, onDone, closed: useClosed() });
-  const read = data?.edit;
-  const gone = data !== null && !read;
-  const unbased = !!read && read.parts === null;
-  const absent = gone ? EDIT_GONE : unbased ? noBase(read.base) : null;
-  const acts = may && !gone;
+  const shown = editShown(data);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{whoseEdit(edit)} in Confluence</DialogTitle>
-          <DialogDescription className="text-xs">{editDescription(read?.parts ? read.base : null, may)}</DialogDescription>
+          <DialogDescription className="text-xs">{editDescription(shown.base, may)}</DialogDescription>
         </DialogHeader>
-        <EditDiff shown={read ?? null} failure={failure} absent={absent} />
+        <EditDiff shown={shown.read} failure={failure} absent={shown.absent} />
         {!may && <p className="text-xs text-muted-foreground">{CANT_DECIDE}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
-          {/* Live while a press is out, as ✕ and Escape are. */}
-          <Button variant="ghost" onClick={onClose}>
-            {acts ? "Cancel" : "Done"}
-          </Button>
-          {acts && (
-            <>
-              <Button variant={unbased ? "default" : "outline"} onClick={() => void decide("turn_down")} disabled={busy !== null} focusableWhenDisabled>
-                {pressWords(busy, "turn_down")}
-              </Button>
-              {!unbased && (
-                <Button onClick={() => void decide("take")} disabled={busy !== null} focusableWhenDisabled>
-                  {pressWords(busy, "take")}
-                </Button>
-              )}
-            </>
-          )}
+          <EditPresses acts={may && !shown.gone} unbased={shown.unbased} busy={busy} decide={decide} onClose={onClose} />
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What the edit's read gives the dialog: the edit, the base it is set beside, and the words drawn where it is gone or has no base. */
+function editShown(data: EditDiffView | null) {
+  const read = data?.edit ?? null;
+  const gone = data !== null && !read;
+  const unbased = !!read && read.parts === null;
+  return { read, gone, unbased, absent: absentWords(gone, read), base: read?.parts ? read.base : null };
+}
+
+/** The words in place of the edit: gone, or read with no base version to set it beside. */
+function absentWords(gone: boolean, read: EditDiffView["edit"]): string | null {
+  if (gone) return EDIT_GONE;
+  return read && read.parts === null ? noBase(read.base) : null;
+}
+
+/** The footer: the dismiss press, live while a press is out, as ✕ and Escape are, then the decision's presses where there is one to make. */
+function EditPresses({ acts, unbased, busy, decide, onClose }: { acts: boolean; unbased: boolean; busy: string | null; decide: (d: "take" | "turn_down") => Promise<void>; onClose: () => void }) {
+  return (
+    <>
+      <Button variant="ghost" onClick={onClose}>
+        {acts ? "Cancel" : "Done"}
+      </Button>
+      {acts && (
+        <Button variant={unbased ? "default" : "outline"} onClick={() => void decide("turn_down")} disabled={busy !== null} focusableWhenDisabled>
+          {pressWords(busy, "turn_down")}
+        </Button>
+      )}
+      {acts && !unbased && (
+        <Button onClick={() => void decide("take")} disabled={busy !== null} focusableWhenDisabled>
+          {pressWords(busy, "take")}
+        </Button>
+      )}
+    </>
   );
 }

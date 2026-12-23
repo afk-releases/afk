@@ -41,6 +41,18 @@ describe("the state control (AFK-14300)", () => {
     expect(bodies).toEqual([{ person: { set: "on_it" } }]);
   });
 
+  // AFK-14975: while a press is out the control reads Setting… and stays focusable, locked.
+  it("reads Setting… while a press is out, locked but focusable", async () => {
+    const send = (() => new Promise(() => {})) as never;
+    render(<StateControl todo={TODO} person={null} mode="ask" send={send} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Where you stand: Not started" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /On it/ }));
+    const control = await screen.findByRole("button", { name: "Where you stand: Not started" });
+    await waitFor(() => expect(control.textContent).toContain("Setting…"));
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    expect(control.hasAttribute("disabled")).toBe(false);
+  });
+
   it("opens Can't do this… for Blocked on afk, the one form for it", async () => {
     let sendBack = 0;
     render(<StateControl todo={TODO} person={null} mode="ask" send={sender().send} onSaved={() => {}} onSendBack={() => sendBack++} />);

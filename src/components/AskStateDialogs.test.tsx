@@ -20,6 +20,7 @@ vi.mock("./you-context", () => ({ useYou: () => ({ id: "jo", name: "Jo Bell", si
 vi.mock("./StatusProvider", () => ({ useAppStatus: () => NAV }));
 
 const { StateControl } = await import("./AskState");
+const { BlockTeamDialog } = await import("./AskStateDialogs");
 
 afterEach(() => {
   cleanup();
@@ -84,5 +85,14 @@ describe("the state's dialogs (AFK-14300)", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Another team/ }));
     expect(screen.getByRole("status").textContent).toBe("The client's teams couldn't be read. afk couldn't be reached.");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // AFK-14975: the picked team's open requests wait with Loading and fail muted in afk's words.
+  it("says why the team's open requests couldn't be read", () => {
+    failing.add("/api/teams/t1/brief");
+    render(<BlockTeamDialog todo={TODO} send={sender().send} start={{ team: "t1", words: "", linking: true }} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByText("Their open requests to link")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Their open requests couldn't be read. afk couldn't be reached.");
+    expect(screen.queryByRole("radio")).toBeNull();
   });
 });

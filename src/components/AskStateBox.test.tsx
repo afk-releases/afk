@@ -133,4 +133,14 @@ describe("Done my part (AFK-14300)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done my part" }));
     await waitFor(() => expect(bodies).toEqual([{ person: { set: "done_my_part" } }]));
   });
+
+  // AFK-14975: Done my part reads Telling them… while afk answers, locked but focusable.
+  it("reads Telling them… while Done my part is out", async () => {
+    const person: PersonState = { state: "blocked", at: AT, by: JO, block: { on: "person", person: { id: "ana", name: "Ana Ruiz" }, why: "Only Ana holds the merchant login." }, told: null, writing: null };
+    render(<BlockedOnYou person={person} send={(() => new Promise(() => {})) as never} onSaved={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Done my part" }));
+    const press = await screen.findByRole("button", { name: "Telling them…" });
+    expect(press.getAttribute("aria-disabled")).toBe("true");
+    expect(press.hasAttribute("disabled")).toBe(false);
+  });
 });

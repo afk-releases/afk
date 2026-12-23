@@ -153,6 +153,10 @@ await seedCopyWait(connection, client.id);
 const { seedPrintDoc } = await import("./print-doc-seed");
 await seedPrintDoc(connection, client.id);
 
+// An artefact whose version names no place in Confluence, its publish held (AFK-14963).
+const { seedPublishHeld } = await import("./publish-held-seed");
+await seedPublishHeld(connection, client.id);
+
 // A trust todo of the Ops policy and one of the Security standard, named in one todo's body (AFK-11181).
 const { seedAgreementTrust, seedTrustWords } = await import("./trust-words-seed");
 await seedTrustWords(store, client.id);

@@ -21,6 +21,8 @@ import { LANDER_ROOT } from "./repo-path";
 import { theirRuns, landingReport, AUTHOR, CELL_SCAN_FINDINGS, git, commit, push, watchTails, land, cellWorld, fakeCell } from "./lander-testing";
 import { pathsOf, readChange } from "./landing-change";
 import { queueScheduledCheck } from "./lander";
+import { landingEnd } from "./landing-wait";
+import { ask, requeueing, triesOf, until } from "./lander-pulls-testing";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
 // module load, so it is evaluated in vi.hoisted, ahead of every import.
 await vi.hoisted(async () => await import("./lander-stand-ins"));
@@ -493,5 +495,47 @@ describe("each check is handed the paths its landing changes (AFK-3257)", () => 
     await vi.waitFor(() => expect(asked.find((a) => a.args.run === "echo nightly")).toBeDefined(), { timeout: 30_000 });
     const nightly = asked.find((a) => a.args.run === "echo nightly")!;
     expect(asked.changed.get(nightly.args.name)).toBe("");
+  });
+});
+
+describe("a landing's check no node took before its deadline (AFK-14834)", () => {
+  const unplacedWorld = async (run: string, branch: string) => {
+    const w = await cellWorld({ ".afk/checks.yaml": `image: alpine:3\nchecks:\n  suite: ${run}\n` });
+    const asked = await fakeCell(w.cellId);
+    commit(w.work, "x.txt", "x\n", "X");
+    push(w.bare, w.work, "AFK-14834", branch);
+    return { ...w, asked };
+  };
+
+  it("goes back in the queue in its place as afk's want of room, ending nothing, and lands once a node takes it", async () => {
+    // A gap of 2 s, long past the 50 ms between reads of its row, so the read meets it queued.
+    requeueing(10 * 60_000, 2_000);
+    const w = await unplacedWorld("unplaced-once", "unplaced-once");
+    const id = await ask(w.product.id, "AFK-14834", "unplaced-once");
+    const held = await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
+    expect(triesOf(held)[0]).toMatchObject({ kind: "room" });
+    // No end, so no Do is woken: it waits in its place for its next try.
+    expect(landingEnd(held)).toEqual({ kind: "in_flight" });
+    expect(held).toMatchObject({ state: "queued", endedAt: null });
+    const landed = await until(id, (l) => expect(l.state).toBe("landed"));
+    expect(triesOf(landed).map((t) => t.kind)).toEqual(["room"]);
+    expect(w.asked.filter((a) => a.args.run === "unplaced-once")).toHaveLength(2);
+  });
+
+  it("goes back to its Do past the lander's bound as afk's want of room, saying there is nothing to fix", async () => {
+    const w = await unplacedWorld("unplaced", "unplaced");
+    const done = await land(w.product.id, "AFK-14834", "unplaced");
+    expect({ state: done.state, infrastructure: done.result?.infrastructure }).toEqual({ state: "failed", infrastructure: "room" });
+    const error = String(done.result?.error);
+    expect(error).toMatch(/no node took the check's pod: 0\/1 nodes are available: 1 Insufficient memory[^]*\n\[afk\] no node in its cell had room for its pod before its deadline, so it never ran: no failure of the change Call land again with the same branch; there is nothing to fix\.$/);
+    expect(error).not.toContain("Fix it, push again");
+  });
+
+  it("still fails on its code where its pod ran and failed", async () => {
+    const w = await unplacedWorld("exit-1", "ran-red");
+    const done = await land(w.product.id, "AFK-14834", "ran-red");
+    expect(done.state).toBe("failed");
+    expect(done.result?.infrastructure).toBeUndefined();
+    expect(done.result?.error).toMatch(/^suite failed: nothing landed\. Fix it, push again and call land\.$/);
   });
 });

@@ -144,6 +144,44 @@ describe("a check the line ended (AFK-4200)", () => {
   });
 });
 
+describe("a landing's check no node took before its deadline (AFK-14834)", () => {
+  // The cell's answer as the agent writes it at the deadline (`checkPastDeadline`), as on a one-node cell with no room for a 3 GiB pod.
+  const unplaced = { setup: null, check: null, error: "no node took the check's pod: 0/1 nodes are available: 1 Insufficient memory. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod." };
+
+  it("ends room, never run again, so the landing reads it as afk's and not the change's", async () => {
+    cell.answers.push(unplaced);
+    const [outcome] = await cellPlace.run(ctx, file, file.checks);
+    expect({ state: outcome.state, room: outcome.room, lineLost: outcome.lineLost ?? null, output: outcome.output, asked: cell.asked.length }).toEqual({
+      state: "error",
+      room: true,
+      lineLost: null,
+      output: expect.stringMatching(/\[afk\] no node took the check's pod: 0\/1 nodes are available: 1 Insufficient memory[^]*\n\[afk\] no node in its cell had room for its pod before its deadline, so it never ran: no failure of the change$/),
+      asked: 1,
+    });
+  });
+
+  it("ends room where its pod also came with an end, ahead of running it again", async () => {
+    cell.answers.push({ ...unplaced, podEnd: { reason: "deleted" } });
+    const [outcome] = await cellPlace.run(ctx, file, file.checks);
+    expect({ state: outcome.state, room: outcome.room, lineLost: outcome.lineLost ?? null, asked: cell.asked.length }).toEqual({ state: "error", room: true, lineLost: null, asked: 1 });
+  });
+
+  it("leaves the cell's error, as before, on a run no landing is behind", async () => {
+    for (const run of [{ landingId: null, trigger: "schedule" }, { landingId: null, trigger: "land" }]) {
+      cell.answers.push(unplaced);
+      const [outcome] = await cellPlace.run({ ...ctx, ...run } as CheckContext, file, file.checks);
+      expect({ state: outcome.state, room: outcome.room }).toEqual({ state: "error", room: undefined });
+    }
+  });
+
+  it("leaves a pod that was placed and never finished the cell's error", async () => {
+    cell.answers.push({ setup: null, check: null, error: "the check's pod never finished" });
+    const [outcome] = await cellPlace.run(ctx, file, file.checks);
+    expect(outcome.state).toBe("error");
+    expect(outcome.room).toBeUndefined();
+  });
+});
+
 describe("a check whose cell's agent restarted under it (AFK-4200)", () => {
   it("is asked again under the same name, and joins the pod the new agent watches again, on its own row", async () => {
     cell.answers.push(restarted(), passed({ how: "joined", pod: "afk-check-newrun00" }));

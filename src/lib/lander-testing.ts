@@ -300,6 +300,21 @@ export async function fakeCell(
     return null;
   };
   const answer = (taskId: string, result: Record<string, unknown>) => coordinator.reportTask(cellId, taskId, { ok: true, result });
+  /**
+   * The cell's error for a pod whose check never ran, or null: an image named
+   * unpullable never pulls (AFK-10003), its agent naming the container stuck
+   * on it, and no node takes a check run `unplaced` before its deadline
+   * (AFK-14834), `unplaced-once` only the first time.
+   */
+  const neverRan = (args: Record<string, any>): string | null => {
+    const pulls: [string, unknown][] = [["check", args.image], ["setup", args.setup ? args.setupImage : null], ...(args.services ?? []).map((v: Record<string, any>) => [`${SERVICE_PREFIX}${v.name}`, v.image] as [string, unknown])];
+    const unpulled = pulls.find(([, image]) => typeof image === "string" && image.startsWith("unpullable"));
+    if (unpulled) return `${unpulled[0]}: ErrImagePull: rpc error: code = NotFound desc = failed to pull and unpack image "zot.cell/mirror/${unpulled[1]}": not found`;
+    if (!args.run.startsWith("unplaced")) return null;
+    if (args.run === "unplaced-once" && seenOnce.has(args.run)) return null;
+    seenOnce.add(args.run);
+    return "no node took the check's pod: 0/1 nodes are available: 1 Insufficient memory. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.";
+  };
   /** A `lane-…` pod's answer, 2 ms after the later of two asks, so each run's start is stamped a whole millisecond before the other's end. */
   const answerLane = (taskId: string, result: Record<string, unknown>) => {
     const go = () => void setTimeout(() => answer(taskId, result), 2);
@@ -381,11 +396,9 @@ export async function fakeCell(
           continue;
         }
         asked.push({ args, files });
-        // An image named unpullable never pulls (AFK-10003): its cell's agent names the container stuck on it.
-        const pulls: [string, unknown][] = [["check", args.image], ["setup", args.setup ? args.setupImage : null], ...(args.services ?? []).map((v: Record<string, any>) => [`${SERVICE_PREFIX}${v.name}`, v.image] as [string, unknown])];
-        const unpulled = pulls.find(([, image]) => typeof image === "string" && image.startsWith("unpullable"));
-        if (unpulled) {
-          answer(cmd.taskId, { setup: null, check: null, error: `${unpulled[0]}: ErrImagePull: rpc error: code = NotFound desc = failed to pull and unpack image "zot.cell/mirror/${unpulled[1]}": not found` });
+        const unrun = neverRan(args);
+        if (unrun) {
+          answer(cmd.taskId, { setup: null, check: null, error: unrun });
           continue;
         }
         const setupEnd = args.setup ? endOf(args.setup, `setup ${args.setup}`) : null;

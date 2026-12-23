@@ -711,6 +711,9 @@ class AdoptLost extends Error {}
 /** Why a cell's agent refuses to join a pod that checked another candidate's tree (`adoptCheck`'s `otherTree`). */
 export const OTHER_TREE = "it checked another tree than this run's";
 
+/** What a landing's check no node took before its deadline says, after its cell's words (AFK-14834). */
+export const UNPLACED_NOTE = "[afk] no node in its cell had room for its pod before its deadline, so it never ran: no failure of the change";
+
 /**
  * A record run no node took before its deadline (AFK-12806): lost to the
  * line rather than its own failure, as a pod the line ended is, so its
@@ -779,6 +782,20 @@ function recordUnheard<R extends { state: CheckOutcome["state"] }>(r: R, said: s
   const lost = podEnd && r.state !== "passed" ? podEndWords(podEnd) : null;
   if (!lost) return { state: r.state, output: said, ...lostIfUnplaced(r) };
   return lost.oom ? { state: r.state, output: said, lineLost: lost } : { state: "interrupted", output: tail(`${said}\n[afk] lost to the line: ${lost.why}`), lineLost: lost };
+}
+
+/**
+ * A run's end where the line, not its check, ended it, or null. A
+ * landing's pod no node took before its deadline (AFK-14834) never ran, so it
+ * ends `room`, as a wait past its bound for quota does, whatever end its pod
+ * was given; any other run's keeps its cell's error. Otherwise a pod the line
+ * ended (AFK-4200) ends lost, saying why, and a landing runs it again once.
+ */
+function lineEnded(r: { state: CheckOutcome["state"]; podEnd?: CheckPodEnd; unplaced?: boolean }, o: { name: string; output: string; landing: boolean }): CheckOutcome | null {
+  if (o.landing && r.unplaced) return { name: o.name, state: "error", output: tail(`${o.output}\n${UNPLACED_NOTE}`), room: true };
+  if (!r.podEnd || r.state === "passed") return null;
+  const lost = podEndWords(r.podEnd);
+  return { name: o.name, state: "interrupted", output: tail(`${o.output}\n[afk] lost to the line: ${lost.why}`), lineLost: lost };
 }
 
 /** How the line ends a held pod under its Mac job that loses the run (AFK-12688): never the removal its check-stop makes. */
@@ -1513,12 +1530,10 @@ async function runPodCheck(
     // Not run: a landed run's copy, published under its key, is what its needers get (AFK-4128).
     if ("reused" in r && r.reused) return { name: check.name, state: "passed", output: tail([...notes, reusedNote(r.reused.from)].join("\n")), reusedFrom: r.reused.from };
     const output = tail([...notes, r.output].join("\n"));
-    // Ended by the line, not by its check (AFK-4200): its row ends lost, saying why, and a landing runs it again once. A record run's is read once its recording didn't come back (AFK-13468).
+    // Ended by the line, not by its check (AFK-4200, AFK-14834). A record run's is read once its recording didn't come back (AFK-13468).
     const podEnd = "podEnd" in r ? r.podEnd : undefined;
-    if (podEnd && r.state !== "passed" && !record) {
-      const lost = podEndWords(podEnd);
-      return { name: check.name, state: "interrupted", output: tail(`${output}\n[afk] lost to the line: ${lost.why}`), lineLost: lost };
-    }
+    const byLine = record ? null : lineEnded(r, { name: check.name, output, landing: ctx.landingId !== null });
+    if (byLine) return byLine;
     // A record run's files are believed only as the hub received them, into its own directory (AFK-3519).
     if (recording && record) {
       const got = recordingOutcome(recording);

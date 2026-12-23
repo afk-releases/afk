@@ -54,6 +54,22 @@ describe("the state's dialogs (AFK-14300)", () => {
     await expectAccessible(document.body, "AskStateDialogs: blocked on a team");
   });
 
+  // AFK-14975: with nobody else to name, the list says so rather than drawing an empty box.
+  it("says nobody else can act on it where the presser is the only one", async () => {
+    const had = READS["/api/todos/a1/owner"];
+    READS["/api/todos/a1/owner"] = { current: null, heading: "", people: [{ id: "jo", name: "Jo Bell", role: "Member at acme-shop" }] };
+    try {
+      render(<StateControl todo={TODO} person={null} mode="ask" send={sender().send} onSaved={() => {}} />);
+      fireEvent.click(screen.getByRole("button", { name: "Where you stand: Not started" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /One of our people/ }));
+      expect(screen.getByText("Nobody else can act on this product yet.")).toBeTruthy();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+      expect(document.body.textContent).toContain("It stays yours. They see it in their Yours");
+    } finally {
+      READS["/api/todos/a1/owner"] = had;
+    }
+  });
+
   // AFK-14975: a read that fails reads muted in afk's words, never as a refusal beside the press.
   it("says in afk's words why who can act on it, or the client's teams, couldn't be read", async () => {
     failing.add("/api/todos/a1/owner").add("/api/clients/c1/teams");

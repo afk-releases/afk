@@ -105,11 +105,13 @@ export function BlockPersonDialog({ todo, send, onClose, onSaved }: DialogProps)
       saving={saving}
       canSave={!!person && why.trim() !== ""}
       onSave={() => void press({ set: "blocked", on: "person", person: person!.id, why })}
-      note={`It stays yours. ${person?.name ?? "They"} sees it in their Yours as blocked on them, with your reason, until they press Done my part or you set it back to On it.`}
+      note={`It stays yours. ${person ? `${person.name} sees` : "They see"} it in their Yours as blocked on them, with your reason, until they press Done my part or you set it back to On it.`}
     >
       <div className="flex flex-col gap-1.5">
         <Label>{WHO}</Label>
-        {data ? (
+        {data && people.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nobody else can act on this product yet.</p>
+        ) : data ? (
           <RadioList label={WHO} options={people.map((p) => p.id)} value={picked} onChange={setPicked} render={(id) => <PersonRow person={people.find((p) => p.id === id)!} />} />
         ) : (
           <Loading failure={failure} name="Who can act on it" />

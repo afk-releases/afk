@@ -744,6 +744,7 @@ checks:
       - src/lib/domain/sessions.ts
       - src/lib/domain/teams.ts
       - src/lib/domain/team-settled.ts
+      - src/lib/domain/team-holder.ts
       - src/lib/domain/todos.ts
       - src/lib/door-idle.ts
       - src/lib/door-traffic.ts

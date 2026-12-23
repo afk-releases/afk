@@ -2452,6 +2452,7 @@
   "src/components/ApprovalsCards.test.tsx",
   "src/components/AppsAndIntegrationsCard.test.tsx",
   "src/components/ArchitectCards.test.tsx",
+  "src/components/ArchitectureViews.rows.test.tsx",
   "src/components/ArchitectureViews.test.tsx",
   "src/components/ArtefactConfluenceEdit.test.tsx",
   "src/components/ArtefactFacts.test.tsx",
@@ -2840,6 +2841,7 @@
   "src/lib/build-memory.test.ts",
   "src/lib/build-reason.test.ts",
   "src/lib/by-eye.test.ts",
+  "src/lib/c4-row.test.ts",
   "src/lib/call-id.global.test.ts",
   "src/lib/call-via.test.ts",
   "src/lib/capped-body.test.ts",
@@ -3447,6 +3449,7 @@
   "src/lib/hub-seed-bedrock.test.ts",
   "src/lib/hub-seed-by-eye.test.ts",
   "src/lib/hub-seed-keep.test.ts",
+  "src/lib/hub-seed-large-architecture.test.ts",
   "src/lib/hub-seed-long-exploration.test.ts",
   "src/lib/hub-seed-place-next.test.ts",
   "src/lib/hub-seed-probes.test.ts",
@@ -15838,6 +15841,12 @@
    "src/lib/seed-reach.test.ts"
   ],
   "src/lib/hub-seed-keep.ts": [
+   "src/lib/seed-reach.test.ts"
+  ],
+  "src/lib/hub-seed-large-architecture": [
+   "src/lib/seed-reach.test.ts"
+  ],
+  "src/lib/hub-seed-large-architecture.ts": [
    "src/lib/seed-reach.test.ts"
   ],
   "src/lib/hub-seed-long-exploration": [

@@ -7,7 +7,8 @@ import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, Clock, ListCheck
 import { Button } from "@/components/ui/button";
 import { REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import { isNamedKey, type BriefAsk, type BriefIssue, type BriefRequest, type TeamBrief } from "@/lib/domain/teams";
+import type { BriefAsk, BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import { isNamedKey } from "@/lib/domain/team-holder";
 import { answeredLine, dayOf, latestAnswer, mergedWords, raisesLine, recordedBy, roleWords } from "@/lib/requests/words";
 import AnsweredWhere from "./AnsweredWhere";
 import RefText from "./RefText";

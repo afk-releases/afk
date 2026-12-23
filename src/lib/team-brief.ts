@@ -1,8 +1,9 @@
 import { onHub } from "./hub";
-import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, TEAM_CONVERSATIONS_SHOWN, holderKey, type BriefAsk, type BriefIssue, type BriefRequest, type BriefUnread, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
+import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, TEAM_CONVERSATIONS_SHOWN, type BriefAsk, type BriefIssue, type BriefRequest, type BriefUnread, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
 import { tickCount } from "./domain/ask-ticks";
 import type { ConversationHow, RequestEvents } from "./domain/requests";
 import type { Actor } from "./domain/jobs";
+import { holderKey } from "./domain/team-holder";
 import type { ListedTodo } from "./domain/todos";
 import { guestAt, may, seesProduct, type Sight } from "./sight";
 import { liveReaders, teamFor, wholeTeam } from "./teams";

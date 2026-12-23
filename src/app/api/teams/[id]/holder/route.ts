@@ -6,7 +6,7 @@ import { sightFrom } from "@/lib/sight-header";
 import { teamAt, getTeam } from "@/lib/store/bound/teams";
 import { namePendingGuest, setHolderFrom } from "@/lib/store/bound/roles";
 import { fromIn } from "@/lib/assign";
-import { HolderMoved, holderKey, type HolderNow } from "@/lib/domain/teams";
+import { HolderMoved, holderKey, type HolderNow } from "@/lib/domain/team-holder";
 import { bodyOf, readHolder, readPending, refusedAnswer } from "@/lib/team-input";
 import { mayHold, writtenRecord } from "@/lib/teams";
 import { pendingExpiry, pendingRefusal, recordEntry } from "@/lib/guests";

@@ -21,7 +21,8 @@ import { useDetail, useReadOnce } from "@/lib/client-data";
 import type { Actor, RoleScope } from "@/lib/domain/jobs";
 import { HOW_LABEL } from "@/lib/domain/requests";
 import { HOW_NOUN } from "@/lib/conversation-words";
-import { holderKey, type Team, type TeamConversation, type TeamNote, type TeamPayload, type TeamRecordView, type TeamSeat } from "@/lib/domain/teams";
+import type { Team, TeamConversation, TeamNote, TeamPayload, TeamRecordView, TeamSeat } from "@/lib/domain/teams";
+import { holderKey } from "@/lib/domain/team-holder";
 import { useWrite } from "./useWrite";
 
 /* ---------------------------------------------------------------------------

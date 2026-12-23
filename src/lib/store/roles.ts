@@ -3,7 +3,7 @@ import type { GuestLink, PendingGuest, PersonGroups, ProviderGroupMapping, RoleG
 import type { Actor, RoleScope } from "../domain/jobs";
 import type { PgDb } from "./connection";
 import { lockTeamIn } from "./team-lock";
-import { HolderMoved, holderKey, type HolderNow } from "../domain/teams";
+import { HolderMoved, holderKey, type HolderNow } from "../domain/team-holder";
 
 export interface PersonGroupsRow {
   person_id: string;

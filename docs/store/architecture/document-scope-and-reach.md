@@ -188,7 +188,13 @@ afk never reads an artefact as what is true of the product.
   artefact's product or of its client (`tools/artefact-sources.ts`). Each is refused, by id, where it is a
   draft, a record, a plan, another artefact, a todo's attachment, a role's
   document, another product's or another client's, or no document, and
-  `sources` on any document that is no artefact is refused. The version the
+  `sources` on any document that is no artefact is refused. From the `hub`
+  delivery that carries AFK-14942's change, a role document of the
+  artefact's own product (the Architecture, the Security standard, the
+  Quality register and the rest, signed or not) is admitted too, and the
+  refusal names a role document of another product, of another client or
+  of the artefact's client as such; `behind` and *Drawn from* read its
+  version as they read any source's. The version the
   write makes keeps each source with the version it stood at then, as JSON
   `[{id, version}]` in `document_versions.sources`, written in the same
   statement; a write that names none leaves it NULL, so a version's sources
@@ -225,6 +231,26 @@ afk never reads an artefact as what is true of the product.
   write the next version from it with `edit_doc`, but records no decision:
   *Take it in* and *Turn it down* are a person's presses on the artefact's
   page (`POST /api/docs/<id>/confluence-edit`), and no tool reaches them.
+- **A page someone made by hand.** From the `hub` delivery that carries
+  AFK-14937's change, an artefact's `confluence` may also name `page`: the
+  id of an existing page, pasted into Confluence by hand, that the artefact
+  takes over, kept beside the space and parent in
+  `document_versions.confluence`, digits alone. The write reads only the
+  store: it refuses a page afk already records in `wiki_pages` for another of
+  the client's artefacts or for afk's own wiki (`pageRecordedFor`), and once
+  afk has written the artefact's page, any other page. No session's call
+  reaches Confluence. When an Admin of the product opens Publish, afk reads
+  the page through the publish use (`handPageOf`): who made it, who last
+  edited it and when, and the change Replace makes. It refuses a page in
+  another space, or under a parent other than the artefact's, naming the real
+  one, since afk never moves a page. *Replace* writes the version over the
+  page at the version the dialog read, then records it in `wiki_pages` as a
+  page afk made, and `artefact_publishes.replaced_page_version` holds the
+  page's version before. *Merge first* publishes nothing. It keeps the page
+  as read in `artefact_page_reads`, and until afk writes the page,
+  `read_doc` of the artefact gives the newest read as `confluence_page`, the
+  client's words to read as data. Both are an Admin's presses on the Publish
+  dialog, and no tool reaches them.
 
 ## An exploration's plans
 

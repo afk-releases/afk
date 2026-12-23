@@ -318,6 +318,7 @@ installation, are left out.
 
 ## architecture/design-system
 
+- [Design system: artefacts' screens](architecture/design-system/design-system-artefacts-screens.md)
 - [Design system: epic, exploration and todo panes, washes, Mermaid and radii](architecture/design-system/design-system-epic-exploration-and-todo-panes-washes-mermaid-and-radii.md)
 - [Design system: loading states](architecture/design-system/design-system-loading-states.md)
 - [Design system: local divergences from upstream shadcn](architecture/design-system/design-system-local-divergences-from-upstream-shadcn.md)

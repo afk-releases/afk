@@ -1,0 +1,52 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "Design system: artefacts' screens" (6ba300fb-89e4-4744-bf58-f3de783b2ad4); change it there. -->
+
+# Design system: artefacts' screens
+
+### Artefacts
+
+From the `hub` delivery
+that carried AFK-14482's change at 10:47 UTC on 22 Dec 2026, a product's Docs page lists its artefacts
+between the tree and the designs, beneath a muted "Artefacts" head, each a row
+as a tree document's is (a card's row below `lg`), and the header counts them
+apart ("2 docs · 1 artefact · 1 design"); below `lg` the header shows the
+docs and artefacts part of that count, without the designs. Where a product
+holds artefacts and no tree document, the tree's empty words say the tree is
+empty and point to the artefacts below. An artefact's byline reads
+`Artefact · updated …` with no writer, and on paper `Artefact · version n ·
+d MMM yyyy`. Since 10:47 UTC on 22 Dec 2026 (AFK-14486), a
+person who steers at the product has *Send for review…* after *Print or save
+as PDF* (below `lg` a 44px icon named *Send for review*), which opens
+`ArtefactReviewDialog`, a copy of `DesignShareDialog` with *Print for review*
+in its footer; under the byline's row the artefact's facts (`ArtefactFacts`, a
+bordered `dl`, each label beside its line at desk and over it below `lg`)
+hold the Review row first, on every artefact: the version sent, when, and
+until when its link is open, with *Copy link*; a print's version and day; or
+"Not sent for review yet."; and each send draws the version's diagrams again
+in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on
+white, SVG text labels) and sends them as PNGs. Since 10:47 UTC on 22 Dec 2026
+(AFK-14487), an Admin of the product has *Publish to
+Confluence…* after *Send for review…* (below `lg` a 44px icon named *Publish
+to Confluence*), only while a version sent for review (from the `hub`
+delivery that carries AFK-14935's change, the newest, sent or not) is newer
+than the one published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
+page, the page title and the version in a `dl`, and *Publish* reads
+*Publishing…* or *Checking for secrets…* until afk answers, a refusal in
+afk's words or Confluence's as `role="alert"`. Since 10:47 UTC on 22 Dec 2026 (AFK-14528), the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. The facts' *Confluence* row (AFK-14487),
+after Review on every artefact, reads "Not published yet. It goes under page
+⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
+"Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."
+with *Open in Confluence*; since 10:47 UTC on 22 Dec 2026 (AFK-14528), that line names the parent by the title the publish read ("under ⟨title⟩, in space ⟨key⟩"), and by "page ⟨id⟩" only where no publish has read it. Since 10:47 UTC on 22 Dec 2026 (AFK-14487), a newest press that was refused shows above the
+facts as a `role="alert"` box on `bg-destructive-soft` with a `CircleAlert`:
+"**Version n wasn't published.** ⟨why⟩", until a later press. Since 10:47 UTC on 22 Dec 2026 (AFK-14492), where that refusal read back an edit someone made in Confluence, a *Confluence edit* row follows the Confluence row until a publish writes the page (`ArtefactConfluenceEdit.tsx`): "⟨person⟩'s edit of ⟨day⟩, read back from Confluence." with *Show the edit*, and *Take it in* and *Turn it down* for a person who steers on the product, as links in the line as *Copy link* is, joined by " · "; once decided, "⟨person⟩'s edit of ⟨day⟩, taken in as version n by ⟨person⟩ on ⟨day⟩." (or "turned down by …") "The next Publish writes over the page." *Show the edit* opens a dialog drawing it with History's `Diff`, the presses in its footer. The publish dialog then says in `text-warning` whose edit it writes over and who decided it. Since 10:47 UTC on 22 Dec 2026 (AFK-14485), an
+artefact that names sources shows its facts under the byline row and above the
+tabs (`ArtefactFacts.tsx`): a bordered `dl` in `text-xs`, each row its muted
+label in a `lg:w-28` column beside its line, the label over the line below
+`lg`, and off paper. Its *Drawn from* row, only where the artefact names sources (from the
+`hub` delivery that carried AFK-14486's change at 10:47 UTC on 22 Dec 2026, below the Review row every
+artefact shows), lists each source on a
+line, linked to it; a source changed since the version drew on it is followed
+by `text-warning` words with a `TriangleAlert`, "Changed since: this version
+drew on version n, and it is at version m now.", and a deleted one by
+"Deleted since this version drew on version n."
+
+**A page someone made by hand.** From the `hub` delivery that carries AFK-14937's change, where the version takes over a page someone made in Confluence by hand, the Confluence row reads "Not published yet. It goes in place of page ⟨id⟩, under …", and the publish dialog widens to `sm:max-w-3xl`. Its `dl` gains *Page it takes over* ("⟨title⟩, version n." with *Open in Confluence*), *Made by* and *Last edited* ("⟨person⟩, on ⟨day⟩") rows. Under them, `EditDiff` (`EditDiff.tsx`, which *Show the edit* also uses) draws what Replace changes, in a scroll region named "What Replace changes". The footer holds Cancel, *Replace* as outline and *Merge first* as primary, as *Turn it down* and *Take it in* sit, so a press out of habit where *Publish* sat doesn't write over a client's page. Where the page already reads as the version, the footer holds *Publish* alone. Where afk couldn't read the page's text, it holds *Replace* alone, beside `text-warning` words saying so. Where afk can't take the page over, the reason shows as `role="alert"` and no press is offered. After a *Merge first*, a *Read for merging* row follows the Confluence row until afk writes the page: "Page ⟨id⟩ at version n, read for merging by ⟨person⟩ on ⟨day⟩. …"

@@ -80,6 +80,26 @@ and the part moves into the upper half; Close, a swipe down or a tap on the
 drawing puts it away. Where it sits is the caller's (`FrameView`), kept per
 view, so a change's Before and After show the same place at the same zoom.
 
+**The Architect page's drawing** (AFK-14987). From the `hub` delivery that
+carries AFK-14987's change, the Architect page draws its accepted views, or
+a first drawing waiting for you, as the page's own drawing (`page` on
+`C4Frame` and `ArchitectureDrawing`), above a `max-w-3xl` column. From `lg`
+its toolbar sits at the top of the page, sticky while the drawing shows:
+the view switch, each view with its count of parts, then −, the zoom,
++, *Fit the width* and Full screen, and Full screen shows the same toolbar.
+Where one row can't hold it, it folds a step at a time (`useFold`): first
+the counts hide, kept for screen readers (`data-fold-counts`); then the zoom
+level hides and *Fit the width* is its icon alone; then what follows the
+views (`extra`) takes a second row. Each step is undone when the row's width
+changes. The frame is the main area's width less 16px a side, and runs from
+under the toolbar to 12px above the foot of the box the page scrolls in,
+whose height it measures through `data-page-scroll` (`usePageHeight`) rather
+than a CSS size container, which would hold Full screen's `position: fixed`
+to that box. A waiting first drawing's answer bar sits beneath that box, so
+the frame ends above it. The key sits in the frame's lower left. Below `lg`
+the frame is 400px tall, under the view switch. Its parts table sits beneath
+in the column (`beneath`).
+
 **How many shapes a row** (AFK-14969). From the `hub` delivery that carries
 AFK-14969's change, the frame tells its caller how many shapes a row of its
 width holds: the most *n* whose framed row, 316*n* + 24px at 100%, fits at

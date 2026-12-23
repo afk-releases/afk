@@ -148,7 +148,8 @@ given on each, its conversation, where *What to place next* put it
   vote behind (AFK-3502). The architect hears it as any declined change. While an open proposal carries the change, it is not an
   Inbox item of its own (`amendmentItems`), and the architect page's
   *Waiting for you* names it by the proposal (`openArchitectureChanges`),
-  both reading which open proposals carry which changes in one statement
+  which from the `hub` delivery that carries AFK-14987's change the page
+  counts instead, as *N changes wait for you* in the header, both reading which open proposals carry which changes in one statement
   for the set (`openProposalsCarrying`, on a partial index of the column).
 - **The migration** `20261025230035_proposals` moved each proposal slide
   still unanswered on a product's current deck to a proposal, with the

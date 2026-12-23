@@ -103,8 +103,8 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
 - **`card.tsx`** — `rounded-lg border border-border bg-secondary` rather than
   shadcn's ringed `rounded-xl bg-card`. afk's card has always been a bordered
   raised row; `--card` is the ground *beneath* those rows here.
-- **`sidebar.tsx`** — four. The first three are forced rather than chosen,
-  and the fourth is copy:
+- **`sidebar.tsx`** — five. The first three are forced rather than chosen,
+  the fourth is copy, and the fifth is speed:
   1. **Static, not fixed.** Upstream renders a viewport-`fixed` container plus
      a spacer div to reserve its width. afk's shell is `h-dvh flex flex-col`
      with a full-width `StatusBar` as its last row, and a fixed sidebar would
@@ -131,6 +131,13 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
      `title` read "Hide the sidebar" while it shows and "Show the sidebar"
      while it is hidden (`useSidebarToggleName`), in afk's voice and sentence
      case, never shadcn's "Toggle Sidebar".
+  5. **No `:has()` class on the provider's wrapper** (AFK-14901): upstream's
+     `has-data-[variant=inset]:bg-sidebar` is gone, since a browser checks a
+     `:has()` around the whole page again on every change to the page, and
+     afk never uses the inset variant. `page-wrappers.test.tsx` fails an
+     element around a page that carries a `has-` variant or matches a
+     `:has()` rule of `globals.css` outside `@media print`. A fresh
+     `shadcn add sidebar` puts the class back, so take it out again.
 - **`breadcrumb.tsx`** — `BreadcrumbLink` is `inline-flex min-h-11 -my-3`
   below `lg`, upstream's inline text above it. The 44pt floor is the usual
   reason; the **negative margin is the interesting half**. 44px is taller than

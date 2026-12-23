@@ -184,13 +184,14 @@ export function DocTabs({
       <div className={view.onHistory ? "max-lg:hidden" : ""}>
       {head}
       {/* The screen's byline stays off paper, where PrintByline names the version and day. */}
-      <div className="mt-1 mb-4 flex items-center gap-3">
-        <div className="min-w-0 flex-1 print:hidden">{byline}</div>
+      {/* The presses move under the byline, and onto further lines, only where they can't fit beside it (AFK-14985). */}
+      <div className="mt-1 mb-4 flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 basis-32 print:hidden">{byline}</div>
         {!view.onHistory && (
-          <>
+          <div className="ml-auto flex flex-wrap justify-end gap-3 print:hidden">
             <PrintPress />
             {presses}
-          </>
+          </div>
         )}
       </div>
       {facts}

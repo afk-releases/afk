@@ -40,7 +40,7 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   and an answer to its Questions or a Do's routed question revives it,
   since an idle end is not `endedForGood`. Its place on Explorations reads
   no end but a person's, so it stays where it was. From the `hub`
-  delivery that carries AFK-14835's change, an exploration at client
+  delivery that carried AFK-14835's change at 13:07 UTC on 23 Dec 2026, an exploration at client
   altitude (job `explore`, named `client/<ref>`) takes the same hold, with
   the same spares, and every other effect `idlesOn` and `exploresOn` in
   `session-turn-ends.ts` decide: the guard reads it as reporting back
@@ -94,7 +94,7 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   is at its most nodes, ending idle sessions on that pool alone, and never
   for a pod on a checks pool of its own that hasn't fallen back to the
   cell's pool, nor for one the checks quota refused. From the `hub`
-  delivery that carries AFK-14879's change, a word the cell sends of a
+  delivery that carried AFK-14879's change at 13:07 UTC on 23 Dec 2026, a word the cell sends of a
   check's pod once that check's run has ended counts for none of this
   (`podRoomOf` in `check-place/cell.ts`). After a session ended
   for such a pod has left a report, the next waits 15 s more
@@ -104,8 +104,8 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   that delivery an idle exploration at client altitude may be ended for
   room too, by the same rests and spares (`roomEndsOn` in
   `session-turn-ends.ts`, read only by `endForRoom` and `mayEndForRoom`,
-  until the `hub` delivery that carries AFK-14835's change, which folds it
-  into `idlesOn`, as above), though until then the idle hold takes none, and a Do's routed question
+  until the `hub` delivery that carried AFK-14835's change at 13:07 UTC on 23 Dec 2026, which folded it
+  into `idlesOn`, as above), though until then the idle hold took none, and a Do's routed question
   revives it as it revives any idle-ended exploration.
 - **An exploration asking a person** (AFK-13839). From the `hub`
   delivery that carried AFK-13839's change at 19:41 UTC on 15 Dec 2026, the idle hold also takes a
@@ -114,8 +114,8 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   same spares, re-armed on firing as above, and armed at an adoption from
   the rest the session came to before the restart. Its `session_ended`
   carries `asking: true`. A role's `needs_you` rest is left alone. A
-  client-altitude exploration takes no hold until the `hub` delivery that
-  carries AFK-14835's change, from which its `needs_you` rest is ended the
+  client-altitude exploration took no hold until the `hub` delivery that
+  carried AFK-14835's change at 13:07 UTC on 23 Dec 2026, from which its `needs_you` rest is ended the
   same way, and its ended item stays in the Inbox as below, under its
   client and no product. From the same
   delivery `endsForRoom` takes such a rest too, with the same spares.
@@ -124,7 +124,7 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   `stuck:<id>` key it had while live (`endedAskingItems` in
   `inbox/stuck.ts`), read from `exploration_standings` with
   `askingUnstarted`: an exploration at product altitude (or, from the
-  `hub` delivery that carries AFK-14835's change, at client altitude, its
+  `hub` delivery that carried AFK-14835's change at 13:07 UTC on 23 Dec 2026, at client altitude, its
   item naming its client through `clientOf`) whose last rest
   reads `needs_you` after a turn no person was in, holding its resume
   handle, still resumable, with no End by a person and nothing a person

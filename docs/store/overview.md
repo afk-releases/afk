@@ -197,8 +197,8 @@ its newest build under its name (a failed one in the destructive tone, and,
 open, leading with why), and its Staging cell *Not yet* over what holds staging,
 worded from `next.hold` (free; a delivery under way; a release held until
 ⟨the next rung⟩ takes or staging refuses it, with a re-soak's start; the ops
-manager's release hold; from the `hub` delivery that carries AFK-14846's
-change, a Delivery item holding afk's prepare). The desk table has a column for
+manager's release hold; since 13:07 UTC on 23 Dec 2026 (AFK-14846),
+a Delivery item holding afk's prepare). The desk table has a column for
 the release (its build time under its name), its todos, and each rung where the
 product has a place, and no Built or *Where it stands* column; the Released chip
 shows only where a place takes a release. A place's cell says when the place

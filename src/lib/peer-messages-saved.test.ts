@@ -478,11 +478,6 @@ describe("a message to a manager or an exploration that isn't mid-turn (AFK-7385
 });
 
 /*
- * AFK-10937: a reply to an ended role row is saved for the role's next turn
- * wherever `reach` would start the role fresh for it, and reaches the role
- * as before where `reach` revives the row or tells a live stand-in.
- */
-/*
  * AFK-14835: an exploration at client altitude, named `client/<ref>`, is
  * saved for and revived as a product's is, so the idle hold may end it.
  * Main read no client session (`peerReaderOf` was product-only), so a
@@ -562,6 +557,11 @@ describe("a message to an exploration at client altitude (AFK-14835)", () => {
   });
 });
 
+/*
+ * AFK-10937: a reply to an ended role row is saved for the role's next turn
+ * wherever `reach` would start the role fresh for it, and reaches the role
+ * as before where `reach` revives the row or tells a live stand-in.
+ */
 describe("a reply to an ended role row (AFK-10937)", () => {
   afterEach(() => vi.restoreAllMocks());
 

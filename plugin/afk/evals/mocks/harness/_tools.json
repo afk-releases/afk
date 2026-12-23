@@ -8869,7 +8869,7 @@
             "type": "boolean"
           },
           "sources": {
-            "description": "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused.",
+            "description": "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused.",
             "maxItems": 20,
             "type": "array",
             "items": {
@@ -8943,7 +8943,7 @@
             "type": "string"
           },
           "sources": {
-            "description": "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused.",
+            "description": "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused.",
             "maxItems": 20,
             "type": "array",
             "items": {
@@ -9063,7 +9063,7 @@
             "type": "boolean"
           },
           "sources": {
-            "description": "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused.",
+            "description": "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused.",
             "maxItems": 20,
             "type": "array",
             "items": {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { todoDocsTools } from "./docs";
-import { createDoc, deleteDoc, getDoc, updateDoc } from "@/lib/store/bound/docs";
+import { createDoc, deleteDoc, getDoc, setDocAccepted, updateDoc } from "@/lib/store/bound/docs";
+import { connection } from "@/lib/store/bound/connection";
+import { listDocVersions } from "@/lib/store/bound/doc-versions";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
@@ -11,8 +13,8 @@ import { SOURCES_LIMIT } from "./artefact-sources";
 
 /**
  * AFK-14485. An artefact's sources: create_doc, edit_doc and update_doc take
- * the ids of documents in the tree of its product or of its client, refusing any
- * other, each named; each version keeps each source at the version it stood
+ * the ids of documents in the tree of its product or of its client, and of
+ * its product's role documents (AFK-14942), refusing any other, each named; each version keeps each source at the version it stood
  * at then; and read_doc and list_docs give them, marking one `behind` once
  * it has moved on.
  */
@@ -35,6 +37,13 @@ async function aWorld() {
   return { client, product, todo, tools, events, providers, terms };
 }
 
+/** A role's document at a client's altitude, which no store write makes but a row may hold. */
+async function aClientRoleDoc(clientId: string, title: string) {
+  const doc = await createDoc({ clientId }, title, "x");
+  await connection.db.prepare("UPDATE documents SET role_job = 'security_lead' WHERE id = ?").run(doc.id);
+  return doc;
+}
+
 async function anArtefact(w: Awaited<ReturnType<typeof aWorld>>, sources: string[]) {
   const out = JSON.parse(await run(w.tools, "create_doc", { title: "High-level design: orders", content: "## Context\n\nClean.\n", product_id: w.product.id, artefact: true, sources }));
   return out.id as string;
@@ -51,7 +60,21 @@ describe("an artefact's sources at write", () => {
     ]);
   });
 
-  it("refuses a draft, a record, a plan, another artefact, a todo's attachment, a role's document, another product's, another client's and no document, naming each", async () => {
+  it("admits its own product's role documents, signed or not, beside a tree document", async () => {
+    const w = await aWorld();
+    const architecture = await createDoc({ productId: w.product.id, roleJob: "architect" }, "Architecture", "v1");
+    const standard = await createDoc({ productId: w.product.id, roleJob: "security_lead" }, "Security standard", "v1");
+    await setDocAccepted(standard.id, true);
+    const id = await anArtefact(w, [architecture.id, standard.id, w.events.id]);
+    expect((await read(w.tools, { doc_id: id })).sources).toEqual([
+      { id: architecture.id, title: "Architecture", version: 1, now: 1, behind: false },
+      { id: standard.id, title: "Security standard", version: 2, now: 2, behind: false },
+      { id: w.events.id, title: "Order events", version: 1, now: 1, behind: false },
+    ]);
+  });
+
+  // Until AFK-14942 a role document of the artefact's own product was refused too; Laurence's call admits it.
+  it("refuses a draft, a record, a plan, another artefact, a todo's attachment, a role document of another product, another client or its client, another product's, another client's and no document, naming each", async () => {
     const w = await aWorld();
     const session = await createSession("product", w.product.id, "Explore");
     const draft = await createDoc({ sessionId: session.id }, "Draft", "x");
@@ -59,16 +82,21 @@ describe("an artefact's sources at write", () => {
     const plan = await createDoc({ sessionId: session.id, plan: true }, "Plan", "x");
     const other = await createDoc({ productId: w.product.id, artefact: true }, "Other HLD", "x");
     const attached = await createDoc({ todoId: w.todo.id }, "Attached", "x");
-    const role = await createDoc({ productId: w.product.id, roleJob: "tech_lead" }, "Verification standard", "x");
     const sibling = await createProduct(`Sibling ${n}`, { clientId: w.client.id });
     const siblings = await createDoc({ productId: sibling.id }, "Sibling's", "x");
+    const siblingsRole = await createDoc({ productId: sibling.id, roleJob: "architect" }, "Sibling's Architecture", "x");
+    const clientsRole = await aClientRoleDoc(w.client.id, "Client's standard");
     const elsewhere = await createClient(`Elsewhere ${n} ${Math.random().toString(36).slice(2, 8)}`);
     const theirs = await createDoc({ clientId: elsewhere.id }, "Theirs", "x");
     const theirProduct = await createProduct(`Theirs ${n}`, { clientId: elsewhere.id });
     const theirTree = await createDoc({ productId: theirProduct.id }, "Their tree", "x");
-    const refused = anArtefact(w, [w.events.id, draft.id, record.id, plan.id, other.id, attached.id, role.id, siblings.id, theirs.id, theirTree.id, "no-such-doc"]);
+    const theirRole = await createDoc({ productId: theirProduct.id, roleJob: "tech_lead" }, "Their Verification standard", "x");
+    const theirClientsRole = await aClientRoleDoc(elsewhere.id, "Their client's standard");
+    const refused = anArtefact(w, [
+      w.events.id, draft.id, record.id, plan.id, other.id, attached.id, siblingsRole.id, clientsRole.id, theirRole.id, theirClientsRole.id, siblings.id, theirs.id, theirTree.id, "no-such-doc",
+    ]);
     await expect(refused).rejects.toThrow(
-      `an artefact's sources are documents in the tree of its product or of its client: ${draft.id} is a draft, a session's own; ${record.id} is a record, a session's own; ${plan.id} is a plan, a session's own; ${other.id} is an artefact; ${attached.id} is a todo's attachment; ${role.id} is a role's own document, outside the tree; ${siblings.id} is another product's document; ${theirs.id} is another client's document; ${theirTree.id} is another client's document; no-such-doc is no document. Nothing was written.`,
+      `an artefact's sources are documents in the tree of its product or of its client, or role documents of its product: ${draft.id} is a draft, a session's own; ${record.id} is a record, a session's own; ${plan.id} is a plan, a session's own; ${other.id} is an artefact; ${attached.id} is a todo's attachment; ${siblingsRole.id} is another product's role document; ${clientsRole.id} is a role document of its client, not of its product; ${theirRole.id} is another client's role document; ${theirClientsRole.id} is another client's role document; ${siblings.id} is another product's document; ${theirs.id} is another client's document; ${theirTree.id} is another client's document; no-such-doc is no document. Nothing was written.`,
     );
   });
 
@@ -102,6 +130,18 @@ describe("behind", () => {
     expect((await read(w.tools, { doc_id: id })).sources).toEqual(marked);
     await run(w.tools, "update_doc", { doc_id: id, sources: [w.events.id] });
     expect((await read(w.tools, { doc_id: id })).sources).toEqual([{ id: w.events.id, title: "Order events", version: 3, now: 3, behind: false }]);
+  });
+
+  it("marks a role document behind once it takes a new version, in read_doc and list_docs, as doc_history numbers it", async () => {
+    const w = await aWorld();
+    const architecture = await createDoc({ productId: w.product.id, roleJob: "architect" }, "Architecture", "v1");
+    const id = await anArtefact(w, [architecture.id, w.events.id]);
+    await updateDoc(architecture.id, { content: "v2" });
+    const marked = { id: architecture.id, title: "Architecture", version: 1, now: 2, behind: true };
+    expect((await read(w.tools, { doc_id: id })).sources).toEqual([marked, { id: w.events.id, title: "Order events", version: 1, now: 1, behind: false }]);
+    const listed = JSON.parse(await run(w.tools, "list_docs", {}));
+    expect(listed.artefacts.documents).toEqual([expect.objectContaining({ id, sources: [marked, expect.objectContaining({ id: w.events.id, behind: false })] })]);
+    expect((await listDocVersions(architecture.id)).versions[0].version).toBe(2);
   });
 
   it("edit_doc names sources with its edit, recording the versions they stand at then", async () => {

@@ -16,7 +16,8 @@ import { useDetail } from "@/lib/client-data";
  * refusal of its newest publish where there is one; its Confluence edit
  * row (AFK-14492), an edit someone made there that a refusal read; and its
  * Drawn from row (AFK-14485, `artefact-source-changed.html`), the tree
- * documents its newest version drew on, one to a line. A source that has
+ * documents and the product's role documents (AFK-14942) its newest
+ * version drew on, one to a line. A source that has
  * moved on since is marked in the warning colour with a triangle, so it
  * reads without colour too, giving both versions; Drawn from is left out
  * where the artefact names no sources. Nothing on paper, which goes outside
@@ -72,7 +73,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A source's title, linked to it: in this view where it is in the product's tree, by the resolver where it is the client's. */
+/** A source's title, linked to it: in this view where it is the product's, a role's among them, by the resolver where it is the client's. */
 function SourceName({ source: s, onNavigateDoc }: { source: ArtefactSource; onNavigateDoc?: (id: string) => void }) {
   if (s.hidden) return <span className="text-muted-foreground">A document of the client&rsquo;s you can&rsquo;t open</span>;
   if (s.now === null) return <span>{s.title}</span>;

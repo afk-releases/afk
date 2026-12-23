@@ -6,48 +6,57 @@ import type { ArtefactSource } from "../domain/documents";
 
 /**
  * An artefact's sources (AFK-14485): the documents in the tree of its
- * product or of its client that a version drew on, each kept with the
- * version it stood at then, beside the artefact rather than in it, since an
- * artefact names nothing of afk. A write that names none keeps the sources
- * the version before had, and `[]` clears them (`artefactSourcesOf`).
+ * product or of its client, and its product's role documents (AFK-14942),
+ * that a version drew on, each kept with the version it stood at then,
+ * beside the artefact rather than in it, since an artefact names nothing of
+ * afk. A write that names none keeps the sources the version before had,
+ * and `[]` clears them (`artefactSourcesOf`).
  */
 
 /** The most sources one write names: the bound `SOURCES_KEPT` gives, there with its reason. */
 export const SOURCES_LIMIT = SOURCES_KEPT;
 
 const SOURCES_HINT =
-  `On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most ${SOURCES_LIMIT}. afk keeps each with the version it stands at now, and read_doc and list_docs mark one \`behind\` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused.`;
+  `On an artefact only: the ids of the documents this version draws on, at most ${SOURCES_LIMIT}: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. afk keeps each with the version it stands at now, and read_doc and list_docs mark one \`behind\` once it has moved on, so you can draft the next version from it. Left out, the version keeps the sources the one before named; [] clears them. A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused.`;
 
 /** `sources`, as create_doc, edit_doc and update_doc take it. */
 export const sourcesField = { sources: z.array(z.string().min(1)).max(SOURCES_LIMIT).optional().describe(SOURCES_HINT) };
 
-/** The kind of document that is no tree's, as a refusal names it, or null for a tree's. */
+/** The kind of document no artefact draws on, as a refusal names it, or null for a tree's or a role's. */
 function kindRefused(c: SourceCandidate): string | null {
   if (c.sessionId) return `${c.plan ? "a plan" : c.record ? "a record" : "a draft"}, a session's own`;
   if (c.todoId) return "a todo's attachment";
-  if (c.artefact) return "an artefact";
-  return c.roleJob ? "a role's own document, outside the tree" : null;
+  return c.artefact ? "an artefact" : null;
 }
 
-/** Whose tree a tree document is in, as a refusal names it, or null for the artefact's product's or its client's. */
+/** Whose a document is, as a refusal names it, or null for the artefact's product's or its client's. */
 async function placeRefused(c: SourceCandidate, productId: string, clientId: string | null): Promise<string | null> {
-  if (c.clientId) return c.clientId === clientId ? null : "another client's document";
+  if (c.clientId) return c.clientId === clientId ? null : "another client's";
   if (c.productId === productId) return null;
   const other = c.productId ? await getProduct(c.productId) : null;
-  return other && other.clientId === clientId ? "another product's document" : "another client's document";
+  return other && other.clientId === clientId ? "another product's" : "another client's";
 }
 
-/** Why a document can't be an artefact's source, or null where it can: only the tree of its product or of its client. */
+/**
+ * Why a document can't be an artefact's source, or null where it can: the
+ * tree of its product or of its client, and its product's own role
+ * documents (AFK-14942), never a role document of its client's.
+ */
 async function whyNotSource(c: SourceCandidate, productId: string, clientId: string | null): Promise<string | null> {
-  const why = kindRefused(c) ?? (await placeRefused(c, productId, clientId));
-  return why ? `${c.id} is ${why}` : null;
+  const kind = kindRefused(c);
+  if (kind) return `${c.id} is ${kind}`;
+  const place = await placeRefused(c, productId, clientId);
+  if (!c.roleJob) return place ? `${c.id} is ${place} document` : null;
+  if (place) return `${c.id} is ${place} role document`;
+  return c.clientId ? `${c.id} is a role document of its client, not of its product` : null;
 }
 
 /**
  * The sources an artefact's write names, checked, as the JSON its version
  * keeps: each id once, in the order named, with the version it stands at
  * now. Undefined where the write names none. Every id that is no document
- * of the product's tree or its client's refuses the write, each named.
+ * of the product's tree or its client's, nor a role document of the
+ * product's, refuses the write, each named.
  */
 export async function sourcesFor(productId: string, named: string[] | undefined): Promise<string | undefined> {
   if (named === undefined) return undefined;
@@ -62,7 +71,7 @@ export async function sourcesFor(productId: string, named: string[] | undefined)
     if (why) refused.push(why);
   }
   if (refused.length > 0) {
-    throw new Error(`an artefact's sources are documents in the tree of its product or of its client: ${refused.join("; ")}. Nothing was written.`);
+    throw new Error(`an artefact's sources are documents in the tree of its product or of its client, or role documents of its product: ${refused.join("; ")}. Nothing was written.`);
   }
   return JSON.stringify(ids.map((id) => ({ id, version: found.get(id)!.version })));
 }

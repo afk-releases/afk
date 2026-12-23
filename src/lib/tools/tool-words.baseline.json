@@ -1525,10 +1525,10 @@
           "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -1623,10 +1623,10 @@
           "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -1721,10 +1721,10 @@
           "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -1808,10 +1808,10 @@
           "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -1903,10 +1903,10 @@
           "Name where it goes in the client's Confluence with `confluence`, the place the client's documentation calls for."
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -2803,10 +2803,10 @@
           "Replace every occurrence (default: false)"
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",
@@ -11220,10 +11220,10 @@
           "The complete new markdown body"
         ],
         "$.sources": [
-          "On an artefact only: the ids of the documents in the tree of its product or of its client that this version draws on, at most 20. ",
+          "On an artefact only: the ids of the documents this version draws on, at most 20: those in the tree of its product or of its client, and the role documents of its product, such as the Architecture, the Security standard and the Quality register. ",
           "afk keeps each with the version it stands at now, and read_doc and list_docs mark one `behind` once it has moved on, so you can draft the next version from it. ",
           "Left out, the version keeps the sources the one before named; [] clears them. ",
-          "A draft, a record, a plan, another artefact, a todo's attachment, a role's document and another product's or client's document are refused."
+          "A draft, a record, a plan, another artefact, a todo's attachment, a role document of its client, and a document of another product or client, role documents included, are refused."
         ],
         "$.confluence": [
           "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). ",

@@ -79,6 +79,9 @@ class Browser {
   newer: { url: string; title: string } | null = null;
   /** Chrome refuses to list its targets. */
   untold = false;
+  /** The in-page reads of the account afk made, and how the account page answers one: with the account signed in, or no answer at all (AFK-14884). */
+  inPageReads = 0;
+  unanswered = false;
   /** What a newer tab, or Chrome's list of its tabs, answers in the place of the page the driver acts in; undefined where the page itself answers. */
   tabAnswer(method: string, params: Record<string, unknown>, newer: { url: string; title: string } | null): unknown {
     if (method === "Target.getTargets") {
@@ -91,11 +94,23 @@ class Browser {
     if (params.contextId !== undefined) return { result: { subtype: "null" } };
     return String(params.expression).includes("location.href") ? { result: { value: newer } } : undefined;
   }
+  /** afk's read of the account from inside the page (AFK-14884): the account page's answer where the page is on its origin, and the page's host where it isn't; undefined for any other call. */
+  inPageAnswer(method: string, params: Record<string, unknown>): unknown {
+    if (method !== "Runtime.evaluate" || !String(params.expression).includes("new DOMParser()")) return undefined;
+    this.inPageReads += 1;
+    const at = URL.canParse(this.url) ? new URL(this.url) : null;
+    if (at?.origin !== ORIGIN) return { result: { value: { away: at?.host ?? "" } } };
+    return { result: { value: this.unanswered ? { unanswered: true } : { account: this.account } } };
+  }
   cdp(): PageCdp | null {
     const page = this.page();
     if (!page) return null;
     const newer = this.newer;
-    return { ...page, call: async <T,>(method: string, params: Record<string, unknown> = {}) => ((this.tabAnswer(method, params, newer) as T | undefined) ?? (await page.call<T>(method, params))) };
+    return {
+      ...page,
+      call: async <T,>(method: string, params: Record<string, unknown> = {}) =>
+        ((this.inPageAnswer(method, params) ?? this.tabAnswer(method, params, newer)) as T | undefined) ?? (await page.call<T>(method, params)),
+    };
   }
   page(): PageCdp | null {
     if (this.gone) return null;
@@ -145,6 +160,8 @@ class Browser {
         if (method === "Page.navigate") {
           this.opened.push(String(params.url));
           this.url = String(params.url);
+          // What the page showed goes with it, a one-time display included.
+          this.elements.clear();
           return {} as T;
         }
         if (method === "Page.captureScreenshot") {
@@ -458,14 +475,19 @@ describe("await_sign_in opens the sign-in page itself (AFK-12824)", () => {
     expect(browser.opened).toEqual([`${ORIGIN}/stand-in/account`]);
   });
 
-  it("never navigates a sign-in check mid-act", async () => {
+  it("never navigates a sign-in check mid-act, reading the account from the page it left (AFK-14884)", async () => {
     const { browser, w, session } = await started();
     browser.account = "fixture-admin";
     await awaitSignIn(session, { world: w });
     browser.url = `${ORIGIN}/stand-in/settings`;
     browser.opened = [];
-    expect(JSON.parse(await awaitSignIn(session, { world: w }))).toMatchObject({ signedInAs: "fixture-admin" });
-    expect(browser.opened).toEqual([`${ORIGIN}/stand-in/account`]);
+    expect(JSON.parse(await awaitSignIn(session, { world: w }))).toEqual({
+      signedInAs: "fixture-admin",
+      next: "Signed in as fixture-admin. The page is where the approver left it: go on with the steps from there.",
+    });
+    expect(browser.opened).toEqual([]);
+    expect(browser.url).toBe(`${ORIGIN}/stand-in/settings`);
+    expect(browser.inPageReads).toBe(1);
   });
 
   it("tells a driver with no browser up to open the page and call again, marking nothing, and goes on once it has", async () => {
@@ -1138,6 +1160,116 @@ describe("a check on a declared platform (AFK-11816)", () => {
     const now = (await getClickOpRun(run.id))!;
     expect(now).toMatchObject({ state: "doing", check: HOST });
     expect(now.presses.at(-1)).toMatchObject({ kind: "check", reason: "The box asks a person to prove they are human." });
+  });
+});
+
+describe("a hand-back after the run's first sign-in leaves the page where it was (AFK-14884)", () => {
+  const SLOT = { name: "STAND_IN_APP_KEY", scope: "product" as const, jobs: ["do" as const] };
+  const TOKEN = "fixture-key-shown-once";
+  const CHECK_SAID = "Stand-in shows a check from do-copy-fixture.example.test that a person passes, and afk presses nothing on it. Call await_sign_in now: it hands the approver the screen and waits until they hand it back. The page is then where the approver left it: go on with the steps from there.";
+  const PASSED = "The approver passed the check, and the account is still fixture-admin. The page is where the approver left it: go on with the steps from there.";
+  const KEPT = "The approver passed the check. afk couldn't read the account without leaving the page, so it goes on as fixture-admin, the account the sign-in found. The page is where the approver left it: go on with the steps from there.";
+  const KEYS = `### Page\n- Page URL: ${ORIGIN}/stand-in/keys\n- Page Title: Keys · Stand-in\n### Snapshot\n\`\`\`yaml\n- button "Make a key" [ref=e8]\n\`\`\``;
+  const DIALOG = `### Page\n- Page URL: ${ORIGIN}/stand-in/keys\n- Page Title: Keys · Stand-in\n### Snapshot\n\`\`\`yaml\n- dialog "Verify your identity":\n  - textbox "Verification code" [ref=e9]\n  - button "Verify" [ref=e10]\n\`\`\``;
+  const SHOWN = `### Page\n- Page URL: ${ORIGIN}/stand-in/keys\n- Page Title: Keys · Stand-in\n### Snapshot\n\`\`\`yaml\n- generic "Your new key, shown once" [ref=e11]: "[redacted]"\n\`\`\``;
+
+  /** A run signed in, on the keys page, whose press on Make a key met a check a person must pass: the judge allows the press, and gives check on the dialog it brought. */
+  async function metCheck() {
+    const s = await started({ keeps: [SLOT] }, { verdict: (prompt) => (prompt.includes("Verify") ? "The dialog asks for a code mailed to the account.\nVERDICT: CHECK" : "It keeps to the approved act.\nVERDICT: ALLOW") });
+    s.browser.account = "fixture-admin";
+    await awaitSignIn(s.session, { world: s.w });
+    s.browser.url = `${ORIGIN}/stand-in/keys`;
+    s.browser.title = "Keys · Stand-in";
+    s.browser.elements.set("e8", { value: "Make a key", field: false });
+    driverSight(s.session).saw(KEYS);
+    expect(await judgeCall(s.session, "mcp__playwright__browser_click", { target: "e8" }, "tu-make", s.w)).toEqual({ allow: true });
+    driverSight(s.session).saw(DIALOG);
+    const said = await judgeCall(s.session, "mcp__playwright__browser_click", { target: "e10" }, "tu-verify", s.w);
+    expect(said).toMatchObject({ allow: false });
+    s.browser.opened = [];
+    return { ...s, said };
+  }
+
+  /** The person passes the check, and the page shows the key once, where the press left it. */
+  function passed(s: Awaited<ReturnType<typeof metCheck>>) {
+    s.browser.elements.set("e11", { value: TOKEN, field: false });
+  }
+
+  it("tells the driver, as it hands the approver the screen, that the page stays where they leave it (criterion 2)", async () => {
+    expect((await metCheck()).said).toEqual({ allow: false, why: CHECK_SAID });
+  });
+
+  it("keeps a value shown once after the check, the page never left and the account read from it (criteria 1 and 3)", async () => {
+    const s = await metCheck();
+    passed(s);
+    expect(JSON.parse(await awaitSignIn(s.session, { world: s.w }))).toEqual({ signedInAs: "fixture-admin", next: PASSED });
+    expect(s.browser.opened).toEqual([]);
+    expect(s.browser.url).toBe(`${ORIGIN}/stand-in/keys`);
+    expect(s.browser.inPageReads).toBe(1);
+    driverSight(s.session).saw(SHOWN);
+    const said = JSON.parse(await keepFromPage(s.session, "e11", SLOT.name, s.w));
+    expect(said).toMatchObject({ kept: SLOT.name, length: TOKEN.length });
+    expect(s.asked.keys).toEqual([{ ref: s.todo.ref, slot: SLOT.name, value: TOKEN }]);
+    const run = (await getClickOpRun(s.run.id))!;
+    expect(run).toMatchObject({ state: "doing", accountFound: "fixture-admin", check: null });
+    expect(run.presses.find((p) => p.kind === "checked")).toMatchObject({ line: "fixture-admin", reason: null });
+  });
+
+  it("goes on as the first sign-in's account where the page is on another origin, saying why on its line and to the driver", async () => {
+    const s = await metCheck();
+    passed(s);
+    s.browser.url = "https://checks.example.test/verify";
+    expect(JSON.parse(await awaitSignIn(s.session, { world: s.w }))).toEqual({ signedInAs: "fixture-admin", next: KEPT });
+    expect(s.browser.opened).toEqual([]);
+    const run = (await getClickOpRun(s.run.id))!;
+    expect(run).toMatchObject({ state: "doing", accountFound: "fixture-admin", check: null });
+    expect(run.presses.at(-1)).toMatchObject({
+      kind: "checked",
+      line: "fixture-admin",
+      reason: "afk didn't read the account again, since it couldn't without leaving the page: the page is on checks.example.test, not do-copy-fixture.example.test",
+    });
+  });
+
+  it("stops, rather than going on unread, where the run holds no account from its sign-in to go on as", async () => {
+    const s = await metCheck();
+    await updateClickOpRun(s.run.id, { accountFound: null }, ["doing"]);
+    s.browser.url = "https://checks.example.test/verify";
+    expect(await awaitSignIn(s.session, { world: s.w })).toContain("isn't the approved one");
+    expect(await getClickOpRun(s.run.id)).toMatchObject({ state: "stopped", stopped: "account", accountFound: null });
+  });
+
+  it("goes on the same way where the account page gives no answer at all", async () => {
+    const s = await metCheck();
+    s.browser.unanswered = true;
+    expect(JSON.parse(await awaitSignIn(s.session, { world: s.w }))).toEqual({ signedInAs: "fixture-admin", next: KEPT });
+    expect((await getClickOpRun(s.run.id))!.presses.at(-1)!.reason).toContain("do-copy-fixture.example.test didn't answer the account page");
+  });
+
+  it("stops, signed out, where the page reads another account after the check", async () => {
+    const other = await metCheck();
+    other.browser.account = "fixture-other";
+    expect(await awaitSignIn(other.session, { world: other.w })).toContain("isn't the approved one");
+    expect(await getClickOpRun(other.run.id)).toMatchObject({ state: "stopped", stopped: "account", accountFound: "fixture-other", signedOut: true });
+  });
+
+  it("stops where the page reads no account after the check, as a signed-out platform's does", async () => {
+    const none = await metCheck();
+    none.browser.account = null;
+    await awaitSignIn(none.session, { world: none.w });
+    expect(await getClickOpRun(none.run.id)).toMatchObject({ state: "stopped", stopped: "account", accountFound: null });
+  });
+
+  it("stops a sign-in again, with no check, that afk can't read from the page, rather than going on unread", async () => {
+    const { browser, w, run, session } = await started();
+    browser.account = "fixture-admin";
+    await awaitSignIn(session, { world: w });
+    browser.url = "https://sso.example.test/done";
+    browser.opened = [];
+    expect(await awaitSignIn(session, { world: w })).toContain("isn't the approved one");
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "stopped", stopped: "account", accountFound: null, why: "afk couldn't read which account signed in on Stand-in" });
+    // Read from the page, never by opening the account page; the stop's sign-out then opens its own page first.
+    expect(browser.inPageReads).toBe(1);
+    expect(browser.opened[0]).toBe(`${ORIGIN}/stand-in/sign-out`);
   });
 });
 

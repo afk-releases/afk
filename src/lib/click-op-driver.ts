@@ -55,7 +55,7 @@ import { getProduct, getTodo } from "./store/bound/products";
 import { noBrowserYet, OLD_RUN_UNSTOPPED, olderAgentWhy, signInUnopenedWhy } from "./click-op-words";
 import { DRIVER_AFK_END } from "./driver-idle";
 import { needsRefusal } from "./click-op-approve";
-import { driverOf, openSignIn, readAccount, signOut, signOutRun, type IdleWorld } from "./click-op-end";
+import { driverOf, openSignIn, readAccount, readAccountInPage, signOut, signOutRun, type IdleWorld } from "./click-op-end";
 
 /**
  * A click op's driver (AFK-10220, part 2 of the click ops plan, the
@@ -410,14 +410,19 @@ async function endRun(
  * hands back the screen, or 15 minutes pass. Then afk's code reads the
  * account; the approved one goes on, anything else stops it, signed out.
  * Called again on a platform's own re-check, it waits and reads again.
+ * The run's first sign-in reads the account by opening its page; every
+ * hand-back after it reads from inside the page the person left, which
+ * stays where it is (AFK-14884). Where a check mid-act can't be read so,
+ * the run goes on as the account its first sign-in found, saying why.
  */
 export async function awaitSignIn(sessionId: string, opts: { world?: DriverWorld; signal?: AbortSignal; waitMs?: number } = {}): Promise<string> {
   const world = opts.world ?? (await realWorld());
   const of = await driverOf(sessionId);
   if (!of) throw new Error("await_sign_in is a click op driver's alone");
   const { run, todo, plan } = of;
+  const first = run.state === "starting";
   // A run's first sign-in opens the platform's own page (AFK-12824); a check mid-act stays on the page it met.
-  if (run.state === "starting") {
+  if (first) {
     const unopened = await openSignInPage(sessionId, run, plan.platform, world);
     if (unopened) return unopened;
   }
@@ -453,13 +458,7 @@ export async function awaitSignIn(sessionId: string, opts: { world?: DriverWorld
     await endRun(sessionId, now, plan.platform, { state: "away", why: say.away(until.toISOString()) }, world, AFK);
     return say.awayNext;
   }
-  const cdp = await world.cdp(sessionId).catch(() => null);
-  let found: string | null = null;
-  try {
-    found = cdp ? await readAccount(cdp, plan.platform) : null;
-  } finally {
-    cdp?.close();
-  }
+  const { found, by, reason } = await accountOnHandBack(sessionId, { now, first }, plan.platform, world);
   const approved = todo.clickOp.account.trim().toLowerCase();
   if (!found || found.toLowerCase() !== approved) {
     await endRun(
@@ -473,10 +472,39 @@ export async function awaitSignIn(sessionId: string, opts: { world?: DriverWorld
     return "The account signed in isn't the approved one, so afk signed out and stopped this run. Stop now.";
   }
   await updateClickOpRun(run.id, { state: "doing", accountFound: found, signInUntil: null, check: null }, ["signing_in"]);
-  await addClickOpPress(run.id, { kind: say.kind, line: found });
+  await addClickOpPress(run.id, { kind: say.kind, line: found, reason });
   // The account is the approved one: the driver's browser answers again, unless the approver has taken the screen once more.
   await syncWithhold(sessionId, world);
-  return JSON.stringify({ signedInAs: found, next: say.next(found) });
+  return JSON.stringify({ signedInAs: found, next: say.next(found, by) });
+}
+
+/**
+ * The account a hand-back finds (AFK-14884), how afk read it, and the
+ * reason its line keeps where afk didn't: at the run's first sign-in by
+ * opening the account page, and after it from inside the page the person
+ * left. A check mid-act afk can't read from the page goes on as the account
+ * the first sign-in found, and stops where there is none; a sign-in again
+ * can't, and reads as no account.
+ */
+async function accountOnHandBack(
+  sessionId: string,
+  at: { now: ClickOpRun; first: boolean },
+  platform: ClickOpPlatform,
+  world: DriverWorld,
+): Promise<{ found: string | null; by: ReadBy; reason: string | null }> {
+  const by: ReadBy = at.first ? "opened" : "read";
+  const cdp = await world.cdp(sessionId).catch(() => null);
+  if (!cdp) return { found: null, by, reason: null };
+  let read: { account: string | null } | { unread: string };
+  try {
+    read = at.first ? { account: await readAccount(cdp, platform) } : await readAccountInPage(cdp, platform);
+  } finally {
+    cdp.close();
+  }
+  if ("account" in read) return { found: read.account, by, reason: null };
+  if (at.now.check) return { found: at.now.accountFound, by: "kept", reason: notReadAgain(read.unread) };
+  log.warn("click-ops", `couldn't read the account on ${platform.name} from the page: ${read.unread}`);
+  return { found: null, by, reason: null };
 }
 
 /** The runs whose driver was told its browser isn't open yet, so a second call with still none ends the run. */
@@ -509,21 +537,39 @@ async function openSignInPage(sessionId: string, run: ClickOpRun, platform: Clic
   return `afk couldn't open ${platform.name}'s sign-in page, so it stopped this run. Stop now.`;
 }
 
+/** Why a check's hand-back went on as the account the first sign-in found, as its line keeps it (AFK-14884). */
+function notReadAgain(unread: string): string {
+  return `afk didn't read the account again, since it couldn't without leaving the page: ${unread}`;
+}
+
+/**
+ * How afk read the account on a hand-back: by opening its page at the run's
+ * first sign-in, from inside the page after it, or not again, keeping the
+ * first sign-in's (AFK-14884).
+ */
+type ReadBy = "opened" | "read" | "kept";
+
 /** What a wait for the approver says, for a sign-in or for a check mid-act from `check`'s host (AFK-11816): its end unmet, the line it adds, and the driver's next step. */
-function waitWords(check: string | null | undefined): { away: (until: string) => string; awayNext: string; kind: "signed_in" | "checked"; next: (found: string) => string } {
+function waitWords(check: string | null | undefined): { away: (until: string) => string; awayNext: string; kind: "signed_in" | "checked"; next: (found: string, by: ReadBy) => string } {
   if (check) {
     return {
       away: (until) => `Nobody passed the check from ${check} by ${until}`,
       awayNext: "Nobody passed the check within 15 minutes, so afk closed this browser. Stop now.",
       kind: "checked",
-      next: (found) => `The approver passed the check, and the account is still ${found}. afk opened the account page to read it: go back to where the steps were, and go on.`,
+      next: (found, by) =>
+        by === "kept"
+          ? `The approver passed the check. afk couldn't read the account without leaving the page, so it goes on as ${found}, the account the sign-in found. The page is where the approver left it: go on with the steps from there.`
+          : `The approver passed the check, and the account is still ${found}. The page is where the approver left it: go on with the steps from there.`,
     };
   }
   return {
     away: (until) => `Nobody signed in by ${until}`,
     awayNext: "Nobody signed in within 15 minutes, so afk closed this browser. Stop now.",
     kind: "signed_in",
-    next: (found) => `Signed in as ${found}. afk opened the account page to read it: go on with the steps from there.`,
+    next: (found, by) =>
+      by === "opened"
+        ? `Signed in as ${found}. afk opened the account page to read it: go on with the steps from there.`
+        : `Signed in as ${found}. The page is where the approver left it: go on with the steps from there.`,
   };
 }
 
@@ -879,7 +925,7 @@ async function handBackForCheck(at: PressAt, host: string, reason: string): Prom
   }
   return {
     allow: false,
-    why: `${at.of.plan.platform.name} shows a check from ${host} that a person passes, and afk presses nothing on it. Call await_sign_in now: it hands the approver the screen and waits until they hand it back. Then go on with the steps from where the page is.`,
+    why: `${at.of.plan.platform.name} shows a check from ${host} that a person passes, and afk presses nothing on it. Call await_sign_in now: it hands the approver the screen and waits until they hand it back. The page is then where the approver left it: go on with the steps from there.`,
   };
 }
 

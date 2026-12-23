@@ -77,30 +77,102 @@ export async function openSignIn(cdp: PageCdp, platform: ClickOpPlatform): Promi
   }
 }
 
-/** The expression afk's code reads an account with: never the driver's, and returning only a string or null. */
-export function accountExpression(read: AccountReading): string {
+/**
+ * Each account reading's own code, as a function of a document and its text,
+ * to a string or null: the page's own document, or one parsed from what an
+ * in-page fetch of the account page answered (`readAccountInPage`). One per
+ * kind, so both reads take the same reading.
+ */
+function readingFunction(read: AccountReading): string {
   switch (read.kind) {
     case "meta":
-      return `(() => { const m = document.querySelector(${JSON.stringify(`meta[name="${read.name}"]`)}); return m && m.content ? String(m.content) : null; })()`;
+      return `((doc) => { const m = doc.querySelector(${JSON.stringify(`meta[name="${read.name}"]`)}); return m && m.content ? String(m.content) : null; })`;
     case "text":
-      return `(() => { const e = document.querySelector(${JSON.stringify(read.selector)}); const t = e && e.textContent ? e.textContent.trim() : ""; return t || null; })()`;
+      return `((doc) => { const e = doc.querySelector(${JSON.stringify(read.selector)}); const t = e && e.textContent ? e.textContent.trim() : ""; return t || null; })`;
     case "json":
-      return `(() => { try { let v = JSON.parse(document.body.innerText); for (const k of ${JSON.stringify(read.path)}) v = v == null ? null : v[k]; return typeof v === "string" && v ? v : null; } catch { return null; } })()`;
+      return `((doc, text) => { try { let v = JSON.parse(text()); for (const k of ${JSON.stringify(read.path)}) v = v == null ? null : v[k]; return typeof v === "string" && v ? v : null; } catch { return null; } })`;
   }
 }
 
-/** The account the platform shows, read by afk's code; null where it can't be read. */
+/** The expression afk's code reads an account with from the page it shows: never the driver's, and returning only a string or null. */
+export function accountExpression(read: AccountReading): string {
+  return `${readingFunction(read)}(document, () => document.body.innerText)`;
+}
+
+/**
+ * The expression afk's code reads an account with from inside the page,
+ * leaving it where it is (AFK-14884): `{ away }`, the page's host, where the
+ * page isn't on the account page's origin; `{ unanswered }` where the fetch
+ * got no answer at all; otherwise `{ account }`, the reading of what the account page answered, null
+ * where it answered no success, a redirect included, as a signed-out
+ * platform's does.
+ */
+export function inPageAccountExpression(url: string, read: AccountReading): string {
+  return `(async () => {
+  const url = new URL(${JSON.stringify(url)}, location.href);
+  if (url.origin !== location.origin) return { away: location.host };
+  let r;
+  try {
+    r = await fetch(url.href, { credentials: "include", redirect: "manual", cache: "no-store" });
+  } catch {
+    return { unanswered: true };
+  }
+  if (!r.ok) return { account: null };
+  const body = await r.text();
+  const doc = new DOMParser().parseFromString(body, "text/html");
+  return { account: ${readingFunction(read)}(doc, () => body) };
+})()`;
+}
+
+/** An account as afk keeps it: trimmed, at most 200 characters, null where there is none. */
+function accountOf(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
+}
+
+/** The account the platform shows, read by afk's code by opening its account page in the driver's tab; null where it can't be read. */
 export async function readAccount(cdp: PageCdp, platform: ClickOpPlatform): Promise<string | null> {
   if (!platform.account) return null;
   try {
     await open(cdp, platform.account.url);
     const r = await cdp.call<{ result?: { value?: unknown } }>("Runtime.evaluate", { expression: accountExpression(platform.account.read), returnByValue: true });
-    const v = r.result?.value;
-    return typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
+    return accountOf(r.result?.value);
   } catch (e) {
     log.warn("click-ops", `couldn't read the account on ${platform.name}: ${(e as Error).message}`);
     return null;
   }
+}
+
+/** How long afk's code waits for the in-page read of an account. */
+const IN_PAGE_READ_MS = 10_000;
+
+/**
+ * The account the platform shows, read by afk's code from inside the page
+ * the driver's tab holds, which stays where it is (AFK-14884): `account`,
+ * null where the account page answered none, or `unread`, why afk couldn't
+ * read it without leaving the page: the page on another origin, no answer
+ * from the account page, or the browser not answering the read.
+ */
+export async function readAccountInPage(cdp: PageCdp, platform: ClickOpPlatform): Promise<{ account: string | null } | { unread: string }> {
+  if (!platform.account) return { account: null };
+  try {
+    const r = await cdp.call<InPageAnswer>("Runtime.evaluate", { expression: inPageAccountExpression(platform.account.url, platform.account.read), awaitPromise: true, returnByValue: true }, IN_PAGE_READ_MS);
+    return inPageReading(r, new URL(platform.account.url).host);
+  } catch (e) {
+    return { unread: (e as Error).message };
+  }
+}
+
+/** What the browser answers `inPageAccountExpression` with. */
+type InPageAnswer = { result?: { value?: unknown }; exceptionDetails?: { text?: string } };
+
+/** The in-page read's answer as `readAccountInPage` gives it, `host` the account page's. */
+function inPageReading(r: InPageAnswer, host: string): { account: string | null } | { unread: string } {
+  const v = r.exceptionDetails ? null : r.result?.value;
+  const said: { away?: unknown; unanswered?: unknown; account?: unknown } = typeof v === "object" && v ? v : {};
+  if (typeof said.away === "string") return { unread: `the page is on ${said.away}, not ${host}` };
+  if (said.unanswered) return { unread: `${host} didn't answer the account page` };
+  if ("account" in said) return { account: accountOf(said.account) };
+  return { unread: r.exceptionDetails?.text ?? "the page gave no reading" };
 }
 
 /**

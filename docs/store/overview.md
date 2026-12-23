@@ -195,10 +195,10 @@ All chip each group leads with its next release, on `bg-secondary`, where it
 holds a todo, its count can't be read, or a train build is building or failed:
 its newest build under its name (a failed one in the destructive tone, and,
 open, leading with why), and its Staging cell *Not yet* over what holds staging,
-worded from `next.hold` (free: takes the newest build next; a delivery under
-way; held by a release: takes the newest build once ⟨the next rung⟩ takes it,
-or staging refuses it, with the re-soak's start while afk soaks it again; the
-ops manager's release hold in its own words). The desk table has a column for
+worded from `next.hold` (free; a delivery under way; a release held until
+⟨the next rung⟩ takes or staging refuses it, with a re-soak's start; the ops
+manager's release hold; from the `hub` delivery that carries AFK-14846's
+change, a Delivery item holding afk's prepare). The desk table has a column for
 the release (its build time under its name), its todos, and each rung where the
 product has a place, and no Built or *Where it stands* column; the Released chip
 shows only where a place takes a release. A place's cell says when the place

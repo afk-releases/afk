@@ -11,6 +11,7 @@ import "./async-surface.guard";
 import "./computed-loads.guard";
 import "./console-calls.guard";
 import "./dates-locale.guard";
+import "./esbuild-calls.guard";
 import "./guard-files.guard";
 import "./screen-its.guard";
 import "./thread-hold.guard";

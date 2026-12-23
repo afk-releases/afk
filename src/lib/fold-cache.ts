@@ -30,7 +30,10 @@ import { readsWholeResult, resultText, Transcript, type Item } from "@/lib/trans
  * and a delta of one session fold the same items.
  *
  * Read a page of the log at a time and applied between turns of the
- * thread, as the snapshot's JSON is written (AFK-11490).
+ * thread, as the snapshot's JSON is written (AFK-11490). The read leaves
+ * each SDK user message's pictures and `tool_use_result` in the store
+ * (`sessionEventRows`, AFK-14905), and `slimEvent` still reads every event
+ * it takes, as the one say on what a browser is sent.
  *
  * Each tool result is held to its head, and a fold's results to a budget
  * past which the oldest shrink further (AFK-11515): a session's results are
@@ -45,7 +48,7 @@ import { readsWholeResult, resultText, Transcript, type Item } from "@/lib/trans
 
 /**
  * Roughly how much memory the folds may hold between them: each fold's
- * events as the store holds them, counted twice, a character being up to two
+ * events as its read takes them, without pictures (AFK-14905), counted twice, a character being up to two
  * bytes, since a fold keeps no JSON of its own (AFK-11490). A fold bigger than this on its own is served and not kept. An
  * eighth of the heap V8 gives this process, where the folds live (AFK-8997):
  * the hub's servers read a heap limit of 2,348,810,240 bytes in an 8Gi
@@ -121,7 +124,7 @@ interface Fold {
   seq: number;
   /** the redaction rules' version it was folded under */
   rules: string;
-  /** what it holds, roughly: twice the stored JSON of the events folded in, less what was cut, a character being up to two bytes */
+  /** what it holds, roughly: twice the JSON its read took of the events folded in (no picture's bytes, AFK-14905), less what was cut, a character being up to two bytes */
   bytes: number;
   /** the results it holds past a stub, oldest first from `from`, each with its length held and whole (AFK-11515) */
   held: { toolId: string; seq: number; chars: number; whole: number }[];
@@ -251,6 +254,7 @@ async function extendBy(sessionId: string, fold: Fold, rules: Awaited<ReturnType
     cache.reads += 1;
     for (const row of rows) {
       const event: SessionEvent = { ...row, payload: JSON.parse(row.payload) };
+      // The read has already cut what this does on most rows (AFK-14905), but this decides it.
       const read = redactEvent(slimEvent(event), rules);
       const cut = cutResults(fold, read);
       fold.transcript.apply(read);

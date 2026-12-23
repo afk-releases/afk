@@ -3,7 +3,10 @@ import path from "node:path";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { appendSessionEvent, createSession, listSessionEvents } from "@/lib/store/bound/sessions";
+import { appendSessionEvent, createSession, listSessionEvents, sessionEventRows } from "@/lib/store/bound/sessions";
+import { connection } from "@/lib/store/bound/connection";
+import { redactEvent } from "@/lib/redact-read";
+import { slimEvent } from "@/lib/slim-event";
 import {
   cutLine,
   FOLD_PAGE,
@@ -22,7 +25,7 @@ import {
   setFoldResultChars,
   setFoldSlice,
 } from "@/lib/fold-cache";
-import { forgetRules } from "@/lib/redaction-rules";
+import { currentRules, forgetRules } from "@/lib/redaction-rules";
 import { SECRETS_DIR } from "@/lib/repo-path";
 import {
   COMMAND_TOOL,
@@ -332,5 +335,96 @@ describe("a long session's results (AFK-11515)", () => {
     // The stored events are about 4 MB; the fold holds 20 heads of 16,000 characters.
     expect(counted).toBeGreaterThanOrEqual(20 * RESULT_HEAD * 2);
     expect(counted).toBeLessThan(2 * 1024 * 1024);
+  });
+});
+
+/**
+ * A cold fold's read (AFK-14905): the pictures and `tool_use_result` an SDK
+ * user message carries stay in the store, and the fold is what reading them
+ * whole and slimming them made.
+ */
+describe("a cold fold of a session holding pictures", () => {
+  const PNG = "iVBORw0KGgo" + "A".repeat(60_000);
+  const picture = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+
+  /** A session with pictures in results and in a message, `tool_use_result`s, and rows that only name an image. */
+  async function pictured(): Promise<string> {
+    const { id } = await createSession("todo", crypto.randomUUID(), "Pictures");
+    await appendSessionEvent(id, "user_input", { text: "show me an image" });
+    await appendSessionEvent(id, "sdk", {
+      type: "assistant",
+      message: { content: [{ type: "text", text: "an image, then a Read" }, { type: "tool_use", id: "d1", name: "mcp__harness__read_design", input: { design: "x" } }] },
+    });
+    await appendSessionEvent(id, "sdk", {
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "d1", content: [{ type: "text", text: "boards: 2" }, picture(PNG), picture(PNG)] }] },
+      tool_use_result: [{ type: "text", text: "boards: 2" }, picture(`${PNG}x`)],
+    });
+    // An input whose keys jsonb would sort, naming an image: the fold keeps it as it stands.
+    await appendSessionEvent(id, "sdk", {
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "r1", name: "Read", input: { zeta: "image", alpha: 1, mid: { b: 1, a: 2 } } }] },
+    });
+    await appendSessionEvent(id, "sdk", {
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: [picture(PNG)] }] },
+      tool_use_result: { type: "image", file: { base64: PNG, type: "image/png", originalSize: 60_011 } },
+    });
+    await appendSessionEvent(id, "sdk", {
+      type: "user",
+      message: { role: "user", content: [{ type: "text", text: "pasted" }, picture(PNG)] },
+    });
+    await appendSessionEvent(id, "sdk", { type: "assistant", message: { content: [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "ls", description: "List" } }] } });
+    await appendSessionEvent(id, "sdk", {
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "b1", content: "a.txt", is_error: false }] },
+      tool_use_result: { stdout: "a.txt", stderr: "", interrupted: false },
+    });
+    // A user message whose `type` isn't its first key comes whole, and is slimmed as the fold reads it.
+    await appendSessionEvent(id, "sdk", {
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "b1", content: [{ type: "text", text: "late type" }, picture(PNG)] }] },
+      type: "user",
+    });
+    // A row holding a \u0000 escape, which jsonb refuses: written as rows stored before AFK-653 were.
+    await connection.db
+      .prepare("INSERT INTO session_events (session_id, type, payload) VALUES (?, 'sdk', ?::json)")
+      .run(
+        id,
+        JSON.stringify({
+          type: "user",
+          message: { role: "user", content: [{ type: "tool_result", tool_use_id: "b1", content: [{ type: "text", text: "nul \u0000 here" }, picture(PNG)] }] },
+          tool_use_result: [picture(PNG)],
+        }),
+      );
+    return id;
+  }
+
+  /** The snapshot main made: every event read whole, then slimmed and redacted, then applied. */
+  async function readWhole(id: string): Promise<string> {
+    const rules = await currentRules();
+    const t = new Transcript();
+    for (const e of await listSessionEvents(id)) t.apply(redactEvent(slimEvent(e), rules));
+    const { items, ...rest } = t.snapshot();
+    return foldJson({ seq: 0, items, rest: JSON.stringify(rest), cuts: new Map() });
+  }
+
+  it("folds to the same bytes as reading every event whole, the read taking no picture's bytes and no tool_use_result", async () => {
+    const id = await pictured();
+    const rows = await sessionEventRows(id, 0, 100);
+    expect(rows).toHaveLength(10);
+    // Only the row jsonb can't read, and the one not starting as a user message, come whole.
+    const heavy = rows.filter((r) => r.payload.includes(PNG) || r.payload.includes("tool_use_result"));
+    expect(heavy.map((r) => [r.payload.includes("u0000"), r.payload.includes("late type")])).toEqual([[false, true], [true, false]]);
+    // Those rows' three pictures, and a few kilobytes besides, of the nine pictures stored.
+    expect(rows.reduce((n, r) => n + r.payload.length, 0)).toBeLessThan(3 * PNG.length + 5_000);
+    // Every other row is the text the store holds, keys in their order.
+    const stored = await listSessionEvents(id);
+    for (const at of [0, 1, 3, 6]) expect(JSON.parse(rows[at].payload)).toEqual(stored[at].payload);
+    expect(rows[3].payload).toContain('{"zeta":"image","alpha":1,"mid":{"b":1,"a":2}}');
+
+    const json = await jsonOf(id);
+    expect(json).toBe(await readWhole(id));
+    expect(json).not.toContain("iVBORw0KGgo");
+    expect(json).toContain("boards: 2\\n[image]\\n[image]");
   });
 });

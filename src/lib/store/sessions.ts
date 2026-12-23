@@ -89,6 +89,53 @@ const RECENT_EVENTS = 2000;
 /** The CLI process an `init` names (AFK-9520): its socket, or the runner's stamp. */
 const CLI_PROCESS_SQL = `COALESCE(NULLIF(payload ->> 'messaging_socket_path', ''), NULLIF(payload ->> '${CLI_PROCESS_FIELD}', ''))`;
 
+/** An image block `v` without its picture's bytes, as `slimEvent` leaves it; any other block as it is. */
+const unpictured = (v: string) => `CASE WHEN ${v} ->> 'type' = 'image' AND jsonb_typeof(${v} -> 'source') = 'object' THEN ${v} #- '{source,data}' ELSE ${v} END`;
+
+/** The blocks of the jsonb array `arr`, each as `block` reads it, in order: `[]` for none, where `jsonb_agg` gives null. */
+const eachBlock = (arr: string, block: (v: string) => string, v: string) =>
+  `COALESCE((SELECT jsonb_agg(${block(v)} ORDER BY ${v}_at) FROM jsonb_array_elements(${arr}) WITH ORDINALITY AS ${v}_each(${v}, ${v}_at)), '[]'::jsonb)`;
+
+/**
+ * An SDK user message `p` (jsonb) as the fold reads it (AFK-14905): no
+ * `tool_use_result`, and no picture's bytes in `message.content`, at its top
+ * or inside a `tool_result`, the same cut `slimEvent` makes.
+ */
+const SLIM_SDK_USER = (() => {
+  const inResult = (v: string) =>
+    `CASE WHEN ${v} ->> 'type' = 'tool_result' AND jsonb_typeof(${v} -> 'content') = 'array' THEN jsonb_set(${v}, '{content}', ${eachBlock(`${v} -> 'content'`, unpictured, "w")}) ELSE ${unpictured(v)} END`;
+  return `CASE WHEN jsonb_typeof(p -> 'message' -> 'content') = 'array' THEN jsonb_set(p - 'tool_use_result', '{message,content}', ${eachBlock("p -> 'message' -> 'content'", inResult, "v")}) ELSE p - 'tool_use_result' END`;
+})();
+
+/**
+ * A stored event's payload as text, with the pictures and `tool_use_result`
+ * an SDK user message carries left in the store (AFK-14905): a session's
+ * pictures and copies were 63 MB of the 75 MB a fold of it read. Only a row
+ * whose text starts as an SDK user message (`{"type":"user"`, as the SDK
+ * writes one) goes through jsonb, which sorts the keys of every object it
+ * writes: the fold reads a user row's blocks by name, while it keeps an
+ * assistant's tool input as it stands. One naming an image loses its
+ * pictures' bytes and `tool_use_result`, and one holding only
+ * `tool_use_result` loses that. A row holding a `\u0000` escape, which
+ * jsonb refuses, and any other row stay as stored. `slimEvent` still reads
+ * every row, and decides what a browser is sent; this only spares the bytes.
+ */
+const SLIM_PAYLOAD_SQL = `CASE
+  WHEN strpos(whole, '\\u0000') > 0 OR type <> 'sdk' OR NOT starts_with(whole, '{"type":"user"') THEN whole
+  WHEN strpos(whole, '"image"') > 0 THEN (SELECT (${SLIM_SDK_USER})::text FROM (SELECT whole::jsonb AS p OFFSET 0) AS slim)
+  WHEN strpos(whole, '"tool_use_result"') > 0 THEN (whole::jsonb - 'tool_use_result')::text
+  ELSE whole END`;
+
+/**
+ * The payload's text read once a row, for `SLIM_PAYLOAD_SQL` (AFK-14905):
+ * without `OFFSET 0` the planner puts the expression back in each place it
+ * is read, and a picture's row was taken out of TOAST again at every one,
+ * as `p` was parsed again at every read without it in `SLIM_PAYLOAD_SQL`.
+ * Those made the read of 227 pictured rows 4 times slower than reading
+ * them whole.
+ */
+const WHOLE_PAYLOAD_SQL = "LATERAL (SELECT payload::text || '' AS whole OFFSET 0) AS whole_payload";
+
 /** One session's `init` events, the session bound first. */
 const CLI_INIT_SQL = `session_id = ? AND (type || '') = 'sdk' AND payload ->> 'subtype' = 'init'`;
 
@@ -2498,14 +2545,16 @@ export function makeSessions(db: PgDb, identity: Identity) {
 
   /**
    * At most `limit` of a session's events after `fromSeq`, in seq order, each
-   * payload as the JSON text the store holds (AFK-11490): a fold reads a long
-   * log a page at a time and parses each payload as it applies it, so no one
-   * turn of the thread parses a whole log, which took 51 MB at once for a
-   * session of 21,186 events.
+   * payload as JSON text (AFK-11490): a fold reads a long log a page at a
+   * time and parses each payload as it applies it, so no one turn of the
+   * thread parses a whole log, which took 51 MB at once for a session of
+   * 21,186 events. An SDK user message comes without its pictures' bytes
+   * or `tool_use_result` (`SLIM_PAYLOAD_SQL`, AFK-14905); every other
+   * payload is the text the store holds.
    */
   async function sessionEventRows(sessionId: string, fromSeq: number, limit: number): Promise<SessionEventRow[]> {
     const rows = (await db
-      .prepare("SELECT seq, type, payload, created_at FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?")
+      .prepare(`SELECT seq, type, ${SLIM_PAYLOAD_SQL} AS payload, created_at FROM session_events, ${WHOLE_PAYLOAD_SQL} WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`)
       .all(sessionId, fromSeq, limit)) as { seq: number | string; type: string; payload: string; created_at: string }[];
     return rows.map((r) => ({ seq: Number(r.seq), sessionId, type: r.type, payload: r.payload, createdAt: r.created_at }));
   }

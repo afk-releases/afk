@@ -103,6 +103,31 @@ no longer keyed by its view, so Full screen stays across the view switch and a
 new count. A chosen part is put away, and the moved layer stays hidden until
 the new drawing is sized.
 
+**The parts outside the product, grouped** (AFK-14988). From the `hub`
+delivery that carries AFK-14988's change, Context and Containers draw the
+parts outside the product in two groups, wherever `ArchitectureDrawing` and
+`ArchitectureChange` draw them, Before and After alike. The parts that call
+the product sit above it, and those it calls sit beneath. A part is a caller
+where its lines into the product's own parts are at least as many as the lines
+from them to it, so a part with no line to the product sits above. The product's
+own part is the `System_Boundary` at the drawing's top level whose label is
+the product's name, or else its `System` part there (`ownPart` in
+`src/lib/architecture.ts`). One writer writes the source (`writeView`), for a
+pick of parts and lines, all of them by default. It puts each group in a
+`Boundary(<alias>, "", "")` with an alias no part has, followed by an
+`UpdateElementStyle(<alias>, $borderColor="transparent")`, so the groups draw
+no box and no label, in the overview too. On Context it puts the product's
+`System` in a third such boundary between them, since Mermaid lays out a
+boundary's loose shapes before its child boundaries. Every other line, the
+title and the style lines among them, stays where it was, and it writes no
+`UpdateLayoutConfig`. The frame draws a grouped source (`grouped`) one
+boundary a row at every count, so the callers never sit beside the product
+(`withRow`). A view taller than its frame opens with the product's boundary, or
+on Context its part, 16px below the frame's top (`opensOn`, `openTop` in
+`C4Frame.tsx`). It finds a boundary by its label, since Mermaid gives a
+boundary no id. A view that sets its own `UpdateLayoutConfig`, names nothing
+for the product, or is a whole Deployment draws as written.
+
 **A board on a design's page zooms the same way** from the `hub` delivery that carried AFK-11928's change at 22:58 UTC on 4 Dec 2026 (`BoardZoom.tsx`), through arithmetic shared with C4Frame (`src/lib/frame-view.ts`, which takes each frame's bounds). The frame keeps its place and size, in a 1px `--border` rule tinted toward `--primary` once zoomed. The board zooms from its fitted size to 400% and, zoomed in, always covers its frame. At the desk its heading row ends with −, the percentage and +, then *Fit*, disabled at the fitted size; below `lg` only the percentage and a 44pt *Fit*, once zoomed in. ⌘ or Ctrl with the wheel zooms about the pointer, a drag moves a zoomed board, and a pinch on a board zooms it alone, while one elsewhere zooms the page. afk's clear layer over the sandboxed frame (`BoardLayer`) takes the gestures, and with focus + and − zoom, the arrows move and 0 fits; it is a group named by the board's title, with the focus ring inset. Its `touch-action` is `pan-y` at the fitted size and `none` once zoomed; it cancels a `touchmove` while two touches are down, and WebKit's gesture events, zooming by their `scale` on a Mac's trackpad. A board on the page is a picture: no clicks, hovers or text selection (AFK-11895's plan, Decided 6). From the `hub` delivery that carried AFK-13188's change at 18:33 UTC on 8 Dec 2026, the frame is `inert`, on the page and in full screen, so neither Tab nor a screen reader enters it: the layer is each board's one stop.
 
 Mermaid's C4 also frames a drawing about 200px above its shapes and draws

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { artefactSourcesOf, sourceCandidates } from "../store/bound/doc-versions";
 import { SOURCES_KEPT, type SourceCandidate } from "../store/doc-versions";
 import { getProduct } from "../store/bound/products";
-import type { ArtefactSource } from "../domain/documents";
+import { sourceMovedOn, type ArtefactSource } from "../domain/documents";
 
 /**
  * An artefact's sources (AFK-14485): the documents in the tree of its
@@ -100,7 +100,7 @@ export function sourceView(s: ArtefactSource): SourceView {
     title: s.title,
     version: s.version,
     ...(s.now === null ? { gone: true as const } : { now: s.now }),
-    behind: s.now !== null && s.now > s.version,
+    behind: sourceMovedOn(s),
   };
 }
 

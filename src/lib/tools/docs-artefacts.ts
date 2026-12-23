@@ -1,9 +1,10 @@
 import { knownTodoPrefixes } from "../store/bound/identity";
 import { createDoc, listDocsFor } from "../store/bound/docs";
 import { normalizeFolder } from "../store/docs";
-import type { ArtefactPlace, Doc, DocMeta } from "../domain/documents";
+import { sourcesChanged, type ArtefactPlace, type Doc, type DocMeta } from "../domain/documents";
 import { artefactFindings, artefactRefusal } from "../artefact-check";
-import { refuseSourcesOff, sourcesField, sourcesFor, withSources, type SourceView } from "./artefact-sources";
+import { refuseSourcesOff, sourcesField, sourcesFor, sourceView, type SourceView } from "./artefact-sources";
+import { artefactSourcesOf } from "../store/bound/doc-versions";
 import { confluenceField, placeFor } from "./artefact-place";
 import { ownerFrom, ownerOf, requireOwnerWrite, type WriteGate } from "./docs-owners";
 import { descriptionWarning, sizeWarning } from "./docs-warnings";
@@ -23,8 +24,14 @@ import { voiceOf } from "./voice";
 export async function artefactsGroup(productId: string): Promise<{ artefacts?: (DocMeta & { sources?: SourceView[]; behind?: true })[] }> {
   const artefacts = await listDocsFor({ productId, artefact: true });
   if (artefacts.length === 0) return {};
-  // `behind` where a source has moved on or gone since (AFK-14943), as the Docs page marks the row.
-  return { artefacts: (await withSources(artefacts)).map((a) => (a.sources?.some((s) => s.behind || s.gone) ? { ...a, behind: true as const } : a)) };
+  const sources = await artefactSourcesOf(artefacts.map((a) => a.id));
+  // `behind` where a source has changed since (AFK-14943), decided as the Docs page's mark is.
+  return {
+    artefacts: artefacts.map((a) => {
+      const own = sources.get(a.id);
+      return own ? { ...a, sources: own.map(sourceView), ...(sourcesChanged(own) ? { behind: true as const } : {}) } : a;
+    }),
+  };
 }
 
 /**

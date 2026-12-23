@@ -77,9 +77,24 @@ export interface DocMeta {
   sourcesChanged?: true;
 }
 
-/** Whether any of an artefact version's sources has moved on or gone since it drew on it (AFK-14943): what marks it on the Docs page. */
+/**
+ * Whether a source has moved past the version an artefact's version drew on
+ * (AFK-14943): the one decider of a source's `behind`, *Drawn from*'s
+ * changed mark, the Docs page's mark and the artefact check. A deleted
+ * source (`now` null) is no such move; `sourceChanged` takes both.
+ */
+export function sourceMovedOn(s: Pick<ArtefactSource, "version" | "now">): boolean {
+  return s.now !== null && s.now > s.version;
+}
+
+/** Whether a source has moved on or been deleted since an artefact's version drew on it (AFK-14943). */
+export function sourceChanged(s: Pick<ArtefactSource, "version" | "now">): boolean {
+  return s.now === null || sourceMovedOn(s);
+}
+
+/** Whether any of an artefact version's sources has changed since it drew on it (AFK-14943): what marks it on the Docs page. */
 export function sourcesChanged(sources: readonly Pick<ArtefactSource, "version" | "now">[]): boolean {
-  return sources.some((s) => s.now === null || s.now > s.version);
+  return sources.some(sourceChanged);
 }
 
 /**

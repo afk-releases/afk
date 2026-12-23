@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
-import type { ArtefactSource, DocWithWriter } from "@/lib/domain/documents";
+import { sourceMovedOn, type ArtefactSource, type DocWithWriter } from "@/lib/domain/documents";
 import { ReviewFact } from "./ArtefactReview";
 import { ConfluenceFact, PublishRefusal, publishOf, type ArtefactPublishView } from "./ArtefactPublish";
 import { ConfluenceEditFact } from "./ArtefactConfluenceEdit";
@@ -109,7 +109,7 @@ function SourceMark({ source: s }: { source: ArtefactSource }) {
       </>
     );
   }
-  if (s.now <= s.version) return null;
+  if (!sourceMovedOn(s)) return null;
   return (
     <>
       {" "}

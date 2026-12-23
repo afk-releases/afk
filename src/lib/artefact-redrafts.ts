@@ -1,5 +1,5 @@
 import type { ClockSpec } from "./clock";
-import type { ArtefactSource } from "./domain/documents";
+import { sourceChanged, type ArtefactSource } from "./domain/documents";
 import { BY_PLATFORM } from "./domain/todos";
 import { artefactsKept, publishedArtefacts, redraftTodos } from "./store/bound/artefact-publishes";
 import { artefactSourcesOf } from "./store/bound/doc-versions";
@@ -54,8 +54,8 @@ export function owedSources(published: ArtefactSource[], newest: ArtefactSource[
   for (const p of published) {
     const n = newest.find((s) => s.id === p.id);
     if (!n) continue;
-    const moved = n.now === null || (n.now > n.version && n.now > p.version);
-    if (moved) out.push({ id: p.id, title: n.title, drew: p.version, now: n.now });
+    // Changed since both the published version and the newest drew on it: `now` is the same on both.
+    if (sourceChanged(n) && sourceChanged(p)) out.push({ id: p.id, title: n.title, drew: p.version, now: n.now });
   }
   return out;
 }

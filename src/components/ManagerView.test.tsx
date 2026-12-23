@@ -93,13 +93,25 @@ vi.mock("./TabTitle", () => ({ default: () => null, TAB_RANK: { doc: 1 } }));
 // A role's place is its Sessions list and a session pane in place, heavy and
 // live: its stand-in draws the slots this page fills around it.
 vi.mock("./RoleTab", () => ({
-  default: ({ beforeSessions, afterSessions }: { beforeSessions?: React.ReactNode; afterSessions?: React.ReactNode }) => (
+  default: ({ beforeSessions, afterSessions, lead }: { beforeSessions?: React.ReactNode; afterSessions?: React.ReactNode; lead?: React.ReactNode }) => (
     <div>
+      {lead}
       {beforeSessions}
       <p>Sessions</p>
       {afterSessions}
     </div>
   ),
+  ROLE_INTRO: { architect: "It keeps the product's shape." },
+}));
+// The architect's cards read its own route, each with its own render test; their stand-ins say where the page puts them.
+vi.mock("./ArchitectCards", () => ({
+  ArchitectPageDrawing: ({ intro }: { intro: string }) => <section aria-label="The drawing">{intro}</section>,
+  ArchitectWaiting: () => <a href="/p/fixture/inbox">2 changes wait for you</a>,
+  ArchitectNotice: () => null,
+  ArchitectBeforeBaseline: () => null,
+  RelationshipsCard: () => <p>Relationships</p>,
+  WhileFirstDrawingWaits: ({ children }: { children: (foot?: React.ReactNode) => React.ReactNode }) =>
+    children(<div role="region" aria-label="Answer the first drawing" />),
 }));
 // The pass and security cards are each their own card with their own render test.
 vi.mock("./PassCards", () => ({
@@ -158,6 +170,29 @@ function view(role: RoleJob, on: boolean) {
   page.rolesOn = on ? [role] : [];
   render(<ManagerView productId="p1" role={role} />);
 }
+
+describe("the Architect page (AFK-14987)", () => {
+  it("draws its drawing first, says what waits left of Switch off, and keeps the answer bar beneath the box it scrolls in", () => {
+    view("architect", true);
+    const header = screen.getByRole("banner");
+    const link = within(header).getByRole("link", { name: "2 changes wait for you" });
+    expect(link.compareDocumentPosition(within(header).getByRole("button", { name: "Switch off" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const drawing = screen.getByRole("region", { name: "The drawing" });
+    const scroller = drawing.closest("[data-page-scroll]")!;
+    expect(scroller).toBeTruthy();
+    expect(drawing.compareDocumentPosition(screen.getByText("Relationships")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const bar = screen.getByRole("region", { name: "Answer the first drawing" });
+    expect(scroller.contains(bar)).toBe(false);
+    expect(bar.previousElementSibling).toBe(scroller);
+  });
+
+  it("keeps other managers' pages as they were, with no drawing and no page-wide box", () => {
+    view("tech_lead", true);
+    expect(screen.queryByRole("region", { name: "The drawing" })).toBeNull();
+    expect(document.querySelector("[data-page-scroll]")).toBeNull();
+    expect(screen.queryByRole("link", { name: /wait for you/ })).toBeNull();
+  });
+});
 
 describe("a manager's page", () => {
   it("reads as accessible to axe: names, roles and labels (Q8)", async () => {

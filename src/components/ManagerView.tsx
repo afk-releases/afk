@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import MissingOrLoading from "./MissingOrLoading";
 import PageHeader from "./PageHeader";
-import RoleTab from "./RoleTab";
+import RoleTab, { ROLE_INTRO } from "./RoleTab";
 import { ScreenHost } from "./Screens";
 import { useSessionUrlState } from "./SessionPane";
 import { useStatusRefresh } from "./StatusProvider";
@@ -21,7 +21,8 @@ import { Card } from "./OverviewCard";
 import { ArchPassCard, PassScheduleCard, UxPassCard } from "./PassCards";
 import VulnerabilitiesCard from "./VulnerabilitiesCard";
 import { DeliveryLeadDayCard, DeliveryLeadNotice } from "./DeliveryLeadCards";
-import { ArchitectBeforeBaseline, ArchitectNotice, ArchitectureCard, RelationshipsCard, WhileFirstDrawingWaits } from "./ArchitectCards";
+import { ArchitectBeforeBaseline, ArchitectNotice, ArchitectPageDrawing, ArchitectWaiting, RelationshipsCard, WhileFirstDrawingWaits } from "./ArchitectCards";
+import { PAGE_SCROLL } from "./C4Frame";
 import TranscriptReviewCard from "./TranscriptReviewCard";
 import GuardrailCard from "./GuardrailCard";
 import WatchedPlacesCard from "./WatchedPlacesCard";
@@ -151,7 +152,19 @@ export default function ManagerView({ productId, role }: { productId: string; ro
     />
   );
 
-  const roleTab = (wide = false, foot?: React.ReactNode) => (
+  const architect = on && role === "architect";
+  // The Architect page draws its views first, at the page's width (AFK-14987).
+  const lead = architect ? (
+    <ArchitectPageDrawing
+      productId={product.id}
+      productSlug={product.slug}
+      productName={product.name}
+      intro={ROLE_INTRO.architect}
+      onOpenDoc={(id) => setSelectedDocId(id, "push")}
+    />
+  ) : undefined;
+  const roleTab = () => (
+
       <RoleTab
         product={product}
         role={role}
@@ -170,7 +183,6 @@ export default function ManagerView({ productId, role }: { productId: string; ro
           ) : role === "architect" && on ? (
             <>
               <ArchitectNotice productId={product.id} productSlug={product.slug} productName={product.name} />
-              <ArchitectureCard productId={product.id} productName={product.name} onOpenDoc={(id) => setSelectedDocId(id, "push")} />
               <RelationshipsCard productId={product.id} productName={product.name} />
             </>
           ) : undefined
@@ -196,18 +208,12 @@ export default function ManagerView({ productId, role }: { productId: string; ro
             schedule
           )
         }
-        wide={wide}
-        foot={foot}
+        lead={lead}
       />
   );
 
   const body =
-    on && role === "architect" && !openSession ? (
-      // The Architect page widens while its first drawing waits, and answers it from a bar at its foot (AFK-3549).
-      <WhileFirstDrawingWaits productId={product.id} productName={product.name}>
-        {roleTab}
-      </WhileFirstDrawingWaits>
-    ) : on || openSession ? (
+    on || openSession ? (
       roleTab()
     ) : (
       <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-5 lg:px-6">
@@ -271,30 +277,61 @@ export default function ManagerView({ productId, role }: { productId: string; ro
             {on ? "On" : "Off"}
           </Badge>
         }
-        controls={
-          on &&
-          switchRole && (
-            <Button variant="ghost" size="sm" onClick={() => switchRole(false)} disabled={switching}>
-              {switching ? "Switching off…" : "Switch off"}
-            </Button>
-          )
-        }
+        controls={on && <OnControls product={product} role={role} switching={switching} onSwitchOff={switchRole && (() => switchRole(false))} />}
       />
       {/* Switch off's refusal, under the header rather than in its controls, where a sentence can't wrap (AFK-11246); the off card says Switch on's. */}
       <PressRefusal line={on ? switchFailure : null} className="shrink-0 px-4 pt-2 lg:px-6" />
       {/* A session's screen takes the page's place while it is open (AFK-613). */}
       <ScreenHost>
-        <div
-          className={
-            openSession
-              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-              : "min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-          }
-        >
+        <PageScroll product={product} drawing={architect && !openSession} session={!!openSession}>
           {body}
-        </div>
+        </PageScroll>
       </ScreenHost>
     </div>
+  );
+}
+
+/**
+ * The header's controls while a role is on: on the Architect page what the
+ * architect has waiting for you, left of Switch off (AFK-14987), which a
+ * strip above the views says below `lg`; and Switch off, where the gate lets
+ * the reader switch it.
+ */
+function OnControls({ product, role, switching, onSwitchOff }: { product: { id: string; slug: string }; role: RoleJob; switching: boolean; onSwitchOff: (() => void) | null }) {
+  return (
+    <>
+      {role === "architect" && <ArchitectWaiting productId={product.id} productSlug={product.slug} />}
+      {onSwitchOff && (
+        <Button variant="ghost" size="sm" onClick={onSwitchOff} disabled={switching}>
+          {switching ? "Switching off…" : "Switch off"}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/**
+ * The box the page scrolls in. A session open in place scrolls itself. On
+ * the Architect page the drawing runs to the foot of this box, and a waiting
+ * first drawing's answer bar sits beneath it (AFK-3549, AFK-14987).
+ */
+function PageScroll({ product, drawing, session, children }: { product: { id: string; name: string }; drawing: boolean; session: boolean; children: React.ReactNode }) {
+  if (session) return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>;
+  const box = (
+    <div {...{ [PAGE_SCROLL]: "" }} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      {children}
+    </div>
+  );
+  if (!drawing) return <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">{children}</div>;
+  return (
+    <WhileFirstDrawingWaits productId={product.id} productName={product.name}>
+      {(foot) => (
+        <>
+          {box}
+          {foot}
+        </>
+      )}
+    </WhileFirstDrawingWaits>
   );
 }
 

@@ -234,12 +234,13 @@ const sessions = (role: RoleJob) => ({
   todayUsd: 3.5,
 });
 
-function view(role: RoleJob, sessionId: string | null = null, afterSessions?: React.ReactNode) {
+function view(role: RoleJob, sessionId: string | null = null, afterSessions?: React.ReactNode, lead?: React.ReactNode) {
   render(
     <RoleTab
       product={product}
       role={role}
       afterSessions={afterSessions}
+      lead={lead}
       sessions={sessions(role)}
       sessionId={sessionId}
       onOpenSession={(id) => press.opened.push(id)}
@@ -286,6 +287,19 @@ describe("a manager's place", () => {
     expect(inbox.getAttribute("href")).toBe("/p/fixture/inbox");
     for (const c of ["-my-3", "min-h-11", "items-center", "lg:my-0", "lg:min-h-0"]) expect(inbox.classList).toContain(c);
     await expectAccessible(document.body, "RoleTab product manager");
+  });
+
+  it("draws a lead above the page's column at its whole width, in place of the role's line (AFK-14987)", () => {
+    view("architect");
+    expect(screen.getByText(/It keeps the product's shape in three views/)).toBeTruthy();
+    cleanup();
+    view("architect", null, undefined, <section aria-label="The drawing">drawn</section>);
+    const lead = screen.getByRole("region", { name: "The drawing" });
+    expect(screen.queryByText(/It keeps the product's shape in three views/)).toBeNull();
+    // First, outside the centred column the cards sit in.
+    const column = screen.getByText("Sessions").closest(".max-w-3xl")!;
+    expect(column.contains(lead)).toBe(false);
+    expect(lead.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says the product manager places epics in the Plan, keeping the roadmap for its document (AFK-5740)", () => {

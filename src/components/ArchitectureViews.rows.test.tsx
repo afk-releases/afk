@@ -119,7 +119,7 @@ describe("the Architect page's drawing", () => {
     resized();
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     const dialog = screen.getByRole("dialog", { name: "Containers view, full screen" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Context" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Context\s/ }));
     expect(screen.getByRole("dialog", { name: "Context view, full screen" })).toBeTruthy();
     expect(drawn.get("Diagram")).toMatch(/^C4Context\n/);
     expect(row(drawn.get("Diagram"))).toBe("7");

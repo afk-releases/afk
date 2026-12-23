@@ -21,7 +21,13 @@ vi.mock("./useWrite", () => ({ useWrite: () => () => press.answer() }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(search.value) }));
 const search = { value: "" };
 
-const { ArchitectBeforeBaseline, ArchitectNotice, ArchitectureCard, FirstDrawingBar, RelationshipsCard, WhileFirstDrawingWaits } = await import("./ArchitectCards");
+const { ArchitectBeforeBaseline, ArchitectNotice, ArchitectPageDrawing, ArchitectWaiting, FirstDrawingBar, RelationshipsCard, WhileFirstDrawingWaits } = await import("./ArchitectCards");
+
+const INTRO = "It keeps the product's shape in three views.";
+/** The Architect page's drawing and what sits beneath it, as `ManagerView` gives them. */
+const Drawing = ({ onOpenDoc = () => {} }: { onOpenDoc?: (id: string) => void }) => (
+  <ArchitectPageDrawing productId="p1" productSlug="fixture" productName="Fixture shop" intro={INTRO} onOpenDoc={onOpenDoc} />
+);
 
 afterEach(() => {
   cleanup();
@@ -71,29 +77,33 @@ describe("the architect's cards", () => {
     view.data = payload({ doc: { id: "doc-1", content: CONTENT, acceptedAt: null }, baseline: waiting, live: true });
     render(
       <>
+        <ArchitectWaiting productId="p1" productSlug="fixture" />
+        <Drawing />
         <ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />
         <ArchitectBeforeBaseline productId="p1" productName="Fixture shop" does={["keeps three views", "checks each week"]} />
-        <ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />
         <FirstDrawingBar productId="p1" productName="Fixture shop" />
       </>,
     );
-    expect(screen.getByText("Waiting for you")).toBeTruthy();
+    // The header says it waits, and the page draws it as its own drawing, the role's line beneath (AFK-14987).
+    expect(screen.getAllByText("First drawing · waiting for you").length).toBeGreaterThan(0);
+    expect(screen.getByRole("region", { name: "Diagram" })).toBeTruthy();
+    expect(screen.getByText(INTRO)).toBeTruthy();
     // What it read: the repos, and main when it was filed.
     expect(screen.getByText(/The architect read Fixture shop's two repos and drew Fixture shop as it stands\. Drawn at/)).toBeTruthy();
     expect(screen.getByText("ebf1f0d").tagName).toBe("CODE");
     cleanup();
     // A repo git couldn't answer for still counts as read; only the commits leave it out.
     view.data = payload({ doc: null, baseline: { ...waiting, repos: 3, read: [] } });
-    render(<ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />);
+    render(<Drawing />);
     const line = screen.getByText(/read Fixture shop's three repos and drew Fixture shop as it stands\. Drawn at/);
     expect(line.textContent).not.toContain("when main was");
     cleanup();
     view.data = payload({ doc: { id: "doc-1", content: CONTENT, acceptedAt: null }, baseline: waiting, live: true });
     render(
       <>
+        <Drawing />
         <ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />
         <ArchitectBeforeBaseline productId="p1" productName="Fixture shop" does={["keeps three views", "checks each week"]} />
-        <ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />
         <FirstDrawingBar productId="p1" productName="Fixture shop" />
       </>,
     );
@@ -117,10 +127,10 @@ describe("the architect's cards", () => {
     await expectAccessible(document.body, "ArchitectCards");
   });
 
-  it("widens the page and carries the bar only while its first drawing waits (AFK-3549)", () => {
-    const seen: [boolean, boolean][] = [];
-    const probe = (wide: boolean, foot?: React.ReactNode) => {
-      seen.push([wide, !!foot]);
+  it("carries the bar only while its first drawing waits (AFK-3549)", () => {
+    const seen: boolean[] = [];
+    const probe = (foot?: React.ReactNode) => {
+      seen.push(!!foot);
       return null;
     };
     view.data = payload({ doc: null, baseline: waiting });
@@ -131,13 +141,13 @@ describe("the architect's cards", () => {
     cleanup();
     view.data = payload({});
     render(<WhileFirstDrawingWaits productId="p1" productName="Fixture shop">{probe}</WhileFirstDrawingWaits>);
-    expect(seen).toEqual([[true, true], [false, false], [false, false]]);
+    expect(seen).toEqual([true, false, false]);
   });
 
   it("draws its first drawing at the view an Inbox tile named (AFK-3547)", () => {
     search.value = "view=containers";
     view.data = payload({ doc: null, baseline: waiting, live: false });
-    render(<ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />);
+    render(<Drawing />);
     expect(screen.getByRole("button", { name: /^Containers\s*2\s*parts$/ }).getAttribute("aria-pressed")).toBe("true");
     search.value = "";
   });
@@ -154,25 +164,104 @@ describe("the architect's cards", () => {
     view.data = payload({ changes: [{ ref: "FIX-7", title: "Containers: a website beside the server", at }], drift: { gone: [], undrawn: ["image:app/site/Dockerfile"] } });
     render(
       <>
+        <ArchitectWaiting productId="p1" productSlug="fixture" />
+        <Drawing />
         <ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />
-        <ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />
       </>,
     );
-    expect(screen.getByText("Containers: a website beside the server")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "1 drifted" }));
     expect(screen.getByText("not drawn: image:app/site/Dockerfile")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Containers" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^Containers\s*2\s*parts$/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("Server")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Context" }));
-    expect(screen.getByRole("button", { name: "Context" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /^Context/ }));
+    expect(screen.getByRole("button", { name: /^Context/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
     await expectAccessible(document.body, "ArchitectCards");
+  });
+
+  it("says what waits for you as one link to the Inbox, and draws no section for it (AFK-14987)", () => {
+    view.data = payload({ changes: [{ ref: "FIX-7", title: "Containers: a website beside the server", at }, { ref: "FIX-8", title: "Move the worker", at }] });
+    render(
+      <>
+        <ArchitectWaiting productId="p1" productSlug="fixture" />
+        <Drawing />
+        <ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />
+      </>,
+    );
+    // The header's link and the phone's strip, each to the Inbox.
+    const links = screen.getAllByRole("link", { name: "2 changes wait for you" });
+    expect(links).toHaveLength(2);
+    for (const l of links) {
+      expect(l.getAttribute("href")).toBe("/p/fixture/inbox");
+      expectHere(l);
+    }
+    expect(screen.queryByText("Waiting for you")).toBeNull();
+    expect(screen.queryByText("Containers: a website beside the server")).toBeNull();
+    cleanup();
+    view.data = payload({ changes: [{ ref: "FIX-7", title: "Containers: a website beside the server", at }] });
+    render(<ArchitectWaiting productId="p1" productSlug="fixture" />);
+    expect(screen.getByRole("link", { name: "1 change waits for you" })).toBeTruthy();
+    cleanup();
+    view.data = payload({});
+    render(<ArchitectWaiting productId="p1" productSlug="fixture" />);
+    expect(document.body.textContent).toBe("");
+  });
+
+  it("puts beneath the drawing the role's line, Accepted with History, the check and its interval, in that order (AFK-14987)", () => {
+    const opened: string[] = [];
+    view.data = payload({ checkedAt: new Date().toISOString(), drift: { gone: ["image:app/old/Dockerfile"], undrawn: ["image:app/site/Dockerfile"] } });
+    render(<Drawing onOpenDoc={(id) => opened.push(id)} />);
+    const text = document.body.textContent!;
+    const order = [INTRO, "Accepted 20 Oct", "History", "Open the document", "Checked ", "2 drifted", "Checks the views against the repos every", "Server"];
+    const at = order.map((w) => text.indexOf(w));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(screen.getByRole("link", { name: "History" }).getAttribute("href")).toBe("/docs/doc-1?history=all");
+    fireEvent.click(screen.getByRole("button", { name: "Open the document" }));
+    expect(opened).toEqual(["doc-1"]);
+    // The drift count opens what drifted, and closes it again.
+    const count = screen.getByRole("button", { name: "2 drifted" });
+    expect(count.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("gone: image:app/old/Dockerfile")).toBeNull();
+    fireEvent.click(count);
+    expect(count.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("gone: image:app/old/Dockerfile")).toBeTruthy();
+    fireEvent.click(count);
+    expect(screen.queryByText("gone: image:app/old/Dockerfile")).toBeNull();
+    // The key sits in the frame.
+    expect(screen.getByRole("region", { name: "Diagram" }).querySelector('[aria-label="What the outlines mean"]')).toBeTruthy();
+  });
+
+  it("says nothing drifted, or that it hasn't checked, as plain words (AFK-14987)", () => {
+    view.data = payload({ checkedAt: "2026-10-20T08:00:00.000Z" });
+    render(<Drawing />);
+    expect(screen.getByText("nothing drifted")).toBeTruthy();
+    expect(screen.getByText("Checked 20 Oct")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /drifted/ })).toBeNull();
+    cleanup();
+    view.data = payload({ checkedAt: null });
+    render(<Drawing />);
+    expect(screen.getByText("Not checked yet")).toBeTruthy();
+  });
+
+  it("draws only the role's line where nothing is drawn yet, and the cards say the rest (AFK-14987)", () => {
+    view.data = payload({ doc: null, baseline: null, live: true });
+    render(
+      <>
+        <Drawing />
+        <ArchitectNotice productId="p1" productSlug="fixture" productName="Fixture shop" />
+      </>,
+    );
+    expect(screen.getByText(INTRO)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Diagram" })).toBeNull();
+    expect(screen.getByText(/The architect is reading Fixture shop's repos/)).toBeTruthy();
   });
 
   it("reads a refused Save or Check now under the weekly check, never in the browser's alert (AFK-11246)", async () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     press.answer = async () => ({ ok: false, status: 0, data: {}, line: "afk couldn't be reached." });
     view.data = payload({});
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Could not run the check: afk couldn't be reached.");
     expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
@@ -187,7 +276,7 @@ describe("the architect's cards", () => {
     press.refresh = () => new Promise<void>((done) => (landed = done));
     press.answer = async () => ({ ok: true, status: 200, data: { drift: { gone: [], undrawn: [] }, told: false } });
     view.data = payload({});
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
     expect(await screen.findByText("Nothing drifted.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Checking…" })).toBeTruthy();
@@ -200,7 +289,7 @@ describe("the architect's cards", () => {
     let landed: (() => void) | null = null;
     press.refresh = () => new Promise<void>((done) => (landed = done));
     view.data = payload({});
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
     fireEvent.change(screen.getByLabelText(/Checks the views against the repos every/), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(landed).not.toBeNull());
@@ -211,7 +300,8 @@ describe("the architect's cards", () => {
 
   it("says the last check found no edges marked, where the tables have no Edge column, as accessible (AFK-3331)", async () => {
     view.data = payload({ drift: { gone: [], undrawn: [], unmarked: true } });
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
+    fireEvent.click(screen.getByRole("button", { name: "1 drifted" }));
     expect(screen.getByText("The last check found the views and the repos apart.")).toBeTruthy();
     expect(screen.getByText("no edges marked: the tables have no Edge column")).toBeTruthy();
     await expectAccessible(document.body, "ArchitectCards");
@@ -220,7 +310,8 @@ describe("the architect's cards", () => {
   it("breaks a key anywhere inside the drift box, so the page's column never scrolls sideways (AFK-13313)", () => {
     const key = "compose:fixture/.devcontainer/compose.yml#workspace";
     view.data = payload({ drift: { gone: [], undrawn: [key] } });
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
+    fireEvent.click(screen.getByRole("button", { name: "1 drifted" }));
     const line = screen.getByText(`not drawn: ${key}`);
     expect(line.closest("ul")!.className.split(" ")).toContain("wrap-anywhere");
   });
@@ -228,7 +319,7 @@ describe("the architect's cards", () => {
   it("says a full lane with no clean boundary calls for the cheaper relief first, and the repos that change together (AFK-2434)", async () => {
     const lane = { repo: "app", busyHours: 20, over: 8, peak: 14, holdMs: 7.3 * 60_000, queue: null, pressed: true };
     view.data = payload({ lane: { at: new Date().toISOString(), lane, changes: 120, split: [], relief: true, parts: [] }, pairs: [{ a: "app", b: "ops", either: 30, both: 12 }] });
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
     expect(screen.getByText(/The app lane was over in 8 of the 20 busy hours in the last 7 days\. No part's boundary is clean enough to split along, so the cheaper relief comes first/)).toBeTruthy();
     expect(screen.getByText(/app and ops changed together in 12 of the 30 recent changes to either/)).toBeTruthy();
     await expectAccessible(document.body, "ArchitectCards");
@@ -237,7 +328,7 @@ describe("the architect's cards", () => {
   it("says nothing of a lane that isn't under pressure", () => {
     const lane = { repo: "app", busyHours: 20, over: 2, peak: 3, holdMs: 60_000, queue: null, pressed: false };
     view.data = payload({ lane: { at: new Date().toISOString(), lane, changes: 0, split: [], relief: false, parts: [] } });
-    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    render(<Drawing />);
     expect(screen.queryByText(/busy hours/)).toBeNull();
   });
 

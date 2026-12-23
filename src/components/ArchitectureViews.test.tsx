@@ -68,7 +68,8 @@ describe("the view switch", () => {
     expect(group.className).toContain("sm:flex-nowrap");
     expect(group.className).not.toContain("auto-cols-fr");
     for (const name of ["Context", "Containers"]) {
-      const button = screen.getByRole("button", { name });
+      // Named with its count of parts, which every view switch on the page shows (AFK-14987).
+      const button = screen.getByRole("button", { name: new RegExp(`^${name}\\s`) });
       // Grows from a 44pt basis below sm; no minimum width, so its word is its minimum.
       expect(button.className).toMatch(/(^| )grow( |$)/);
       expect(button.className).toContain("basis-11");

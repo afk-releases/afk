@@ -40,9 +40,24 @@ function viewParam(v: string | null | undefined): C4View | null {
   return (C4_VIEWS as readonly string[]).includes(v ?? "") ? (v as C4View) : null;
 }
 
+/** The view a tile in the Inbox opened the page at (AFK-3547), from `?view=`. */
+function useOpenedView(): C4View | undefined {
+  return viewParam(useSearchParams()?.get("view")) ?? undefined;
+}
+
+/** The accepted Architecture, where there is one. */
+const acceptedDoc = (data: ArchitectPayload | null) => (data?.doc?.acceptedAt ? data.doc : null);
+
+/** Its first drawing while it waits for your answer: none once an Architecture is accepted or the drawing answered. */
+function waitingFirst(data: ArchitectPayload | null) {
+  if (!data || acceptedDoc(data)) return null;
+  return data.baseline && !data.baseline.answered ? data.baseline : null;
+}
+
 /**
- * The Architect page's column, given whether its first drawing waits for an
- * answer (AFK-3549): wide while it does, with `FirstDrawingBar` at its foot.
+ * The Architect page given its first drawing's answer bar while it waits for
+ * an answer (AFK-3549), for the page to keep at the window's foot, below the
+ * box it scrolls in (AFK-14987).
  */
 export function WhileFirstDrawingWaits({
   productId,
@@ -51,11 +66,10 @@ export function WhileFirstDrawingWaits({
 }: {
   productId: string;
   productName: string;
-  children: (wide: boolean, foot?: React.ReactNode) => React.ReactNode;
+  children: (foot?: React.ReactNode) => React.ReactNode;
 }) {
   const { data } = useArchitect(productId);
-  const waits = !!data && !data.doc?.acceptedAt && !!data.baseline && !data.baseline.answered;
-  return children(waits, waits ? <FirstDrawingBar productId={productId} productName={productName} /> : undefined);
+  return children(waitingFirst(data) ? <FirstDrawingBar productId={productId} productName={productName} /> : undefined);
 }
 
 /** "07:59", or "28 Oct, 07:59" where it wasn't today. */
@@ -79,22 +93,19 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const repos = (n: number) => `${WORDS[n] ?? n} repo${n === 1 ? "" : "s"}`;
 
 /**
- * Its first drawing, waiting on you, reviewed at full size (AFK-3549, boards
- * 2 and 5 of AFK-3531's design): what the architect read, the view switch
- * with each view's count of parts and the key, the drawing, every part with
- * what shows it exists, what it found, and the text line by line. Accept,
+ * What sits beneath its first drawing, waiting on you (AFK-3549, boards 2 and
+ * 5 of AFK-3531's design; AFK-14987, board *desk-first-drawing*): what the
+ * architect read, what it found, every part with what shows it exists, and
+ * the text line by line. The drawing is the page's, above it, and Accept,
  * Change it… and Decline… are `FirstDrawingBar`, at the foot of the window.
  */
-function FirstDrawingReview({ first, productName, view }: { first: NonNullable<ArchitectPayload["baseline"]>; productName: string; view: C4View | null }) {
+function FirstDrawingBeneath({ first, productName, parts }: { first: NonNullable<ArchitectPayload["baseline"]>; productName: string; parts: React.ReactNode }) {
   return (
-    <Card label="First drawing" action={<span className="rounded-md bg-warning-soft px-2 py-0.5 text-xs text-warning">Waiting for you</span>}>
+    <Card label="First drawing">
       <p className="text-sm">
         The architect read {productName}&apos;s {repos(first.repos)} and drew {productName} as it stands. Drawn at {drawnAt(first.at)}
         {first.read.length > 0 && <>, when main was {mainWas(first.read)}</>}.<span className="max-lg:hidden"> Choose a part to see what shows it exists.</span>
       </p>
-      <div className="mt-3">
-        <ArchitectureDrawing content={first.content} productName={productName} view={view ?? undefined} review />
-      </div>
       {first.why.trim() && (
         <div className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
           <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">What it found</h3>
@@ -103,6 +114,7 @@ function FirstDrawingReview({ first, productName, view }: { first: NonNullable<A
           </div>
         </div>
       )}
+      <div className="mt-3 border-t border-border pt-3">{parts}</div>
       <div className="mt-3 border-t border-border pt-2">
         <TextFold>
           <pre className="overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words">{first.content}</pre>
@@ -114,8 +126,8 @@ function FirstDrawingReview({ first, productName, view }: { first: NonNullable<A
 
 /**
  * Accept, Change it… and Decline… for a waiting first drawing, at the foot
- * of the window wherever the page is scrolled (AFK-3549): the column's last
- * child, sticky at its foot. Each answers its Inbox item through its route
+ * of the window wherever the page is scrolled (AFK-3549): beneath the box the
+ * page scrolls in, so the drawing's frame ends above it (AFK-14987). Each answers its Inbox item through its route
  * and gate, as the item's own pane would (AFK-3547).
  */
 export function FirstDrawingBar({ productId, productName }: { productId: string; productName: string }) {
@@ -126,7 +138,7 @@ export function FirstDrawingBar({ productId, productName }: { productId: string;
     <div
       role="region"
       aria-label="Answer the first drawing"
-      className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-background px-4 py-3 lg:-mx-6 lg:px-6"
+      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-background px-4 py-3 lg:px-6"
     >
       <div className="max-sm:w-full">
         <AmendmentAnswers
@@ -145,99 +157,225 @@ export function FirstDrawingBar({ productId, productName }: { productId: string;
   );
 }
 
-/** Above Sessions: what waits on you, or, with nothing accepted, its first drawing. */
+/**
+ * In the page header (AFK-14987, board *desk-containers*): the changes the
+ * architect has waiting for you, linking to the Inbox, or, while its first
+ * drawing waits, *First drawing · waiting for you*. Below `lg` the page
+ * shows it as a strip above the views (`strip`).
+ */
+export function ArchitectWaiting({ productId, productSlug, strip = false }: { productId: string; productSlug: string; strip?: boolean }) {
+  const { data } = useArchitect(productId);
+  if (waitingFirst(data)) return <FirstDrawingWaits strip={strip} />;
+  const n = acceptedDoc(data) ? data!.changes.length : 0;
+  return n > 0 ? <ChangesWait n={n} href={inboxOf(productSlug)} strip={strip} /> : null;
+}
+
+/** *First drawing · waiting for you*, in the header or, below `lg`, as a strip. */
+function FirstDrawingWaits({ strip }: { strip: boolean }) {
+  return strip ? (
+    <p className="flex min-h-11 items-center rounded-md bg-warning-soft px-3 text-sm text-warning lg:hidden">First drawing · waiting for you</p>
+  ) : (
+    <span className="rounded-md bg-warning-soft px-2 py-0.5 text-xs whitespace-nowrap text-warning max-lg:hidden">First drawing · waiting for you</span>
+  );
+}
+
+/** *N changes wait for you*, linking to the Inbox, in the header or, below `lg`, as a strip 44pt tall. */
+function ChangesWait({ n, href, strip }: { n: number; href: string; strip: boolean }) {
+  return (
+    <Link
+      href={href}
+      className={
+        strip
+          ? "flex min-h-11 items-center gap-2 rounded-md border border-warning/40 bg-warning-soft px-3 text-sm text-warning lg:hidden"
+          : "inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-warning hover:underline max-lg:hidden"
+      }
+    >
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+      {n === 1 ? "1 change waits for you" : `${n} changes wait for you`}
+      <ArrowRight className="size-3" aria-hidden />
+    </Link>
+  );
+}
+
+/** The page's reading column, beneath its drawing. */
+function Beneath({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-5 lg:px-6">{children}</div>;
+}
+
+/**
+ * The top of the Architect page (AFK-14987, boards *desk-containers*,
+ * *desk-whole*, *desk-first-drawing* and *phone-containers*): the accepted
+ * views, or its first drawing while it waits for you, drawn at the main
+ * area's width, then beneath them at reading width the role's line and what
+ * goes with the drawing. With nothing to draw, the role's line alone.
+ */
+export function ArchitectPageDrawing({
+  productId,
+  productSlug,
+  productName,
+  intro,
+  onOpenDoc,
+}: {
+  productId: string;
+  productSlug: string;
+  productName: string;
+  /** The role's line on what it does. */
+  intro: string;
+  onOpenDoc: (id: string) => void;
+}) {
+  const { data } = useArchitect(productId);
+  const view = useOpenedView();
+  const line = <p className="text-xs text-muted-foreground">{intro}</p>;
+  const accepted = acceptedDoc(data);
+  const first = waitingFirst(data);
+  const drawing = accepted ? (
+    <ArchitectureDrawing
+      page
+      content={accepted.content}
+      productName={productName}
+      view={view}
+      beneath={(parts) => (
+        <Beneath>
+          {line}
+          <ArchitectureLines productId={productId} onOpenDoc={onOpenDoc} parts={parts} />
+        </Beneath>
+      )}
+    />
+  ) : first ? (
+    <ArchitectureDrawing
+      page
+      review
+      content={first.content}
+      productName={productName}
+      view={view}
+      beneath={(parts) => (
+        <Beneath>
+          {line}
+          <FirstDrawingBeneath first={first} productName={productName} parts={parts} />
+        </Beneath>
+      )}
+    />
+  ) : null;
+  if (!drawing) return <Beneath>{line}</Beneath>;
+  return (
+    <>
+      <div className="px-4 pt-4 lg:hidden">
+        <ArchitectWaiting productId={productId} productSlug={productSlug} strip />
+      </div>
+      {drawing}
+    </>
+  );
+}
+
+/**
+ * Above Sessions while nothing is accepted and no first drawing waits: the
+ * architect drawing it, or the drawing you answered. The page's own read
+ * stands for all its cards until it answers (AFK-9051).
+ */
 export function ArchitectNotice({ productId, productSlug, productName }: { productId: string; productSlug: string; productName: string }) {
   const { data, failure } = useArchitect(productId);
-  // The view a tile in the Inbox opened it at (AFK-3547).
-  const view = viewParam(useSearchParams()?.get("view"));
+  const view = useOpenedView();
   // Which of the page's cards it draws turns on the read, so none has a head
   // before it answers: this one line stands for them all (AFK-9051).
   if (!data) return <Loading failure={failure} name="The architecture" />;
-  if (!data.doc?.acceptedAt) {
-    // Its first drawing is an Inbox item on its trust todo (AFK-3547), read from the store.
-    const first = data.baseline;
-    if (first && !first.answered) return <FirstDrawingReview first={first} productName={productName} view={view} />;
-    return (
-      <Card label="First drawing">
-        <p className="text-sm">
-          {first
-            ? `You answered the first drawing. ${data.live ? "The architect is redrawing it from what you said." : "It waits for a person before it draws again."}`
-            : data.live
-              ? `The architect is reading ${productName}'s repos and documents to draw it as it stands. The drawing will go to your Inbox.`
-              : `The architect draws ${productName} as it stands when it is switched on. Nothing is waiting for you yet.`}
-        </p>
-        {first && (
-          <div className="mt-3">
-            <ArchitectureDrawing content={first.content} productName={productName} view={view ?? undefined} />
-          </div>
-        )}
-        {first && (
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <Link
-              href={`${inboxOf(productSlug)}?item=${encodeURIComponent(first.item)}`}
-              className="inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline lg:min-h-9"
-            >
-              Open {first.ref} in the Inbox <ArrowRight className="size-3" aria-hidden />
-            </Link>
-            <span className="text-xs text-muted-foreground">drawn {format(new Date(first.at), "HH:mm")}</span>
-          </div>
-        )}
-        <p className="mt-2 text-xs text-muted-foreground">Until you accept it, the architect holds nothing up and asks no one.</p>
-      </Card>
-    );
-  }
-  if (data.changes.length === 0) return null;
+  if (data.doc?.acceptedAt) return null;
+  // Its first drawing is an Inbox item on its trust todo (AFK-3547), read from the store; while it waits, the page draws it above.
+  const first = data.baseline;
+  if (first && !first.answered) return null;
   return (
-    <Card
-      label="Waiting for you"
-      action={
-        <Link href={inboxOf(productSlug)} className="inline-flex min-h-11 items-center gap-1 text-xs text-primary lg:min-h-0">
-          Open the Inbox <ArrowRight className="size-3" aria-hidden />
-        </Link>
-      }
-    >
-      <ul className="flex flex-col gap-1.5">
-        {data.changes.map((c) => (
-          <li key={c.ref} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            {c.proposal ? (
-              <span className="flex flex-col">
-                <span className="font-medium">{c.title}</span>
-                <span className="text-xs text-muted-foreground">Architecture change, drawn with the product manager&apos;s proposal</span>
-              </span>
-            ) : (
-              <span className="font-medium">{c.title}</span>
-            )}
-            <span className={`text-xs ${c.proposal ? "text-primary" : "text-warning"}`}>{c.proposal ? "Proposal" : `Architecture change · ${c.ref}`}</span>
-          </li>
-        ))}
-      </ul>
+    <Card label="First drawing">
+      <p className="text-sm">
+        {first
+          ? `You answered the first drawing. ${data.live ? "The architect is redrawing it from what you said." : "It waits for a person before it draws again."}`
+          : data.live
+            ? `The architect is reading ${productName}'s repos and documents to draw it as it stands. The drawing will go to your Inbox.`
+            : `The architect draws ${productName} as it stands when it is switched on. Nothing is waiting for you yet.`}
+      </p>
+      {first && (
+        <div className="mt-3">
+          <ArchitectureDrawing content={first.content} productName={productName} view={view} />
+        </div>
+      )}
+      {first && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Link
+            href={`${inboxOf(productSlug)}?item=${encodeURIComponent(first.item)}`}
+            className="inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline lg:min-h-9"
+          >
+            Open {first.ref} in the Inbox <ArrowRight className="size-3" aria-hidden />
+          </Link>
+          <span className="text-xs text-muted-foreground">drawn {format(new Date(first.at), "HH:mm")}</span>
+        </div>
+      )}
+      <p className="mt-2 text-xs text-muted-foreground">Until you accept it, the architect holds nothing up and asks no one.</p>
     </Card>
   );
 }
 
-/** "checked 09:05, nothing drifted" or "checked 21 Oct, 3 drifted". */
-function checkedLine(data: ArchitectPayload): string {
-  if (!data.checkedAt) return "not checked yet";
-  const at = new Date(data.checkedAt);
-  const when = Date.now() - at.getTime() < 86_400_000 ? format(at, "HH:mm") : format(at, "d MMM");
-  const drifted = data.drift ? driftCount(data.drift) : 0;
-  return `checked ${when}, ${drifted ? `${drifted} drifted` : "nothing drifted"}`;
+/** "09:05" today, or "21 Oct": when the check last read the repos. */
+function checkedWhen(at: string): string {
+  const d = new Date(at);
+  return Date.now() - d.getTime() < 86_400_000 ? format(d, "HH:mm") : format(d, "d MMM");
 }
 
 /**
- * The architecture as you accepted it (board 1): the view switch, the
- * drawing, its parts and evidence, and the weekly check.
+ * Beneath the accepted views, at reading width (AFK-14987, board
+ * *desk-whole*): when you accepted them, with History and the document; the
+ * check's line, whose count of drift opens what drifted; the lane readings;
+ * the check's interval and Check now; and the parts.
  */
-export function ArchitectureCard({
-  productId,
-  productName,
-  onOpenDoc,
-}: {
-  productId: string;
-  productName: string;
-  onOpenDoc: (id: string) => void;
-}) {
+function ArchitectureLines({ productId, onOpenDoc, parts }: { productId: string; onOpenDoc: (id: string) => void; parts: React.ReactNode }) {
   const { data, refresh } = useArchitect(productId);
+  const [drifted, setDrifted] = useState(false);
+  const doc = acceptedDoc(data);
+  if (!data || !doc) return null;
+  const drift = data.drift && driftCount(data.drift) > 0 ? data.drift : null;
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground">
+        <span>Accepted {format(new Date(doc.acceptedAt!), "d MMM")}</span>
+        <span aria-hidden>·</span>
+        {/* A signed document's every version is one you accepted (AFK-1974): its History, on the Docs page. */}
+        <Link href={`/docs/${encodeURIComponent(doc.id)}?history=all`} className={LINE_PRESS}>
+          History
+        </Link>
+        <span aria-hidden>·</span>
+        <button type="button" onClick={() => onOpenDoc(doc.id)} className={LINE_PRESS}>
+          Open the document
+        </button>
+      </p>
+      <CheckedLine checkedAt={data.checkedAt} drift={drift} open={drifted} onToggle={() => setDrifted(!drifted)} />
+      {drift && drifted && <DriftLines drift={drift} />}
+      <LaneLines lane={data.lane} pairs={data.pairs} />
+      <CheckInterval productId={productId} days={data.checkIntervalDays} refresh={refresh} />
+      <div className="border-t border-border pt-3">{parts}</div>
+    </div>
+  );
+}
+
+/** A press set in a line of words: 44pt tall below `lg`. */
+const LINE_PRESS = "inline-flex min-h-11 items-center text-primary hover:underline lg:min-h-0";
+
+/** *Checked 16:32 · 17 drifted*, the count opening what drifted, or *nothing drifted*, or *Not checked yet*. */
+function CheckedLine({ checkedAt, drift, open, onToggle }: { checkedAt: string | null; drift: ArchitectPayload["drift"]; open: boolean; onToggle: () => void }) {
+  if (!checkedAt) return <p className="text-muted-foreground">Not checked yet</p>;
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground">
+      <span>Checked {checkedWhen(checkedAt)}</span>
+      <span aria-hidden>·</span>
+      {drift ? (
+        <button type="button" aria-expanded={open} onClick={onToggle} className={LINE_PRESS}>
+          {driftCount(drift)} drifted
+        </button>
+      ) : (
+        <span>nothing drifted</span>
+      )}
+    </p>
+  );
+}
+
+/** *Checks the views against the repos every N days*, with Save, and Check now with what it found. */
+function CheckInterval({ productId, days: saved, refresh }: { productId: string; days: number; refresh: () => unknown }) {
   const pid = encodeURIComponent(productId);
   const setInterval = useWrite("PATCH", `/api/products/${pid}/architect`, productId);
   const checkNow = useWrite("POST", `/api/products/${pid}/architect`, productId);
@@ -247,9 +385,6 @@ export function ArchitectureCard({
   const [said, setSaid] = useState<string | null>(null);
   // Save's or Check now's failure, under the weekly check's row (AFK-11246).
   const { failure, saying } = usePressFailure();
-  if (!data) return null;
-  if (!data.doc?.acceptedAt) return null;
-  const doc = data.doc;
 
   async function saveDays() {
     if (!setInterval || days === null) return;
@@ -263,7 +398,6 @@ export function ArchitectureCard({
       setSaving(false);
     }
   }
-
   async function runCheck() {
     if (!checkNow) return;
     setBusy(true);
@@ -283,57 +417,40 @@ export function ArchitectureCard({
   }
 
   return (
-    <Card
-      label="The architecture"
-      action={
-        <span className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <span>
-            accepted {format(new Date(doc.acceptedAt!), "d MMM")} · {checkedLine(data)}
-          </span>
-          <button type="button" onClick={() => onOpenDoc(doc.id)} className="inline-flex min-h-11 items-center gap-1 text-primary lg:min-h-0">
-            Open the document
-          </button>
-        </span>
-      }
-    >
-      <div className="mt-2 flex flex-col gap-3">
-        <ArchitectureDrawing content={doc.content} productName={productName} />
-        {data.drift && driftCount(data.drift) > 0 && <DriftLines drift={data.drift} />}
-        <LaneLines lane={data.lane} pairs={data.pairs} />
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm">
-          <label htmlFor="architect-check-days" className="text-muted-foreground">
-            Checks the views against the repos every
-          </label>
-          <input
-            id="architect-check-days"
-            type="number"
-            min={1}
-            max={365}
-            disabled={!setInterval}
-            value={days ?? String(data.checkIntervalDays)}
-            onChange={(e) => setDays(e.target.value)}
-            className="h-11 w-16 rounded-md border border-border bg-background px-2 text-sm lg:h-8"
-          />
-          <span className="text-muted-foreground">days</span>
-          {days !== null && setInterval && (
-            <Button size="sm" variant="outline" disabled={saving} focusableWhenDisabled onClick={() => void saveDays()}>
-              {saving ? "Saving…" : "Save"}
-            </Button>
-          )}
-          {checkNow && (
-            <Button size="sm" variant="outline" className="ml-auto min-h-11 lg:min-h-8" onClick={() => void runCheck()} disabled={busy}>
-              {busy ? "Checking…" : "Check now"}
-            </Button>
-          )}
-        </div>
-        <PressRefusal line={failure} />
-        {said && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {said}
-          </p>
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="architect-check-days" className="text-muted-foreground">
+          Checks the views against the repos every
+        </label>
+        <input
+          id="architect-check-days"
+          type="number"
+          min={1}
+          max={365}
+          disabled={!setInterval}
+          value={days ?? String(saved)}
+          onChange={(e) => setDays(e.target.value)}
+          className="h-11 w-16 rounded-md border border-border bg-background px-2 text-sm lg:h-8"
+        />
+        <span className="text-muted-foreground">days</span>
+        {days !== null && setInterval && (
+          <Button size="sm" variant="outline" disabled={saving} focusableWhenDisabled onClick={() => void saveDays()}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        )}
+        {checkNow && (
+          <Button size="sm" variant="outline" className="ml-auto min-h-11 lg:min-h-8" onClick={() => void runCheck()} disabled={busy}>
+            {busy ? "Checking…" : "Check now"}
+          </Button>
         )}
       </div>
-    </Card>
+      <PressRefusal line={failure} />
+      {said && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {said}
+        </p>
+      )}
+    </>
   );
 }
 

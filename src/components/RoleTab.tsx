@@ -85,8 +85,7 @@ export default function RoleTab({
   onSelectDoc,
   beforeSessions,
   afterSessions,
-  wide = false,
-  foot,
+  lead,
 }: {
   product: Product;
   role: RoleJob;
@@ -110,10 +109,11 @@ export default function RoleTab({
   beforeSessions?: React.ReactNode;
   /** A card the page puts after Sessions: the pass schedule, on Tech lead and UX manager (AFK-832). */
   afterSessions?: React.ReactNode;
-  /** The column at 1136px rather than 768px: the Architect page while its first drawing waits (AFK-3549). */
-  wide?: boolean;
-  /** Last in the column, where a bar sticky at its foot stays in sight wherever the page is scrolled (AFK-3549). */
-  foot?: React.ReactNode;
+  /**
+   * Above the column at the page's whole width, standing for the role's line,
+   * which it places itself: the Architect page's drawing (AFK-14987).
+   */
+  lead?: React.ReactNode;
 }) {
   // Older sessions than the latest page, a page at a time (AFK-724).
   const older = useOlderSessions<Exploration>(
@@ -153,8 +153,7 @@ export default function RoleTab({
       onSessionsChanged={onSessionsChanged}
       beforeSessions={beforeSessions}
       afterSessions={afterSessions}
-      wide={wide}
-      foot={foot}
+      lead={lead}
     />
   );
 }
@@ -448,7 +447,7 @@ function StageEnd({
 }
 
 /** What each role's tab says of it first, under the tab strip. */
-const ROLE_INTRO: Record<RoleJob, string> = {
+export const ROLE_INTRO: Record<RoleJob, string> = {
   product_manager:
     "It proposes everything from the goals, places its epics in the Plan, and reaches you in the Inbox after a kick-off.",
   ux_manager:
@@ -475,8 +474,7 @@ function Place({
   onSessionsChanged,
   beforeSessions,
   afterSessions,
-  wide,
-  foot,
+  lead,
 }: {
   product: Product;
   role: RoleJob;
@@ -487,8 +485,7 @@ function Place({
   onSessionsChanged: () => unknown;
   beforeSessions?: React.ReactNode;
   afterSessions?: React.ReactNode;
-  wide: boolean;
-  foot?: React.ReactNode;
+  lead?: React.ReactNode;
 }) {
   const pid = encodeURIComponent(product.id);
   const { data, failure, refresh } = useDetail<ManagersPayload>(`/api/products/${pid}/managers?role=${role}`);
@@ -510,45 +507,47 @@ function Place({
   );
 
   return (
-    <div className={`mx-auto flex ${wide ? "max-w-[1136px]" : "max-w-3xl"} flex-col gap-4 px-4 pt-5 lg:px-6 ${foot ? "" : "pb-5"}`}>
-      <p className="text-xs text-muted-foreground">{ROLE_INTRO[role]}</p>
-      {role === "product_manager" ? (
-        <ProductManagerCards
-          product={product}
-          data={data}
-          failure={failure}
-          sessionsCard={sessionsCard()}
-          onChanged={onChanged}
-          onOpenSession={onOpenSession}
-        />
-      ) : role === "ops_manager" ? (
-        <OpsSection
-          productId={product.id}
-          docs={docs}
-          docsFailure={failure}
-          sessionsCard={sessionsCard}
-          afterSessions={afterSessions}
-        />
-      ) : (
-        <>
-          {beforeSessions}
-          {sessionsCard()}
-          {afterSessions}
-          {docs === null ? (
-            <Card label="Documents">
-              <Loading failure={failure} />
-            </Card>
-          ) : docs.length === 0 ? (
-            <Card label="Documents">
-              <p className="text-sm text-muted-foreground">None yet.</p>
-            </Card>
-          ) : (
-            docs.map((d) => <RoleDocCard key={d.id} doc={d} />)
-          )}
-        </>
-      )}
-      {foot}
-    </div>
+    <>
+      {lead}
+      <div className={`mx-auto flex max-w-3xl flex-col gap-4 px-4 pb-5 lg:px-6 ${lead ? "pt-4" : "pt-5"}`}>
+        {!lead && <p className="text-xs text-muted-foreground">{ROLE_INTRO[role]}</p>}
+        {role === "product_manager" ? (
+          <ProductManagerCards
+            product={product}
+            data={data}
+            failure={failure}
+            sessionsCard={sessionsCard()}
+            onChanged={onChanged}
+            onOpenSession={onOpenSession}
+          />
+        ) : role === "ops_manager" ? (
+          <OpsSection
+            productId={product.id}
+            docs={docs}
+            docsFailure={failure}
+            sessionsCard={sessionsCard}
+            afterSessions={afterSessions}
+          />
+        ) : (
+          <>
+            {beforeSessions}
+            {sessionsCard()}
+            {afterSessions}
+            {docs === null ? (
+              <Card label="Documents">
+                <Loading failure={failure} />
+              </Card>
+            ) : docs.length === 0 ? (
+              <Card label="Documents">
+                <p className="text-sm text-muted-foreground">None yet.</p>
+              </Card>
+            ) : (
+              docs.map((d) => <RoleDocCard key={d.id} doc={d} />)
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }
 

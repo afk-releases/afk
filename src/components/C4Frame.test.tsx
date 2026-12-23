@@ -91,7 +91,21 @@ const PARTS = {
 };
 
 /** A frame as its callers hold it: the count it tells is the count it draws with, and a new count reopens the view. */
-function Framed({ onRow, source = "C4Container", told }: { onRow?: (alias: string) => void; source?: string; told?: string[] }) {
+function Framed({
+  onRow,
+  source = "C4Container",
+  told,
+  page,
+  extra,
+  legend,
+}: {
+  onRow?: (alias: string) => void;
+  source?: string;
+  told?: string[];
+  page?: boolean;
+  extra?: React.ReactNode;
+  legend?: React.ReactNode;
+}) {
   const [view, setView] = useState<FrameView | null>(null);
   const [shapes, setShapes] = useState<number | null>(null);
   const onShapes = (n: number, full: boolean) => {
@@ -111,6 +125,9 @@ function Framed({ onRow, source = "C4Container", told }: { onRow?: (alias: strin
       head={<span>Containers</span>}
       shapes={shapes}
       onShapes={onShapes}
+      page={page}
+      extra={extra}
+      legend={legend}
     />
   );
 }
@@ -314,5 +331,101 @@ describe("how many shapes it draws in a row (AFK-14969)", () => {
     expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
     act(() => vi.advanceTimersByTime(50));
     expect(layer().className).not.toContain("invisible");
+  });
+});
+
+describe("the Architect page's own frame (AFK-14987)", () => {
+  /** What a toolbar row needs, as its controls show: jsdom lays nothing out. */
+  const need = (el: HTMLElement) =>
+    400 +
+    (el.textContent?.includes("Fit the width") ? 150 : 0) +
+    (el.closest("[data-fold-counts]") ? 0 : 100) +
+    (el.textContent?.includes("Place") ? 80 : 0);
+  beforeAll(() => {
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+      configurable: true,
+      get() {
+        return need(this as HTMLElement);
+      },
+    });
+  });
+  afterAll(() => {
+    delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+  });
+  /** The toolbar's zoom group, ahead of the one a phone draws in the frame. */
+  const zoom = () => screen.getAllByRole("group", { name: "Zoom" })[0];
+  const toolbar = () => zoom().closest("[class*='sticky']") as HTMLElement;
+  const firstRow = () => zoom().parentElement!.parentElement!;
+
+  it("runs to the foot of the page's scroll box, and keeps a height of its own where there is none", () => {
+    render(
+      <div data-page-scroll="">
+        <Framed page />
+      </div>,
+    );
+    const frame = screen.getByRole("region", { name: "Diagram" });
+    expect(frame.parentElement!.style.height).toBe("600px");
+    expect(frame.className).toContain("lg:flex-1");
+    expect(frame.className).toContain("mx-4");
+    cleanup();
+    render(<Framed page />);
+    const alone = screen.getByRole("region", { name: "Diagram" });
+    expect(alone.parentElement!.style.height).toBe("");
+    expect(alone.className).toContain("lg:h-[calc(100dvh-10rem)]");
+  });
+
+  it("sticks its toolbar at the top while the drawing shows, and puts the key in the frame's lower left", () => {
+    render(<Framed page legend={<span>Outside Fixture shop</span>} />);
+    expect(toolbar().className).toContain("lg:top-0");
+    const key = screen.getByText("Outside Fixture shop");
+    expect(screen.getByRole("region", { name: "Diagram" }).contains(key)).toBe(true);
+    expect(key.parentElement!.className).toContain("bottom-2 left-2");
+  });
+
+  it("folds one step at a time while its row runs past its width, and unfolds when it widens", () => {
+    width = 1100;
+    render(<Framed page extra={<button type="button">Place</button>} />);
+    // At its width it all fits: the counts, the zoom level and Fit the width in words, Place beside the views.
+    expect(toolbar().hasAttribute("data-fold-counts")).toBe(false);
+    expect(screen.getByRole("button", { name: "Fit the width" }).textContent).toBe("Fit the width");
+    expect(firstRow().contains(screen.getByRole("button", { name: "Place" }))).toBe(true);
+    // 630 needs only the counts hidden: it stops at the first step that fits.
+    width = 630;
+    resized();
+    expect(toolbar().hasAttribute("data-fold-counts")).toBe(true);
+    expect(screen.getByRole("button", { name: "Fit the width" }).textContent).toBe("Fit the width");
+    expect(screen.getByLabelText("Zoom level").className).not.toContain("hidden");
+    // 600 needs the counts hidden, then Fit the width as its icon and the zoom level gone.
+    width = 600;
+    resized();
+    expect(toolbar().hasAttribute("data-fold-counts")).toBe(true);
+    expect(screen.getByRole("button", { name: "Fit the width" }).textContent).toBe("");
+    expect(screen.getByLabelText("Zoom level").className).toContain("hidden");
+    expect(firstRow().contains(screen.getByRole("button", { name: "Place" }))).toBe(true);
+    // 450 needs Place on a second row too.
+    width = 450;
+    resized();
+    expect(firstRow().contains(screen.getByRole("button", { name: "Place" }))).toBe(false);
+    expect(toolbar().contains(screen.getByRole("button", { name: "Place" }))).toBe(true);
+    // Wide again, it starts from one row in full.
+    width = 1100;
+    resized();
+    expect(toolbar().hasAttribute("data-fold-counts")).toBe(false);
+    expect(screen.getByRole("button", { name: "Fit the width" }).textContent).toBe("Fit the width");
+    expect(firstRow().contains(screen.getByRole("button", { name: "Place" }))).toBe(true);
+  });
+
+  it("folds nothing off the page, and shows the same toolbar in Full screen", () => {
+    width = 630;
+    render(<Framed />);
+    expect(screen.getByRole("button", { name: "Fit the width" }).textContent).toBe("Fit the width");
+    cleanup();
+    width = 1100;
+    render(<Framed page />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Full screen" })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Containers view, full screen" });
+    for (const name of ["Zoom out", "Zoom in", "Fit the width", "Leave full screen"]) expect(dialog.querySelector(`[aria-label="${name}"], button`)).toBeTruthy();
+    expect(dialog.textContent).toContain("Containers");
+    expect(dialog.textContent).toContain("Fit the width");
   });
 });

@@ -23,7 +23,9 @@ export type { FrameView };
  * share one. So is how many shapes it draws in a row (AFK-14969): it tells
  * the caller what its width holds, and draws with the count it is given,
  * redrawing in place, full screen kept, whenever the count or the view
- * changes.
+ * changes. As a page's own drawing (`page`, AFK-14987), it takes the page's
+ * width, its toolbar sticks while the drawing shows and folds to one row,
+ * and from `lg` the frame runs to the foot of the box the page scrolls in.
  */
 
 /** What a chosen part shows: its row in the parts, and the lines the view draws from it. */
@@ -131,6 +133,58 @@ function useRowFit(box: { w: number } | null, full: boolean, onShapes: (shapes: 
   }, [width, full]);
 }
 
+/** The box the page scrolls in, which a page-wide frame's height follows: the Architect page's (AFK-14987). */
+export const PAGE_SCROLL = "data-page-scroll";
+
+/**
+ * The height of the page's scroll box around `root`, kept as it resizes, or
+ * null where there is none or `on` is false. Measured rather than read by a
+ * CSS size container, which would hold Full screen's `position: fixed` to the
+ * box rather than the window.
+ */
+function usePageHeight(root: React.RefObject<HTMLElement | null>, on: boolean) {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const scroller = on ? root.current?.closest<HTMLElement>(`[${PAGE_SCROLL}]`) : null;
+    if (!scroller) return setHeight(null);
+    const read = () => setHeight(scroller.clientHeight || null);
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(scroller);
+    return () => watch.disconnect();
+  }, [root, on]);
+  return height;
+}
+
+/**
+ * How far a page's toolbar has folded to fit one row (plan P1 of AFK-14961):
+ * 1 hides the views' counts, kept for screen readers; 2 hides the zoom level
+ * and draws Fit the width as its icon alone; 3 puts what follows the views on
+ * a second row. It folds one step at a time while the row runs past its width,
+ * and starts again from 0 whenever its width changes.
+ */
+export function useFold(row: React.RefObject<HTMLElement | null>, on: boolean) {
+  const [fold, setFold] = useState(0);
+  const width = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!on || !el || typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth === width.current) return;
+      width.current = el.clientWidth;
+      setFold(0);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [row, on]);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (on && el && fold < 3 && el.scrollWidth > el.clientWidth + 1) setFold(fold + 1);
+  });
+  return on ? fold : 0;
+}
+
 /** The layer the frame moves: shown only once its own drawing is sized and placed, so a redraw never shows the last one where the next one sits. */
 function layerOf(view: FrameView | null, size: { w: number; h: number } | null) {
   if (!view || !size) return { hidden: "invisible", style: undefined };
@@ -168,9 +222,20 @@ export interface C4FrameProps {
   head?: React.ReactNode;
   /** Shown with `head` in Full screen only: the view switch where `head` doesn't carry it. */
   fullHead?: React.ReactNode;
+  /**
+   * A page's own drawing, the Architect page's (AFK-14987): from `lg` its
+   * toolbar sticks at the top while the drawing shows, folds to one row, and
+   * the frame runs to just above the foot of the page's scroll box; below
+   * `lg` the frame is 400px tall.
+   */
+  page?: boolean;
+  /** Controls that follow the views in a page's toolbar, which take a second row once it folds that far. */
+  extra?: React.ReactNode;
+  /** The key to the outlines, in the frame's lower left. */
+  legend?: React.ReactNode;
 }
 
-export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes }: C4FrameProps) {
+export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend }: C4FrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const chart = useMemo(() => withRow(source, shapes), [source, shapes]);
@@ -181,6 +246,10 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   const [overview, setOverview] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; right: number; bottom: number } | null>(null);
   const phone = useBelowLg();
+  const root = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const pageHeight = usePageHeight(root, page && !phone);
+  const fold = useFold(row, page && !phone);
 
   // Listeners on the drawing and the window read these, never a stale render's.
   const latest = useRef({ view, onView, size, box, parts, phone });
@@ -407,7 +476,6 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   };
 
   // Escape puts a chosen part away, then leaves Full screen, from anywhere inside; in Full screen Tab stays inside.
-  const root = useRef<HTMLDivElement>(null);
   const onRootKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape" && (chosen || full)) {
       e.preventDefault();
@@ -460,6 +528,18 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   const info = chosen ? parts[chosen] : null;
   const percent = view ? `${Math.round(view.scale * 100)}%` : "";
 
+  const tools = (
+    <ZoomTools
+      full={full}
+      fold={fold}
+      percent={percent}
+      onZoom={zoomBy}
+      onFitWidth={fitWidth}
+      onFitWhole={fitWhole}
+      onFull={() => setFull(!full)}
+    />
+  );
+
   return (
     <div
       ref={root}
@@ -467,39 +547,9 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
       role={full ? "dialog" : undefined}
       aria-modal={full || undefined}
       aria-label={full ? `${label}, full screen` : undefined}
-      className={full ? "fixed inset-0 z-50 flex flex-col gap-2 bg-background p-3" : "flex flex-col gap-2"}
+      {...rootLook(full, page, pageHeight)}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {(head || (full && fullHead)) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {full && fullHead}
-            {head}
-          </div>
-        )}
-        <div className={`${full ? "flex" : "hidden lg:flex"} ml-auto items-center gap-1`}>
-          <div role="group" aria-label="Zoom" className="flex items-center gap-1">
-            <Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => zoomBy(1 / STEP)}>
-              <Minus aria-hidden />
-            </Button>
-            <output aria-label="Zoom level" className="min-w-12 text-center font-mono text-xs tabular-nums text-muted-foreground">
-              {percent}
-            </output>
-            <Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => zoomBy(STEP)}>
-              <Plus aria-hidden />
-            </Button>
-            <Button variant="outline" size="sm" className="hidden lg:inline-flex" onClick={fitWidth}>
-              <MoveHorizontal aria-hidden />
-              Fit the width
-            </Button>
-            <Button variant="outline" size="icon-sm" className="lg:hidden" aria-label="Fit the whole view" onClick={fitWhole}>
-              <Maximize2 aria-hidden />
-            </Button>
-          </div>
-          <Button variant="outline" size="icon-sm" aria-label={full ? "Leave full screen" : "Full screen"} onClick={() => setFull(!full)}>
-            {full ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
-          </Button>
-        </div>
-      </div>
+      <FrameBar look={barLook(page, full)} fold={fold} row={row} lead={full && fullHead} head={head} extra={extra} tools={tools} />
       <div
         ref={frame}
         role="region"
@@ -507,9 +557,9 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
         tabIndex={0}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
-        className={`c4-frame relative touch-none select-none overflow-hidden rounded-md border border-border bg-background outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-          full ? "min-h-0 flex-1" : "h-[392px] lg:h-[calc(100dvh-10rem)] lg:min-h-80"
-        } ${view ? "cursor-grab active:cursor-grabbing" : ""}`}
+        className={`c4-frame relative touch-none select-none overflow-hidden rounded-md border border-border bg-background outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${frameSize(full, page, pageHeight)} ${
+          view ? "cursor-grab active:cursor-grabbing" : ""
+        }`}
       >
         {/* The layer the frame moves: the accessibility check reads it as a
             box that scrolls, since its parts are brought into view (AFK-4956). */}
@@ -542,12 +592,134 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
             </Button>
           </div>
         )}
+        {legend && <div className="absolute bottom-2 left-2 max-w-[calc(100%-4rem)] rounded-md border border-border bg-background/90 px-2 py-1">{legend}</div>}
         {overview && view && size && <Overview src={overview} view={view} size={size} box={box} />}
         {info && chosen && !phone && anchor && box && (
           <PartPopover info={info} anchor={anchor} box={box} onClose={close} onRow={onRow && info.row !== false ? () => toRow(chosen) : undefined} />
         )}
         {info && chosen && phone && <PartSheet info={info} onClose={close} onRow={onRow && info.row !== false ? () => toRow(chosen) : undefined} />}
       </div>
+    </div>
+  );
+}
+
+/** The frame's root: a modal over the window in Full screen, and on a page the scroll box's height from `lg`. */
+function rootLook(full: boolean, page: boolean, pageHeight: number | null): { className: string; style?: React.CSSProperties } {
+  if (full) return { className: "fixed inset-0 z-50 flex flex-col gap-2 bg-background p-3" };
+  if (!page) return { className: "flex flex-col gap-2" };
+  return { className: "flex flex-col", style: pageHeight ? { height: pageHeight } : undefined };
+}
+
+/** How tall the frame is: what Full screen leaves, what a page's scroll box leaves from `lg`, or a height of its own. */
+function frameSize(full: boolean, page: boolean, pageHeight: number | null): string {
+  if (full) return "min-h-0 flex-1";
+  const desk = pageHeight ? "lg:h-auto lg:min-h-0 lg:flex-1" : "lg:h-[calc(100dvh-10rem)] lg:min-h-80";
+  return page ? `mx-4 mt-3 h-[400px] lg:mb-3 ${desk}` : "h-[392px] lg:h-[calc(100dvh-10rem)] lg:min-h-80";
+}
+
+/** The toolbar's classes: its box, its first row, and the views' group in that row. */
+interface BarLook {
+  bar: string;
+  row: string;
+  group: string;
+}
+
+const PAGE_ROW = "flex items-center gap-2 max-lg:flex-wrap lg:whitespace-nowrap";
+const PAGE_GROUP = "flex items-center gap-2 max-lg:w-full max-lg:flex-wrap lg:shrink-0";
+const BAR_LOOKS: Record<"plain" | "page" | "full", BarLook> = {
+  plain: { bar: "flex flex-col gap-2", row: "flex flex-wrap items-center justify-between gap-2", group: "flex flex-wrap items-center gap-2" },
+  // A page's toolbar sticks at the top of the page while the drawing shows (AFK-14987).
+  page: { bar: "z-20 flex flex-col gap-2 bg-background px-4 pt-4 lg:sticky lg:top-0 lg:border-b lg:border-border lg:py-2", row: PAGE_ROW, group: PAGE_GROUP },
+  full: { bar: "flex flex-col gap-2", row: PAGE_ROW, group: PAGE_GROUP },
+};
+
+function barLook(page: boolean, full: boolean): BarLook {
+  if (!page) return BAR_LOOKS.plain;
+  return full ? BAR_LOOKS.full : BAR_LOOKS.page;
+}
+
+/**
+ * The frame's toolbar: the views and what follows them, then the zoom. As
+ * it folds (`useFold`) the views' counts hide past the first step, and what
+ * follows the views takes a second row at the third.
+ */
+function FrameBar({
+  look,
+  fold,
+  row,
+  lead,
+  head,
+  extra,
+  tools,
+}: {
+  look: BarLook;
+  fold: number;
+  row: React.RefObject<HTMLDivElement | null>;
+  /** Before `head`: Full screen's view switch, where `head` doesn't carry it. */
+  lead: React.ReactNode;
+  head: React.ReactNode;
+  extra: React.ReactNode;
+  tools: React.ReactNode;
+}) {
+  const below = fold >= 3;
+  return (
+    <div data-fold-counts={fold >= 1 || undefined} className={look.bar}>
+      <div ref={row} className={look.row}>
+        <div className={look.group}>
+          {lead}
+          {head}
+          {!below && extra}
+        </div>
+        {tools}
+      </div>
+      {below && extra ? <div className="flex items-center gap-2">{extra}</div> : null}
+    </div>
+  );
+}
+
+/** Zoom out, its level, zoom in, Fit the width and Full screen: on a desk, and in Full screen at every width. */
+function ZoomTools({
+  full,
+  fold,
+  percent,
+  onZoom,
+  onFitWidth,
+  onFitWhole,
+  onFull,
+}: {
+  full: boolean;
+  fold: number;
+  percent: string;
+  onZoom: (factor: number) => void;
+  onFitWidth: () => void;
+  onFitWhole: () => void;
+  onFull: () => void;
+}) {
+  // Folded to its second step, the zoom level hides and Fit the width is its icon alone.
+  const tight = fold >= 2;
+  return (
+    <div className={`${full ? "flex" : "hidden lg:flex"} ml-auto shrink-0 items-center gap-1`}>
+      <div role="group" aria-label="Zoom" className="flex items-center gap-1">
+        <Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => onZoom(1 / STEP)}>
+          <Minus aria-hidden />
+        </Button>
+        <output aria-label="Zoom level" className={`min-w-12 text-center font-mono text-xs tabular-nums text-muted-foreground ${tight ? "hidden" : ""}`}>
+          {percent}
+        </output>
+        <Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => onZoom(STEP)}>
+          <Plus aria-hidden />
+        </Button>
+        <Button variant="outline" size={tight ? "icon-sm" : "sm"} className="hidden lg:inline-flex" aria-label={tight ? "Fit the width" : undefined} onClick={onFitWidth}>
+          <MoveHorizontal aria-hidden />
+          {!tight && "Fit the width"}
+        </Button>
+        <Button variant="outline" size="icon-sm" className="lg:hidden" aria-label="Fit the whole view" onClick={onFitWhole}>
+          <Maximize2 aria-hidden />
+        </Button>
+      </div>
+      <Button variant="outline" size="icon-sm" aria-label={full ? "Leave full screen" : "Full screen"} onClick={onFull}>
+        {full ? <Minimize aria-hidden /> : <Maximize aria-hidden />}
+      </Button>
     </div>
   );
 }

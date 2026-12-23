@@ -28,6 +28,7 @@ import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
 
 /**
  * The view switch: Context, Containers, Deployment, each a 44pt target below `lg`, with its count of parts where `counts` gives one (AFK-3549).
+ * A page's toolbar folded past one row hides the counts, kept for screen readers (`data-fold-counts`, AFK-14987).
  * Below `sm` the buttons share the row from one basis, none narrower than its word, so a narrow column takes a second line rather than cutting *Deployment* off (AFK-8423).
  */
 function ViewSwitch({ views, shown, onShow, counts }: { views: C4View[]; shown: C4View; onShow: (v: C4View) => void; counts?: Partial<Record<C4View, number>> }) {
@@ -47,7 +48,7 @@ function ViewSwitch({ views, shown, onShow, counts }: { views: C4View[]; shown: 
           {counts?.[v] !== undefined && (
             <>
               {" "}
-              <span className="ml-0.5 font-mono text-2xs text-muted-foreground max-sm:sr-only">{counts[v]}</span>
+              <span className="ml-0.5 font-mono text-2xs text-muted-foreground max-sm:sr-only [[data-fold-counts]_&]:sr-only">{counts[v]}</span>
               <span className="sr-only">{counts[v] === 1 ? " part" : " parts"}</span>
             </>
           )}
@@ -216,45 +217,68 @@ function Parts({
   );
 }
 
+/** The view the drawing opens at: the one asked for where it draws it, else Containers, or the first view while a first drawing is reviewed. */
+function firstView(drawn: C4View[], view: C4View | undefined, review: boolean): C4View {
+  if (view && drawn.includes(view)) return view;
+  if (!review && drawn.includes("containers")) return "containers";
+  return drawn[0] ?? "context";
+}
+
 /** A view's count of parts: its elements, less the boundaries that hold them. */
 export const partCount = (diagram: C4Diagram) => diagram.elements.filter((e) => !e.type.endsWith("Boundary")).length;
 
 /**
  * The accepted views, one at a time, as the architect page draws them
- * (board 1): the switch, the drawing and its parts with their evidence.
- * Reviewing a first drawing (`review`, AFK-3549, board 2 of AFK-3531's
- * design), the switch counts each view's parts, it opens at the first view,
- * and every part is listed.
+ * (board 1): the switch, each view with its count of parts, the drawing and
+ * its parts with their evidence. Reviewing a first drawing (`review`,
+ * AFK-3549, board 2 of AFK-3531's design), it opens at the first view, and
+ * every part is listed. As the page's own drawing (`page`, AFK-14987), it
+ * takes the page's width with the key in the frame, and `beneath` places the
+ * parts at the page's reading width.
  */
 export function ArchitectureDrawing({
   content,
   productName,
   view,
   review = false,
+  page = false,
+  beneath,
 }: {
   content: string;
   productName?: string;
   /** The view it opens at, where it draws one. */
   view?: C4View;
   review?: boolean;
+  page?: boolean;
+  /** What sits beneath the page's drawing, given the parts' table to place. */
+  beneath?: (parts: React.ReactNode) => React.ReactNode;
 }) {
   const views = useMemo(() => readArchitecture(content), [content]);
   const drawn = C4_VIEWS.filter((v) => views.diagrams[v]);
-  const [shown, setShown] = useState<C4View>(view && drawn.includes(view) ? view : !review && drawn.includes("containers") ? "containers" : (drawn[0] ?? "context"));
-  const counts = useMemo(() => (review ? Object.fromEntries(drawn.map((v) => [v, partCount(views.diagrams[v]!)])) : undefined), [review, drawn, views]);
+  const [shown, setShown] = useState<C4View>(() => firstView(drawn, view, review));
+  const counts = useMemo(() => Object.fromEntries(drawn.map((v) => [v, partCount(views.diagrams[v]!)])), [drawn, views]);
+  const put = beneath ?? ((x: React.ReactNode) => x);
   const { placed, place, shapes, fit } = useFrameViews();
   const [reveal, open] = useReveal();
   const diagram = views.diagrams[shown];
   const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
-  if (!diagram) return <p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>;
-  const head = (
-    <>
-      <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />
-      <C4Legend marks={false} productName={productName} />
-    </>
-  );
+  if (!diagram) return <>{put(<p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>)}</>;
+  const switcher = <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />;
+  const legend = <C4Legend marks={false} productName={productName} />;
+  // On the page the key sits in the frame; elsewhere beside the switch.
+  const keyed = page ? { head: switcher, legend, className: "flex flex-col" } : {
+        head: (
+          <>
+            {switcher}
+            {legend}
+          </>
+        ),
+        legend: undefined,
+        className: "flex flex-col gap-3",
+      };
+  const table = <Parts key={`parts-${shown}`} diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />;
   return (
-    <div className="flex flex-col gap-3">
+    <div className={keyed.className}>
       <C4Frame
         source={markDiagram(diagram.source, { own: ownAliases(diagram, productName) })}
         label={`${C4_LABEL[shown]} view`}
@@ -263,11 +287,13 @@ export function ArchitectureDrawing({
         onView={place(shown, "drawing")}
         parts={parts}
         onRow={open}
-        head={head}
+        head={keyed.head}
+        legend={keyed.legend}
+        page={page}
         shapes={shapes}
         onShapes={fit("drawing")}
       />
-      <Parts key={`parts-${shown}`} diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />
+      {put(table)}
     </div>
   );
 }

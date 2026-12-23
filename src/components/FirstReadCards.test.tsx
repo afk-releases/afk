@@ -25,7 +25,7 @@ const { default: GuardrailCard } = await import("./GuardrailCard");
 const { default: VulnerabilitiesCard } = await import("./VulnerabilitiesCard");
 const { default: TranscriptReviewCard } = await import("./TranscriptReviewCard");
 const { DeliveryLeadDayCard, DeliveryLeadNotice } = await import("./DeliveryLeadCards");
-const { ArchitectBeforeBaseline, ArchitectNotice, ArchitectureCard, RelationshipsCard } = await import("./ArchitectCards");
+const { ArchitectBeforeBaseline, ArchitectNotice, ArchitectPageDrawing, RelationshipsCard } = await import("./ArchitectCards");
 const { default: Stage } = await import("./Stage");
 
 afterEach(() => {
@@ -109,7 +109,7 @@ describe("the Architect page, before its read answers", () => {
   const page = () => (
     <>
       <ArchitectNotice productId="p1" productSlug="fixture-shop" productName="Fixture shop" />
-      <ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />
+      <ArchitectPageDrawing productId="p1" productSlug="fixture-shop" productName="Fixture shop" intro="It keeps the product's shape." onOpenDoc={() => {}} />
       <RelationshipsCard productId="p1" productName="Fixture shop" />
       <ArchitectBeforeBaseline productId="p1" productName="Fixture shop" does={["Draws the architecture."]} />
     </>

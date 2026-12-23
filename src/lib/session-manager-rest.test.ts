@@ -2253,6 +2253,46 @@ describe("the rest verdict", function restVerdict() {
     expect(await payloads(record.id, "session_ended")).toEqual([]);
   });
 
+  /* AFK-14833: afk may end a client's exploration to make room on its cell, though the idle hold leaves it, and spares it as it spares one on a product. */
+  it.each([
+    { name: "a landing's check", roomFor: { ref: null, job: "check" } },
+    { name: "a Do", roomFor: { ref: "AFK-12", job: "do" } },
+  ])("ends a client's exploration idle on nothing at once to make room for $name", async ({ roomFor }) => {
+    const cli = new ScriptedCli();
+    const record = await createSession("client", PERSONAL_CLIENT_ID, "a client exploration");
+    const session = new LiveSession(record.id, async () => testSpec(), { query: cli.fn });
+    await waitingOn(cli, session, false);
+    expect(await session.mayEndForRoom()).toBe(true);
+    expect(await session.endForRoom(roomFor)).toBe(true);
+    await drain();
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(record.id, "session_ended")).toEqual([{ by: "afk", idle: true, roomFor }]);
+  });
+
+  it.each([
+    { name: "a viewer on it", spare: (session: LiveSession) => void session.addViewer(), task: false },
+    { name: "a Do asking it", spare: (session: LiveSession) => void session.revivedBy.add("do-1"), task: false },
+    { name: "a real task", spare: () => {}, task: true },
+  ])("spares a client's exploration with $name from an end for room", async ({ spare, task }) => {
+    const cli = new ScriptedCli();
+    const record = await createSession("client", PERSONAL_CLIENT_ID, "a client exploration");
+    const session = new LiveSession(record.id, async () => testSpec(), { query: cli.fn });
+    await waitingOn(cli, session, task);
+    spare(session);
+    expect(await session.endForRoom({ ref: null, job: "check" })).toBe(false);
+    await drain();
+    expect(cli.promptStreamEnded).toBe(false);
+    expect(await payloads(record.id, "session_ended")).toEqual([]);
+  });
+
+  it("ends a client's exploration asking a person to make room, marked asking", async () => {
+    const { id, cli, session } = await askingAtRest({ altitude: "client", attachId: PERSONAL_CLIENT_ID });
+    expect(await session.endForRoom({ ref: null, job: "check" })).toBe(true);
+    await drain();
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true, roomFor: { ref: null, job: "check" } }]);
+  });
+
   /*
    * What of its own holds a role up is read when the hold fires, and spares
    * it for another hour: a usage window, the sitting it presents, a viewer,

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseChecks } from "../checks";
 import type { CheckPodPrep, CheckPodRoom } from "../cells/types";
 import { podNoteAt } from "../landing-page-words";
@@ -110,5 +110,56 @@ describe("a running check's output before its pod prints (AFK-5810)", () => {
     const [outcome] = await ran;
     expect(outcome.state).toBe("passed");
     expect(outcome.output).not.toContain("the pod");
+  });
+});
+
+describe("a check's pod waiting for room on its cell's nodes (AFK-14833)", () => {
+  const waits = async () => [...((await import("../cells/session-state")).state.podWaits?.values() ?? [])];
+  beforeEach(() => void (cell.asked.length = 0));
+
+  it("says so while its pod waits for room, on the cell's pool once it fell back there, until its run ends", async () => {
+    const ran = cellPlace.run(ctx, file, file.checks);
+    await vi.waitFor(() => expect(cell.asked).toHaveLength(1));
+    const [pod] = cell.asked;
+
+    pod.pod("room");
+    expect(await waits()).toEqual([{ cellId: "cell-1", job: "check", fellBack: false, waiting: true }]);
+    pod.pod("cell");
+    expect(await waits()).toEqual([{ cellId: "cell-1", job: "check", fellBack: true, waiting: false }]);
+    // Fallen back, it stays on the cell's pool through whatever it waits for there.
+    pod.pod("node");
+    pod.pod("room");
+    expect(await waits()).toEqual([{ cellId: "cell-1", job: "check", fellBack: true, waiting: true }]);
+    pod.pod("placed");
+    expect(await waits()).toEqual([{ cellId: "cell-1", job: "check", fellBack: true, waiting: false }]);
+
+    pod.end();
+    await ran;
+    expect(await waits()).toEqual([]);
+  });
+
+  it("says a record run's pod waits as a recording's", async () => {
+    vi.stubEnv("AFK_CELL_TOOLCHAIN", "{}");
+    const ran = cellPlace.record!({ ...ctx, landingId: null, trigger: "schedule" } as CheckContext, file, file.checks[0], { kit: null, out: "/tmp/out", test: { file: "e2e/trip.spec.ts", name: "books a trip" } });
+    await vi.waitFor(() => expect(cell.asked).toHaveLength(1));
+    const [pod] = cell.asked;
+
+    pod.pod("room");
+    expect(await waits()).toEqual([{ cellId: "cell-1", job: "record", fellBack: false, waiting: true }]);
+    pod.end();
+    await ran;
+    expect(await waits()).toEqual([]);
+  });
+
+  it("leaves no wait behind a check that ends while its pod waits for room", async () => {
+    const ran = cellPlace.run(ctx, file, file.checks);
+    await vi.waitFor(() => expect(cell.asked).toHaveLength(1));
+    const [pod] = cell.asked;
+
+    pod.pod("room");
+    expect(await waits()).toHaveLength(1);
+    pod.end();
+    await ran;
+    expect(await waits()).toEqual([]);
   });
 });

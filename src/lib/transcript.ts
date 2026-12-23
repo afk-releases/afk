@@ -42,7 +42,8 @@ export const DRIVER_IDLE_END_LINE = "by afk, idle with the click op unfinished, 
  * room for a session waiting on its cell (AFK-11533, AFK-14628), its
  * `session_ended` carrying `roomFor`: "by afk, idle, to make room for
  * AFK-12's Do", or for a role's or another session's pod, "… for a tech lead
- * session" or "… for an exploration".
+ * session" or "… for an exploration", and for a check's or a recording's pod
+ * (AFK-14833), "… for a landing's check" or "… for a journey's recording".
  */
 export function roomEndLine(roomFor: { ref?: unknown; job?: unknown }): string {
   return `by afk, idle, to make room for ${roomWork(roomFor)}`;
@@ -53,7 +54,14 @@ function roomWork(roomFor: { ref?: unknown; job?: unknown }): string {
   const job = typeof roomFor.job === "string" ? roomFor.job : null;
   if (job === "do" || job === "verify") return typeof roomFor.ref === "string" ? `${roomFor.ref}'s ${jobWords(job)}` : `a ${jobWords(job)}`;
   if (job === null) return "a session";
-  const noun = jobNoun(job);
+  return POD_WORK[job] ?? withArticle(jobNoun(job));
+}
+
+/** The pods a session is ended for that aren't a session's (AFK-14833), as `roomWork` names them. */
+const POD_WORK: Partial<Record<string, string>> = { check: "a landing's check", record: "a journey's recording" };
+
+/** A noun with its indefinite article. */
+function withArticle(noun: string): string {
   return `${/^[aeio]/.test(noun) ? "an" : "a"} ${noun}`;
 }
 

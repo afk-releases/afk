@@ -2,9 +2,10 @@ import type { LiveSessionFace } from "../live-session-face";
 import { liveSessions } from "../live-sessions";
 import { log } from "../log";
 import { ADOPTED_VIEWERS_BACK_MS } from "../rest-holds";
+import { getCell } from "../store/bound/cells";
 import { getTodo } from "../store/bound/products";
 import { getSession } from "../store/bound/sessions";
-import { type CellView, poolAtMost, state } from "./session-state";
+import { type CellView, type CheckPodWait, poolAtMost, state } from "./session-state";
 import { doRoomKept, queuedDos, startRoom } from "./session-queue";
 import type { CellSessionReport } from "./types";
 
@@ -17,8 +18,10 @@ import type { CellSessionReport } from "./types";
  * another session needs, and no node more is coming for it: on the local
  * sample a Do waited four hours behind about 3 GiB of idle role pods, and
  * a role wake's pod waited days behind idle explorations' while every new
- * Do waited behind it (`finishHolds`). So while a Do, a Verify or any other
- * session waits for room there ({@link roomWaiter}), afk ends that cell's
+ * Do waited behind it (`finishHolds`), and every landing's check pod waited
+ * behind idle explorations at client altitude (AFK-14833). So while a Do, a
+ * Verify, any other session, or a landing's check pod or a journey
+ * recording's waits for room there ({@link roomWaiter}), afk ends that cell's
  * idle role sessions, oldest rest first, as the idle hold would have in time
  * (`endsForRoom` in `rest-holds.ts` says which, and spares the same ones).
  *
@@ -26,13 +29,24 @@ import type { CellSessionReport } from "./types";
  * scheduler's, so it ends one, then reads the cell's reports: the next ends
  * only once the last one's pod has left a report and a later report still
  * shows work waiting, so none is ended past what the waiting session
- * needed. The oldest rest is the one a session came to, which an adoption
+ * needed; for a check's pod, {@link CHECK_WORD_MS} after its pod left, since
+ * the word that the check's pod took the room comes on another path. The oldest rest is the one a session came to, which an adoption
  * after a restart reads back from the store (`statusSince`), and a session
  * adopted less than `ADOPTED_VIEWERS_BACK_MS` ago is passed over, since
  * its viewers' pages haven't yet reconnected to say they are there. A pod that hasn't gone {@link ROOM_END_SETTLE_MS} after its end
  * holds the next back no longer. An ended session comes back at its next
  * wake, message or answer, as an idle-ended one does.
  */
+
+/**
+ * How long after the pod of a session ended for room has left its cell's
+ * report a check's or a recording's pod still waiting holds the next end
+ * back (AFK-14833). A session's wait comes in the report itself; a check
+ * pod's comes from its agent's poll of it, every 3 s, and is told on
+ * another path, so a report can show the room freed before the word that
+ * the pod took it.
+ */
+export const CHECK_WORD_MS = 15_000;
 
 /** How long the pod of a session ended for room holds the next end back, at most, while it hasn't left its cell's report. */
 export const ROOM_END_SETTLE_MS = 2 * 60_000;
@@ -46,6 +60,10 @@ export interface RoomWaiter {
   sessionId: string;
   job: string;
   pool?: Pool;
+  /** A check's or a recording's pod's (AFK-14833): what it ends sessions for, read from no session. */
+  roomFor?: { ref: null; job: CheckPodWait["job"] };
+  /** A check's or a recording's pod's: whether it has fallen back to the cell's pool from a checks pool. */
+  fellBack?: boolean;
 }
 
 type Pool = "burst" | "steady";
@@ -61,14 +79,35 @@ type Pool = "burst" | "steady";
  * session's pod Pending for room there, a role wake's or a conversation's
  * (AFK-14628), where its own pool can't add a node either ({@link
  * otherPendingForRoom}): a new Do waits behind it (`finishHolds`), so it
- * must be placed for Dos to start. Null on a cell that hasn't reported, or
- * where nothing waits on a pool that can't add a node.
+ * must be placed for Dos to start. Last a landing's check pod or a journey
+ * recording's Pending for room there (AFK-14833), which a new Do waits
+ * behind too ({@link checkPodWaiting}). Null on a cell that hasn't
+ * reported, or where nothing waits on a pool that can't add a node.
  */
 export function roomWaiter(cellId: string, s: CellView = state): RoomWaiter | null {
   const report = s.reports.get(cellId);
   if (!report) return null;
   const work = doRoomKept(report) === null ? null : (pendingForRoom(report) ?? keptInQueue(cellId, s));
-  return work ?? otherPendingForRoom(report);
+  return work ?? otherPendingForRoom(report) ?? checkPodWaiting(cellId, report, s);
+}
+
+/**
+ * The first check's or recording's pod Pending for room on a cell's nodes
+ * (AFK-14833), where no node more is coming for it: on a cell that sizes no
+ * pool and keeps a reserve ({@link doRoomKept}), as the local sample's one
+ * node, or on one whose Dos' pool is at its most nodes, where only idle
+ * sessions on that pool end. It names its key as its session, and the
+ * work it waits for as `roomFor`. One on a checks pool of its own holds no
+ * session's room, so {@link endIdleForRoom} passes it by unless it has
+ * fallen back to the cell's pool or the cell has no checks pool.
+ */
+function checkPodWaiting(cellId: string, report: CellSessionReport, s: CellView): RoomWaiter | null {
+  const pools = report.budget.pools !== undefined;
+  if (pools ? !poolAtMost(report) : doRoomKept(report) === null) return null;
+  const first = [...(s.podWaits?.entries() ?? [])].find(([, w]) => w.cellId === cellId && w.waiting);
+  if (!first) return null;
+  const [key, w] = first;
+  return { sessionId: key, job: w.job, roomFor: { ref: null, job: w.job }, fellBack: w.fellBack, ...(pools ? { pool: "burst" as const } : {}) };
 }
 
 /** The first Do's or Verify's pod Pending for room in a report, one no node there could take aside. */
@@ -134,6 +173,8 @@ export interface RoomEndWorld {
   live(sessionId: string): Pick<LiveSessionFace, "status" | "statusSince" | "adoptedAt" | "endForRoom"> | undefined;
   /** The ref of the todo a session is on, or null. */
   refOf(sessionId: string): Promise<string | null>;
+  /** Whether a cell's agent places check pods on a checks pool of their own (AFK-14833). */
+  checksPool(cellId: string): Promise<boolean>;
   now(): number;
 }
 
@@ -145,6 +186,7 @@ const defaultWorld: RoomEndWorld = {
     if (record?.altitude !== "todo") return null;
     return (await getTodo(record.attachId))?.ref ?? null;
   },
+  checksPool: async (cellId) => (await getCell(cellId))?.checksPool === true,
   now: () => Date.now(),
 };
 
@@ -175,11 +217,23 @@ export async function endIdleForRoom(cellId: string, world: RoomEndWorld = defau
   if (ends.busy.has(cellId)) return null;
   ends.busy.add(cellId);
   try {
-    const waiter = settled(cellId, world) ? roomWaiter(cellId, world.view) : null;
-    return waiter ? await endOldestIdle(cellId, waiter, world) : null;
+    const waiter = roomWaiter(cellId, world.view);
+    if (!settled(cellId, world, waiter?.roomFor ? CHECK_WORD_MS : 0)) return null;
+    return waiter && (await freesRoom(cellId, waiter, world)) ? await endOldestIdle(cellId, waiter, world) : null;
   } finally {
     ends.busy.delete(cellId);
   }
+}
+
+/**
+ * Whether an idle session's end frees room for `waiter`: always for a
+ * session's pod, and for a check's or a recording's only where it waits on
+ * the cell's pool, having fallen back there or on a cell with no checks
+ * pool (AFK-14833).
+ */
+async function freesRoom(cellId: string, waiter: RoomWaiter, world: RoomEndWorld): Promise<boolean> {
+  if (!waiter.roomFor || waiter.fellBack) return true;
+  return !(await world.checksPool(cellId));
 }
 
 /** End the oldest-rested idle session placed on a cell that `endForRoom` lets end, for `waiter`; the one it ended, or null. */
@@ -191,11 +245,11 @@ async function endOldestIdle(cellId: string, waiter: RoomWaiter, world: RoomEndW
     .filter((c) => !adoptedLately(c.live!, now))
     .sort((a, b) => a.live!.statusSince - b.live!.statusSince);
   if (idle.length === 0) return null;
-  const roomFor = { ref: await world.refOf(waiter.sessionId), job: waiter.job };
+  const roomFor = waiter.roomFor ?? { ref: await world.refOf(waiter.sessionId), job: waiter.job };
   for (const c of idle) {
     if (!(await c.live!.endForRoom(roomFor))) continue;
     ends.ended.set(cellId, { sessionId: c.id, at: world.now(), goneAt: null });
-    log.info("cells", `${cellId}: ended idle session ${c.id} to make room for ${roomFor.ref ?? "a"} ${waiter.job} (${waiter.sessionId}), its pool unable to add a node`);
+    log.info("cells", `${cellId}: ended idle session ${c.id} to make room for ${waiter.roomFor ? `the ${waiter.job} pod` : `${roomFor.ref ?? "a"} ${waiter.job}`} (${waiter.sessionId}), its pool unable to add a node`);
     return c.id;
   }
   return null;
@@ -210,19 +264,28 @@ function adoptedLately(live: { adoptedAt: number | null }, now: number): boolean
   return live.adoptedAt !== null && now - live.adoptedAt < ADOPTED_VIEWERS_BACK_MS;
 }
 
-/** Whether the last session this cell ended for room no longer holds the next back: its pod gone from a report before this one, or past {@link ROOM_END_SETTLE_MS}. */
-function settled(cellId: string, world: RoomEndWorld): boolean {
+/** Whether the last session this cell ended for room no longer holds the next back ({@link holdsBack}). */
+function settled(cellId: string, world: RoomEndWorld, word: number): boolean {
   const last = ends.ended.get(cellId);
   if (!last) return true;
-  const now = world.now();
   const there = world.view.reports.get(cellId)?.sandboxes.some((x) => x.session === last.sessionId && x.mode === "Running") ?? false;
-  if (there && now - last.at < ROOM_END_SETTLE_MS) return false;
-  if (!there && last.goneAt === null) {
-    last.goneAt = now;
-    return false;
-  }
+  if (holdsBack(last, there, world.now(), word)) return false;
   ends.ended.delete(cellId);
   return true;
+}
+
+/**
+ * Whether the last session a cell ended for room holds the next back: its
+ * pod still in the report, until {@link ROOM_END_SETTLE_MS}; the first
+ * report without it; and `word` after that.
+ */
+function holdsBack(last: Ended, there: boolean, now: number, word: number): boolean {
+  if (there) return now - last.at < ROOM_END_SETTLE_MS;
+  if (last.goneAt === null) {
+    last.goneAt = now;
+    return true;
+  }
+  return now - last.goneAt < word;
 }
 
 /** Forget what each cell ended for room: a test's fresh start. */

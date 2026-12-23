@@ -23,6 +23,8 @@ export interface FactsNeeded {
   idles?: boolean;
   /** What of such a session's own holds it up, which the idle hold re-checks on firing (AFK-8246). */
   idleHeld?: boolean;
+  /** Beside `idles`: read for an end to make room on its cell, which takes an exploration at client altitude too (AFK-14833). */
+  room?: boolean;
 }
 
 /**

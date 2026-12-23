@@ -745,6 +745,20 @@ describe("a role reached as the role, not as the session that filed", () => {
     expect(liveSessions.get(oldRow.id)?.revivedBy).toEqual(new Set(["do-1"]));
   });
 
+  /* AFK-14833: an exploration at client altitude that afk ended idle to make room for a landing's check comes back with its Dos' questions, as one ended idle on a product does. */
+  it("revives a client's exploration afk ended to make room for a check with a Do's questions", async () => {
+    const product = await createProduct(`A client's product ${++n}`, { clientId: PERSONAL_CLIENT_ID });
+    const row = await createSession("client", PERSONAL_CLIENT_ID, "A client exploration");
+    await setSessionCliId(row.id, `cli-${row.id}`);
+    await appendSessionEvent(row.id, "session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "check" } });
+    await setSessionStatus(row.id, "ended");
+    const filed = await createTodo(product.id, "Filed from the client", { creator: "agent", sessionId: row.id });
+
+    expect(await questionRoutes.routeToOrigin("do-1", filed.id, [QUESTION] as never)).toMatchObject({ reached: { sessionId: row.id } });
+    expect(spawned).toHaveLength(1);
+    expect(liveSessions.get(row.id)?.revivedBy).toEqual(new Set(["do-1"]));
+  });
+
   it("gives an older product manager's work review to the live one", async () => {
     const { product, oldRow } = await aProductWithAnOldManager();
     const a = await createTodo(product.id, "One", { creator: "agent", sessionId: oldRow.id });

@@ -234,7 +234,7 @@ describe("simple events", () => {
     ]);
   });
 
-  it("says a role afk ended idle to make room for a role's or another session's pod names its job, never a Do (AFK-14628)", () => {
+  it("says a role afk ended idle to make room for a role's or another session's pod names its job, never a Do (AFK-14628), and a check's or a recording's pod as one (AFK-14833)", () => {
     const t = replay([
       ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "tech_lead" } }),
       ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "ops_manager" } }),
@@ -242,6 +242,8 @@ describe("simple events", () => {
       ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "architecture" } }),
       ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "conversation" } }),
       ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "check" } }),
+      ev("session_ended", { by: "afk", idle: true, roomFor: { ref: null, job: "record" } }),
     ]);
     expect(bare(t.items)).toEqual([
       { kind: "info", text: "session ended · by afk, idle, to make room for a tech lead session" },
@@ -250,6 +252,8 @@ describe("simple events", () => {
       { kind: "info", text: "session ended · by afk, idle, to make room for a codebase pass" },
       { kind: "info", text: "session ended · by afk, idle, to make room for a conversation session" },
       { kind: "info", text: "session ended · by afk, idle, to make room for a session" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for a landing's check" },
+      { kind: "info", text: "session ended · by afk, idle, to make room for a journey's recording" },
     ]);
   });
 

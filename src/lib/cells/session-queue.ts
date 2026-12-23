@@ -1,5 +1,5 @@
-import type { CellSessionReport, SessionSize } from "./types";
-import { type CellView, type Placement, podWaitIn, poolAtMost, state, wakeWaiting } from "./session-state";
+import type { CellSessionReport, CheckPodRoom, SessionSize } from "./types";
+import { type CellView, type CheckPodWait, type Placement, podWaitIn, poolAtMost, state, wakeWaiting } from "./session-state";
 import { SESSION_SIZES, doRoomKept, largestHeld, warmPoolSize } from "./session-sizes";
 
 export { doRoomKept };
@@ -248,6 +248,20 @@ export function checkWaitsForRoom(cellId: string, key: string, waiting: boolean,
     unpaced();
     wakeWaiting();
   }
+}
+
+/**
+ * Say where a check's or a recording's pod stands, as its cell said
+ * (AFK-14833), or null once its run asks for a pod again or ends: it waits
+ * for room while the last word was `room`, and has fallen back to the
+ * cell's pool once a word was `cell`. {@link checkWaitsForRoom} counts a
+ * refusal of the checks quota too, which no session's end makes room for;
+ * idle sessions end only for these (`roomWaiter`).
+ */
+export function podSaidRoom(cellId: string, key: string, said: { job: CheckPodWait["job"]; room: CheckPodRoom } | null): void {
+  if (!said) return void state.podWaits!.delete(key);
+  const fellBack = state.podWaits!.get(key)?.fellBack === true || said.room === "cell";
+  state.podWaits!.set(key, { cellId, job: said.job, fellBack, waiting: said.room === "room" });
 }
 
 /**

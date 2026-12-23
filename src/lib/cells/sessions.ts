@@ -59,7 +59,7 @@ export type { SessionSize } from "./types";
 export { booting, reportSessions, UNBOUND_HOLD_MS, unbound, warmHeld, warmReady, reportedHere, noteCellCluster, gatewayCells, sandboxesRunningIn, reportedSandboxSessions, cellGateway, cellEvals, cellRunsSessions, cellPoolsOf, cellFenceShort, noteBooting, booted } from "./session-state";
 export type { Worker, Placement } from "./session-state";
 export { SESSION_SIZES, parseProductSizes, doesDoWork, sizeFor, learnedSizeFor, warmPoolFor, forStart, warmPoolSize, podResources, clientOf, placementOf, largestHeld, sessionCap, clampedSize } from "./session-sizes";
-export { cellUse, cellQueue, waitingSessionsIn, waitsForRoomIn, checksWaitingIn, PACED_MOST, landingLanded, pacedIn, checkWaitsForRoom, landingWaitsFrom, landingsMoved, aheadOfNew, dosAheadIn, podsLeftIn, podReserve, podsHold, podRank, podsAhead, sessionsRunningIn } from "./session-queue";
+export { cellUse, cellQueue, waitingSessionsIn, waitsForRoomIn, checksWaitingIn, PACED_MOST, landingLanded, pacedIn, checkWaitsForRoom, podSaidRoom, landingWaitsFrom, landingsMoved, aheadOfNew, dosAheadIn, podsLeftIn, podReserve, podsHold, podRank, podsAhead, sessionsRunningIn } from "./session-queue";
 export { roomForDo, roomsAtTick, releaseDoRoom, PROMISE_MS, promiseDoRoom, roomHandedTo, dosAheadOf, neverHoldsDo, cellPools, placeByNode, everHolds, neverHeld, doSlots, AdmitTimedOut, StartEnded, startEnded, admit, released } from "./session-room";
 export { warmPlan, warmPlanByNode, WARM_USE_WINDOW_MS, byPersonUse, warmOrders, cellImages } from "./session-warm";
 export type { CellImages } from "./session-warm";

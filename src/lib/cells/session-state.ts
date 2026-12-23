@@ -99,6 +99,15 @@ export { freshTodo } from "../domain/todos";
 /** What a booting session hears at each report of its cell (AFK-5797): what its pod waits for, and its Sandbox as listed there, absent where it isn't (AFK-13385). */
 export type PodWaitTell = (waiting: "node" | "room" | null, now: number, sandbox?: CellSessionReport["sandboxes"][number]) => void;
 
+/** A check's or a recording's pod in a cell (AFK-14833): see `podWaits`. */
+export interface CheckPodWait {
+  cellId: string;
+  job: "check" | "record";
+  fellBack: boolean;
+  /** Pending for room there, as its cell last said. */
+  waiting: boolean;
+}
+
 interface State {
   /** Each cell's last report of its sessions (AFK-639): its budget and its Sandboxes. */
   reports: Map<string, CellSessionReport & { at: number }>;
@@ -124,6 +133,16 @@ interface State {
    * Kubernetes placement a new Do waits behind them.
    */
   checkWaits?: Map<string, { cellId: string; landing: string | null }>;
+  /**
+   * The lander's check pods and journey recordings' pods a cell has said
+   * where they stand, by run and pod (AFK-14833), each with its cell, its
+   * kind, whether it has fallen back to the cell's own pool from a checks
+   * pool, and whether it is Pending for room on the nodes there. Unlike
+   * {@link checkWaits}, never one the checks quota refused, which no
+   * session's end makes room for: afk ends idle sessions for those waiting
+   * (`roomWaiter` in `room-ends.ts`).
+   */
+  podWaits?: Map<string, CheckPodWait>;
   /**
    * What reads the landings waiting at the lander for room, each with the
    * cell its checks run in (AFK-7973): the lander says, by
@@ -196,7 +215,7 @@ interface State {
  * sweep took it at its tick's start (AFK-4939), with what holds a new Do
  * behind a cell's landings and its Dos coming back (AFK-5965).
  */
-export type CellView = Pick<State, "reports" | "starting" | "queued" | "claiming" | "paced" | "checkWaits" | "backPods" | "landingWaits">;
+export type CellView = Pick<State, "reports" | "starting" | "queued" | "claiming" | "paced" | "checkWaits" | "podWaits" | "backPods" | "landingWaits">;
 
 export const g = globalThis as unknown as { __afkCellSessions?: State };
 
@@ -225,6 +244,8 @@ state.suspended ??= new Map();
 state.failed ??= new Map();
 
 state.checkWaits ??= new Map();
+
+state.podWaits ??= new Map();
 
 state.backPods ??= new Map();
 

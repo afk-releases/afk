@@ -47,6 +47,7 @@ function world(): RoomEndWorld {
         },
       },
     refOf: async () => "AFK-12",
+    checksPool: async () => false,
     now: () => 1_000,
   };
 }

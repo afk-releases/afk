@@ -301,6 +301,21 @@ const idlesOn = (record: SessionIdentity | null): boolean => record?.altitude ==
 /** Whether this is an exploration's session at product altitude, whose rest asking a person the idle hold ends too (AFK-13839). */
 const exploresOn = (record: SessionIdentity | null): boolean => record?.altitude === "product" && record.job === "explore";
 
+/**
+ * Whether afk may end this session to make room on its cell (AFK-14833):
+ * those the idle hold covers, and an exploration at client altitude, which
+ * it leaves. A client-level exploration's rests read as a product-level
+ * one's there, `needs_you` included.
+ */
+const roomEndsOn = (record: SessionIdentity | null): boolean => idlesOn(record) || exploresAtClient(record);
+
+/** Whether this is an exploration's session at client altitude (AFK-14833). */
+const exploresAtClient = (record: SessionIdentity | null): boolean => record?.altitude === "client" && record.job === "explore";
+
+/** Whether the idle hold covers a session, and an exploration's: or, for an end for room, whether `roomEndsOn` does (AFK-14833). */
+const idlingOf = (record: SessionIdentity | null, room: boolean): Pick<RestFacts, "idles" | "explores"> =>
+  room ? { idles: roomEndsOn(record), explores: exploresOn(record) || exploresAtClient(record) } : { idles: idlesOn(record), explores: exploresOn(record) };
+
 /** Whether this is a click op's driver (AFK-10220), whose idle end signs it out (AFK-11406). */
 const isDriver = (record: SessionIdentity | null): boolean => record?.altitude === "product" && JOB_PROFILE[record.job].family === "driver";
 
@@ -822,8 +837,9 @@ export class SessionTurnEnds {
   }
 
   /**
-   * End this role's or exploration's session now to make room for a session
-   * waiting on its cell, whose pool can't add a node (AFK-11533, AFK-14628),
+   * End this role's or exploration's session, at product or client altitude
+   * (`roomEndsOn`, AFK-14833), now to make room for a session or a check's
+   * pod waiting on its cell, whose pool can't add a node (AFK-11533, AFK-14628),
    * where it rests as `endsForRoom` reads: the facts the idle hold re-checks
    * on firing, read now. A click op's driver is left to its own idle end,
    * which signs it out first (AFK-11406). It ends as the idle hold ends one,
@@ -832,7 +848,7 @@ export class SessionTurnEnds {
    */
   async endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean> {
     if (isDriver(await this.session.identity())) return false;
-    const facts = await this.restFacts({ idles: true, idleHeld: true });
+    const facts = await this.restFacts({ idles: true, idleHeld: true, room: true });
     if (!endsForRoom(facts)) return false;
     // An exploration asking a person (AFK-13839) is marked so, as the idle hold marks it.
     const asking = facts.explores === true && facts.rest?.state === "needs_you";
@@ -844,7 +860,7 @@ export class SessionTurnEnds {
   /** Whether `endForRoom` would end this session now, read from the same facts and ending nothing (AFK-14642): what `read_queue` says of it. */
   async mayEndForRoom(): Promise<boolean> {
     if (isDriver(await this.session.identity())) return false;
-    return endsForRoom(await this.restFacts({ idles: true, idleHeld: true }));
+    return endsForRoom(await this.restFacts({ idles: true, idleHeld: true, room: true }));
   }
 
   /**
@@ -863,7 +879,7 @@ export class SessionTurnEnds {
   private async restFacts(need: FactsNeeded): Promise<RestFacts> {
     const record = need.todo || need.parkable || need.idles ? await this.session.identity() : null;
     const todo = need.todo && record?.altitude === "todo" ? await getTodo(record.attachId) : null;
-    const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? { idles: idlesOn(record), explores: exploresOn(record) } : {};
+    const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? idlingOf(record, need.room === true) : {};
     const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record.attachId) : undefined;
     return {
       status: this.status,

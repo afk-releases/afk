@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ADOPTED_VIEWERS_BACK_MS } from "../rest-holds";
-import { ROOM_END_SETTLE_MS, endIdleForRoom, resetRoomEnds, roomWaiter, type RoomEndWorld } from "./room-ends";
+import { CHECK_WORD_MS, ROOM_END_SETTLE_MS, endIdleForRoom, resetRoomEnds, roomWaiter, type RoomEndWorld } from "./room-ends";
 import { startRoom, type RoomAsk } from "./session-queue";
 import type { CellView, Placement } from "./session-state";
 import type { CellSessionReport } from "./types";
@@ -33,6 +33,7 @@ function view(sandboxes: Sandbox[], budget = ONE_NODE, queued: Placement[] = [])
     claiming: new Map(),
     paced: new Map(),
     checkWaits: new Map(),
+    podWaits: new Map(),
     backPods: new Map(),
   } as CellView;
 }
@@ -51,13 +52,15 @@ interface Live {
 }
 
 /** A world of live sessions by id, a clock, and the refs of the work waiting. */
-function world(v: CellView, live: Record<string, Partial<Live>>): RoomEndWorld & { live: RoomEndWorld["live"]; sessions: Record<string, Live>; clock: { now: number } } {
+function world(v: CellView, live: Record<string, Partial<Live>>): RoomEndWorld & { live: RoomEndWorld["live"]; sessions: Record<string, Live>; clock: { now: number }; pool: { checks: boolean } } {
   const sessions = Object.fromEntries(Object.entries(live).map(([id, l]) => [id, { status: "idle", statusSince: 0, adoptedAt: null, ends: true, ended: [], ...l } as Live]));
   const clock = { now: 1_000_000 };
+  const pool = { checks: false };
   return {
     view: v,
     sessions,
     clock,
+    pool,
     live: (id) => {
       const s = sessions[id];
       if (!s) return undefined;
@@ -74,6 +77,7 @@ function world(v: CellView, live: Record<string, Partial<Live>>): RoomEndWorld &
       };
     },
     refOf: async (id) => (id === "do-1" ? "AFK-12" : id === "verify-1" ? "AFK-34" : null),
+    checksPool: async () => pool.checks,
     now: () => clock.now,
   };
 }
@@ -279,6 +283,133 @@ describe("a role's pod waiting for room on a cell that can't grow (AFK-14628)", 
       expect(roomWaiter(CELL, view([explore("e1"), techLead()], pools(1)))).toBeNull();
       const atMost = { ...pools(1), pools: { ...pools(1).pools!, burst: { nodeBytes: 16 * GiB, mostNodes: 1, nodes: ["b1"] } } };
       expect(roomWaiter(CELL, view([explore("e1"), techLead()], atMost))).toEqual({ sessionId: "tl", job: "tech_lead", pool: "burst" });
+    });
+  });
+});
+
+describe("a landing's check pod waiting for room on a cell that can't grow (AFK-14833)", () => {
+  // The local sample of 23 Dec 2026: a 19.5 GiB node whose own pods ask 10.7 GiB, leaving the sessions 8.8 GiB beside its 4 GiB reserve.
+  const NODE = 19.5 * GiB;
+  const OWN = 10.7 * GiB;
+  const SAMPLE: CellSessionReport["budget"] = { memoryBytes: NODE - OWN, reserveBytes: 4096 * MiB };
+  const CHECK_POD = 3136 * MiB;
+  const KEY = "run-1:suite";
+  const explore = (session: string): Sandbox => ({ session, job: "explore", mode: "Running", memoryBytes: 1536 * MiB, node: "n1" });
+  // A person's warm conversation pod, which no live session holds, so nothing ends it.
+  const warm: Sandbox = { session: "warm-1", job: "conversation", mode: "Running", memoryBytes: 1536 * MiB, node: "n1" };
+  const checkWaits = (v: CellView, job: "check" | "record" = "check", fellBack = false) => {
+    v.podWaits!.set(KEY, { cellId: CELL, job, fellBack, waiting: true });
+    return v;
+  };
+
+  it("ends the oldest idle explorations until the check's pod fits, one at a time, and no more, though its word comes late (criteria 1, 3 and 9)", async () => {
+    // Three explorations at client altitude, rested 11h52m, 9h56m and 2h16m ago, and one on a product 19 minutes ago.
+    const rested = { "client-1": 100, "client-2": 200, "client-3": 300, product: 400 };
+    const w = world(view([], SAMPLE), Object.fromEntries(Object.entries(rested).map(([id, at]) => [id, { statusSince: at }])));
+    // The node as the scheduler sees it: the check's pod is placed once what the pods on it ask leaves it room, and its word reaches afk only when told.
+    const placed = () => Object.values(w.sessions).filter((x) => x.status !== "ended").length * 1536 * MiB + warm.memoryBytes + OWN + CHECK_POD <= NODE;
+    const report = (word: boolean) => {
+      const v = view([warm, ...Object.keys(rested).filter((id) => w.sessions[id].status !== "ended").map(explore)], SAMPLE);
+      w.view = word && placed() ? v : checkWaits(v);
+    };
+    report(false);
+    expect(placed()).toBe(false);
+    expect(roomWaiter(CELL, w.view)).toEqual({ sessionId: KEY, job: "check", roomFor: { ref: null, job: "check" }, fellBack: false });
+
+    expect(await endIdleForRoom(CELL, w)).toBe("client-1");
+    expect(w.sessions["client-1"].ended).toEqual([{ ref: null, job: "check" }]);
+    // Its pod has gone, and 1.3 GiB and its 1.5 GiB still leave no 3,136 MiB: the next ends once the check's word could have come.
+    report(true);
+    expect(placed()).toBe(false);
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    w.clock.now += CHECK_WORD_MS - 1;
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    w.clock.now += 1;
+    expect(await endIdleForRoom(CELL, w)).toBe("client-2");
+
+    // Its pod gone, the check's pod fits; a report comes before the check's word, and one more at the word's bound.
+    expect(placed()).toBe(true);
+    report(false);
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    w.clock.now += CHECK_WORD_MS - 1;
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    // Then the word that it was placed: nothing more ends.
+    report(true);
+    w.clock.now += ROOM_END_SETTLE_MS;
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+    expect(["client-3", "product"].map((id) => w.sessions[id].ended)).toEqual([[], []]);
+  });
+
+  it("ends one the same way for a journey recording's pod, naming no session's work (criteria 2 and 8)", async () => {
+    const w = world(checkWaits(view([explore("e1")], SAMPLE), "record"), { e1: {} });
+    // Its key is no session's, whatever a read of it would say.
+    w.refOf = async () => "AFK-99";
+    expect(await endIdleForRoom(CELL, w)).toBe("e1");
+    expect(w.sessions.e1.ended).toEqual([{ ref: null, job: "record" }]);
+  });
+
+  it("names the sessions waiting ahead of it first", () => {
+    const v = checkWaits(view([explore("e1"), pending("do-1")], SAMPLE));
+    expect(roomWaiter(CELL, v)).toEqual({ sessionId: "do-1", job: "do" });
+  });
+
+  it("passes over a session endForRoom spares, to the next oldest (criterion 5)", async () => {
+    const w = world(checkWaits(view([explore("viewed"), explore("e2")], SAMPLE)), { viewed: { statusSince: 100, ends: false }, e2: { statusSince: 200 } });
+    expect(await endIdleForRoom(CELL, w)).toBe("e2");
+    expect(w.sessions.viewed.ended).toEqual([]);
+  });
+
+  it.each([
+    { name: "whose pool can still add a node", budget: { ...SAMPLE, pools: { burst: { nodeBytes: 16 * GiB, mostNodes: 2, nodes: ["b1"] } } } },
+    { name: "that keeps no reserve", budget: { memoryBytes: NODE - OWN, reserveBytes: 0 } },
+  ])("ends nothing on a cell $name (criterion 7)", async ({ budget }) => {
+    const w = world(checkWaits(view([explore("e1")], budget)), { e1: {} });
+    expect(roomWaiter(CELL, w.view)).toBeNull();
+    expect(await endIdleForRoom(CELL, w)).toBeNull();
+  });
+
+  it("ends nothing for a check's pod its cell last said was placed", async () => {
+    const v = view([explore("e1")], SAMPLE);
+    v.podWaits!.set(KEY, { cellId: CELL, job: "check", fellBack: false, waiting: false });
+    expect(await endIdleForRoom(CELL, world(v, { e1: {} }))).toBeNull();
+  });
+
+  it("ends nothing for a check's pod waiting in another cell", async () => {
+    const v = view([explore("e1")], SAMPLE);
+    v.podWaits!.set(KEY, { cellId: "cell-2", job: "check", fellBack: false, waiting: true });
+    expect(await endIdleForRoom(CELL, world(v, { e1: {} }))).toBeNull();
+  });
+
+  describe("where the cell's agent places check pods on a checks pool", () => {
+    const atMost: CellSessionReport["budget"] = { ...SAMPLE, pools: { burst: { nodeBytes: 16 * GiB, mostNodes: 1, nodes: ["b1"] }, steady: { nodeBytes: 8 * GiB, mostNodes: 1, nodes: ["s1"] } } };
+    const on = (x: Sandbox, pool: "burst" | "steady"): Sandbox => ({ ...x, pool });
+
+    it("ends nothing for a pod waiting on that pool, which holds no session", async () => {
+      const w = world(checkWaits(view([on(explore("e1"), "burst")], atMost)), { e1: {} });
+      w.pool.checks = true;
+      expect(await endIdleForRoom(CELL, w)).toBeNull();
+    });
+
+    it("ends an idle session on the Dos' pool, and none on another, for a pod fallen back to the cell's pool", async () => {
+      const w = world(checkWaits(view([on(explore("steady-old"), "steady"), on(explore("burst-new"), "burst")], atMost), "check", true), {
+        "steady-old": { statusSince: 100 },
+        "burst-new": { statusSince: 200 },
+      });
+      w.pool.checks = true;
+      expect(await endIdleForRoom(CELL, w)).toBe("burst-new");
+      expect(w.sessions["steady-old"].ended).toEqual([]);
+    });
+
+    it("still ends one for a session's pod waiting on the Dos' pool", async () => {
+      const w = world(checkWaits(view([on(explore("e1"), "burst"), on(pending("tl", "tech_lead"), "burst")], atMost)), { e1: {} });
+      w.pool.checks = true;
+      expect(await endIdleForRoom(CELL, w)).toBe("e1");
+    });
+
+    it("ends one on the Dos' pool for a pod on a cell with no checks pool", async () => {
+      const w = world(checkWaits(view([on(explore("e1"), "burst")], atMost)), { e1: {} });
+      expect(await endIdleForRoom(CELL, w)).toBe("e1");
     });
   });
 });

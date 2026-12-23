@@ -188,6 +188,7 @@ describe("a Do parked on its wait across a restart", () => {
       view,
       live: (id: string) => (id === row.id ? { status: "idle" as const, statusSince: session.statusSince, adoptedAt: session.adoptedAt, endForRoom: async () => (ended.push(id), true) } : undefined),
       refOf: async () => null,
+      checksPool: async () => false,
       now: () => now,
     };
     resetRoomEnds();

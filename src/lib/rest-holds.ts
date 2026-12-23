@@ -372,9 +372,10 @@ function idleEnd(f: RestFacts): HoldEffect {
 
 /**
  * Whether a role's or an exploration's session may be ended now to make
- * room for a session waiting on a cell whose pool can't add a node
- * (AFK-11533, AFK-14628): idle at a rest the idle hold or the finish hold would end in
- * time (stalled, waiting on no real task, or finished, and an exploration's
+ * room for a session or a check's pod waiting on a cell whose pool can't
+ * add a node (AFK-11533, AFK-14628, AFK-14833), `idles` taking a
+ * client-level exploration in there: idle at a rest the idle hold or the
+ * finish hold would end in time (stalled, waiting on no real task, or finished, and an exploration's
  * `needs_you` since AFK-13839), so the end only comes sooner, and spared as
  * the idle hold spares one on firing: a Do putting questions to it, what
  * `idleHeld` reads (a finding it holds among it, and a failed read), or a

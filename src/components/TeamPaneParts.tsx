@@ -20,7 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { footLine } from "./InboxAssign";
 import { useKeptOwner } from "./OwnerLine";
 import { PersonAvatar } from "./PersonAvatar";
-import { REQUEST_KIND_TONE, REQUEST_TONE, REQUEST_TONE_ICON } from "./RequestParts";
+import { REQUEST_KIND_TONE, REQUEST_TONE, REQUEST_TONE_ICON } from "./RequestTones";
 import { TeamAssign } from "./TeamAssign";
 import { lastConversationWords, TITLE_LINK } from "./TeamParts";
 import { useYou } from "./you-context";

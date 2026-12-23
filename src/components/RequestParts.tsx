@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { format } from "date-fns/format";
 import { useState } from "react";
-import { Calendar, CircleCheck, CircleDashed, CircleDot, CircleX, FileText, Inbox, MessageCircleQuestion } from "lucide-react";
+import { Calendar, CircleCheck, FileText, Inbox, MessageCircleQuestion } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,7 @@ import { StateControl, usePersonState } from "./AskState";
 import { BlockedBox } from "./AskStateBox";
 import type { PersonState } from "@/lib/domain/person-state";
 import { StallLine } from "./TeamPaneParts";
+import { REQUEST_KIND_TONE, REQUEST_TONE, REQUEST_TONE_ICON, type RequestTone } from "./RequestTones";
 import { MarkRaisedDialog, RecordAnswerDialog, useRequestPresses, type PressTeam } from "./RequestPresses";
 
 /**
@@ -48,7 +49,7 @@ export function requestPosition(todo: Pick<Todo, "state">, view: RequestView): P
   return { word: "Not raised", tone: "muted", title: "Nobody has raised it with the team yet" };
 }
 
-type Position = { word: string; tone: "muted" | "info" | "success" | "destructive"; title: string };
+type Position = { word: string; tone: RequestTone; title: string };
 
 /** A closed request's position: the team's no, closed because nothing needs it, or answered. */
 function closedPosition(closed: RequestView["closed"], into?: RequestView["mergedInto"]): Position {
@@ -72,20 +73,6 @@ export function mergedIntoWords(into: RequestView["mergedInto"]): string {
   if (into?.ref) return into.ref;
   return into?.productName ? `a request on ${into.productName}` : "a request on a product you can't see";
 }
-
-/** Where a request stands as a `Badge` draws it, by tone: its fill and words, here and on a Team's rows (AFK-14974). */
-export const REQUEST_TONE: Record<Position["tone"], string> = {
-  muted: "bg-secondary text-muted-foreground",
-  info: "bg-info-soft text-info",
-  success: "bg-success-soft text-success",
-  destructive: "bg-destructive-soft text-destructive",
-};
-
-/** The glyph beside each tone's words: Not raised, Raised, Answered and Closed: they said no. */
-export const REQUEST_TONE_ICON = { muted: CircleDashed, info: CircleDot, success: CircleCheck, destructive: CircleX } as const;
-
-/** A request's kind as a `Badge` draws it, in sky, the colour of a request to a team outside afk. */
-export const REQUEST_KIND_TONE = "bg-person-sky/15 text-person-sky";
 
 /** The pill line's two pills: Request with its kind, and where it stands. */
 export function RequestPills({ todo, view }: { todo: Pick<Todo, "state">; view: RequestView }) {

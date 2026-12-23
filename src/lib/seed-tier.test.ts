@@ -235,7 +235,8 @@ describe("seed-tier", () => {
     // And the spare subscription's product, which holds its pool and no work (AFK-2754).
     // And Fixture API, a product afk doesn't manage, beside Fixture on its client, its ops manager on (AFK-2658).
     // And Metrics' Code health section's three demo products (AFK-11279).
-    expect(products.map((p) => p.name).sort()).toEqual(["Acme Storefront", "Fixture", "Fixture API", "Fixture chain", "Fixture split", "Fixture staging", "Fixture web", "Globex Billing", "Globex Portal", "Other", "Spare subscription's product", "Used-up subscription's product", "afk"]);
+    // And Fixture estate, its architect on, whose large Architecture is accepted (AFK-14969).
+    expect(products.map((p) => p.name).sort()).toEqual(["Acme Storefront", "Fixture", "Fixture API", "Fixture chain", "Fixture estate", "Fixture split", "Fixture staging", "Fixture web", "Globex Billing", "Globex Portal", "Other", "Spare subscription's product", "Used-up subscription's product", "afk"]);
     const product = products.find((p) => p.name === "Fixture")!;
     const other = products.find((p) => p.name === "Other")!;
     expect(products.find((p) => p.name === "afk")!.slug).toBe("afk");
@@ -243,12 +244,16 @@ describe("seed-tier", () => {
     // Fixture chain's tech lead is on (AFK-1002), and afk's stand-in's passed all of its commits before per-commit review retired (AFK-1672, AFK-1751).
     // The stand-in's architect is on too, its first drawing waiting in the Inbox (AFK-3549).
     // Fixture staging's ops manager is on, to put candidates on its staging place (AFK-5516).
-    expect(products.every((p) => p === product || p.rolesOn.length === (p.name === "Fixture chain" || p.name === "Fixture staging" || p.name === "Fixture API" || p.name === "Fixture web" ? 1 : p.name === "afk" ? 2 : 0))).toBe(true);
+    expect(products.every((p) => p === product || p.rolesOn.length === (p.name === "Fixture chain" || p.name === "Fixture staging" || p.name === "Fixture API" || p.name === "Fixture web" || p.name === "Fixture estate" ? 1 : p.name === "afk" ? 2 : 0))).toBe(true);
     const standIn = products.find((p) => p.name === "afk")!;
     expect(standIn.rolesOn).toEqual(expect.arrayContaining(["tech_lead", "architect"]));
     const first = await store.openFirstDraftFor(standIn.id, "architect");
     expect(first?.outcome).toBeNull();
     expect(first?.newString).toContain("C4Deployment");
+    const estate = products.find((p) => p.name === "Fixture estate")!;
+    expect(estate.rolesOn).toEqual(["architect"]);
+    expect(estate.clientId).toBe(product.clientId);
+    expect((await store.signedDocFor(estate.id, "architect"))?.acceptedAt).toBeTruthy();
     expect(product.rolesOn).toEqual(expect.arrayContaining(["product_manager", "ops_manager"]));
     expect((await store.opsPolicyFor(product.id))?.acceptedAt).toBeTruthy();
     // The fixture repo, and `gates`, AFK-910's checks on a schedule.

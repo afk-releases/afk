@@ -2,22 +2,28 @@
 //
 // AFK-3548. A C4 view drawn full size in a frame of its own: it opens at the
 // frame's width between 80% and 100%, zooms and moves by its controls and
-// keys, and a chosen part opens its row beside it.
+// keys, and a chosen part opens its row beside it. AFK-14969: it tells
+// how many shapes a row of its width holds and draws with the count it is
+// given, redrawing in place.
 
 import { useEffect, useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./test-a11y";
 import type { FrameView } from "./C4Frame";
+
+/** Each chart the stand-in was handed, in order. */
+const charts: string[] = [];
 
 // jsdom can't lay Mermaid out, so the stand-in draws a framed C4 drawing 2000 × 800 with one part, as Mermaid ids it.
 vi.mock("./Markdown", () => ({
   default: ({ children }: { children: string }) => <span>{children}</span>,
-  MermaidDiagram: ({ onDrawn }: { onDrawn?: (svg: SVGSVGElement) => void }) => {
+  MermaidDiagram: ({ chart, onDrawn }: { chart: string; onDrawn?: (svg: SVGSVGElement) => void }) => {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
+      charts.push(chart);
       onDrawn?.(ref.current!.querySelector("svg")!);
-    }, [onDrawn]);
+    }, [chart, onDrawn]);
     return (
       <div ref={ref} className="mermaid-diagram">
         <svg id="mermaid-t" aria-roledescription="c4" data-c4-framed="1" viewBox="0 0 2000 800">
@@ -30,28 +36,72 @@ vi.mock("./Markdown", () => ({
   },
 }));
 
-const { C4Frame, openScale } = await import("./C4Frame");
+const { C4Frame, SETTLE_MS, openScale } = await import("./C4Frame");
+
+/** Every frame's width, which a test moves. */
+let width = 1100;
+/** The stand-in ResizeObserver's callbacks: jsdom has none, and lays nothing out. */
+const watchers = new Set<() => void>();
+const resized = () => act(() => watchers.forEach((w) => w()));
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1100 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
   (SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = () => ({ x: 10, y: 10, width: 200, height: 100 }) as DOMRect;
+});
+beforeEach(() => {
+  width = 1100;
+  charts.length = 0;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private read: () => void) {}
+      observe() {
+        watchers.add(this.read);
+      }
+      disconnect() {
+        watchers.delete(this.read);
+      }
+    },
+  );
 });
 afterAll(() => {
   // Element's own getters show through again.
   delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
   delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const PARTS = {
   web: { name: "Server", kind: "Container: Next.js", where: "Shop", described: "The back office", evidence: "`image:app/Dockerfile`", lines: ["Postgres, reads and writes"] },
 };
 
-function Framed({ onRow }: { onRow?: (alias: string) => void }) {
+/** A frame as its callers hold it: the count it tells is the count it draws with, and a new count reopens the view. */
+function Framed({ onRow, source = "C4Container", told }: { onRow?: (alias: string) => void; source?: string; told?: string[] }) {
   const [view, setView] = useState<FrameView | null>(null);
+  const [shapes, setShapes] = useState<number | null>(null);
+  const onShapes = (n: number, full: boolean) => {
+    told?.push(`${n}${full ? " full" : ""}`);
+    if (n !== shapes) setView(null);
+    setShapes(n);
+  };
   return (
-    <C4Frame source="C4Container" label="Containers view" name="Diagram" view={view} onView={setView} parts={PARTS} onRow={onRow} head={<span>Containers</span>} />
+    <C4Frame
+      source={source}
+      label="Containers view"
+      name="Diagram"
+      view={view}
+      onView={setView}
+      parts={PARTS}
+      onRow={onRow}
+      head={<span>Containers</span>}
+      shapes={shapes}
+      onShapes={onShapes}
+    />
   );
 }
 
@@ -142,5 +192,76 @@ describe("a C4 view in its frame", () => {
     expect(screen.getByRole("dialog", { name: "Containers view, full screen" })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("region", { name: "Diagram" }), { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Containers view, full screen" })).toBeNull();
+  });
+});
+
+describe("how many shapes it draws in a row (AFK-14969)", () => {
+  it("tells its width's count at once and draws with it, and a new width's only once it keeps still", () => {
+    vi.useFakeTimers();
+    width = 1500;
+    const told: string[] = [];
+    render(<Framed told={told} />);
+    expect(told).toEqual(["5"]);
+    expect(charts).toEqual(['C4Container\n  UpdateLayoutConfig($c4ShapeInRow="5", $c4BoundaryInRow="1")\n']);
+    // A drag: each width a moment, none kept still long enough to tell.
+    for (const w of [1700, 1800, 1900]) {
+      width = w;
+      resized();
+      act(() => vi.advanceTimersByTime(SETTLE_MS - 1));
+    }
+    expect(told).toEqual(["5"]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(told).toEqual(["5", "7"]);
+    expect(charts.at(-1)).toContain('$c4ShapeInRow="7"');
+    // Back within five's width before it settles: nothing is told, and nothing redrawn.
+    width = 1600;
+    resized();
+    width = 1500;
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(told).toEqual(["5", "7", "5"]);
+    expect(charts).toHaveLength(3);
+  });
+
+  it("reopens at the new drawing's width, never the last one's", () => {
+    vi.useFakeTimers();
+    render(<Framed />);
+    const zoom = screen.getByRole("status", { name: "Zoom level" });
+    expect(zoom.textContent).toBe("80%");
+    act(() => fireEvent.click(screen.getAllByRole("button", { name: "Zoom in" })[0]));
+    expect(zoom.textContent).toBe("100%");
+    width = 1900;
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(charts.at(-1)).toContain('$c4ShapeInRow="7"');
+    // The stand-in draws 2000 wide whatever the count, so 1,900 opens at 95%.
+    expect(zoom.textContent).toBe("95%");
+  });
+
+  it("tells and draws nothing while it has no width, as a hidden Before or After", () => {
+    width = 0;
+    const told: string[] = [];
+    render(<Framed told={told} />);
+    expect(told).toEqual([]);
+    expect(charts).toEqual([]);
+    expect(screen.getByRole("region", { name: "Diagram" }).querySelector(".mermaid-diagram")).toBeNull();
+  });
+
+  it("says whether it is in Full screen, and stays there when its source changes", () => {
+    vi.useFakeTimers();
+    const told: string[] = [];
+    const { rerender } = render(<Framed told={told} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Full screen" })[0]);
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(told).toEqual(["4", "4 full"]);
+    rerender(<Framed told={told} source="C4Context" />);
+    expect(screen.getByRole("dialog", { name: "Containers view, full screen" })).toBeTruthy();
+    expect(charts.at(-1)).toMatch(/^C4Context\n/);
+  });
+
+  it("keeps a source's own layout", () => {
+    const own = 'C4Context\n  UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")\n';
+    render(<Framed source={own} />);
+    expect(charts).toEqual([own]);
   });
 });

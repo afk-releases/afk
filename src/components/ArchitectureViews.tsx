@@ -16,6 +16,7 @@ import {
   type C4View,
   type ViewChange,
 } from "@/lib/architecture";
+import { nextFit, type RowFit } from "@/lib/c4-row";
 
 /**
  * The architect's views drawn (AFK-2427, boards 1, 3 and 5 of AFK-2399's
@@ -106,11 +107,27 @@ export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, de
   return out;
 }
 
-/** Where each view sits in its frame, by view, kept across the view switch and shared by a change's Before and After. */
+type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
+
+/**
+ * Where each view sits in its frame, by view, kept across the view switch
+ * and shared by a change's Before and After, and how many shapes each draws
+ * in a row, shared the same way (AFK-14969). A new count redraws every
+ * view, so each opens afresh at its frame's width.
+ */
 function useFrameViews() {
-  const [views, setViews] = useState<Partial<Record<C4View, FrameView>>>({});
-  const write = useCallback((view: C4View) => (v: FrameView) => setViews((was) => ({ ...was, [view]: v })), []);
-  return [views, write] as const;
+  const [placed, setPlaced] = useState<Placed>({ shapes: null, fullFrame: null, views: {} });
+  const place = useCallback((view: C4View) => (v: FrameView) => setPlaced((was) => ({ ...was, views: { ...was.views, [view]: v } })), []);
+  const fit = useCallback(
+    (frame: string) => (shapes: number, full: boolean) =>
+      setPlaced((was) => {
+        const next = nextFit(was, frame, shapes, full);
+        if (next === was) return was;
+        return next.shapes === was.shapes ? { ...was, ...next } : { ...next, views: {} };
+      }),
+    [],
+  );
+  return { placed: placed.views, place, shapes: placed.shapes, fit };
 }
 
 /** A row to open in the parts: the alias, and a count so the same row opens again. */
@@ -220,7 +237,7 @@ export function ArchitectureDrawing({
   const drawn = C4_VIEWS.filter((v) => views.diagrams[v]);
   const [shown, setShown] = useState<C4View>(view && drawn.includes(view) ? view : !review && drawn.includes("containers") ? "containers" : (drawn[0] ?? "context"));
   const counts = useMemo(() => (review ? Object.fromEntries(drawn.map((v) => [v, partCount(views.diagrams[v]!)])) : undefined), [review, drawn, views]);
-  const [placed, place] = useFrameViews();
+  const { placed, place, shapes, fit } = useFrameViews();
   const [reveal, open] = useReveal();
   const diagram = views.diagrams[shown];
   const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
@@ -234,7 +251,6 @@ export function ArchitectureDrawing({
   return (
     <div className="flex flex-col gap-3">
       <C4Frame
-        key={shown}
         source={markDiagram(diagram.source, { own: ownAliases(diagram, productName) })}
         label={`${C4_LABEL[shown]} view`}
         name="Diagram"
@@ -243,6 +259,8 @@ export function ArchitectureDrawing({
         parts={parts}
         onRow={open}
         head={head}
+        shapes={shapes}
+        onShapes={fit("drawing")}
       />
       <Parts key={`parts-${shown}`} diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />
     </div>
@@ -282,7 +300,7 @@ export function ArchitectureChange({ before, after, productName }: { before: str
   const views = changes.map((c) => c.view);
   const [view, setView] = useState<C4View | null>(null);
   const [side, setSide] = useState<"before" | "after">("after");
-  const [placed, place] = useFrameViews();
+  const { placed, place, shapes, fit } = useFrameViews();
   const [reveal, open] = useReveal();
   const change = changes.find((c) => c.view === view) ?? changes[0];
   const afterParts = useMemo(() => (change?.after ? partsOf(change.after, evidence, described) : {}), [change, evidence, described]);
@@ -317,7 +335,6 @@ export function ArchitectureChange({ before, after, productName }: { before: str
     <div className={`${side === which || baseline ? "flex" : "hidden"} min-w-0 flex-1 flex-col gap-1 2xl:flex`}>
       {source ? (
         <C4Frame
-          key={`${change.view}-${which}`}
           source={source}
           label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
           name={baseline ? "Diagram" : `Diagram, ${which}`}
@@ -327,6 +344,8 @@ export function ArchitectureChange({ before, after, productName }: { before: str
           onRow={open}
           head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}
           fullHead={switcher}
+          shapes={shapes}
+          onShapes={fit(which)}
         />
       ) : (
         <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">

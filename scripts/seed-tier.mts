@@ -154,6 +154,7 @@ import type { VerifyFinding } from "../src/lib/domain/chrome-status";
 import type { ChangeItem } from "../src/lib/domain/declared-tools";
 import type { Todo } from "../src/lib/domain/todos";
 import type { HealthPlan } from "../src/lib/hub-seed-code-health";
+import { largeArchitecture } from "../src/lib/hub-seed-large-architecture";
 
 const home = process.env.AFK_HOME;
 const dbPath = process.env.HARNESS_DB;
@@ -1113,6 +1114,22 @@ await store.setSetting(`guardrail-hold:${product.id}`, "on");
     architectureTrustTodoId: trust.id,
     fromJob: "architect",
   });
+}
+
+// Fixture estate, whose accepted Architecture is as large as a large real one
+// (AFK-14969), so each place a C4 view is drawn can be driven at that size.
+// A product of its own, so Fixture's small Architecture and its waiting
+// Amendment stay as other tests read them. Its architect is on, since its
+// page draws the Architecture only then; the tier's clocks start no session.
+{
+  const estate = await store.createProduct("Fixture estate", {
+    clientId: product.clientId,
+    ask: "A chain of five restaurants, whose Architecture is drawn as large as a large real one (AFK-14969).",
+    todoPrefix: "FXE",
+  });
+  await store.setProductRole(estate.id, "architect", true);
+  const drawn = await store.createDoc({ productId: estate.id, roleJob: "architect" }, "Architecture", largeArchitecture());
+  await store.setDocAccepted(drawn.id, true);
 }
 
 

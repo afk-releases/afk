@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+//
+// AFK-14969. How many shapes an Architecture's views draw in a row, as its
+// callers share the count: a change's Before and After draw with one, a
+// frame in full screen sets it while it is there, and choosing another
+// view in full screen stays in full screen.
+
+import { useEffect } from "react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** The charts each frame was last handed, by the frame's name. */
+const drawn = new Map<string, string>();
+
+// jsdom can't lay Mermaid out: the stand-in records the chart its frame hands it, by the frame's name.
+vi.mock("./Markdown", () => ({
+  default: ({ children }: { children: string }) => <span>{children}</span>,
+  MermaidDiagram: function Stand({ chart }: { chart: string }) {
+    useEffect(() => {
+      const frame = document.querySelector(`[data-chart="${CSS.escape(chart)}"]`)?.closest('[role="region"]');
+      drawn.set(frame?.getAttribute("aria-label") ?? "", chart);
+    }, [chart]);
+    return <div className="mermaid-diagram" data-chart={chart} />;
+  },
+}));
+
+const { ArchitectureChange, ArchitectureDrawing } = await import("./ArchitectureViews");
+const { SETTLE_MS } = await import("./C4Frame");
+
+const watchers = new Set<() => void>();
+const resized = () => act(() => watchers.forEach((w) => w()));
+
+beforeAll(() => {
+  // A frame in full screen is 1,900px wide, and one on the page 1,100px.
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.closest('[role="dialog"]') ? 1900 : 1100;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+});
+afterAll(() => {
+  delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+});
+beforeEach(() => {
+  drawn.clear();
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private read: () => void) {}
+      observe() {
+        watchers.add(this.read);
+      }
+      disconnect() {
+        watchers.delete(this.read);
+      }
+    },
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const CONTAINERS = [
+  "## Containers",
+  "```mermaid",
+  "C4Container",
+  '  Container(server, "Server", "Next.js", "the back office")',
+  '  ContainerDb(db, "Postgres", "Postgres", "sales")',
+  "```",
+].join("\n");
+const CHANGED = CONTAINERS.replace('  ContainerDb(db, "Postgres", "Postgres", "sales")', '  ContainerDb(db, "Postgres", "Postgres 18", "sales")');
+const CONTEXT = ["## Context", "```mermaid", "C4Context", '  System(shop, "Fixture shop", "sells things")', "```"].join("\n");
+
+const row = (chart: string | undefined) => /\$c4ShapeInRow="(\d+)"/.exec(chart ?? "")?.[1];
+
+describe("a change's Before and After", () => {
+  it("draw with one count, the full-screen frame's while it is there, and the page's again once it leaves", () => {
+    render(<ArchitectureChange before={CONTAINERS} after={CHANGED} />);
+    expect([row(drawn.get("Diagram, before")), row(drawn.get("Diagram, after"))]).toEqual(["4", "4"]);
+    const [beforeFull] = screen.getAllByRole("button", { name: "Full screen" });
+    fireEvent.click(beforeFull);
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect([row(drawn.get("Diagram, before")), row(drawn.get("Diagram, after"))]).toEqual(["7", "7"]);
+    // The page's frame, told again behind full screen, doesn't narrow the view in it.
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect(row(drawn.get("Diagram, before"))).toBe("7");
+    fireEvent.click(screen.getByRole("button", { name: "Leave full screen" }));
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    expect([row(drawn.get("Diagram, before")), row(drawn.get("Diagram, after"))]).toEqual(["4", "4"]);
+  });
+});
+
+describe("the Architect page's drawing", () => {
+  it("stays in full screen when another view is chosen there, and draws that view at full screen's count", () => {
+    render(<ArchitectureDrawing content={`${CONTEXT}\n\n${CONTAINERS}`} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Full screen" })[0]);
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    const dialog = screen.getByRole("dialog", { name: "Containers view, full screen" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Context" }));
+    expect(screen.getByRole("dialog", { name: "Context view, full screen" })).toBeTruthy();
+    expect(drawn.get("Diagram")).toMatch(/^C4Context\n/);
+    expect(row(drawn.get("Diagram"))).toBe("7");
+  });
+});

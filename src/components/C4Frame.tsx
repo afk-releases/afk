@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { inertBeneath } from "@/components/ui/inert-beneath";
 import { useBelowLg } from "@/hooks/use-below-lg";
 import { NUDGE, STEP, clampScale as clampWithin, clampView, zoomAt as zoomWithin, type FrameView, type ScaleBounds } from "@/lib/frame-view";
+import { shapesInRow, withRow } from "@/lib/c4-row";
 
 export type { FrameView };
 
@@ -19,7 +20,10 @@ export type { FrameView };
  * + and − zoom it. A chosen part is outlined in mauve and its row opens
  * beside it: a popover on a desk, a sheet over the lower half on a phone.
  * Where it is, `FrameView`, is the caller's, so a change's Before and After
- * share one.
+ * share one. So is how many shapes it draws in a row (AFK-14969): it tells
+ * the caller what its width holds, and draws with the count it is given,
+ * redrawing in place, full screen kept, whenever the count or the view
+ * changes.
  */
 
 /** What a chosen part shows: its row in the parts, and the lines the view draws from it. */
@@ -65,19 +69,91 @@ function overviewOf(svg: SVGSVGElement): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
 }
 
-export function C4Frame({
-  source,
-  label,
-  name,
-  view,
-  onView,
-  parts,
-  onRow,
-  head,
-  fullHead,
-}: {
+/** The frame's size, as it is laid out, in and out of Full screen. */
+function useFrameBox(frame: React.RefObject<HTMLDivElement | null>) {
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const read = () => setBox((b) => (b && b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [frame]);
+  return box;
+}
+
+/** ⌘ or Ctrl with the wheel zooms about the pointer; the wheel alone scrolls the page. */
+function useWheelZoom(frame: React.RefObject<HTMLDivElement | null>, latest: React.RefObject<{ view: FrameView | null }>, set: (v: FrameView) => void) {
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      const v = latest.current.view;
+      if (!(e.ctrlKey || e.metaKey) || !v) return;
+      e.preventDefault();
+      const f = el.getBoundingClientRect();
+      const dy = Math.max(-50, Math.min(50, e.deltaY));
+      set(zoomAt(v, v.scale * Math.exp(-dy * 0.01), e.clientX - f.left, e.clientY - f.top));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [frame, latest, set]);
+}
+
+/** How long a frame's width keeps still before it tells its count again, so a drag redraws once. */
+export const SETTLE_MS = 200;
+
+/**
+ * Tells how many shapes a row of the frame holds: at once the first time,
+ * then once its width or Full screen has kept still `SETTLE_MS`, and only
+ * where that changed. A frame with no width, hidden, tells nothing.
+ */
+function useRowFit(box: { w: number } | null, full: boolean, onShapes: (shapes: number, full: boolean) => void) {
+  const tell = useRef(onShapes);
+  tell.current = onShapes;
+  const told = useRef<string | null>(null);
+  const width = box?.w ?? 0;
+  useEffect(() => {
+    if (width === 0) return;
+    const shapes = shapesInRow(width);
+    const key = `${shapes} ${full}`;
+    if (key === told.current) return;
+    const send = () => {
+      told.current = key;
+      tell.current(shapes, full);
+    };
+    if (told.current === null) return send();
+    const wait = setTimeout(send, SETTLE_MS);
+    return () => clearTimeout(wait);
+  }, [width, full]);
+}
+
+/** The layer the frame moves: shown only once its own drawing is sized and placed, so a redraw never shows the last one where the next one sits. */
+function layerOf(view: FrameView | null, size: { w: number; h: number } | null) {
+  if (!view || !size) return { hidden: "invisible", style: undefined };
+  return { hidden: "", style: { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` } };
+}
+
+/** The drawing's size as drawn, and none while the chart it is given has not drawn yet, so a view opens only on its own drawing. */
+function useDrawnSize(chart: string | null) {
+  const [drawn, setDrawn] = useState<{ w: number; h: number; of: string | null } | null>(null);
+  const current = useRef(chart);
+  current.current = chart;
+  const set = useCallback((w: number, h: number) => setDrawn({ w, h, of: current.current }), []);
+  return [drawn?.of === chart ? drawn : null, set] as const;
+}
+
+/** What a frame is given: its drawing, where it sits, and how many shapes it draws in a row. */
+export interface C4FrameProps {
   /** The view's Mermaid source, marked. */
   source: string;
+  /** How many shapes it draws in a row, as the caller shares it; it draws nothing until it is told one. */
+  shapes: number | null;
+  /** Told how many shapes a row of this frame holds, and whether it is in Full screen. */
+  onShapes: (shapes: number, full: boolean) => void;
   /** What the drawing is, as its group is named: "Context view". */
   label: string;
   /** The frame's name as a scrolling region: "Diagram". */
@@ -92,11 +168,14 @@ export function C4Frame({
   head?: React.ReactNode;
   /** Shown with `head` in Full screen only: the view switch where `head` doesn't carry it. */
   fullHead?: React.ReactNode;
-}) {
+}
+
+export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes }: C4FrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  const chart = useMemo(() => withRow(source, shapes), [source, shapes]);
+  const [size, setSize] = useDrawnSize(chart);
+  const box = useFrameBox(frame);
   const [full, setFull] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [overview, setOverview] = useState<string | null>(null);
@@ -113,17 +192,9 @@ export function C4Frame({
     write(clampView(v, b, s));
   }, []);
 
-  // The frame's size, as it is laid out, in and out of Full screen.
-  useLayoutEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const read = () => setBox((b) => (b && b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
-    read();
-    if (typeof ResizeObserver !== "function") return;
-    const watch = new ResizeObserver(read);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
+  useRowFit(box, full, onShapes);
+  // A new drawing, of another view or count, has none of the parts' buttons the chosen one was.
+  useEffect(() => setChosen(null), [chart]);
 
   // It opens once both sizes are known, unless a Before or After beside it opened it already.
   useEffect(() => {
@@ -191,7 +262,7 @@ export function C4Frame({
       svg.style.width = `${w}px`;
       svg.style.height = `${h}px`;
       svgRef.current = svg;
-      setSize({ w, h });
+      setSize(w, h);
       if (svg.dataset.c4Parts) return;
       svg.dataset.c4Parts = "1";
       setOverview(overviewOf(svg));
@@ -231,7 +302,7 @@ export function C4Frame({
         });
       }
     },
-    [label, partOf, choose, reveal],
+    [label, partOf, choose, reveal, setSize],
   );
 
   // The chosen part wears the ring, and its row opens beside it.
@@ -250,21 +321,7 @@ export function C4Frame({
     if (svg && was) (partOf(svg, was) as SVGGraphicsElement | null)?.focus({ preventScroll: true });
   }, [chosen, partOf]);
 
-  // ⌘ or Ctrl with the wheel zooms about the pointer; the wheel alone scrolls the page.
-  useEffect(() => {
-    const el = frame.current;
-    if (!el) return;
-    const wheel = (e: WheelEvent) => {
-      const v = latest.current.view;
-      if (!(e.ctrlKey || e.metaKey) || !v) return;
-      e.preventDefault();
-      const f = el.getBoundingClientRect();
-      const dy = Math.max(-50, Math.min(50, e.deltaY));
-      set(zoomAt(v, v.scale * Math.exp(-dy * 0.01), e.clientX - f.left, e.clientY - f.top));
-    };
-    el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, [set]);
+  useWheelZoom(frame, latest, set);
 
   // A drag moves it and a pinch zooms it. The window follows the pointers, so a click still reaches the part under them.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -394,11 +451,12 @@ export function C4Frame({
     onRow?.(alias);
   };
 
-  // The drawing's own element is kept across pans, so its buttons and ring survive a render.
+  // The drawing's own element is kept across pans, so its buttons and ring survive a render; a new chart draws afresh.
   const drawing = useMemo(
-    () => <MermaidDiagram chart={source} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
-    [source, onDrawn],
+    () => chart && <MermaidDiagram key={chart} chart={chart} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
+    [chart, onDrawn],
   );
+  const layer = layerOf(view, size);
   const info = chosen ? parts[chosen] : null;
   const percent = view ? `${Math.round(view.scale * 100)}%` : "";
 
@@ -457,8 +515,8 @@ export function C4Frame({
             box that scrolls, since its parts are brought into view (AFK-4956). */}
         <div
           data-pans=""
-          className={`absolute top-0 left-0 origin-top-left [&_.mermaid-diagram]:m-0 [&_.mermaid-diagram]:overflow-visible ${view ? "" : "invisible"}`}
-          style={view ? { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` } : undefined}
+          className={`absolute top-0 left-0 origin-top-left [&_.mermaid-diagram]:m-0 [&_.mermaid-diagram]:overflow-visible ${layer.hidden}`}
+          style={layer.style}
           onClick={(e) => {
             // A tap on the drawing, away from a part, puts the chosen part away.
             if (!dragged.current && !(e.target as Element).closest?.(".c4-part")) setChosen(null);

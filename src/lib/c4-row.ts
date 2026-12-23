@@ -1,0 +1,66 @@
+/**
+ * How many C4 shapes a frame draws in a row (AFK-14969). Mermaid's C4
+ * layout puts `c4ShapeInRow` shapes in a row and `c4BoundaryInRow`
+ * boundaries side by side, 4 and 2 unless a source says otherwise, so a
+ * view never filled a frame wider than four shapes. A row of n shapes
+ * measures 316n + 24px at 100% once framed, so a frame holds the most n
+ * whose row fits it at 80%, the least a view opens at (`openScale` in
+ * `C4Frame.tsx`), and never fewer than Mermaid's own four. Mermaid itself
+ * still wraps a row at `screen.availWidth`, whatever the count.
+ */
+
+/** A framed row of n shapes at 100%: 316n + 24px. */
+const SHAPE_WIDTH = 316;
+const ROW_EDGE = 24;
+/** The least a view opens at on a desk, so a row of the count always fits the frame there. */
+const OPEN_SCALE = 0.8;
+/** Mermaid's own count, which a narrow frame keeps. */
+export const LEAST_SHAPES = 4;
+/** Shapes across the widest a view draws at Mermaid's own counts: two boundaries of four. */
+const ACROSS = LEAST_SHAPES * 2;
+
+/** The most shapes a row of a frame this wide holds at 80%, never fewer than four. */
+export function shapesInRow(frameWidth: number): number {
+  const most = Math.floor((frameWidth / OPEN_SCALE - ROW_EDGE) / SHAPE_WIDTH);
+  return Math.max(LEAST_SHAPES, most);
+}
+
+/** Boundaries side by side, so boundaries and their shapes stay as narrow as Mermaid's two of four: 2 at four shapes, 1 past it. */
+export function boundariesInRow(shapes: number): number {
+  return Math.max(1, Math.floor(ACROSS / shapes));
+}
+
+const OWN_LAYOUT = /^\s*UpdateLayoutConfig\s*\(/m;
+const DEPLOYMENT = /^\s*C4Deployment\b/m;
+
+/**
+ * The source as a frame of that count draws it: with `UpdateLayoutConfig`
+ * added at its end, unless the source sets its own, which it keeps. A
+ * Deployment view takes at most eight a row, so its places, one beneath
+ * another past four, are never wider than Mermaid's two of four. Nothing
+ * where the count isn't known yet.
+ */
+export function withRow(source: string, shapes: number | null): string | null {
+  if (shapes === null) return null;
+  if (OWN_LAYOUT.test(source)) return source;
+  const n = DEPLOYMENT.test(source) ? Math.min(shapes, ACROSS) : shapes;
+  return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${n}", $c4BoundaryInRow="${boundariesInRow(n)}")\n`;
+}
+
+/** The count an Architecture's frames share, and the frame in full screen that told it, where one did. */
+export interface RowFit {
+  shapes: number | null;
+  fullFrame: string | null;
+}
+
+/**
+ * The shared count once a frame tells its own: a frame in full screen sets
+ * it while it is there, and any other frame only while none is, so a
+ * narrower frame behind full screen never shrinks the view in it. A
+ * frame leaving full screen tells its count on the page, which sets it.
+ */
+export function nextFit(was: RowFit, frame: string, shapes: number, full: boolean): RowFit {
+  if (full) return { shapes, fullFrame: frame };
+  if (was.fullFrame !== null && was.fullFrame !== frame) return was;
+  return { shapes, fullFrame: null };
+}

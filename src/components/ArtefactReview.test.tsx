@@ -3,19 +3,23 @@
 // AFK-14486. An artefact's Send for review… press, for a person who steers
 // at its product, a 44px icon named Send for review on a phone; and the
 // Review row: which version was sent, when, until when its link opens, with
-// Copy link, a print's version and day, and a closed link.
+// Copy link, a print's version and day, and a closed link. It waits with
+// Loading, fails in afk's failure words, and says a Copy link refused as a
+// PressRefusal (AFK-14973).
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Sight } from "@/lib/sight";
 import type { ArtefactReviewView, ReviewShareRow } from "./ArtefactReviewDialog";
 import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
+import { expectFailureLine } from "./test-failures";
 
 let view: ArtefactReviewView | null = null;
+let failure: string | null = null;
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
-  useDetail: () => ({ data: view, failure: null, missing: false, refresh: async () => {} }),
+  useDetail: () => ({ data: failure ? null : view, failure, missing: false, refresh: async () => {} }),
 }));
 
 const { ReviewFact, SendForReviewPress } = await import("./ArtefactReview");
@@ -34,6 +38,8 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   view = null;
+  failure = null;
+  vi.unstubAllGlobals();
 });
 
 const share = (over: Partial<ReviewShareRow> = {}): ReviewShareRow => ({
@@ -80,6 +86,25 @@ describe("Send for review… (AFK-14486)", () => {
 });
 
 describe("the Review row (AFK-14486)", () => {
+  it("waits with Loading, drawing nothing at once, and says a read that failed in afk's failure words (AFK-14973)", () => {
+    expect(render(<ReviewFact docId="a1" />).container.textContent).toBe("");
+    cleanup();
+    failure = "afk couldn't be reached.";
+    const line = render(<ReviewFact docId="a1" />).container.querySelector<HTMLElement>('[role="status"]')!;
+    expect(line.textContent).toBe("Review couldn't be read. afk couldn't be reached.");
+    expectFailureLine(line);
+  });
+
+  it("says a Copy link the clipboard refused as a refusal under the line (AFK-14973)", async () => {
+    view = sent({ expiresAt: "2099-01-17T09:40:00.000Z" });
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("denied")) } });
+    render(<ReviewFact docId="a1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn't reach the clipboard: open Send for review… and copy it there.");
+    expect(alert.className.split(" ")).toEqual(expect.arrayContaining(["block", "text-destructive"]));
+  });
+
   it("says a version was never sent", () => {
     view = { version: 1, fences: [], shares: [], review: null };
     render(<ReviewFact docId="a1" />);

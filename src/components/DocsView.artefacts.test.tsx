@@ -102,6 +102,11 @@ describe("a product's artefacts on Docs", () => {
     const section = screen.getByRole("region", { name: "Artefacts" });
     expect(section.querySelector("button")?.textContent).toBe("High-level design: checkoutHow a basket becomes an order.");
     expect(document.querySelector("header")?.textContent).toBe("Docs2 docs · 1 artefact · 1 design");
+    // The Artefacts head takes the Designs head's size and spacing at every width (AFK-14973).
+    const head = (name: string) => screen.getByRole("region", { name }).querySelector("h2")!;
+    expect(head("Artefacts").className.split(" ").filter((c) => /^(max-lg:|lg:)?(text|mt)-/.test(c))).toEqual(head("Designs").className.split(" ").filter((c) => /^(max-lg:|lg:)?(text|mt)-/.test(c)));
+    const space = (name: string) => screen.getByRole("region", { name }).className.split(" ").filter((c) => /^(max-lg:|lg:)?(mt|gap)-/.test(c));
+    expect(space("Artefacts")).toEqual(space("Designs"));
     // On a phone the count names the docs and the artefacts, and the designs' part drops.
     expect(document.querySelector("header span span")?.textContent).toBe(" · 1 design");
     expect(document.querySelector("header span span")?.className).toContain("max-lg:hidden");

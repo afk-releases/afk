@@ -104,6 +104,10 @@ describe("Drawn from", () => {
     render(<ArtefactFacts doc={artefact([deleted, hidden])} />);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText("Providers").closest("li")!.textContent).toBe("Providers Deleted since this version drew on version 2.");
+    // The same triangle as a changed source, so it reads without colour too (AFK-14973).
+    const deletedWords = screen.getByText(/Deleted since/);
+    expect(deletedWords.className).toContain("text-warning");
+    expect(deletedWords.querySelector("svg.lucide-triangle-alert")).not.toBeNull();
     expect(screen.getByText("A document of the client’s you can’t open")).toBeTruthy();
   });
 

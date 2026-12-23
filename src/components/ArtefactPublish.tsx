@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CloudUpload } from "lucide-react";
+import { CircleAlert, CloudUpload, ExternalLink } from "lucide-react";
 import { useDetail } from "@/lib/client-data";
 import { mayWrite } from "@/lib/write-gate";
 import { momentDayWords } from "@/lib/moment-words";
@@ -16,6 +16,8 @@ import { fencePngs } from "./diagram-png";
 import { EditDiff } from "./EditDiff";
 import type { DiffPart } from "@/lib/domain/documents";
 import { ASK_AGAIN_MS, askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
+import Loading, { ReadFailed } from "./Loading";
+import { sentence, whoseEdit } from "./artefact-words";
 
 /** A press of Publish as the row and the refusal read it. */
 interface PressView {
@@ -98,9 +100,6 @@ const placeLine = (p: ArtefactPlace, title?: string | null) => `under ${title ??
 
 /** The publish dialog's read: the view with the parent page's title read in Confluence (AFK-14528). */
 const withParentOf = (docId: string) => `${publishOf(docId)}?parent=1`;
-
-/** A refusal's words as a sentence: a capital first, a stop last. */
-const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}${/[.!?…]$/.test(words) ? "" : "."}`;
 
 /**
  * *Publish to Confluence…* on an artefact's page (AFK-14487, the design
@@ -232,11 +231,12 @@ function PublishDialog({ docId, productId, view, onClose, onDone }: { docId: str
           <DialogTitle>Publish version {target.version} to Confluence</DialogTitle>
           <DialogDescription className="text-xs">{takes ? takeoverWords(target.version) : PUBLISH_WORDS}</DialogDescription>
         </DialogHeader>
-        <PublishFacts target={target} parent={read} takeover={takes ? (read?.takeover ?? null) : undefined} />
-        <DialogState view={view} takes={takes} why={why} read={read} failed={!!failure} />
+        <PublishFacts target={target} parent={read} failure={failure} takeover={takes ? (read?.takeover ?? null) : undefined} />
+        <DialogState view={view} takes={takes} why={why} read={read} failure={failure} />
         <PressRefusal line={press.error} />
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={press.busy !== null}>
+          {/* Live while a write is out, as ✕ and Escape are (AFK-14973). */}
+          <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <DialogPresses takes={takes} takeover={read?.takeover ?? null} busy={press.busy} held={!press.may || why !== null} go={press.go} />
@@ -294,9 +294,9 @@ async function readPublishing(endpoint: string): Promise<ArtefactPublishView | n
 }
 
 /** Under the facts: an edit made in Confluence that this writes over, or, on a takeover, the page as read; and why the press is held. */
-function DialogState({ view, takes, why, read, failed }: { view: ArtefactPublishView; takes: boolean; why: string | null; read: ArtefactPublishView | null; failed: boolean }) {
+function DialogState({ view, takes, why, read, failure }: { view: ArtefactPublishView; takes: boolean; why: string | null; read: ArtefactPublishView | null; failure: string | null }) {
   const version = view.target!.version;
-  const shown = takes ? why === null && <TakeoverState read={read} failed={failed} version={version} /> : <WritesOver edit={view.edit} version={version} />;
+  const shown = takes ? why === null && <TakeoverState read={read} failure={failure} version={version} /> : <WritesOver edit={view.edit} version={version} />;
   return (
     <>
       {shown}
@@ -326,10 +326,11 @@ async function mergedFirst(press: () => Promise<Sent<PressAnswer>>): Promise<voi
  * it reads, why afk can't read it or take it over, that it already reads as
  * this version, or the change Replace makes, drawn as History draws one.
  */
-function TakeoverState({ read, failed, version }: { read: ArtefactPublishView | null; failed: boolean; version: number }) {
-  if (failed) return <PressRefusal line={"afk couldn\u2019t read the page in Confluence. Close this and open Publish to Confluence… again."} />;
+function TakeoverState({ read, failure, version }: { read: ArtefactPublishView | null; failure: string | null; version: number }) {
+  // A read that fails is muted, in afk's failure words, never a red refusal (AFK-14973).
+  if (failure !== null) return <ReadFailed className="text-xs" failure={failure} name="The page in Confluence" then="Close this and open Publish to Confluence… again." />;
   if (!read) return <p role="status" className="text-xs text-muted-foreground">Reading the page in Confluence…</p>;
-  if (read.takeoverUnread !== undefined) return <PressRefusal line={`afk couldn\u2019t read the page in Confluence: ${sentence(read.takeoverUnread)}`} />;
+  if (read.takeoverUnread !== undefined) return <ReadFailed className="text-xs" failure={sentence(read.takeoverUnread)} name="The page in Confluence" />;
   return read.takeover ? <TakeoverRead takeover={read.takeover} version={version} /> : null;
 }
 
@@ -338,14 +339,15 @@ function TakeoverRead({ takeover: t, version }: { takeover: TakeoverView; versio
   if (t.refusal) return <PressRefusal line={sentence(t.refusal)} />;
   if (t.unread !== null) return <p className="text-xs text-warning">afk couldn&rsquo;t read the page in Confluence: {sentence(t.unread)} Replace writes over it unseen, and Confluence keeps the page&rsquo;s earlier versions.</p>;
   if (t.same) return <p className="text-xs text-muted-foreground">The page in Confluence already reads as version {version}.</p>;
-  return <EditDiff shown={t} failed={false} what={besideWords(version)} />;
+  return <EditDiff shown={t} failure={null} what={besideWords(version)} />;
 }
 
 /** What the difference between a page someone made by hand and a version is named. */
 const besideWords = (version: number) => `The page in Confluence, set beside version ${version}`;
 
-/** What one of the takeover's presses reads: its own stage while it runs, else its name. */
-const pressWords = (busy: string | null, mine: string, name: string) => (busy === mine ? busy : name);
+/** What one of the takeover's presses reads: the stage while its own press runs, else its name. Merge first is the only press that reads *Reading for a merge…*, and the others read every other stage, as the plain *Publish* does (AFK-14973). */
+const MERGING = "Reading for a merge…";
+const pressWords = (busy: string | null, mine: "merge" | "write", name: string) => (busy !== null && (busy === MERGING) === (mine === "merge") ? busy : name);
 
 /**
  * The takeover's presses (AFK-14937): *Replace* as outline and *Merge first*
@@ -361,34 +363,40 @@ function TakeoverPresses({ takeover: t, busy, held, go }: { takeover: TakeoverVi
   if (t.same) {
     return (
       <Button onClick={() => void go({ replaces }, "Publishing…")} disabled={off} focusableWhenDisabled>
-        {pressWords(busy, "Publishing…", "Publish")}
+        {pressWords(busy, "write", "Publish")}
       </Button>
     );
   }
   return (
     <>
       <Button variant="outline" onClick={() => void go({ replaces }, "Replacing…")} disabled={off} focusableWhenDisabled>
-        {busy === "Checking for secrets…" ? busy : pressWords(busy, "Replacing…", "Replace")}
+        {pressWords(busy, "write", "Replace")}
       </Button>
       {t.parts !== null && (
-        <Button onClick={() => void go({ merge: true }, "Reading for a merge…")} disabled={off} focusableWhenDisabled>
-          {pressWords(busy, "Reading for a merge…", "Merge first")}
+        <Button onClick={() => void go({ merge: true }, MERGING)} disabled={off} focusableWhenDisabled>
+          {pressWords(busy, "merge", "Merge first")}
         </Button>
       )}
     </>
   );
 }
 
-/** The parent page as the dialog names it: by title once read, by id while reading or where the read failed, saying why. */
-function parentWords(place: ArtefactPlace, read: ArtefactPublishView | null): string {
+/**
+ * The parent page as the dialog names it: by title once read, by id while
+ * reading, and by id with why where Confluence refused the title or afk's
+ * own read failed, muted as a read that failed is (AFK-14973).
+ */
+function ParentWords({ place, read, failure }: { place: ArtefactPlace; read: ArtefactPublishView | null; failure: string | null }) {
   const same = read?.target?.place?.space === place.space && read.target.place.parent === place.parent;
-  if (same && read.parentTitle) return read.parentTitle;
-  if (same && read.parentUnread) return `Page ${place.parent}. afk couldn't read the title: ${sentence(read.parentUnread)}`;
-  return `Page ${place.parent}`;
+  if (same && read.parentTitle) return <>{read.parentTitle}</>;
+  const why = failure ?? (same && read.parentUnread ? sentence(read.parentUnread) : null);
+  if (why === null) return <>Page {place.parent}</>;
+  return (
+    <>
+      Page {place.parent}. <ReadFailed inline failure={why} name="Its title" />
+    </>
+  );
 }
-
-/** Whose edit, and of which day: "Priya Shah’s edit of 20 Dec 2026". */
-const whoseEdit = (edit: NonNullable<ArtefactPublishView["edit"]>) => `${edit.by ?? "someone"}\u2019s edit${edit.at ? ` of ${momentDayWords(edit.at)}` : ""}`;
 
 /**
  * Where the page holds an edit someone made in Confluence that a person
@@ -422,7 +430,7 @@ function WritesOver({ edit, version }: { edit: ArtefactPublishView["edit"]; vers
  * made by hand (AFK-14937), that page by its title, who made it, and who
  * last edited it and when.
  */
-function PublishFacts({ target, parent, takeover }: { target: NonNullable<ArtefactPublishView["target"]>; parent: ArtefactPublishView | null; takeover?: TakeoverView | null }) {
+function PublishFacts({ target, parent, failure, takeover }: { target: NonNullable<ArtefactPublishView["target"]>; parent: ArtefactPublishView | null; failure: string | null; takeover?: TakeoverView | null }) {
   const place = target.place;
   const page = takeover?.page;
   return (
@@ -430,7 +438,7 @@ function PublishFacts({ target, parent, takeover }: { target: NonNullable<Artefa
       <dt className="text-muted-foreground">Space</dt>
       <dd>{place?.space ?? "None set"}</dd>
       <dt className="text-muted-foreground">Parent page</dt>
-      <dd className="min-w-0 break-words">{place ? parentWords(place, parent) : "None set"}</dd>
+      <dd className="min-w-0 break-words">{place ? <ParentWords place={place} read={parent} failure={failure} /> : "None set"}</dd>
       {takeover !== undefined && (
         <>
           <dt className="text-muted-foreground">Page</dt>
@@ -466,7 +474,7 @@ function lastEdited(page: NonNullable<TakeoverView["page"]>): string {
  */
 export function ConfluenceFact({ docId }: { docId: string }) {
   const { data, failure } = useDetail<ArtefactPublishView>(publishOf(docId), { pollMs: null });
-  if (data === null) return <span className="text-muted-foreground">{failure ? "Couldn't read where it is published." : "Loading…"}</span>;
+  if (data === null) return <Loading inline className="text-xs" failure={failure} name="Publishing to Confluence" />;
   const pub = data.published;
   const doing = data.publishing ? " Publishing a newer version…" : "";
   if (!pub) return <>{notYetWords(data)}{doing}</>;
@@ -479,10 +487,11 @@ export function ConfluenceFact({ docId }: { docId: string }) {
   );
 }
 
+/** A link to the page in Confluence, drawn as afk's other links to an outside page: underlined, with the new-tab glyph, 44pt tall below `lg` (AFK-14973). */
 function OpenInConfluence({ url }: { url: string }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">
-      Open in Confluence
+    <a href={url} target="_blank" rel="noreferrer" className="-my-2.5 inline-flex min-h-11 w-fit items-center gap-1 text-primary underline underline-offset-2 lg:my-0 lg:min-h-0">
+      Open in Confluence<ExternalLink className="size-3" aria-hidden />
     </a>
   );
 }
@@ -531,21 +540,29 @@ export function PageReadFact({ docId, read }: { docId: string; read: NonNullable
   );
 }
 
-/** *Show the page*: the page a Merge first read, set beside the newest version, drawn as History draws one. */
+/** Where the read of a Merge first's page lands with none: afk has since written the page, or holds no version to set it beside. */
+const PAGE_GONE = "No page read for merging waits on this artefact now.";
+
+/**
+ * *Show the page*: the page a Merge first read, set beside the newest
+ * version, drawn as History draws one. Its title stays from first draw, and
+ * the version reads in the description once the read lands (AFK-14973).
+ */
 function PageReadDialog({ docId, onClose }: { docId: string; onClose: () => void }) {
   const { data, failure } = useDetail<ArtefactPublishView>(`${publishOf(docId)}?merge=1`, { pollMs: null });
   const shown = data?.pageReadDiff ?? null;
+  const beside = shown ? `version ${shown.version}` : "the newest version";
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{shown ? besideWords(shown.version) : "The page in Confluence"}</DialogTitle>
-          <DialogDescription className="text-xs">The page as afk read it for merging: the client&rsquo;s words, which the session writing the artefact reads only as data.</DialogDescription>
+          <DialogTitle>The page in Confluence</DialogTitle>
+          <DialogDescription className="text-xs">The page as afk read it for merging, set beside {beside}: the client&rsquo;s words, which the session writing the artefact reads only as data.</DialogDescription>
         </DialogHeader>
-        <EditDiff shown={shown} failed={!!failure || (data !== null && !shown)} what="The page in Confluence" />
+        <EditDiff shown={shown} failure={failure} absent={data !== null && !shown ? PAGE_GONE : null} what="The page in Confluence" />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
-            Close
+            Done
           </Button>
         </DialogFooter>
       </DialogContent>

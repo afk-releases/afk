@@ -108,23 +108,24 @@ function SourceName({ source: s, onNavigateDoc }: { source: ArtefactSource; onNa
   );
 }
 
-/** What has become of a source since the version drew on it: changed, deleted, or nothing to say. */
+/** What has become of a source since the version drew on it: changed or deleted, each with the triangle so it reads without colour too (AFK-14973), or nothing to say. */
 function SourceMark({ source: s }: { source: ArtefactSource }) {
-  if (s.now === null) {
-    return (
-      <>
-        {" "}
-        <span className="text-warning">Deleted since this version drew on version {s.version}.</span>
-      </>
-    );
-  }
+  if (s.now === null) return <Moved>Deleted since this version drew on version {s.version}.</Moved>;
   if (!sourceMovedOn(s)) return null;
+  return (
+    <Moved>
+      Changed since: this version drew on version {s.version}, and it is at version {s.now} now.
+    </Moved>
+  );
+}
+
+function Moved({ children }: { children: ReactNode }) {
   return (
     <>
       {" "}
       <span className="inline-flex items-baseline gap-1 text-warning">
         <TriangleAlert aria-hidden className="size-3.5 shrink-0 self-center" />
-        Changed since: this version drew on version {s.version}, and it is at version {s.now} now.
+        {children}
       </span>
     </>
   );

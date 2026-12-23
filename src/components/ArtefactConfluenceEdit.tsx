@@ -13,6 +13,7 @@ import { EditDiff } from "./EditDiff";
 import PressRefusal from "./PressRefusal";
 import { publishOf, type ArtefactPublishView } from "./ArtefactPublish";
 import { askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
+import { sentence, whoseEdit } from "./artefact-words";
 
 /** An edit made in Confluence as the artefact's Confluence row reads it (AFK-14492). */
 export type ConfluenceEditView = NonNullable<ArtefactPublishView["edit"]>;
@@ -30,9 +31,6 @@ const WAIT_MS = 3 * 60_000;
 
 /** What a decision answers: the edit decided, that afk is still checking, or why not. */
 type DecideAnswer = { edit?: unknown; checking?: boolean };
-
-/** Whose edit and when, as the row and the dialog name it. */
-export const editWords = (e: Pick<ConfluenceEditView, "by" | "at">) => `${e.by ?? "Someone"}'s edit${e.at ? ` of ${momentDayWords(e.at)}` : ""}`;
 
 /** The press, asked again while afk answers that gitleaks is still reading the version a take would write, reading Checking for secrets… from its first such answer, and asking nothing more once `closed`. Throws its refusal. */
 async function decided(press: () => Promise<Sent<DecideAnswer>>, stage: (s: string) => void, closed?: () => boolean): Promise<void> {
@@ -58,7 +56,7 @@ function useDecide(docId: string, productId: string, { pageVersion, onDone, clos
       await decided(() => post<DecideAnswer>({ body: { pageVersion, decision } }), setBusy, closed);
       await onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(sentence(e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(null);
     }
@@ -83,7 +81,7 @@ function DecidedLine({ edit, decision: d }: { edit: ConfluenceEditView; decision
   const how = d.kind === "taken" ? `taken in as version ${d.version}` : "turned down";
   return (
     <>
-      {editWords(edit)}, {how} by {d.by} on {momentDayWords(d.at)}. The next Publish writes over the page.
+      {whoseEdit(edit)}, {how} by {d.by} on {momentDayWords(d.at)}. The next Publish writes over the page.
     </>
   );
 }
@@ -115,52 +113,72 @@ function UndecidedLine({ docId, productId, edit }: { docId: string; productId: s
   const presses = [...(edit.read ? [show] : []), ...(may && edit.read ? [press("take")] : []), ...(may ? [press("turn_down")] : [])];
   return (
     <>
-      {editWords(edit)}, {edit.read ? "read back from Confluence." : "which afk couldn't read back from Confluence."}
+      {whoseEdit(edit)}, {edit.read ? "read back from Confluence." : "which afk couldn't read back from Confluence."}
       {presses.map((p, i) => (
         <span key={i}>{i === 0 ? " " : " · "}{p}</span>
       ))}
-      {error && (
-        <span role="alert" className="block text-destructive">
-          {error}
-        </span>
-      )}
+      <PressRefusal as="span" className="block" line={error} />
       {open && <EditDialog docId={docId} productId={productId} edit={edit} onClose={() => setOpen(false)} onDone={() => refresh().then(() => setOpen(false))} />}
     </>
   );
 }
 
+/** What the dialog says it shows, naming the version the edit is set beside once the read lands; the first sentence alone for a reader who can't decide. */
+function editDescription(base: number | null, decides: boolean): string {
+  const shown = `The page as afk read it back, set beside ${base === null ? "the version afk published" : `version ${base} as afk published it`}.`;
+  return decides ? `${shown} Take it in to write the next version with it; turn it down to keep afk’s text, and the next Publish writes over it.` : shown;
+}
+
+/** Why a reader sees no presses: only a person who steers on the product decides. */
+const CANT_DECIDE = "Only a Member or an Admin of the product decides an edit made in Confluence.";
+
+/** Where the read lands with no edit waiting, or with no version afk holds to set it beside (AFK-14973). */
+const EDIT_GONE = "No edit made in Confluence waits on this artefact now.";
+const noBase = (base: number | null) => `afk holds no version ${base === null ? "" : `${base} `}of this artefact to set the edit beside.`;
+
 /**
  * *Show the edit* (AFK-14492, the plan's *Written screens* for History's
  * diff): the version afk published, as Confluence was sent it, against the
  * page as afk read it back, drawn as History draws one version against
- * another, with *Take it in* and *Turn it down* for a person who steers.
+ * another. Its title stays from first draw (AFK-14973). A person who steers
+ * has ghost *Cancel*, outline *Turn it down* and filled *Take it in*, or
+ * *Turn it down* alone, filled, where afk holds no base version to set the
+ * edit beside; *Done* alone where the edit is gone, or for a reader who
+ * can't decide, with a line saying why.
  */
 function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string; productId: string; edit: ConfluenceEditView; onClose: () => void; onDone: () => Promise<unknown> }) {
   const { data, failure } = useDetail<EditDiffView>(confluenceEditOf(docId), { pollMs: null });
   const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: edit.pageVersion, onDone, closed: useClosed() });
+  const read = data?.edit;
+  const gone = data !== null && !read;
+  const unbased = !!read && read.parts === null;
+  const absent = gone ? EDIT_GONE : unbased ? noBase(read.base) : null;
+  const acts = may && !gone;
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{editWords(edit)} in Confluence</DialogTitle>
-          <DialogDescription className="text-xs">
-            The page as afk read it back, set beside version {data?.edit?.base ?? "…"} as afk published it. Take it in to write the next version with it; turn it down to keep afk&rsquo;s text, and the next Publish writes over it.
-          </DialogDescription>
+          <DialogTitle>{whoseEdit(edit)} in Confluence</DialogTitle>
+          <DialogDescription className="text-xs">{editDescription(read?.parts ? read.base : null, may)}</DialogDescription>
         </DialogHeader>
-        <EditDiff shown={data?.edit ?? null} failed={!!failure} />
+        <EditDiff shown={read ?? null} failure={failure} absent={absent} />
+        {!may && <p className="text-xs text-muted-foreground">{CANT_DECIDE}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose} disabled={busy !== null}>
-            Close
+          {/* Live while a press is out, as ✕ and Escape are. */}
+          <Button variant="ghost" onClick={onClose}>
+            {acts ? "Cancel" : "Done"}
           </Button>
-          {may && (
+          {acts && (
             <>
-              <Button variant="outline" onClick={() => void decide("turn_down")} disabled={busy !== null} focusableWhenDisabled>
+              <Button variant={unbased ? "default" : "outline"} onClick={() => void decide("turn_down")} disabled={busy !== null} focusableWhenDisabled>
                 {pressWords(busy, "turn_down")}
               </Button>
-              <Button onClick={() => void decide("take")} disabled={busy !== null} focusableWhenDisabled>
-                {pressWords(busy, "take")}
-              </Button>
+              {!unbased && (
+                <Button onClick={() => void decide("take")} disabled={busy !== null} focusableWhenDisabled>
+                  {pressWords(busy, "take")}
+                </Button>
+              )}
             </>
           )}
         </DialogFooter>

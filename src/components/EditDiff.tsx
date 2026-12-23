@@ -7,25 +7,17 @@ import Loading from "./Loading";
 
 /**
  * A change drawn as History draws a version's, or why it isn't, in a region
- * of its own name: an edit made in Confluence (AFK-14492), and the change
- * Replace makes in the Publish dialog (AFK-14937).
+ * of its own name: an edit made in Confluence (AFK-14492), the change
+ * Replace makes in the Publish dialog and the page a Merge first read
+ * (AFK-14937). `failure` is why the read failed, in `failureLine`'s words;
+ * `absent`, words of the caller's own where the read landed with nothing to
+ * draw, so the region never reads `Loading` for good (AFK-14973).
  */
-export function EditDiff({ shown, failed, what = "The edit" }: { shown: { parts: DiffPart[] | null; cut: boolean } | null; failed: boolean; what?: string }) {
+export function EditDiff({ shown, failure, absent, what = "The edit" }: { shown: { parts: DiffPart[] | null; cut: boolean } | null; failure: string | null; absent?: string | null; what?: string }) {
   return (
     <ScrollRegion label={what} className="max-h-[60vh] overflow-y-auto">
-      <DiffBody parts={shown?.parts ?? null} failed={failed} what={what} />
-      {shown?.cut && <p className="mt-2 text-xs text-muted-foreground">{what} is longer than afk shows here.</p>}
+      {shown?.parts ? <Diff parts={shown.parts} /> : absent ? <p className="text-sm text-muted-foreground">{absent}</p> : <Loading failure={failure} name={what} />}
+      {shown?.parts && shown.cut && <p className="mt-2 text-xs text-muted-foreground">{what} is longer than afk shows here.</p>}
     </ScrollRegion>
-  );
-}
-
-/** The change itself, or why it couldn't be read, or that it is still being read. */
-function DiffBody({ parts, failed, what }: { parts: DiffPart[] | null; failed: boolean; what: string }) {
-  if (parts) return <Diff parts={parts} />;
-  if (!failed) return <Loading />;
-  return (
-    <p role="status" className="text-sm text-muted-foreground">
-      {what} couldn&rsquo;t be read.
-    </p>
   );
 }

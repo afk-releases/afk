@@ -7,6 +7,10 @@
 // opens, set to print, in a tab opened at the press; a refusal reads as
 // role="alert". While afk checks, the press reads Checking for secrets…
 // from afk's first answer that it is, never its own word again (AFK-14964).
+// Its title stays from first draw, its footer opens with a ghost Done and
+// ends with an outline Print for review, each failure sits beside the press
+// it answers as a full sentence, and a read that fails reads in afk's
+// failure words (AFK-14973).
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,20 +18,25 @@ import { readSend } from "@/lib/review-send";
 import type { ArtefactReviewView, ReviewShareRow } from "./ArtefactReviewDialog";
 import { expectAccessible } from "./test-a11y";
 import { pressWords } from "./test-press-words";
+import { footerPresses } from "./test-footer";
+import { expectFailureLine } from "./test-failures";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
 const HASH = "a".repeat(64);
-let view: ArtefactReviewView;
+let view: ArtefactReviewView | null;
+/** Where set, the read failed, in these words. */
+let failure: string | null = null;
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
-  useDetail: () => ({ data: view, failure: null, missing: false, refresh: async () => {} }),
+  useDetail: () => ({ data: failure ? null : view, failure, missing: false, refresh: async () => {} }),
 }));
 const drawn: string[] = [];
 /** Held until released, where a case reads the press while the browser draws. */
-const drawing = { held: null as Promise<void> | null };
+const drawing = { held: null as Promise<void> | null, fails: false };
 vi.mock("./diagram-png", () => ({
-  fencePngs: async (fences: { source: string }[]) => {
+  fencePngs: async (fences: { source: string; alt: string }[], words: (n: number, alt: string, why: string) => string) => {
     if (drawing.held) await drawing.held;
+    if (drawing.fails) throw new Error(words(1, fences[0].alt, "Parse error on line 2"));
     return fences.map((f) => {
       drawn.push(f.source);
       return PNG;
@@ -56,6 +65,7 @@ beforeEach(() => {
   view = { version: 3, fences: [{ hash: HASH, source: "flowchart LR\n  a --> b", alt: "Diagram 1" }], shares: [share], review: null };
   drawn.length = 0;
   drawing.held = null;
+  drawing.fails = false;
   bodies.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -69,6 +79,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => {
+  failure = null;
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -77,13 +88,42 @@ afterEach(() => {
 const dialog = () => render(<ArtefactReviewDialog docId="a1" productId="p1" onClose={() => {}} onSent={() => {}} />);
 
 describe("the review dialog (AFK-14486)", () => {
-  it("lists the live links, and Print for review beside Done", async () => {
+  it("lists the live links, behind a ghost Done and an outline Print for review, Create link the one filled press", async () => {
     dialog();
-    expect(screen.getByRole("heading", { name: "Send version 3 for review" })).toBeTruthy();
+    const shown = screen.getByRole("dialog");
+    expect(screen.getByRole("heading", { name: "Send for review" })).toBeTruthy();
+    expect(shown.textContent).toContain("Anyone with the link reads version 3, the newest, on white paper");
     expect(screen.getByText(/Version 3 · until/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Print for review" })).toBeTruthy();
+    expect(footerPresses(shown)).toEqual(["ghost Done", "outline Print for review"]);
+    expect(screen.getByRole("button", { name: "Create link" }).className.split(" ")).toContain("bg-primary");
     expect(screen.getByRole("button", { name: "Revoke" })).toBeTruthy();
     await expectAccessible(document.body, "ArtefactReviewDialog");
+  });
+
+  it("keeps its title while it reads, with both presses locked and the live links waiting (AFK-14973)", () => {
+    view = null;
+    dialog();
+    expect(screen.getByRole("heading", { name: "Send for review" })).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toContain("Anyone with the link reads the newest version on white paper");
+    for (const name of ["Create link", "Print for review"]) expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says why both presses are held where the artefact has no version to send (AFK-14973)", () => {
+    view = { version: null, fences: [], shares: [], review: null };
+    dialog();
+    expect(screen.getByRole("heading", { name: "Send for review" })).toBeTruthy();
+    expect(screen.getByRole("dialog").textContent).toContain("This artefact has no version to send yet. The session writing it writes one.");
+    for (const name of ["Create link", "Print for review"]) expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says where the live links couldn't be read, in afk's failure words, with both presses locked (AFK-14973)", () => {
+    failure = "afk couldn't be reached.";
+    dialog();
+    const line = screen.getByRole("status");
+    expect(line.textContent).toBe("Live links couldn't be read. afk couldn't be reached. Close this and open it again to read them.");
+    expectFailureLine(line);
+    expect(screen.getByRole("heading", { name: "Send for review" })).toBeTruthy();
+    for (const name of ["Create link", "Print for review"]) expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
   });
 
   it("sends each diagram under the hash it was given, says it is checking, then shows the link", async () => {
@@ -132,7 +172,7 @@ describe("the review dialog (AFK-14486)", () => {
   });
 
   it("never reads Drawing the diagrams… for a version with none, however long the drawing step takes (AFK-14964)", async () => {
-    view = { ...view, fences: [] };
+    view = { ...view!, fences: [] };
     let release = () => {};
     drawing.held = new Promise((done) => (release = done));
     answers = [{ status: 201, body: { review: { version: 3, how: "link", at: share.createdAt, share } } }];
@@ -175,20 +215,51 @@ describe("the review dialog (AFK-14486)", () => {
     answers = [{ status: 422, body: { error: "gitleaks found a secret in line 3 of the body, so version 3 wasn't sent. Take it out and write a new version." } }];
     dialog();
     fireEvent.click(screen.getByRole("button", { name: "Create link" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("gitleaks found a secret in line 3 of the body");
+    expect((await screen.findByRole("alert")).textContent).toBe("Gitleaks found a secret in line 3 of the body, so version 3 wasn't sent. Take it out and write a new version.");
     expect(bodies).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Create link" })).toBeTruthy();
   });
 
+  it("says Print for review's refusal just above the footer, as a full sentence with afk in lower case (AFK-14973)", async () => {
+    vi.stubGlobal("open", vi.fn(() => null));
+    answers = [{ status: 502, body: { error: "afk couldn't draw the page" } }];
+    dialog();
+    fireEvent.click(screen.getByRole("button", { name: "Print for review" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("afk couldn't draw the page.");
+    expect(alert.nextElementSibling?.getAttribute("data-slot")).toBe("dialog-footer");
+    expect(screen.getByRole("button", { name: "Print for review" })).toBeTruthy();
+  });
+
+  it("words a diagram that won't draw as Publish does (AFK-14973)", async () => {
+    drawing.fails = true;
+    dialog();
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Diagram 1 wouldn't draw in this browser, so nothing was sent. Check the diagram's mermaid in the artefact.");
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("says a live link's Revoke refusal under that row (AFK-14973)", async () => {
+    answers = [{ status: 409, body: { error: "the link was revoked already" } }];
+    dialog();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("The link was revoked already.");
+    expect(alert.closest("li")?.textContent).toContain("Version 3 · until");
+  });
+
   it("prints for review in a tab opened at the press, at the page the link opens, set to print", async () => {
     const tab = { opener: {} as unknown, location: { href: "about:blank" }, close: vi.fn() };
-    const open = vi.fn(() => tab);
-    vi.stubGlobal("open", open);
+    const opened: unknown[][] = [];
+    vi.stubGlobal("open", (...args: unknown[]) => {
+      opened.push(args);
+      return tab;
+    });
     answers = [{ status: 201, body: { review: { version: 3, how: "print", at: share.createdAt, share: { ...share, purpose: "print", url: "https://designs.example/r/print" } } } }];
     dialog();
     fireEvent.click(screen.getByRole("button", { name: "Print for review" }));
     // Opened at the press, before any await, so no pop-up blocker stops it.
-    expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(opened).toEqual([["about:blank", "_blank"]]);
     await vi.waitFor(() => expect(tab.location.href).toBe("https://designs.example/r/print?print"));
     expect(tab.opener).toBeNull();
     const sent = readSend(bodies[0]);

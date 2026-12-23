@@ -5,9 +5,12 @@
 // last edited it and when, and what Replace changes, drawn as History draws
 // a change; Replace as outline and Merge first as primary, each sending the
 // place with the page's version or Merge first; Publish alone where the page
-// already reads as the version; why afk can't take it over as role="alert".
+// already reads as the version, reading the stage while afk checks as the
+// plain Publish does (AFK-14973); why afk can't take it over as
+// role="alert", and a read that failed muted, in afk's failure words.
 // The Confluence row names the page it goes in place of, and a Read for
-// merging row says whose Merge first and when.
+// merging row says whose Merge first and when. Show the page keeps its title
+// from first draw, and ends with a ghost Done (AFK-14973).
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -15,17 +18,22 @@ import type { Sight } from "@/lib/sight";
 import type { ArtefactPublishView, TakeoverView } from "./ArtefactPublish";
 import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
+import { expectFailureLine } from "./test-failures";
+import { footerPresses } from "./test-footer";
 
 let view: ArtefactPublishView | null = null;
 /** What the dialog's own read (`?parent=1`) answers on top of `view`. */
 let parentRead: Partial<ArtefactPublishView> | null = null;
 /** Where set, the dialog's own read failed, in these words. */
 let parentFailure: string | null = null;
+/** Where set, Show the page's read (`?merge=1`) failed, in these words. */
+let mergeFailure: string | null = null;
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
   useDetail: (url: string) => {
     const own = url.endsWith("?parent=1");
     if (own && parentFailure) return { data: null, failure: parentFailure, missing: false, refresh: async () => {} };
+    if (url.endsWith("?merge=1") && mergeFailure) return { data: null, failure: mergeFailure, missing: false, refresh: async () => {} };
     const data = own && view && parentRead ? { ...view, ...parentRead } : view;
     return { data, failure: null, missing: false, refresh: async () => {} };
   },
@@ -56,6 +64,7 @@ afterEach(() => {
   view = null;
   parentRead = null;
   parentFailure = null;
+  mergeFailure = null;
   vi.unstubAllGlobals();
 });
 
@@ -158,15 +167,31 @@ describe("taking over a page someone made by hand (AFK-14937)", () => {
     expect(footer(dialog)).toEqual(["Cancel"]);
     cleanup();
     dialog = await opened({ takeoverUnread: "the connection's key can't be read" });
-    expect(screen.getByRole("alert").textContent).toBe("afk couldn’t read the page in Confluence: The connection's key can't be read.");
+    // A read Confluence refused is muted, never a red refusal (AFK-14973).
+    expect(screen.queryByRole("alert")).toBeNull();
+    const line = screen.getAllByRole("status").find((l) => l.textContent?.startsWith("The page in Confluence"))!;
+    expect(line.textContent).toBe("The page in Confluence couldn't be read. The connection's key can't be read.");
+    expectFailureLine(line);
     expect(footer(dialog)).toEqual(["Cancel"]);
   });
 
-  it("says in afk's words where the dialog's own read of the page failed, offering no press", async () => {
-    parentFailure = "Couldn't reach afk.";
+  it("says in afk's failure words, muted, where the dialog's own read of the page failed, offering no press", async () => {
+    parentFailure = "afk couldn't be reached.";
     const dialog = await opened({});
-    expect(screen.getByRole("alert").textContent).toBe("afk couldn’t read the page in Confluence. Close this and open Publish to Confluence… again.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    const line = screen.getAllByRole("status").find((l) => l.textContent?.startsWith("The page in Confluence"))!;
+    expect(line.textContent).toBe("The page in Confluence couldn't be read. afk couldn't be reached. Close this and open Publish to Confluence… again.");
+    expectFailureLine(line);
     expect(footer(dialog)).toEqual(["Cancel"]);
+  });
+
+  it("reads the stage on the lone Publish while afk checks for secrets, as the plain Publish does (AFK-14973)", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ checking: true }), { status: 202 })));
+    const dialog = await opened({ takeover: differs({ same: true, parts: [] }) });
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const press = await screen.findByRole("button", { name: "Checking for secrets…" });
+    expect(press.getAttribute("aria-disabled")).toBe("true");
+    expect(footerPresses(dialog)).toEqual(["ghost Cancel", "default Checking for secrets…"]);
   });
 
   it("shows Merge first's refusal in its words, and keeps the dialog open", async () => {
@@ -195,8 +220,36 @@ describe("taking over a page someone made by hand (AFK-14937)", () => {
     render(<PageReadFact docId="a1" read={read} />);
     fireEvent.click(screen.getByRole("button", { name: "Show the page" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.querySelector("h2")?.textContent).toBe("The page in Confluence, set beside version 3");
+    expect(dialog.querySelector("h2")?.textContent).toBe("The page in Confluence");
+    expect(dialog.textContent).toContain("The page as afk read it for merging, set beside version 3:");
     expect(dialog.querySelector("[data-scroll-region]")?.textContent).toContain("Words pasted by hand.");
+    expect(footerPresses(dialog)).toEqual(["ghost Done"]);
     await expectAccessible(dialog, "ArtefactPublish Show the page dialog");
+  });
+
+  it("keeps Show the page's title while it reads, and says in words of its own where the read failed or no page read waits (AFK-14973)", async () => {
+    const read = { pageId: "55501", pageVersion: 4, title: "HLD (pasted)", by: "Jo Bloggs", at: "2026-12-23T10:00:00.000Z" };
+    const show = async () => {
+      render(<PageReadFact docId="a1" read={read} />);
+      fireEvent.click(screen.getByRole("button", { name: "Show the page" }));
+      return screen.findByRole("dialog");
+    };
+    view = null;
+    let dialog = await show();
+    expect(dialog.querySelector("h2")?.textContent).toBe("The page in Confluence");
+    expect(dialog.textContent).toContain("set beside the newest version:");
+    cleanup();
+    view = taking();
+    dialog = await show();
+    expect(dialog.querySelector("h2")?.textContent).toBe("The page in Confluence");
+    expect(dialog.querySelector("[data-scroll-region]")?.textContent).toBe("No page read for merging waits on this artefact now.");
+    expect(footerPresses(dialog)).toEqual(["ghost Done"]);
+    cleanup();
+    mergeFailure = "afk couldn't be reached.";
+    dialog = await show();
+    expect(dialog.querySelector("h2")?.textContent).toBe("The page in Confluence");
+    const line = dialog.querySelector<HTMLElement>('[role="status"]')!;
+    expect(line.textContent).toBe("The page in Confluence couldn't be read. afk couldn't be reached.");
+    expectFailureLine(line);
   });
 });

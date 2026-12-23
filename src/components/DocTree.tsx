@@ -89,8 +89,8 @@ function DocRow({ doc, depth, active, onSelect }: { doc: DocMeta; depth: number;
 function ArtefactsSection({ artefacts, selectedDocId, onSelect }: { artefacts: DocMeta[]; selectedDocId: string | null; onSelect: (id: string) => void }) {
   if (artefacts.length === 0) return null;
   return (
-    <section aria-label="Artefacts" className="mt-4 flex flex-col gap-1.5 max-lg:mt-6">
-      <h2 className="px-2 text-xs text-muted-foreground max-lg:text-sm">Artefacts</h2>
+    <section aria-label="Artefacts" className="mt-4 flex flex-col gap-1.5">
+      <h2 className="px-2 text-xs text-muted-foreground">Artefacts</h2>
       <SidebarMenu className={TREE_LIST}>
         {artefacts.map((d) => <DocRow key={d.id} doc={d} depth={0} active={d.id === selectedDocId} onSelect={onSelect} />)}
       </SidebarMenu>

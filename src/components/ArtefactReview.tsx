@@ -9,6 +9,8 @@ import { mayWrite } from "@/lib/write-gate";
 import ArtefactReviewDialog, { reviewsOf, type ArtefactReviewView } from "./ArtefactReviewDialog";
 import { publishOf } from "./ArtefactPublish";
 import { useSight } from "./SightProvider";
+import Loading from "./Loading";
+import PressRefusal from "./PressRefusal";
 
 const day = (at: string) => format(new Date(at), "d MMM yyyy");
 
@@ -45,7 +47,7 @@ export function SendForReviewPress({ docId, productId }: { docId: string; produc
  */
 export function ReviewFact({ docId }: { docId: string }) {
   const { data, failure } = useDetail<ArtefactReviewView>(reviewsOf(docId), { pollMs: null });
-  if (data === null) return <span className="text-muted-foreground">{failure ? "Couldn't read the review." : "Loading…"}</span>;
+  if (data === null) return <Loading inline className="text-xs" failure={failure} name="Review" />;
   const review = data.review;
   if (!review) return <>Not sent for review yet.</>;
   if (review.how === "print") return <>Version {review.version}, printed for review on {day(review.at)}.</>;
@@ -77,11 +79,7 @@ function SentLine({ version, at, share }: { version: number; at: string; share: 
           </Button>
         </>
       )}
-      {error && (
-        <span role="alert" className="block text-destructive">
-          {error}
-        </span>
-      )}
+      <PressRefusal as="span" className="block" line={error} />
     </>
   );
 }

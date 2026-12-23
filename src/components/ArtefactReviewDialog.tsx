@@ -16,6 +16,7 @@ import { useWrite } from "./useWrite";
 import PressRefusal from "./PressRefusal";
 import { fencePngs } from "./diagram-png";
 import { askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
+import { sentence } from "./artefact-words";
 
 /** A review link as the dialog and the Review row show it. */
 export interface ReviewShareRow {
@@ -48,7 +49,15 @@ const STAGE_WORDS: Record<Stage, string> = { drawing: "Drawing the diagrams…",
 /** Whether the dialog can send: a sender for the person, and a version to send. */
 const ready = (post: unknown, version: number | null): boolean => !!post && version !== null;
 
-const titleOf = (version: number | null) => (version === null ? "Send for review" : `Send version ${version} for review`);
+/** What the dialog says it sends: the newest version, by its number once the read lands, so the title never moves (AFK-14973). */
+const whatItSends = (version: number | null) =>
+  `Anyone with the link reads ${version === null ? "the newest version" : `version ${version}, the newest,`} on white paper, with the diagrams, and nothing of afk: no source, no ref and no person’s name. It opens only where afk’s design links reach, such as your tailnet, so send a PDF to anyone else.`;
+
+/** Why both presses are held once the read has landed: the artefact has no version to send. */
+const HELD = "This artefact has no version to send yet. The session writing it writes one.";
+
+/** A diagram that won't draw at the press, as Publish words it (AFK-14973). */
+const UNDRAWN = (n: number) => `Diagram ${n} wouldn't draw in this browser, so nothing was sent. Check the diagram's mermaid in the artefact.`;
 
 /** A press's words: what the send under way is doing, where it is this press's, else its name. */
 const pressWords = (busy: { how: ReviewHow; stage: Stage } | null, how: ReviewHow, idle: string) => (busy?.how === how ? STAGE_WORDS[busy.stage] : idle);
@@ -152,18 +161,21 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
   // Which press is out, and how far it has got: each locks both presses until afk answers (AFK-10591).
   const [busy, setBusy] = useState<{ how: ReviewHow; stage: Stage } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // A refusal beside the press it answers: Create link's and the made link's Copy, Print for review's, and a live link's row (AFK-14973).
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; line: string } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const version = data?.version ?? null;
   const closed = useClosed();
 
   /** The newest version and its diagrams, sent as one frame; asked again while gitleaks reads it, reading Checking for secrets… from afk's first answer that it is. */
-  async function send(how: ReviewHow): Promise<ReviewShareRow | null> {
+  async function send(how: ReviewHow, setError: (line: string) => void): Promise<ReviewShareRow | null> {
     if (!post || version === null) return null;
     if (!data) return null;
     try {
       setBusy({ how, stage: data.fences.length > 0 ? "drawing" : "sending" });
-      const pngs = await fencePngs(data.fences);
+      const pngs = await fencePngs(data.fences, UNDRAWN);
       const header: SendHeader = { version, how, days: Number(days), diagrams: data.fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) };
       const body = frameSend(header, pngs);
       setBusy({ how, stage: "sending" });
@@ -175,15 +187,15 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
       });
       return answer.review?.share ?? null;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(sentence(e instanceof Error ? e.message : String(e)));
       return null;
     }
   }
 
   async function make() {
-    setError(null);
+    setLinkError(null);
     try {
-      const share = await send("link");
+      const share = await send("link", setLinkError);
       if (!share) return;
       setMade(share);
       onSent();
@@ -195,34 +207,38 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
 
   /** Print for review: the page the link opens, in a tab opened at the press so no pop-up blocker stops it, printing itself once loaded. */
   async function print() {
-    setError(null);
+    setPrintError(null);
     const tab = window.open("about:blank", "_blank");
     try {
-      const share = await send("print");
+      const share = await send("print", setPrintError);
       if (share) onSent();
       const why = printIn(tab, share);
-      if (why) setError(why);
+      if (why) setPrintError(sentence(why));
     } finally {
       setBusy(null);
     }
   }
 
-  async function copy(url: string) {
+  /** The link copied, or why not beside the press that asked: the made link's, or a live link's row. */
+  async function copy(url: string, row?: string) {
+    setLinkError(null);
+    setRowError(null);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(url);
     } catch {
-      setError("Couldn't reach the clipboard: select the link and copy it.");
+      if (row) setRowError({ id: row, line: "Couldn't reach the clipboard, so the link wasn't copied." });
+      else setLinkError("Couldn't reach the clipboard: select the link and copy it.");
     }
   }
 
   async function revoke(id: string) {
     if (!revokeShare) return;
     setRevoking(id);
-    setError(null);
+    setRowError(null);
     try {
       const res = await revokeShare<{ error?: string }>({ url: `${endpoint}/${encodeURIComponent(id)}` });
-      if (!res.ok) setError(res.line);
+      if (!res.ok) setRowError({ id, line: sentence(res.line) });
       if (made?.id === id) setMade(null);
       onSent();
       await refresh();
@@ -232,31 +248,33 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
   }
 
   const locked = busy !== null || !ready(post, version);
+  // The title stays from first draw; the version reads in the description once the read lands (AFK-14973).
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{titleOf(version)}</DialogTitle>
-          <DialogDescription className="text-xs">
-            Anyone with the link reads this version on white paper, with the diagrams, and nothing of afk: no source, no ref and no person&apos;s name. It opens only where afk&apos;s design links reach, such as your tailnet, so send a PDF to anyone else.
-          </DialogDescription>
+          <DialogTitle>Send for review</DialogTitle>
+          <DialogDescription className="text-xs">{whatItSends(version)}</DialogDescription>
         </DialogHeader>
         <LinkMaker made={made} copied={copied} days={days} onDays={setDays} label={pressWords(busy, "link", "Create link")} locked={locked} onMake={() => void make()} onCopy={(url) => void copy(url)} />
-        <PressRefusal line={error} />
+        {data && version === null && <p className="text-xs text-muted-foreground">{HELD}</p>}
+        <PressRefusal line={linkError} />
         <LiveLinks
           data={data}
           failure={failure}
           copied={copied}
           revoking={revoking}
-          onCopy={(url) => void copy(url)}
+          rowError={rowError}
+          onCopy={(url, id) => void copy(url, id)}
           onRevoke={revokeShare ? (id) => void revoke(id) : null}
         />
+        <PressRefusal line={printError} />
         <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>
+            Done
+          </Button>
           <Button variant="outline" onClick={() => void print()} disabled={locked} focusableWhenDisabled>
             {pressWords(busy, "print", "Print for review")}
-          </Button>
-          <Button variant="outline" onClick={onClose}>
-            Done
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -270,6 +288,7 @@ function LiveLinks({
   failure,
   copied,
   revoking,
+  rowError,
   onCopy,
   onRevoke,
 }: {
@@ -277,7 +296,9 @@ function LiveLinks({
   failure: string | null;
   copied: string | null;
   revoking: string | null;
-  onCopy: (url: string) => void;
+  /** A row's Copy or Revoke refused, drawn under that row. */
+  rowError: { id: string; line: string } | null;
+  onCopy: (url: string, id: string) => void;
   onRevoke: ((id: string) => void) | null;
 }) {
   return (
@@ -290,14 +311,14 @@ function LiveLinks({
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {data.shares.map((s) => (
-            <li key={s.id} className="flex items-center gap-2 py-1.5 text-sm">
+            <li key={s.id} className="flex flex-wrap items-center gap-2 py-1.5 text-sm">
               {s.createdBy && <PersonAvatar name={s.createdBy.name} id={s.createdBy.id} size="xs" />}
               <span className="mr-auto">
                 Version {s.version} · until {momentDayWords(s.expiresAt)}
                 {s.createdBy && <span className="text-muted-foreground"> · made by {s.createdBy.name}</span>}
               </span>
               {s.url && (
-                <Button variant="ghost" size="sm" onClick={() => onCopy(s.url!)}>
+                <Button variant="ghost" size="sm" onClick={() => onCopy(s.url!, s.id)}>
                   {copied === s.url ? "Copied" : "Copy"}
                 </Button>
               )}
@@ -306,6 +327,7 @@ function LiveLinks({
                   {revoking === s.id ? "Revoking…" : "Revoke"}
                 </Button>
               )}
+              {rowError?.id === s.id && <PressRefusal line={rowError.line} className="basis-full" />}
             </li>
           ))}
         </ul>

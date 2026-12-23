@@ -11,7 +11,11 @@
 // Confluence. While afk checks the version for secrets, Publish reads
 // Checking for secrets… from afk's first answer that it is, never
 // Publishing… again until afk answers that it is writing the page
-// (AFK-14964).
+// (AFK-14964). The dialog's footer opens with a ghost Cancel, live while a
+// write is out, and ends with Publish; a read that fails reads in afk's
+// failure words, muted; a refusal is a full sentence with afk in lower case;
+// Open in Confluence is drawn as afk's other links to an outside page
+// (AFK-14973).
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -20,15 +24,23 @@ import type { ArtefactPublishView } from "./ArtefactPublish";
 import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
 import { pressWords } from "./test-press-words";
+import { footerPresses } from "./test-footer";
+import { expectFailureLine } from "./test-failures";
+import { expectNewTab } from "./test-link-marks";
 
 let view: ArtefactPublishView | null = null;
 /** What the dialog's own read (`?parent=1`) answers on top of `view`, and the reads asked. */
 let parentRead: Partial<ArtefactPublishView> | null = null;
 const asked: string[] = [];
+/** Where set, every read failed, in these words; `parentFailure`, the dialog's own read alone. */
+let readFailure: string | null = null;
+let parentFailure: string | null = null;
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
   useDetail: (url: string) => {
     asked.push(url);
+    const failed = readFailure ?? (url.endsWith("?parent=1") ? parentFailure : null);
+    if (failed) return { data: null, failure: failed, missing: false, refresh: async () => {} };
     const data = url.endsWith("?parent=1") && view && parentRead ? { ...view, ...parentRead } : view;
     return { data, failure: null, missing: false, refresh: async () => {} };
   },
@@ -74,6 +86,8 @@ afterEach(() => {
   cleanup();
   view = null;
   parentRead = null;
+  readFailure = null;
+  parentFailure = null;
   asked.length = 0;
   drawn.length = 0;
   drawing.held = null;
@@ -259,7 +273,7 @@ describe("Publish to Confluence… (AFK-14487)", () => {
       await screen.findByRole("button", { name: "Publishing…" });
       expect(screen.queryByRole("alert")).toBeNull();
       await vi.advanceTimersByTimeAsync(93_000);
-      expect((await screen.findByRole("alert")).textContent).toBe("Afk was still writing the page after three minutes. Close this, and the Confluence row says how it ended.");
+      expect((await screen.findByRole("alert")).textContent).toBe("afk was still writing the page after three minutes. Close this, and the Confluence row says how it ended.");
     } finally {
       press.stop();
       vi.useRealTimers();
@@ -279,7 +293,7 @@ describe("Publish to Confluence… (AFK-14487)", () => {
       await vi.advanceTimersByTimeAsync(177_000);
       expect(screen.queryByRole("alert")).toBeNull();
       await vi.advanceTimersByTimeAsync(6_000);
-      expect((await screen.findByRole("alert")).textContent).toBe("Afk was still checking the version for secrets after three minutes. Publish again.");
+      expect((await screen.findByRole("alert")).textContent).toBe("afk was still checking the version for secrets after three minutes. Publish again.");
     } finally {
       vi.useRealTimers();
     }
@@ -328,6 +342,31 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     expect((await screen.findByRole("dialog")).textContent).not.toContain("This writes over");
   });
 
+  it("opens its footer with a ghost Cancel, live while a write is out, and ends with Publish, the one filled press, keeping its title (AFK-14973)", async () => {
+    view = inReview();
+    vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(footerPresses(dialog)).toEqual(["ghost Cancel", "default Publish"]);
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await screen.findByRole("button", { name: "Publishing…" });
+    expect(dialog.querySelector("h2")?.textContent).toBe("Publish version 4 to Confluence");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect([cancel.hasAttribute("disabled"), cancel.getAttribute("aria-disabled")]).toEqual([false, null]);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says a refusal opening with afk's name as a full sentence, afk in lower case (AFK-14973)", async () => {
+    view = inReview();
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "afk couldn't reach Confluence" }), { status: 502 }));
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("afk couldn't reach Confluence.");
+  });
+
   it("shows a refusal in its words as an alert, and holds the press where the version names no place", async () => {
     view = inReview();
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "the dialog showed page 1 in space ARCH, and version 4 records page 2 in space ARCH, so nothing was published." }), { status: 409 }));
@@ -359,8 +398,22 @@ describe("the Confluence row and the refusal (AFK-14487)", () => {
     view = inReview({ target: null, published });
     const { container } = render(<ConfluenceFact docId="a1" />);
     expect(container.textContent).toBe("Version 4, published on 19 Dec 2026 by Laurence Hartgill, under page 123456, in space ARCH. Open in Confluence");
-    expect(screen.getByRole("link", { name: "Open in Confluence" }).getAttribute("href")).toBe(published.url);
+    const link = screen.getByRole("link", { name: "Open in Confluence" });
+    expect(link.getAttribute("href")).toBe(published.url);
+    // Drawn as afk's other links to an outside page: underlined at rest, 44pt below lg (AFK-14973).
+    expectNewTab(link);
+    expect(link.className.split(" ")).toEqual(expect.arrayContaining(["underline", "min-h-11", "lg:min-h-0"]));
     await expectAccessible(container, "ArtefactPublish row");
+  });
+
+  it("waits with Loading and says a read that failed in afk's failure words, muted (AFK-14973)", () => {
+    view = null;
+    expect(render(<ConfluenceFact docId="a1" />).container.textContent).toBe("");
+    cleanup();
+    readFailure = "afk couldn't be reached.";
+    const line = render(<ConfluenceFact docId="a1" />).container.querySelector<HTMLElement>('[role="status"]')!;
+    expect(line.textContent).toBe("Publishing to Confluence couldn't be read. afk couldn't be reached.");
+    expectFailureLine(line);
   });
 
   it("shows the newest refusal as an alert naming the version, until a later press", async () => {
@@ -404,7 +457,17 @@ describe("the parent page by title (AFK-14528)", () => {
     parentRead = { parentUnread: "There is no page 123456 afk's account can see in ARCH." };
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
-    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456. afk couldn't read the title: There is no page 123456 afk's account can see in ARCH.");
+    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456. Its title couldn't be read. There is no page 123456 afk's account can see in ARCH.");
+  });
+
+  it("names the parent by id where afk's own read failed, in afk's failure words, never dropping it (AFK-14973)", async () => {
+    view = inReview();
+    parentFailure = "afk couldn't be reached.";
+    pressFor("admin");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(factsOf(dialog)[1]).toBe("Parent page: Page 123456. Its title couldn't be read. afk couldn't be reached.");
+    expectFailureLine(dialog.querySelector("dd [role=\"status\"]")!);
   });
 
   it("names the parent by id while the read is on its way, and where it read another place", async () => {

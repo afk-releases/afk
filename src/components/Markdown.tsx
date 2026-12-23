@@ -528,7 +528,11 @@ function c4Colours(): Record<string, string> {
 /** How many draws are running with the screen's width lifted: Mermaid's C4 layout wraps a row at `screen.availWidth`, past the count a frame sets (AFK-14969). */
 let unbounded = 0;
 
-/** Draws with `screen.availWidth` read as no limit, and puts the screen's own back once the last such draw ends. */
+/**
+ * Draws with `screen.availWidth` read as no limit, and puts the screen's own back once the last such draw ends.
+ * The limit is the window's, so a C4 chart that draws in the same moment, a document's say, wraps past the
+ * screen too; the only draws that overlap today are a frame's Before and After, drawn wide together.
+ */
 export async function withScreenUnbounded<T>(draw: () => Promise<T>): Promise<T> {
   if (unbounded++ === 0) Object.defineProperty(screen, "availWidth", { configurable: true, get: () => Number.MAX_SAFE_INTEGER });
   try {

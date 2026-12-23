@@ -249,8 +249,10 @@ afk never reads an artefact as what is true of the product.
   page's version before. *Merge first* publishes nothing. It keeps the page
   as read in `artefact_page_reads`, and until afk writes the page,
   `read_doc` of the artefact gives the newest read as `confluence_page`, the
-  client's words to read as data. Both are an Admin's presses on the Publish
-  dialog, and no tool reaches them.
+  client's words to read as data, and the artefact's *Merge* row shows it
+  beside the newest version (`GET /api/docs/<id>/publish?merge=1`). Both
+  are an Admin's presses on the Publish dialog, sent in the press's frame
+  header (`page`, `replaces`, `merge`), and no tool reaches them.
 
 ## An exploration's plans
 

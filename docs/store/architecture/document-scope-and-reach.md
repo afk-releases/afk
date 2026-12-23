@@ -206,6 +206,28 @@ afk never reads an artefact as what is true of the product.
   them in a *Drawn from* row under the byline (`ArtefactFacts.tsx`), off
   paper; a source in the client's tree, to a reader with no role at the
   client, is marked and never named.
+- **Behind its sources.** From the `hub` delivery that carries AFK-14943's
+  change, the Docs page marks an artefact whose newest version names a
+  source that has moved past the version it drew on, or been deleted since:
+  `GET /api/products/<id>/docs` sets `sourcesChanged` on it (one read of
+  `artefactSourcesOf`, only where the product holds artefacts), and its row
+  leads the second line with *Sources changed*, a triangle in the warning
+  colour, before the description, and `list_docs`' `artefacts` group marks
+  it `behind: true`. From the `hub` delivery that carries AFK-14943's change,
+  afk's artefact check (`artefact-redrafts.ts`, a clock every five minutes)
+  files one todo on the product of each published artefact that owes a
+  redraft (`publishedArtefacts`), where a source both the published version
+  and the newest version name has moved past the newest's version or been
+  deleted: in upkeep, filed by the part `artefact_check` ("afk's artefact
+  check"), titled "Redraft ⟨title⟩: its sources changed", naming each such
+  source with the version the published version drew on and its version
+  now, under a `- **Artefact:** <id>` line that finds it again through the
+  partial index `idx_todos_artefact_check`. From the `hub` delivery that
+  carries AFK-14943's change, the check adds a dated line to that todo for
+  a further move, closes it as done once nothing is owed (a newer version,
+  published or not, drawn on the current versions) and as won't do where
+  the artefact was deleted, and files none for an artefact never published
+  or for versions a closed one already names.
 - **Where it goes in Confluence.** From the `hub` delivery that carried
   AFK-14487's change at 10:47 UTC on 22 Dec 2026, `create_doc`, `edit_doc` and `update_doc` on an
   artefact take `confluence`, `{ space, parent }`: a space's key and the id

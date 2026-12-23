@@ -107,6 +107,34 @@ describe("a published artefact behind its sources (AFK-14943)", () => {
     expect(todos.map((t) => t.state)).toEqual(["closed", "open"]);
     expect(r.filed).toEqual([todos[1].ref]);
     expect(todos[1].body).toContain(`which drew on [Order events](doc:${w.source.id}) version 1. That source is now at version 3.`);
+    // A further move goes to the open one, not the one the person closed.
+    await updateDoc(w.source.id, { content: "v4" });
+    expect((await checkArtefacts()).added).toEqual([todos[1].ref]);
+    expect((await redraftsOn(w.product.id)).map((t) => t.state)).toEqual(["closed", "open"]);
+  });
+
+  it("names a second source in full the first time it moves on an open todo", async () => {
+    const w = await aWorld();
+    const providers = await createDoc({ productId: w.product.id }, "Notification providers", "v1");
+    await updateDoc(w.artefact.id, { content: "Two sources.", sources: drew([w.source.id, 1], [providers.id, 1]) });
+    await publish(w.artefact.id, 2);
+    await updateDoc(w.source.id, { content: "v2" });
+    await checkArtefacts();
+    await updateDoc(providers.id, { content: "v2" });
+    await checkArtefacts(new Date("2026-12-23T15:00:00Z"));
+    const [todo] = await redraftsOn(w.product.id);
+    expect(todo.body.trimEnd().split("\n").at(-1)).toBe(
+      `- 2026-12-23 15:00 UTC: [High-level design](doc:${w.artefact.id}) was published as version 2, which drew on [Notification providers](doc:${providers.id}) version 1. That source is now at version 2.`,
+    );
+  });
+
+  it("files nothing for an artefact whose only press was refused", async () => {
+    const w = await aWorld();
+    const claim = (await claimPublish({ documentId: w.artefact.id, version: 1, place: { space: "ARCH", parent: "123" }, by: null }))!;
+    await endPublish(claim.id, { state: "refused", words: "the space has a page of that title" });
+    await updateDoc(w.source.id, { content: "v2" });
+    await checkArtefacts();
+    expect(await redraftsOn(w.product.id)).toEqual([]);
   });
 
   it("files nothing for an artefact never published", async () => {

@@ -74,6 +74,7 @@ import { useWrite, useWriter } from "./useWrite";
 import { usePressFailure } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import { ScrollRegion } from "./ScrollRegion";
+import { usePageWaits } from "./usePageWaits";
 import {
   AnsweredBy,
   CARD_BUTTON,
@@ -1206,6 +1207,8 @@ function SessionPanelView({
   };
 
   useAutoGrow(inputRef, input, pendingPermission);
+  // How long this page keeps its reader waiting (AFK-14906): an opening, and each key in the box.
+  usePageWaits({ sessionId, loading, items, scrollerRef, inputRef });
   // A message on its way (AFK-4707): Send reads Sending… and locks until afk
   // answers. The ref is the lock itself, set before React redraws, so an Enter
   // pressed in the same frame as the click still finds it.
@@ -1726,7 +1729,10 @@ function SessionPanelView({
                 <TimelineGroup key={g.key} items={g.items} active={active} authorise={authorise} />
               ) : (
                 // Override is a Member's (AFK-1267): a Viewer reads the origin's answer.
-                <SoloRow key={g.key} item={g.item} live={live && !viewer} sessionId={sessionId} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
+                // In a box of no layout of its own, so a row that draws nothing still carries its id (AFK-14906).
+                <div key={g.key} className="contents" data-row={g.item.id}>
+                  <SoloRow item={g.item} live={live && !viewer} sessionId={sessionId} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
+                </div>
               ),
             )}
             {busy && !slot.parked && <WorkingRow compaction={compaction} engine={engine} />}
@@ -1862,7 +1868,8 @@ const TimelineGroup = memo(
     authorise: AuthoriseChannel;
   }) {
     return (
-      <div className="cc-group">
+      // The group carries its last row's id, so the newest row is found by its id (AFK-14906).
+      <div className="cc-group" data-row={items[items.length - 1].id}>
         {items.map((item, idx) => (
           <TimelineRow
             key={item.id ?? idx}
@@ -2173,7 +2180,7 @@ const PeopleRun = memo(function PeopleRun({
   const mine = person ? person.id === you?.id : !you?.signOut;
   const colour = person ? personColour(person.id) : null;
   return (
-    <div className="py-1">
+    <div className="py-1" data-row={items[items.length - 1].id}>
       {stamp && <p className="py-2 text-center text-2xs text-muted-foreground">{stamp}</p>}
       <div className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
         {!mine && (

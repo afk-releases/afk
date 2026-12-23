@@ -1035,6 +1035,7 @@ const BUDGETS: Record<string, Budget> = {
     rehearse: true,
   },
   "/api/people": {},
+  "/api/page-waits": {},
   // Proof session's read of its steps' own rows (AFK-13874), on a board with the fixture seed's stamp, taken off again after.
   "/api/proof-session/records": {
     headers: () => ({ [PERSON_HEADER]: `person:${proofSessionId}`, [PRESSED_BY_HEADER]: "AFK-1" }),

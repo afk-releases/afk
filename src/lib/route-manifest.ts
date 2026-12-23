@@ -350,6 +350,10 @@ export const API_ROUTES: Record<string, Methods> = {
   // An approval card's gate: the route reads its scope from the key (AFK-1041).
   "/api/gates": { GET: r("read", BODY, "scope") },
   "/api/held-settings/[id]": { POST: r("read", ANYONE), DELETE: r("read", ANYONE) },
+  // How long a session's page keeps people waiting in their own browsers
+  // (AFK-14906): kept as /api/usage's POST is, with no person on it, and read
+  // as its GET is; the route bounds its own body.
+  "/api/page-waits": { GET: r("adminAll", ALL, "scope"), POST: r("read", ANYONE) },
   // A Guardrail approver's answer (AFK-1004): the gate checks the group, as a held setting's does.
   "/api/people": { GET: r("read", { at: "queryScope", query: "scope" }, "scope") },
   "/api/pools": { GET: r("read", { at: "queryScope", query: "scope" }, "cut"), PUT: r("admin", { at: "queryScope", query: "scope" }) },

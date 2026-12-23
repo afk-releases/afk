@@ -401,6 +401,20 @@ describe("SessionPanel against the wire", () => {
     }
   });
 
+  it("marks the row that draws the newest item with its id, a person's, a tool's or a line's (AFK-14906)", () => {
+    const { container } = render(<SessionPanel sessionId="s1" />);
+    const newest = () => [...container.querySelectorAll("[data-row]")].map((el) => el.getAttribute("data-row")).pop();
+    act(() => FakeEventSource.last.emit(userEvent(1, "Look at the board")));
+    expect(newest()).toBe("1");
+    act(() => FakeEventSource.last.emit(toolEvent(2, "Read", { file_path: "/x.ts" })));
+    expect(newest()).toBe("2");
+    act(() => {
+      FakeEventSource.last.emit({ seq: 3, sessionId: "s1", type: "peer_message_saved", payload: { from: "afk/do/AFK-1", text: "Plan.", sentAt: "2026-11-16T14:02:00.000Z" }, createdAt: "2026-11-16T15:00:00.000Z" });
+    });
+    expect(newest()).toBe("3");
+    expect(container.querySelector('[data-row="3"]')!.textContent).toContain("Plan.");
+  });
+
   it("draws a file held for the turn's end beneath its bubble, in each state it moves through (AFK-13833)", () => {
     render(<SessionPanel sessionId="s1" />);
     const pdf = { id: "a1", name: "report.pdf", mediaType: "application/pdf", size: 9 };

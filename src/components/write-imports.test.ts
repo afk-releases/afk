@@ -34,6 +34,8 @@ const KEPT = new Set<string>([
   "UsageRecorder.tsx",
   // A browser error's report (AFK-2872): fire and forget, as usage is.
   "BrowserErrorRecorder.tsx",
+  // How long a session's page kept its reader waiting (AFK-14906): fire and forget, as usage is.
+  "usePageWaits.ts",
   // The sender itself.
   "useWrite.ts",
 ]);

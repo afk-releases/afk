@@ -254,6 +254,9 @@ DECLARE
     'transcript_picks',
     'transcript_review_state',
     'ui_usage',
+    -- How long a session's page kept people waiting (AFK-14906): no person,
+    -- session or words, read by the tech lead and the hub's live check.
+    'page_waits',
     'vulnerability_findings',
     'range_reviews',
     'test_file_times',

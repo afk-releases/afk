@@ -57,6 +57,7 @@ import { makeEpicClaims } from "./epic-claims";
 import { makeSpend } from "./spend";
 import { makeLimitReadings } from "./limit-readings";
 import { makeUsage } from "./usage";
+import { makePageWaits } from "./page-waits";
 import { makeBrowserErrors } from "./browser-errors";
 import { makeHistory } from "./history";
 import { makeReach } from "./reach";
@@ -243,6 +244,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const placeNexts = makePlaceNexts(db);
   const deferredQuestions = makeDeferredQuestions(db);
   const usage = makeUsage(db);
+  const pageWaits = makePageWaits(db);
   const browserErrors = makeBrowserErrors(db);
   const history = makeHistory(db);
   const reach = makeReach(db);
@@ -378,6 +380,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...placeNexts,
     ...deferredQuestions,
     ...usage,
+    ...pageWaits,
     ...browserErrors,
     ...history,
     ...reach,

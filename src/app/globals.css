@@ -934,7 +934,9 @@ a.ref-pill[data-popup-open] {
    and scrollTop written from script is lost while iOS scrolls a touch on its
    own thread, so Safari lays out every row until it ships anchoring. */
 @supports (overflow-anchor: auto) {
-  .cc-transcript > :not(.cc-group),
+  .cc-transcript > :not(.cc-group, .contents),
+  /* A solo row, inside the box of no layout that carries its id (AFK-14906). */
+  .cc-transcript > .contents > *,
   .cc-group > .cc-row {
     content-visibility: auto;
     contain-intrinsic-size: auto 36px;

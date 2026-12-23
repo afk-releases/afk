@@ -202,6 +202,15 @@ export const SESSION_ACTIONS: Record<string, ActionBudget> = {
     status: 204,
     arrange: async () => ({ params: {}, body: { kind: "view", route: "/products/[id]", viewport: "desktop" }, headers: { "user-agent": BROWSER } }),
   },
+  // `usePageWaits`'s report of an opening and two keys (AFK-14906), from a browser, so it is kept.
+  "POST /api/page-waits": {
+    status: 204,
+    arrange: async () => ({
+      params: {},
+      body: { engine: "webkit", viewport: "desktop", waits: [{ measure: "open", band: "under-500", ms: [412] }, { measure: "key", band: "under-500", ms: [9, 31] }] },
+      headers: { "user-agent": BROWSER },
+    }),
+  },
   // `BrowserErrorRecorder`'s report of a throw (AFK-2872), from a browser.
   "POST /api/browser-errors": {
     status: 204,

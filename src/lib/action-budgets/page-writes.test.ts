@@ -284,6 +284,7 @@ const PENDING_IN: Record<string, Covers[]> = {
 };
 const NOT_A_PRESS: Record<string, { writes: string[]; why: string }> = {
   "src/components/BrowserErrorRecorder.tsx reportBrowserError": { writes: ["POST /api/browser-errors"], why: "It records a page's own error, unseen." },
+  "src/components/usePageWaits.ts send": { writes: ["POST /api/page-waits"], why: "It records how long the page kept its reader waiting, unseen." },
   "src/components/UsageRecorder.tsx send": { writes: ["POST /api/usage"], why: "It records what was pressed, unseen." },
   "src/components/InboxView.tsx useMarkSeen": { writes: ["POST /api/inbox/seen"], why: "It marks the Inbox seen as it is read." },
   "src/components/InboxView.tsx useMarkOpened": { writes: ["POST /api/inbox/opened"], why: "It marks an item opened as it is read." },

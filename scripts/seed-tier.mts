@@ -3479,6 +3479,24 @@ if (url) {
     "Verification standard",
     "# Verification standard\n\nThe chain fixture's: a commit passes when its Terraform plans and changes only what its message says.\n",
   );
+  // A long exploration (AFK-14901): Q3's 10,000 events in AFK-14150's shape, which the session pane's work is
+  // proved on, a few hundred at the suite's scale. Here because no still, journey or walk reads Fixture chain's
+  // Explorations, and stamped 20 days back, before every other seeded exploration, so it sorts last at All. Ended
+  // but holding a resume handle, and younger than CONVERSATION_KEPT_DAYS, so its message box takes typing. Rows
+  // in bulk, as a seed's are: a statement for every 500.
+  {
+    const { longExplorationEvents, seedTranscript, Q3_ENTRIES } = await import("../src/lib/hub-seed-long-exploration");
+    const started = Date.now();
+    const ada = await store.signInPerson({ issuer: "https://fixture.invalid", subject: "long-exploration", name: "Ada" });
+    const long = await store.createSession("product", chained.id, "A long exploration");
+    const from = at(-20 * day);
+    await connection.db.prepare("UPDATE sessions SET created_at = ? WHERE id = ?").run(from, long.id);
+    const events = longExplorationEvents(process.env.AFK_TIER_SCALE === "small" ? 300 : Q3_ENTRIES, { id: ada.id, name: ada.name });
+    await seedTranscript(connection.db, long.id, events, new Date(from));
+    await store.setSessionCliId(long.id, "long-exploration");
+    await store.setSessionStatus(long.id, "ended");
+    console.log(`seed-tier: ${chained.name}'s long exploration ${long.id}: ${events.length} events, in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  }
   console.log(`seed-tier: ${chained.name} (${chained.id}) at ${cPath}`);
 }
 

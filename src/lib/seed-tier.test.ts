@@ -607,6 +607,19 @@ describe("afk's stand-in at afk's size (AFK-1672)", () => {
     expect(await store.listDeliveryProposals(staged.id)).toEqual([]);
   });
 
+  it("gives Fixture chain a long exploration, ended, a few hundred of its events here, stamped before every other session (AFK-14901)", async () => {
+    const chained = (await store.listProducts()).find((p) => p.name === "Fixture chain")!;
+    const sessions = await store.listExplorationSessions();
+    const long = sessions.filter((s) => s.title === "A long exploration");
+    expect(long.map((s) => [s.attachId, s.status])).toEqual([[chained.id, "ended"]]);
+    expect(sessions[0].id).toBe(long[0].id);
+    const events = await store.listSessionEvents(long[0].id);
+    const seeded = events.filter((e) => e.type === "sdk" || e.type === "user_input");
+    expect(seeded.length).toBeGreaterThan(250);
+    expect(seeded.length).toBeLessThanOrEqual(300);
+    expect(seeded.some((e) => e.type === "user_input" && (e.payload as { person?: { name: string } }).person?.name === "Ada")).toBe(true);
+  });
+
   it("gives Other two health URLs, neither answering", async () => {
     const other = (await store.listProducts()).find((p) => p.name === "Other")!;
     const policy = await store.opsPolicyFor(other.id);

@@ -6,6 +6,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { format } from "date-fns/format";
 import type { ArchitectPayload } from "@/lib/domain/sessions";
 import { expectAccessible } from "./test-a11y";
 import { expectHere } from "./test-link-marks";
@@ -217,10 +218,11 @@ describe("the architect's cards", () => {
     view.data = payload({ checkedAt: new Date().toISOString(), drift: { gone: ["image:app/old/Dockerfile"], undrawn: ["image:app/site/Dockerfile"] } });
     render(<Drawing onOpenDoc={(id) => opened.push(id)} />);
     const text = document.body.textContent!;
-    const order = [INTRO, "Accepted 20 Oct", "History", "Open the document", "Checked ", "2 drifted", "Checks the views against the repos every", "Server"];
-    const at = order.map((w) => text.indexOf(w));
-    expect(at.every((n) => n >= 0)).toBe(true);
-    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    // The day is the reader's own, as the page words it in the browser's zone.
+    const order = [INTRO, `Accepted ${format(new Date(at), "d MMM")}`, "History", "Open the document", "Checked ", "2 drifted", "Checks the views against the repos every", "Server"];
+    const where = order.map((w) => text.indexOf(w));
+    expect(where.every((n) => n >= 0)).toBe(true);
+    expect([...where].sort((a, b) => a - b)).toEqual(where);
     expect(screen.getByRole("link", { name: "History" }).getAttribute("href")).toBe("/docs/doc-1?history=all");
     fireEvent.click(screen.getByRole("button", { name: "Open the document" }));
     expect(opened).toEqual(["doc-1"]);
@@ -241,7 +243,7 @@ describe("the architect's cards", () => {
     view.data = payload({ checkedAt: "2026-10-20T08:00:00.000Z" });
     render(<Drawing />);
     expect(screen.getByText("nothing drifted")).toBeTruthy();
-    expect(screen.getByText("Checked 20 Oct")).toBeTruthy();
+    expect(screen.getByText(`Checked ${format(new Date("2026-10-20T08:00:00.000Z"), "d MMM")}`)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /drifted/ })).toBeNull();
     cleanup();
     view.data = payload({ checkedAt: null });

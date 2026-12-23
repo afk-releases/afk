@@ -42,7 +42,7 @@ No person, agent or address is sent or stored.
 
 ## Retention
 
-The browser errors sweep (`src/lib/browser-errors-sweep.ts`, in `clocks.ts`) runs hourly and deletes groups last seen over 30 days ago, in one DELETE on `last_seen`'s index.
+The browser errors sweep (`src/lib/browser-errors-sweep.ts`, in `clocks.ts`) runs hourly and deletes groups last seen over 30 days ago, in one DELETE on `last_seen`'s index. From the `hub` delivery that carries AFK-14930's change, the same clock then deletes every `page_waits` row recorded over 90 days ago (`sweepPageWaits`), in one DELETE on `idx_page_waits_at`, as [The page-wait reading](the-page-wait-reading.md) says.
 
 ## Who reads it
 

@@ -175,6 +175,32 @@ on Context its part, 16px below the frame's top (`opensOn`, `openTop` in
 boundary no id. A view that sets its own `UpdateLayoutConfig`, names nothing
 for the product, or is a whole Deployment draws as written.
 
+**One place on Deployment** (AFK-14990). From the `hub` delivery that carries
+AFK-14990's change, the Architect page's Deployment view shows *Place* in its
+toolbar after the views ([the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6),
+boards *desk-deployment* and *desk-place-menu*), where the view has more than
+one place. It is a listbox (`PlaceMenu` in `ArchitectureViews.tsx`, on the
+`Select` primitive): *All places* with the view's count of parts, then each
+place with the count of parts inside it, nested nodes included. Below `lg` it
+spans the width under the views, and as the toolbar folds it takes the second
+row with whatever else follows the views. Each node at the drawing's top level
+is a place, but one that holds only nodes and more than half the view's
+parts, a wrapper such as a cloud platform around its accounts, gives its
+nodes instead (`placesOf` in `src/lib/architecture.ts`). One place is drawn by
+the writer (`placeView`): every part in the place, every part one of their
+lines meets, drawn inside the nodes that hold it with nothing else of them,
+and those lines only, grouped around the top-level node holding the place, so
+outside systems sit above or beneath it. The frame draws it `grouped`, so it
+takes the frame's count with one boundary a row, where *All places* draws the
+whole view as written. Mermaid draws a deployment node with a solid outline,
+which `openTop` doesn't look for, so one place opens at the drawing's top.
+The frame keeps each place's view apart from the whole view's
+(`useFrameViews`, keyed `deployment@<alias>`). The choice holds across a view
+switch and in Full screen, and the page keeps it in the address as
+`?place=<alias>` (`history.replaceState`), so a link opens that place; an
+alias the view has no place for opens *All places*. Only the page offers it
+(`onPlace`): a card's or a change's drawing of Deployment draws the whole view.
+
 **Only what changed** (AFK-14992). From the `hub` delivery that carries
 AFK-14992's change, `ArchitectureChange` (the Inbox's architecture
 Amendment, the product manager's proposal pane and a permission prompt in a

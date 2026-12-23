@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { keepWriting, loadersOf, RECORD_ENV, RECORD_FILE_ENV, RECORD_ROOT_ENV, recordPath, recordsIn, repoPath, writeQuietly, writeRecord, type Recorded } from "./read-recorder.mts";
-import { dirsScriptNames, untracedOf, withPreload, wordsOf } from "./read-recorder-children.mts";
+import { dirsScriptNames, isEsbuildService, untracedOf, withPreload, wordsOf } from "./read-recorder-children.mts";
+import { breachesOf } from "../../scripts/suite-select/enforce.mts";
 
 const PRELOAD = fileURLToPath(new URL("./read-recorder-preload.mjs", import.meta.url));
 const RECORDER = fileURLToPath(new URL("./read-recorder.mts", import.meta.url));
@@ -300,6 +302,68 @@ describe("what the recorder reads of a path and a command line", () => {
     expect(recordsIn(dir)).toEqual([record(["a.ts", "b.ts"])]);
     expect(readdirSync(dir)).toEqual([path.basename(target)]);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("records no esbuild that esbuild's own API starts for tsx at the root, so the map check passes with no root held (AFK-14864)", () => {
+    const tsx = createRequire(import.meta.url).resolve("tsx");
+    const esbuild = path.dirname(createRequire(tsx).resolve("esbuild/package.json"));
+    const binary = createRequire(path.join(esbuild, "package.json")).resolve(`@esbuild/${process.platform}-${process.arch}/bin/esbuild`);
+    // The script's source is the run's own, so tsx's cache never spares it esbuild, and it waits for esbuild's
+    // sync worker thread, the thread that starts the service, to write its record before it ends.
+    const root = repo({
+      "job.ts": `import { existsSync, readdirSync } from "node:fs";\nconst run: string = ${JSON.stringify(`${process.pid}-${Date.now()}`)};\nconst until = Date.now() + 20_000;\nconst written = () => existsSync(process.env.AFK_READ_RECORD!) && readdirSync(process.env.AFK_READ_RECORD!).some((f) => f.includes(\`-\${process.pid}-\`) && !f.endsWith("-0.json") && f.endsWith(".json"));\nwhile (!written() && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);\nconsole.log(run);\n`,
+    });
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-14864-bin-"));
+    const dir = path.join(root, "..", `${path.basename(root)}-records`);
+    const mark = path.join(bin, "started");
+    writeFileSync(path.join(bin, "esbuild"), `#!/bin/sh\necho "$@" >> "${mark}"\nexec "${binary}" "$@"\n`, { mode: 0o755 });
+    try {
+      execFileSync(process.execPath, ["--import", tsx, "job.ts"], {
+        cwd: root,
+        env: { ...process.env, NODE_OPTIONS: `--import=${PRELOAD}`, [RECORD_ENV]: dir, [RECORD_FILE_ENV]: "src/x.test.ts", [RECORD_ROOT_ENV]: root, ESBUILD_BINARY_PATH: path.join(bin, "esbuild"), TSX_DISABLE_CACHE: "1" },
+      });
+      const records = recordsIn(dir);
+      const map = { reads: { "job.ts": ["src/x.test.ts"], "package.json": ["src/x.test.ts"], "tsconfig.json": ["src/x.test.ts"] }, untraced: {} };
+      expect({
+        started: /^--service=\S+/.test(readFileSync(mark, "utf8")),
+        loaded: records.some((r) => r.modules.includes("job.ts")),
+        untraced: records.flatMap((r) => r.untraced),
+        breaches: breachesOf(records, "src/x.test.ts", { map, fallback: { paths: [], setup: [] } }),
+      }).toEqual({ started: true, loaded: true, untraced: [], breaches: [] });
+    } finally {
+      for (const p of [root, dir, bin]) rmSync(p, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("still records an esbuild started outside esbuild's own API, with other arguments, or where the stack is cut (AFK-14864)", () => {
+    const call = { command: "/x/node_modules/@esbuild/linux-x64/bin/esbuild", args: ["--service=0.28.2", "--ping"], options: undefined, optionsAt: 2, shell: false };
+    const api = "Error\n    at Object.spawn (file:///r/src/lib/read-recorder-children.mts:1:1)\n    at ensureServiceIsRunning (/r/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js:2272:29)";
+    const cases: [string, Parameters<typeof isEsbuildService>[0], string | undefined][] = [
+      ["the service, kept up", call, api],
+      ["the service, run once", { ...call, args: ["--service=0.28.2"] }, api],
+      ["no frame of esbuild's API", call, "Error\n    at file:///r/scripts/build.mts:1:1"],
+      ["a cut stack", call, undefined],
+      ["an empty stack", call, ""],
+      ["a build", { ...call, args: ["src/a.ts", "--bundle"] }, api],
+      ["a path after the service's arguments", { ...call, args: ["--service=0.28.2", "--ping", "src/a.ts"] }, api],
+      ["--ping twice", { ...call, args: ["--service=0.28.2", "--ping", "--ping"] }, api],
+      ["another program", { ...call, command: "/usr/bin/sh", args: ["--service=0.28.2"] }, api],
+      ["a shell's line", { ...call, command: "sh", args: ["esbuild --service=0.28.2"], shell: true }, api],
+      ["esbuild through a shell", { ...call, command: "esbuild", args: ["--service=0;cat"], shell: true }, api],
+    ];
+    expect(Object.fromEntries(cases.map(([name, c, stack]) => [name, isEsbuildService(c, () => stack)]))).toEqual({
+      "the service, kept up": true,
+      "the service, run once": true,
+      "no frame of esbuild's API": false,
+      "a cut stack": false,
+      "an empty stack": false,
+      "a build": false,
+      "a path after the service's arguments": false,
+      "--ping twice": false,
+      "another program": false,
+      "a shell's line": false,
+      "esbuild through a shell": false,
+    });
   });
 
   it("adds the preload to NODE_OPTIONS once", () => {

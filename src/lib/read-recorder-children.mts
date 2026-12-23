@@ -50,7 +50,7 @@ const NODE = new Set(["node", "nodejs", "tsx", "npx", "pnpm", "corepack", "vites
  */
 const SCRIPT_BYTES = 256 * 1024;
 
-type Call = { command: string; args: string[]; options: Record<string, unknown> | undefined; optionsAt: number; shell: boolean };
+export type Call = { command: string; args: string[]; options: Record<string, unknown> | undefined; optionsAt: number; shell: boolean };
 
 /** A call to spawn, execFile and their sync forms, or to fork, read into its command, arguments and options. */
 function fileCall(name: string, a: unknown[]): Call {
@@ -192,6 +192,32 @@ function isNode(call: Call): boolean {
   return !call.shell && (call.command === process.execPath || NODE.has(path.basename(call.command)));
 }
 
+/** A frame of esbuild's own JS API, wherever the package manager puts it: `node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js`. */
+const ESBUILD_API = /[\\/]node_modules[\\/]esbuild[\\/]lib[\\/]main\.js:/;
+
+/** esbuild's service arguments, joined by NUL: `--service=<version>`, then `--ping` or nothing. */
+const SERVICE_ARGS = /^--service=[^\s\0]+(\0--ping)?$/;
+
+/**
+ * Whether the call starts esbuild's service from esbuild's own JS API
+ * (AFK-14864): `esbuild --service=<version>`, with `--ping` where it stays up,
+ * spawned in a frame of esbuild/lib/main.js. tsx starts it to transform a
+ * module, often from esbuild's sync worker thread, where tsx is on no frame.
+ * The child goes unrecorded. tsx calls only `transform` and `transformSync`,
+ * which hand esbuild the source on its stdin, so esbuild reads no repo file,
+ * and the node child's own records already hold the module it loads. A
+ * `build` through the same API would read files the record misses, and no
+ * repo code imports esbuild today. Any other esbuild, and a cut or empty
+ * stack, is still recorded. The stack is taken only for a call that is
+ * esbuild's service by its command line.
+ */
+export function isEsbuildService(call: Call, stackOf: () => string | undefined = () => new Error().stack): boolean {
+  if (call.shell) return false;
+  if (path.basename(call.command) !== "esbuild") return false;
+  if (!SERVICE_ARGS.test(call.args.join("\0"))) return false;
+  return ESBUILD_API.test(stackOf() ?? "");
+}
+
 /** `NODE_OPTIONS` with the preload's `--import` added once. */
 export function withPreload(options: unknown, preload: string): string {
   const flag = `--import=${preload}`;
@@ -236,7 +262,7 @@ export function watchChildren(opts: { root: string; env: Record<string, string>;
     const was = on[name] as (...a: unknown[]) => unknown;
     on[name] = withCustom(was, (call) => (...a: unknown[]) => {
       const read = name.startsWith("exec") && !name.startsWith("execFile") ? shellCall(a) : fileCall(name, a);
-      if (!isNode(read)) opts.untraced.push(untracedOf(opts.root, read));
+      if (!isNode(read) && !isEsbuildService(read)) opts.untraced.push(untracedOf(opts.root, read));
       return call(...argsWithEnv(a, read, opts.env, opts.preload));
     });
     undo.push(() => (on[name] = was));

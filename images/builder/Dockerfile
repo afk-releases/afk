@@ -18,7 +18,10 @@
 #   /opt/afk-builder/                       images/builder/build.mts, with
 #                                           src/lib/agent-images/devcontainer.ts,
 #                                           what afk reads from a devcontainer.json,
-#                                           and probe.ts, what it reads from the image
+#                                           and probe.ts, what it reads from the image,
+#                                           and src/lib/gateway/base-list.ts, the
+#                                           public image registries a registries
+#                                           cell drops (AFK-14923)
 #
 # A platform image, built from a landed afk commit for arm64 and amd64 by
 # deploy/cell/platform-images.sh, as the runner and default toolchain are.
@@ -75,6 +78,7 @@ RUN sed 's/^Suites: trixie trixie-updates$/Suites: trixie-updates/' /etc/apt/sou
   && rm -rf /var/lib/apt/lists/* /tmp/afk-fixes.sources /tmp/afk-no-parts
 # At their paths in afk's tree, so build.mts imports them as it does there.
 COPY src/lib/agent-images/devcontainer.ts src/lib/agent-images/probe.ts /opt/afk-builder/src/lib/agent-images/
+COPY src/lib/gateway/base-list.ts /opt/afk-builder/src/lib/gateway/
 COPY images/builder/build.mts images/builder/gateway.mts images/builder/registry-mirror.mts /opt/afk-builder/images/builder/
 USER node
 WORKDIR /home/node

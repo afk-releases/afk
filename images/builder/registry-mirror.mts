@@ -20,6 +20,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import http, { type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders, type RequestOptions } from "node:http";
 import https from "node:https";
+import { PUBLIC_IMAGE_REGISTRIES } from "../../src/lib/gateway/base-list.ts";
 
 /** The variable the agent names the cell's mirrored registries in, comma-separated (`imageMirrorEnv` in cell-agent/templates.mts). */
 export const MIRRORS_VAR = "AFK_IMAGE_MIRRORS";
@@ -33,12 +34,11 @@ const DOCKER_HUB = new Set(["docker.io", "index.docker.io", "registry-1.docker.i
 
 /**
  * The public image registries a cell with registries of its own reads
- * nothing from but through its Zot: those `PUBLIC_REGISTRIES` in
- * src/lib/gateway/base-list.ts drops, which registry-mirror.test.ts holds
- * this to. A read of one the cell's Zot doesn't mirror, such as MCR, which
- * no ECR cache serves, is refused by name.
+ * nothing from but through its Zot, as base-list.ts decides them, by the
+ * names their mirrors are kept under. A read of one the cell's Zot doesn't
+ * mirror, such as MCR, which no ECR cache serves, is refused by name.
  */
-export const PUBLIC_IMAGE_REGISTRIES = ["docker.io", "ghcr.io", "quay.io", "mcr.microsoft.com", "mirror.gcr.io"];
+const PUBLIC_IMAGES = new Set(PUBLIC_IMAGE_REGISTRIES.map((h) => registryOf(h)));
 
 export type Route = { path: string } | { refused: string } | null;
 
@@ -61,7 +61,7 @@ export function mirrorRoute(host: string, path: string, mirrors: string[]): Rout
   const registry = registryOf(host);
   const rest = path.slice("/v2/".length);
   if (mirrors.includes(registry)) return { path: rest ? `/v2/mirror/${registry}/${rest}` : "/v2/" };
-  return PUBLIC_IMAGE_REGISTRIES.includes(registry) ? { refused: refusedName(registry, rest) } : null;
+  return PUBLIC_IMAGES.has(registry) ? { refused: refusedName(registry, rest) } : null;
 }
 
 /** A registry by the name its mirror is kept under: Docker Hub's hosts as docker.io. */

@@ -106,6 +106,15 @@ export const BASE_LIST: EgressEntry[] = [
 ];
 
 /**
+ * The public container registries' API hosts a cell with registries of its
+ * own drops from its base list, among {@link PUBLIC_REGISTRIES}: those a
+ * toolchain build's devcontainers CLI reads images and Features from, which
+ * the builder reads through the cell's Zot or refuses by name
+ * (`images/builder/registry-mirror.mts`, AFK-14923).
+ */
+export const PUBLIC_IMAGE_REGISTRIES = ["ghcr.io", "registry-1.docker.io", "quay.io", "mcr.microsoft.com", "mirror.gcr.io"] as const;
+
+/**
  * The public package and image registries a cell with registries of its own
  * reads through those instead (AFK-2149): npm's, Yarn's and PyPI's, which
  * CodeArtifact caches, and the container registries with their CDNs, which
@@ -116,9 +125,9 @@ export const BASE_LIST: EgressEntry[] = [
  */
 const PUBLIC_REGISTRIES = new Set([
   "registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org",
-  "ghcr.io", "pkg-containers.githubusercontent.com", "registry-1.docker.io", "auth.docker.io",
-  "production.cloudflare.docker.com", "production.cloudfront.docker.com", "quay.io", "cdn01.quay.io",
-  "cdn02.quay.io", "cdn03.quay.io", "mcr.microsoft.com", ...MCR_DATA, "mirror.gcr.io",
+  ...PUBLIC_IMAGE_REGISTRIES, "pkg-containers.githubusercontent.com", "auth.docker.io",
+  "production.cloudflare.docker.com", "production.cloudfront.docker.com", "cdn01.quay.io",
+  "cdn02.quay.io", "cdn03.quay.io", ...MCR_DATA,
 ]);
 
 /**

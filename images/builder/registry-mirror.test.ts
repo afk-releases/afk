@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cliEnv, forwarderAuth, mirrorReference, mirrorRoute, PUBLIC_IMAGE_REGISTRIES, refusalWords, routeRegistryReads } from "./registry-mirror.mts";
+import { baseListFor, PUBLIC_IMAGE_REGISTRIES } from "../../src/lib/gateway/base-list.ts";
+import { cliEnv, forwarderAuth, mirrorReference, mirrorRoute, refusalWords, routeRegistryReads } from "./registry-mirror.mts";
 
 /** A toolchain build's registry reads on a cell with registries of its own, through its Zot's mirrors (AFK-14923). */
 
@@ -33,12 +34,12 @@ describe("where a registry read goes", () => {
     expect(mirrorRoute("github.com", "/devcontainers/features/releases/download/x.tgz", MIRRORS)).toBeNull();
   });
 
-  it("names every container registry the hub drops from a registries cell's base list", () => {
-    // base-list.ts's PUBLIC_REGISTRIES, its container registries' API hosts as their images name them.
-    const src = readFileSync(path.join(__dirname, "../../src/lib/gateway/base-list.ts"), "utf8");
-    const dropped = /const PUBLIC_REGISTRIES = new Set\(\[([\s\S]*?)\]\)/.exec(src)![1];
-    for (const host of ["ghcr.io", "registry-1.docker.io", "quay.io", "mcr.microsoft.com", "mirror.gcr.io"]) expect(dropped).toContain(`"${host}"`);
-    expect(PUBLIC_IMAGE_REGISTRIES.sort()).toEqual(["docker.io", "ghcr.io", "mcr.microsoft.com", "mirror.gcr.io", "quay.io"]);
+  it("refuses every public image registry the hub drops from a registries cell's base list, as base-list.ts decides them, where Zot mirrors none", () => {
+    const registries = { codeartifact: { domain: "afk-fixture", owner: "444455556666", region: "eu-west-2", npm: "npm", pypi: "pypi", assets: "assets-444455556666-eu-west-2" } };
+    const dropped = baseListFor(null).map((e) => e.host).filter((h) => !baseListFor(registries).some((e) => e.host === h));
+    // Every one the builder refuses is dropped there, and each is refused here.
+    expect(PUBLIC_IMAGE_REGISTRIES.filter((h) => !dropped.includes(h))).toEqual([]);
+    expect(PUBLIC_IMAGE_REGISTRIES.map((h) => mirrorRoute(h, "/v2/x/y/manifests/1", []))).toEqual(PUBLIC_IMAGE_REGISTRIES.map((h) => ({ refused: `${h === "registry-1.docker.io" ? "docker.io" : h}/x/y:1` })));
   });
 });
 

@@ -6,14 +6,14 @@ The reading the Quality register's Q1 (a session's newest rows show) and Q2 (a k
 
 ## What the page times
 
-At a commit carrying AFK-14906, `usePageWaits` (`src/components/usePageWaits.ts`), called once in `SessionPanelView`, times two things wherever a session's panel is drawn (Explorations, a role's tab, a session's own page, Activity, the Inbox's pane):
+From the `hub` delivery that carries AFK-14906's change, a session's page on the hub times two things wherever its panel is drawn (Explorations, a role's tab, a session's own page, Activity, the Inbox's pane), through `usePageWaits` (`src/components/usePageWaits.ts`), which `SessionPanelView` calls once:
 
-- **An opening:** from the panel's first render for a session to the first frame where the newest item's row, found by its id, is in the DOM and the transcript's scroller is at its end. Each row group carries `data-row`, the id of the last item it draws (`TimelineGroup`, `PeopleRun`, and a `display: contents` box around each `SoloRow`), so the reading holds however many rows are mounted. A panel handed another session starts the clock again. An opening never drawn within a minute is dropped.
-- **Each key in the message box:** from the `timeStamp` on its keydown to the frame after it, or the `duration` of the Event Timing entry the browser reports for that key, where it reports one. A browser reports an entry only for an event of 16 ms or more, so a quicker key keeps the reading taken at the frame.
+- **An opening**, in the pages the hub serves from that delivery: from the panel's first render for a session to the first frame where the newest item's row, found by its id in the `data-row` its row group carries (`TimelineGroup`, `PeopleRun`, and a `display: contents` box around each `SoloRow`), is in the DOM and the transcript's scroller is at its end, so it holds however many rows are mounted; from that delivery a panel handed another session starts the clock again, and an opening never drawn within a minute is dropped.
+- **Each key in the message box**, in the pages the hub serves from that delivery: from the `timeStamp` on its keydown to the frame after it, or the `duration` of the Event Timing entry the browser reports for that key, which a browser reports only for an event of 16 ms or more, so from that delivery a quicker key keeps the reading taken at the frame.
 
-A wait the page was hidden through is dropped. One queue a page sends at most one report every 10 s, arms a timer only while a value waits, and sends nothing while the page is idle.
+From that delivery the page drops a wait it was hidden through, and its one queue sends at most one report every 10 s, arms a timer only while a value waits, and sends nothing while the page is idle.
 
-A report carries the engine (`webkit`, `blink`, `gecko`, read from the user agent, every iOS browser as WebKit), the viewport (`phone` or `desktop`, as `viewportClass` reads it) and, for each group of waits, the measure (`open` or `key`) and the transcript's band of rows (`under-500`, `500-2000`, `over-2000`). It carries no person, session or words. What a report may carry, and its caps (16 KB a body, 500 waits a report, 60 s a wait), are in `src/lib/domain/page-waits.ts`.
+From that delivery a report carries the engine (`webkit`, `blink`, `gecko`, read from the user agent, every iOS browser as WebKit), the viewport (`phone` or `desktop`, as `viewportClass` reads it) and, for each group of waits, the measure (`open` or `key`) and the transcript's band of rows (`under-500`, `500-2000`, `over-2000`), and no person, session or words. At a commit carrying AFK-14906, what a report may carry, and its caps (16 KB a body, 500 waits a report, 60 s a wait), are in `src/lib/domain/page-waits.ts`.
 
 On an iOS simulator, keys that idb injects through the hardware keyboard carry stamps 1 to 11 s older than their handler, so a simulator's WebKit key figures read in seconds. That is idb's queue, not the page.
 

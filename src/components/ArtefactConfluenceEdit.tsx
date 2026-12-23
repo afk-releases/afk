@@ -140,38 +140,41 @@ const noBase = (base: number | null) => `afk holds no version ${base === null ? 
  * *Show the edit* (AFK-14492, the plan's *Written screens* for History's
  * diff): the version afk published, as Confluence was sent it, against the
  * page as afk read it back, drawn as History draws one version against
- * another. Its title stays from first draw (AFK-14973). A person who steers
- * has ghost *Cancel*, outline *Turn it down* and filled *Take it in*, or
- * *Turn it down* alone, filled, where afk holds no base version to set the
- * edit beside; *Done* alone where the edit is gone, or for a reader who
- * can't decide, with a line saying why. The decision's presses lock until
- * the read lands on the edit the row shows (AFK-14986).
+ * another. Its title names the row's edit until the read lands, and then
+ * the edit the read shows, which is the one its decision posts (AFK-14994).
+ * A person who steers has ghost *Cancel*, outline *Turn it down* and filled
+ * *Take it in*, or *Turn it down* alone, filled, where afk holds no base
+ * version to set the edit beside; *Done* alone where the edit is gone, or
+ * for a reader who can't decide, with a line saying why. The decision's
+ * presses lock until the read lands (AFK-14986).
  */
 function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string; productId: string; edit: ConfluenceEditView; onClose: () => void; onDone: () => Promise<unknown> }) {
   const { data, failure } = useDetail<EditDiffView>(confluenceEditOf(docId), { pollMs: null });
-  const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: edit.pageVersion, onDone, closed: useClosed() });
+  const landed = editRead(data, edit);
+  const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: (landed ?? edit).pageVersion, onDone, closed: useClosed() });
   const shown = editShown(data);
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>{whoseEdit(edit)} in Confluence</DialogTitle>
+          <DialogTitle>{whoseEdit(landed ?? edit)} in Confluence</DialogTitle>
           <DialogDescription className="text-xs">{editDescription(shown.base, may)}</DialogDescription>
         </DialogHeader>
         <EditDiff shown={shown.read} failure={failure} absent={shown.absent} />
         {!may && <p className="text-xs text-muted-foreground">{CANT_DECIDE}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
-          <EditPresses acts={may && !shown.gone} unbased={shown.unbased} held={!editRead(data, edit)} busy={busy} decide={decide} onClose={onClose} />
+          <EditPresses acts={may && !shown.gone} unbased={shown.unbased} held={!landed} busy={busy} decide={decide} onClose={onClose} />
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-/** Whether the read has landed on the edit the row shows: not while it is out or has failed, nor on an answer kept from an earlier edit (AFK-14986). */
-function editRead(data: EditDiffView | null, edit: ConfluenceEditView): boolean {
-  return data?.edit?.pageVersion === edit.pageVersion;
+/** The edit the read has landed on: the row's or a newer one made in Confluence since the row was read (AFK-14994); null while it is out or has failed, or on an answer kept from an earlier edit (AFK-14986). */
+function editRead(data: EditDiffView | null, edit: ConfluenceEditView): EditDiffView["edit"] {
+  const read = data?.edit ?? null;
+  return read && read.pageVersion >= edit.pageVersion ? read : null;
 }
 
 /** What the edit's read gives the dialog: the edit, the base it is set beside, and the words drawn where it is gone or has no base. */

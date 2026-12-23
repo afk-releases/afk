@@ -4,11 +4,11 @@
 // when, read back from Confluence, with Show the edit, and Take it in and
 // Turn it down for a person who steers on the product; decided, who decided
 // it and how. Show the edit opens the person's change drawn as History draws
-// one version against another. Its title stays from first draw, its footer
-// opens with its dismiss press and ends with its act, and it says in words of
-// its own where the edit is gone or afk holds no base version (AFK-14973).
-// Its decision's presses stay locked until the read lands on the edit the row
-// shows (AFK-14986).
+// one version against another. Its footer opens with its dismiss press and
+// ends with its act, and it says in words of its own where the edit is gone
+// or afk holds no base version (AFK-14973). Its decision's presses stay
+// locked until the read lands (AFK-14986), and it then names and decides the
+// edit the read shows, a newer one than the row's included (AFK-14994).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -160,7 +160,7 @@ async function opened(role: "admin" | "member" | "viewer" = "member") {
 const TITLE = "Priya Shah’s edit of 20 Dec 2026 in Confluence";
 
 describe("Show the edit (AFK-14492)", () => {
-  it("keeps its title from first draw, and names the version the edit is set beside once read (AFK-14973)", async () => {
+  it("keeps the row's title while the edit is read and once it reads the same edit, and names the version the edit is set beside once read (AFK-14973)", async () => {
     diffRead = null;
     const dialog = await opened();
     expect(within(dialog).getByRole("heading").textContent).toBe(TITLE);
@@ -316,5 +316,34 @@ describe("Show the edit's decision before the edit is read (AFK-14986)", () => {
     const unbased = await opened();
     expect(within(unbased).getByRole("button", { name: "Turn it down" }).getAttribute("aria-disabled")).toBe("false");
     expect(within(unbased).queryByRole("button", { name: "Take it in" })).toBeNull();
+  });
+});
+
+describe("Show the edit where a newer edit was made in Confluence after the row was read (AFK-14994)", () => {
+  const NEWER = { ...EDIT, pageVersion: 7, by: "Sam Hill", at: "2026-12-22T10:00:00.000Z", base: 4, parts: [], cut: false };
+
+  it("names the newer edit, frees both presses, and posts the newer page version", async () => {
+    diffRead = { edit: NEWER };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ edit: {} }), { status: 201 });
+    });
+    const dialog = await opened();
+    expect(within(dialog).getByRole("heading").textContent).toBe("Sam Hill’s edit of 22 Dec 2026 in Confluence");
+    for (const name of ["Turn it down", "Take it in"]) expect(within(dialog).getByRole("button", { name }).getAttribute("aria-disabled")).toBe("false");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn it down" }));
+    await waitFor(() => expect(sent).toEqual([{ pageVersion: 7, decision: "turn_down" }]));
+    // The decision done, the row is read again and the dialog closes.
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps the row's title while the read is out, and where it has failed", async () => {
+    diffRead = null;
+    expect(within(await opened()).getByRole("heading").textContent).toBe(TITLE);
+    cleanup();
+    diffRead = undefined;
+    diffFailure = "afk didn't answer.";
+    expect(within(await opened()).getByRole("heading").textContent).toBe(TITLE);
   });
 });

@@ -43,6 +43,12 @@ async function gateOf(key: string): Promise<{ group: ApproverGroup; scope: RoleS
   return null;
 }
 
+/** Since when afk's next release has waited on the stored Delivery item a gate names (AFK-14846), where it has. */
+async function releaseWaitFor(item: DeferredQuestion | undefined): Promise<{ releaseSince?: string }> {
+  const releaseSince = item ? await releaseWaitOf(item) : null;
+  return releaseSince ? { releaseSince } : {};
+}
+
 /**
  * What an approval card says about its gate (AFK-1041, ADR 0079): its
  * approver group here and who is in it, how many approvals it needs and
@@ -63,10 +69,9 @@ export async function GET(req: Request) {
   const reader = (await actorFrom(req)) ?? (world.hub ? null : await macPerson());
   const as = reader ? asApprover(world, reader.id, gate.group, gate.scope) : null;
   const state = await gateState(key, gate.group, gate.scope, world);
-  const releaseSince = gate.item ? await releaseWaitOf(gate.item) : null;
   return NextResponse.json({
     ...state,
-    ...(releaseSince ? { releaseSince } : {}),
+    ...(await releaseWaitFor(gate.item)),
     hub: world.hub,
     scope: await scopeLabel(gate.scope),
     you: reader ? { id: reader.id, name: reader.name, as, approved: state.approvals.some((a) => a.person?.id === reader.id) } : null,

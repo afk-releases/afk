@@ -875,12 +875,21 @@ const buildWords = (n: NextRelease, repo: string): BuildWords | null => (n.build
 function holdWords(hold: NextHold | null | undefined, after: PlaceRung | null, repo: string, failed: boolean): string | null {
   const build = failed ? "the newest build that built" : "the newest build";
   if (!hold) return hold === null ? `takes ${build} next` : null;
-  if (hold.kind === "running") return `a delivery to staging is under way; staging takes ${build} once it ends`;
-  if (hold.kind === "release-hold") return localMoments(hold.why);
-  if (hold.kind === "item") return itemWords(hold.items);
+  if (!holdsRelease(hold)) return ownWords(hold, build);
   const once = `takes ${build} once ${after ? RUNG_WORD[after] : "the next place"} takes ${repo} ${short(hold.sha)}`;
   const soak = hold.kind === "soaking-again" ? `, which afk soaks again from ${sinceWords(hold.from)} after a spell crossed its targets` : "";
   return `${once}${soak}, or staging refuses it`;
+}
+
+type ReleaseHeld = Extract<NextHold, { kind: "holds" | "soaking-again" }>;
+
+/** Whether staging holds a release the next place hasn't taken. */
+const holdsRelease = (hold: NextHold): hold is ReleaseHeld => hold.kind === "holds" || hold.kind === "soaking-again";
+
+/** Any other hold, on its own terms: a delivery under way, the ops manager's release hold in its why, Delivery items as `itemWords` says them (AFK-14846). */
+function ownWords(hold: Exclude<NextHold, ReleaseHeld>, build: string): string {
+  if (hold.kind === "running") return `a delivery to staging is under way; staging takes ${build} once it ends`;
+  return hold.kind === "release-hold" ? localMoments(hold.why) : itemWords(hold.items);
 }
 
 /** Delivery items holding afk's own prepare (AFK-14846): the one holding longest, and how many more. */

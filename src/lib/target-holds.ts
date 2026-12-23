@@ -165,6 +165,12 @@ async function canSpend(q: DeferredQuestion, on: StillOn): Promise<boolean> {
   return on(q.sessionId);
 }
 
+/** The Delivery item a `card` hold waits on, unanswered (AFK-14846): stored, or live where no stored one is; none for an accepted item or a Question. */
+function itemOf(card: DeferredQuestion | null): Pick<Hold, "item"> {
+  if (!card) return { item: { live: true } };
+  return card.card && !card.answeredAt ? { item: { stored: card.id } } : {};
+}
+
 /** Whether a question's words name the delivery, whole or by its first 8 characters, never inside a longer hex word (AFK-4844). */
 export function namesDelivery(q: Pick<DeferredQuestion, "question" | "header">, d: Pick<Delivery, "id">): boolean {
   const named = new RegExp(`(^|[^0-9a-f])${d.id.slice(0, 8)}(?![0-9a-f])`, "i");
@@ -224,8 +230,7 @@ export async function holds(product: Pick<Product, "id">, targetName: string, op
             ? "waits on the user's card"
             : `waits on the answer to a question naming it (${card.id})`;
       const voids = own ? "an evaluation now would void it" : `anything applied to ${targetName} now would move the cluster under it`;
-      const item = !card ? { live: true as const } : card.card && !card.answeredAt ? { stored: card.id } : null;
-      out.push({ why: "card", target: d.target, by, until: null, id: d.id, version: d.version, ...(card?.answeredAt ? { accepted: true } : {}), ...(item ? { item } : {}), says: `${asker(d)}'s evaluation of ${d.target} at ${short(d.version)}${inCluster(d.target)}${own ? "" : ","} ${waits}, and ${voids} (delivery ${d.id})` });
+      out.push({ why: "card", target: d.target, by, until: null, id: d.id, version: d.version, ...(card?.answeredAt ? { accepted: true } : {}), ...itemOf(card), says: `${asker(d)}'s evaluation of ${d.target} at ${short(d.version)}${inCluster(d.target)}${own ? "" : ","} ${waits}, and ${voids} (delivery ${d.id})` });
     } else if (own && (d.job === "ops_manager" || d.job === AFK_PROMOTION_JOB || (d.sessionId && (await on(d.sessionId))))) {
       out.push({ why: "evaluation", target: targetName, by, until: null, id: d.id, version: d.version, says: `${asker(d)} evaluated ${targetName} at ${short(d.version)} and has not confirmed it yet (delivery ${d.id})` });
     }

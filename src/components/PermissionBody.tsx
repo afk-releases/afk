@@ -515,42 +515,53 @@ function DeliveryCardRead({ input, gateKey }: { input: unknown; gateKey: string 
   return <DeliveryCardText input={input} who={deliveryWhoOf(data)} releaseSince={inPane ? (data?.releaseSince ?? null) : null} />;
 }
 
+/** The pane's line while the item holds afk's next release (AFK-14846); nothing otherwise. */
+function ReleaseWaitLine({ since }: { since: string | null }) {
+  return since ? <p className="text-2xs text-muted-foreground break-words">{releaseWaitWords(since)}</p> : null;
+}
+
+/** The framed block a card's change set or text sits in. */
+const CARD_BLOCK = "rounded border border-border bg-card px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words max-h-72 overflow-y-auto";
+
+/** A Delivery's card body: its change set, what watches the place, why it waits on a person, and, in the Inbox's pane, that it holds afk's next release (AFK-14846). */
+function DeliveryKindText({ i, who, releaseSince }: { i: Record<string, unknown>; who: DeliveryWho; releaseSince: string | null }) {
+  const why = deliveryWhy(i, who);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge className="border border-border bg-transparent text-foreground">{cardKind(DELIVERY_TOOL, i)}</Badge>
+        <span className="text-2xs text-muted-foreground">{str(i.what)}</span>
+      </div>
+      <ChangeSetText className={CARD_BLOCK} text={str(i.changeSet)} />
+      {pinnedOf(i.pinned) && <p className="text-2xs text-muted-foreground break-words">{pinnedOf(i.pinned)}</p>}
+      {Array.isArray(i.watched) && (
+        <p className="text-2xs text-muted-foreground break-words">
+          {i.watched.length > 0 ? `Watched by: ${i.watched.map(String).join(", ")}` : "Nothing watches this place."}
+        </p>
+      )}
+      <ReleaseWaitLine since={releaseSince} />
+      {waitingOf(i.waiting).length > 0 && <Unblocks label="Unblocks" needs={waitingOf(i.waiting)} className="pt-1" />}
+      {why.map((w) => (
+        <Fragment key={w.says}>
+          <p className="text-2xs text-muted-foreground break-words">{w.says}</p>
+          <ul className="flex flex-col gap-1 text-xs">
+            {w.lines.map((l, n) => (
+              <li key={n} className="break-words">{l}</li>
+            ))}
+          </ul>
+        </Fragment>
+      ))}
+      <p className="text-2xs text-muted-foreground">
+        {why.length ? "" : `The Ops policy reserves this target to ${who.whom}. `}Yes runs exactly this change set; if the target has moved by then, it is evaluated again instead, and nothing runs.
+      </p>
+    </div>
+  );
+}
+
 function DeliveryCardText({ input, who, releaseSince = null }: { input: unknown; who: DeliveryWho; releaseSince?: string | null }) {
   const i = asRecord(input);
-  const block = "rounded border border-border bg-card px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words max-h-72 overflow-y-auto";
-  if (i.kind === "delivery") {
-    const why = deliveryWhy(i, who);
-    return (
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge className="border border-border bg-transparent text-foreground">{cardKind(DELIVERY_TOOL, i)}</Badge>
-          <span className="text-2xs text-muted-foreground">{str(i.what)}</span>
-        </div>
-        <ChangeSetText className={block} text={str(i.changeSet)} />
-        {pinnedOf(i.pinned) && <p className="text-2xs text-muted-foreground break-words">{pinnedOf(i.pinned)}</p>}
-        {Array.isArray(i.watched) && (
-          <p className="text-2xs text-muted-foreground break-words">
-            {i.watched.length > 0 ? `Watched by: ${i.watched.map(String).join(", ")}` : "Nothing watches this place."}
-          </p>
-        )}
-        {releaseSince && <p className="text-2xs text-muted-foreground break-words">{releaseWaitWords(releaseSince)}</p>}
-        {waitingOf(i.waiting).length > 0 && <Unblocks label="Unblocks" needs={waitingOf(i.waiting)} className="pt-1" />}
-        {why.map((w) => (
-          <Fragment key={w.says}>
-            <p className="text-2xs text-muted-foreground break-words">{w.says}</p>
-            <ul className="flex flex-col gap-1 text-xs">
-              {w.lines.map((l, n) => (
-                <li key={n} className="break-words">{l}</li>
-              ))}
-            </ul>
-          </Fragment>
-        ))}
-        <p className="text-2xs text-muted-foreground">
-          {why.length ? "" : `The Ops policy reserves this target to ${who.whom}. `}Yes runs exactly this change set; if the target has moved by then, it is evaluated again instead, and nothing runs.
-        </p>
-      </div>
-    );
-  }
+  const block = CARD_BLOCK;
+  if (i.kind === "delivery") return <DeliveryKindText i={i} who={who} releaseSince={releaseSince} />;
   const lines = (v: unknown) => (Array.isArray(v) ? v.map(String).join("\n") : "");
   if (i.kind === "remote") {
     const badge = cardKind(DELIVERY_TOOL, i);

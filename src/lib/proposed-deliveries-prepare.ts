@@ -401,7 +401,7 @@ async function afkPrepareHeld(a: AfkPrepareRead, pick: AfkPicked): Promise<boole
   const standing = await holds(a.product, a.train.target);
   if (standing.some(holdsPrepare)) return true;
   // A Delivery item on a mate holds it until it is answered.
-  const held = pick.built ? await prepareHolds(a.product, a.train.target, pick.built.id, AFK_PROMOTION, standing) : [];
+  const held = pick.built ? await prepareHolds(a.product, { target: a.train.target, buildId: pick.built.id, who: AFK_PROMOTION, standing }) : [];
   if (held.length) {
     await stampItems(a.opts, held);
     return true;
@@ -447,19 +447,20 @@ export async function afkPrepareFailed(build: Pick<ReleaseBuild, "id" | "deliver
  * before, which the prepare supersedes. Null where nothing does.
  */
 export async function prepareHold(product: Pick<Product, "id">, targetName: string, buildId: string, who: DeliveryAsker, standing?: Hold[]): Promise<Hold | null> {
-  return (await prepareHolds(product, targetName, buildId, who, standing))[0] ?? null;
+  return (await prepareHolds(product, { target: targetName, buildId, who, standing }))[0] ?? null;
 }
 
 /**
  * Every hold `prepareHold` reads as refusing the prepare, in order, the
  * first being the one it names (AFK-14846). `buildId` null reads it for a
  * build not yet prepared, as the next release's hold does: the card on every
- * release prepared before is superseded.
+ * release prepared before is superseded. `standing` is `holds` on the
+ * target, where the caller has read it.
  */
-export async function prepareHolds(product: Pick<Product, "id">, targetName: string, buildId: string | null, who: DeliveryAsker, standing?: Hold[]): Promise<Hold[]> {
-  const superseding = new Set((await preparedReleaseBuilds(product.id)).flatMap((b) => (b.deliveryId && b.id !== buildId ? [b.deliveryId] : [])));
-  const all = standing ?? (await holds(product, targetName));
-  return everyHeldAgainst(all.filter((h) => !(h.why === "card" && superseding.has(h.id))), who, targetName);
+export async function prepareHolds(product: Pick<Product, "id">, at: { target: string; buildId: string | null; who: DeliveryAsker; standing?: Hold[] }): Promise<Hold[]> {
+  const superseding = new Set((await preparedReleaseBuilds(product.id)).flatMap((b) => (b.deliveryId && b.id !== at.buildId ? [b.deliveryId] : [])));
+  const all = at.standing ?? (await holds(product, at.target));
+  return everyHeldAgainst(all.filter((h) => !(h.why === "card" && superseding.has(h.id))), at.who, at.target);
 }
 
 /**
@@ -481,7 +482,7 @@ export function itemsAlone(held: Hold[]): Hold[] | null {
 export async function itemsHoldingPrepare(product: Pick<Product, "id">, targetName: string): Promise<Hold[] | null> {
   const standing = await holds(product, targetName);
   if (standing.some(holdsPrepare)) return null;
-  return itemsAlone(await prepareHolds(product, targetName, null, AFK_PROMOTION, standing));
+  return itemsAlone(await prepareHolds(product, { target: targetName, buildId: null, who: AFK_PROMOTION, standing }));
 }
 
 /** Stamps each delivery whose Delivery item alone holds afk's prepare, once: the first tick that found it is when it began to hold the release (AFK-14846). */

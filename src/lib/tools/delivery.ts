@@ -103,6 +103,11 @@ function report(d: Delivery) {
   };
 }
 
+/** A stored or held outcome's note, a stored item's with what it holds of afk's release (`withReleaseHeld`). */
+async function noteOf(product: Product, outcome: { state: "stored" | "held"; delivery: Delivery; note: string }): Promise<string> {
+  return outcome.state === "stored" ? await withReleaseHeld(product, outcome.delivery.target, outcome.note) : outcome.note;
+}
+
 /**
  * A stored Delivery item's note, telling its asker where the item holds afk's
  * own prepare (AFK-14846): on the release target or a mate in its cluster,
@@ -229,8 +234,7 @@ export function deliveryTools(opts: { productId: string; sessionId: string; appr
       // Stored for a user not in the turn (AFK-891): the delivery waits, still evaluated, for the identical call after an Accept.
       // Held by a card on a mate in its cluster (AFK-2419): still evaluated, for the identical call once that card is answered.
       // Held on lines a wait lifts (AFK-6580): still evaluated, for the identical call once they're met, its card's Accept unspent.
-      if (outcome.state === "held") return outcome.note;
-      if (outcome.state === "stored") return await withReleaseHeld(product, outcome.delivery.target, outcome.note);
+      if (outcome.state === "stored" || outcome.state === "held") return await noteOf(product, outcome);
       return JSON.stringify({
         ...report(outcome.delivery),
         state: outcome.state,

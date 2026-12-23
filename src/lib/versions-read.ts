@@ -667,6 +667,9 @@ async function itemStands(id: string | null): Promise<string> {
   return q ? `${q.answeredAt ?? ""}/${q.withdrawnAt ?? ""}` : "gone";
 }
 
+/** Whether a stored item still waits on its answer, on a product. */
+const standsOpen = (q: Pick<DeferredQuestion, "productId" | "answeredAt" | "withdrawnAt">) => !!q.productId && !q.answeredAt && !q.withdrawnAt;
+
 /**
  * Since when afk's next release has waited on a Delivery item (AFK-14846),
  * as its pane in the Inbox says: from the kept reading Releases' row takes,
@@ -676,9 +679,8 @@ async function itemStands(id: string | null): Promise<string> {
  */
 export async function releaseWaitOf(q: Pick<DeferredQuestion, "id" | "productId" | "card" | "answeredAt" | "withdrawnAt">): Promise<string | null> {
   const target = cardDeliveryTarget(q.card);
-  if (!target || q.answeredAt || q.withdrawnAt || !q.productId) return null;
-  const product = (await listAllProducts()).find((p) => p.id === q.productId);
-  if (!product || !(await releaseClusterOf(product, target))) return null;
+  const product = target && standsOpen(q) ? (await listAllProducts()).find((p) => p.id === q.productId) : undefined;
+  if (!product || !(await releaseClusterOf(product, target!))) return null;
   const hold = (await keptNextHold(product.id))?.value;
   return hold?.kind === "item" ? (hold.items.find((i) => i.item === q.id)?.since ?? null) : null;
 }

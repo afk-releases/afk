@@ -12,6 +12,7 @@ import { useWrite, type Sent } from "./useWrite";
 import { EditDiff } from "./EditDiff";
 import PressRefusal from "./PressRefusal";
 import { publishOf, type ArtefactPublishView } from "./ArtefactPublish";
+import { askedWhileChecking, CHECKING } from "./asked-while-checking";
 
 /** An edit made in Confluence as the artefact's Confluence row reads it (AFK-14492). */
 export type ConfluenceEditView = NonNullable<ArtefactPublishView["edit"]>;
@@ -24,9 +25,8 @@ interface EditDiffView {
 /** The endpoint of an artefact's edit made in Confluence. */
 export const confluenceEditOf = (docId: string) => `/api/docs/${encodeURIComponent(docId)}/confluence-edit`;
 
-/** How long a take asks again while gitleaks reads the version it would write, and how often. */
+/** How long a take asks again while gitleaks reads the version it would write. */
 const WAIT_MS = 3 * 60_000;
-const ASK_AGAIN_MS = 3_000;
 
 /** What a decision answers: the edit decided, that afk is still checking, or why not. */
 type DecideAnswer = { edit?: unknown; checking?: boolean };
@@ -34,17 +34,13 @@ type DecideAnswer = { edit?: unknown; checking?: boolean };
 /** Whose edit and when, as the row and the dialog name it. */
 export const editWords = (e: Pick<ConfluenceEditView, "by" | "at">) => `${e.by ?? "Someone"}'s edit${e.at ? ` of ${momentDayWords(e.at)}` : ""}`;
 
-/** The press, asked again while afk answers that gitleaks is still reading the version a take would write. Throws its refusal. */
+/** The press, asked again while afk answers that gitleaks is still reading the version a take would write, reading Checking for secrets… from its first such answer. Throws its refusal. */
 async function decided(press: () => Promise<Sent<DecideAnswer>>, stage: (s: string) => void): Promise<void> {
-  const until = Date.now() + WAIT_MS;
-  for (;;) {
-    const res = await press();
-    if (!res.ok) throw new Error(res.line);
-    if (!res.data.checking) return;
-    if (Date.now() >= until) throw new Error("afk was still checking the merged version for secrets after three minutes. Press Take it in again.");
-    stage("Checking for secrets…");
-    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
-  }
+  await askedWhileChecking(press, {
+    until: Date.now() + WAIT_MS,
+    stale: "afk was still checking the merged version for secrets after three minutes. Press Take it in again.",
+    onChecking: () => stage(CHECKING),
+  });
 }
 
 /** *Take it in* and *Turn it down*, for a person who steers on the product: the press, its stage and its refusal. */

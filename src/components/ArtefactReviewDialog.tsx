@@ -12,9 +12,10 @@ import { momentDayWords } from "@/lib/moment-words";
 import { frameSend, type SendHeader } from "@/lib/review-send";
 import type { ReviewHow } from "@/lib/domain/artefact-reviews";
 import Loading from "./Loading";
-import { useWrite, type Sent } from "./useWrite";
+import { useWrite } from "./useWrite";
 import PressRefusal from "./PressRefusal";
 import { fencePngs } from "./diagram-png";
+import { askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
 
 /** A review link as the dialog and the Review row show it. */
 export interface ReviewShareRow {
@@ -40,10 +41,9 @@ const LASTS: Record<string, string> = { "1": "1 day", "7": "7 days", "30": "30 d
 
 /** How long the dialog asks again while gitleaks reads the version: past the scan's own bound, which then refuses in words. */
 const CHECK_WAIT_MS = 3 * 60_000;
-const ASK_AGAIN_MS = 3_000;
 
 type Stage = "drawing" | "checking" | "sending";
-const STAGE_WORDS: Record<Stage, string> = { drawing: "Drawing the diagrams…", checking: "Checking for secrets…", sending: "Sending…" };
+const STAGE_WORDS: Record<Stage, string> = { drawing: "Drawing the diagrams…", checking: CHECKING, sending: "Sending…" };
 
 /** Whether the dialog can send: a sender for the person, and a version to send. */
 const ready = (post: unknown, version: number | null): boolean => !!post && version !== null;
@@ -130,20 +130,6 @@ function LinkMaker({
 /** What a send answers: its review once sent, or that gitleaks is still reading it. */
 type SendAnswer = { review?: { share: ReviewShareRow }; checking?: boolean; error?: string };
 
-/** The send posted, and posted again every few seconds while afk answers that gitleaks is still reading it, up to its wait. */
-async function sentUntilChecked(postOnce: () => Promise<Sent<SendAnswer>>, stage: (s: Stage) => void): Promise<ReviewShareRow> {
-  const until = Date.now() + CHECK_WAIT_MS;
-  for (;;) {
-    stage("sending");
-    const res = await postOnce();
-    if (!res.ok) throw new Error(res.line);
-    if (res.data.review) return res.data.review.share;
-    if (Date.now() >= until) throw new Error("afk was still checking the version for secrets after three minutes. Send it again.");
-    stage("checking");
-    await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
-  }
-}
-
 /** The endpoint of an artefact's review. */
 export const reviewsOf = (docId: string) => `/api/docs/${encodeURIComponent(docId)}/reviews`;
 
@@ -169,17 +155,25 @@ export default function ArtefactReviewDialog({ docId, productId, onClose, onSent
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const version = data?.version ?? null;
+  const closed = useClosed();
 
-  /** The newest version and its diagrams, sent as one frame; asked again while gitleaks reads it. */
+  /** The newest version and its diagrams, sent as one frame; asked again while gitleaks reads it, reading Checking for secrets… from afk's first answer that it is. */
   async function send(how: ReviewHow): Promise<ReviewShareRow | null> {
     if (!post || version === null) return null;
     if (!data) return null;
     try {
-      setBusy({ how, stage: "drawing" });
+      setBusy({ how, stage: data.fences.length > 0 ? "drawing" : "sending" });
       const pngs = await fencePngs(data.fences);
       const header: SendHeader = { version, how, days: Number(days), diagrams: data.fences.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length })) };
       const body = frameSend(header, pngs);
-      return await sentUntilChecked(() => post<SendAnswer>({ body }), (stage) => setBusy({ how, stage }));
+      setBusy({ how, stage: "sending" });
+      const answer = await askedWhileChecking(() => post<SendAnswer>({ body }), {
+        until: Date.now() + CHECK_WAIT_MS,
+        stale: "afk was still checking the version for secrets after three minutes. Send it again.",
+        onChecking: () => setBusy({ how, stage: "checking" }),
+        closed,
+      });
+      return answer.review?.share ?? null;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       return null;

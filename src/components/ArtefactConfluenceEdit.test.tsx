@@ -13,6 +13,7 @@ import type { DiffPart } from "@/lib/domain/documents";
 import type { ConfluenceEditView } from "./ArtefactConfluenceEdit";
 import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
+import { pressWords } from "./test-press-words";
 
 let parts: DiffPart[] | null = null;
 let diffFailure: string | null = null;
@@ -104,6 +105,38 @@ describe("a decision under way (AFK-14492)", () => {
       ["true", false],
       ["true", false],
     ]);
+  });
+});
+
+describe("a take while afk checks for secrets (AFK-14964)", () => {
+  it("reads Taking it in… until afk first answers that it is checking, then Checking for secrets… until it is taken", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const release: (() => void)[] = [];
+    let asks = 0;
+    vi.stubGlobal("fetch", async () => {
+      asks++;
+      if (asks <= 2) await new Promise<void>((done) => release.push(done));
+      return new Response(JSON.stringify(asks <= 2 ? { checking: true } : { edit: {} }), { status: asks <= 2 ? 202 : 200 });
+    });
+    rowFor("member");
+    const press = pressWords(["Take it in", "Taking it in…", "Checking for secrets…"]);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Take it in" }));
+      await screen.findByRole("button", { name: "Taking it in…" });
+      release[0]();
+      await screen.findByRole("button", { name: "Checking for secrets…" });
+      await vi.advanceTimersByTimeAsync(3_000);
+      await waitFor(() => expect(asks).toBe(2));
+      expect(screen.getByRole("button", { name: "Checking for secrets…" })).toBeTruthy();
+      release[1]();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await screen.findByRole("button", { name: "Take it in" });
+    } finally {
+      press.stop();
+      vi.useRealTimers();
+    }
+    expect(asks).toBe(3);
+    expect(press.seen).toEqual(["Take it in", "Taking it in…", "Checking for secrets…", "Take it in"]);
   });
 });
 

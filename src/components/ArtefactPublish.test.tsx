@@ -8,7 +8,10 @@
 // version's diagrams drawn where afk holds none; a refusal shows as
 // role="alert". The Confluence row names where the artefact goes before a
 // publish, and after one the version, when, by whom, where and Open in
-// Confluence.
+// Confluence. While afk checks the version for secrets, Publish reads
+// Checking for secrets… from afk's first answer that it is, never
+// Publishing… again until afk answers that it is writing the page
+// (AFK-14964).
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -16,6 +19,7 @@ import type { Sight } from "@/lib/sight";
 import type { ArtefactPublishView } from "./ArtefactPublish";
 import { SightProvider } from "./SightProvider";
 import { expectAccessible } from "./test-a11y";
+import { pressWords } from "./test-press-words";
 
 let view: ArtefactPublishView | null = null;
 /** What the dialog's own read (`?parent=1`) answers on top of `view`, and the reads asked. */
@@ -198,6 +202,109 @@ describe("Publish to Confluence… (AFK-14487)", () => {
     }
     expect(sent[1]).toEqual(sent[0]);
     expect(drawn).toEqual([fence.source]);
+  });
+
+  it("reads Publishing… until afk first answers that it is checking, then Checking for secrets… until it publishes (AFK-14964)", async () => {
+    const fence = { hash: "d".repeat(64), source: "flowchart LR\n  e --> f", alt: "Diagram 1" };
+    view = inReview({ target: { ...inReview().target!, draw: [fence] } });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const release: (() => void)[] = [];
+    const answers = [{ checking: true }, { checking: true }, { publish: { version: 4, at: published.at, by: "Sam Sender", words: null } }];
+    let asks = 0;
+    vi.stubGlobal("fetch", async () => {
+      const body = answers[asks++];
+      if (asks <= 2) await new Promise<void>((done) => release.push(done));
+      return new Response(JSON.stringify(body), { status: body.checking ? 202 : 201 });
+    });
+    const press = pressWords(["Publish", "Drawing the diagrams…", "Publishing…", "Checking for secrets…"]);
+    try {
+      pressFor("admin");
+      fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      // The first ask out, after the drawing: the press's own word.
+      await screen.findByRole("button", { name: "Publishing…" });
+      release[0]();
+      await screen.findByRole("button", { name: "Checking for secrets…" });
+      // The second ask out, after afk answered that it is checking: still checking.
+      await vi.advanceTimersByTimeAsync(3_000);
+      await waitFor(() => expect(asks).toBe(2));
+      expect(screen.getByRole("button", { name: "Checking for secrets…" })).toBeTruthy();
+      release[1]();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await waitFor(() => expect(asks).toBe(3));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Checking for secrets…" })).toBeNull());
+    } finally {
+      press.stop();
+      vi.useRealTimers();
+    }
+    expect(press.seen).toEqual(["Publish", "Drawing the diagrams…", "Publishing…", "Checking for secrets…"]);
+  });
+
+  it("reads Publishing… again once afk answers that it is writing the page, and keeps the three-minute bound across both waits (AFK-14964)", async () => {
+    view = inReview();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asks = 0;
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return new Response(JSON.stringify(inReview({ publishing: true })), { status: 200 });
+      asks++;
+      return new Response(JSON.stringify(asks < 31 ? { checking: true } : { publishing: true }), { status: 202 });
+    });
+    const press = pressWords(["Publish", "Publishing…", "Checking for secrets…"]);
+    try {
+      pressFor("admin");
+      fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      await screen.findByRole("button", { name: "Checking for secrets…" });
+      await vi.advanceTimersByTimeAsync(90_000);
+      await screen.findByRole("button", { name: "Publishing…" });
+      expect(screen.queryByRole("alert")).toBeNull();
+      await vi.advanceTimersByTimeAsync(93_000);
+      expect((await screen.findByRole("alert")).textContent).toBe("Afk was still writing the page after three minutes. Close this, and the Confluence row says how it ended.");
+    } finally {
+      press.stop();
+      vi.useRealTimers();
+    }
+    expect(press.seen).toEqual(["Publish", "Publishing…", "Checking for secrets…", "Publishing…", "Publish"]);
+  });
+
+  it("keeps its three-minute bound while afk checks, and says so past it (AFK-14964)", async () => {
+    view = inReview();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ checking: true }), { status: 202 }));
+    try {
+      pressFor("admin");
+      fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      await screen.findByRole("button", { name: "Checking for secrets…" });
+      await vi.advanceTimersByTimeAsync(177_000);
+      expect(screen.queryByRole("alert")).toBeNull();
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect((await screen.findByRole("alert")).textContent).toBe("Afk was still checking the version for secrets after three minutes. Publish again.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks nothing more once the dialog closes while afk is checking (AFK-14964)", async () => {
+    view = inReview();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asks = 0;
+    vi.stubGlobal("fetch", async () => {
+      asks++;
+      return new Response(JSON.stringify(asks === 1 ? { checking: true } : { publish: { version: 4, at: published.at, by: "Sam Sender", words: null } }), { status: asks === 1 ? 202 : 201 });
+    });
+    try {
+      pressFor("admin");
+      fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Publish" }));
+      await screen.findByRole("button", { name: "Checking for secrets…" });
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await vi.advanceTimersByTimeAsync(6_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(asks).toBe(1);
   });
 
   it("says it writes over an edit made in Confluence that a person decided, naming whose and who decided it (AFK-14492)", async () => {

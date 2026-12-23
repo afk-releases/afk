@@ -15,6 +15,7 @@ import PressRefusal from "./PressRefusal";
 import { fencePngs } from "./diagram-png";
 import { EditDiff } from "./EditDiff";
 import type { DiffPart } from "@/lib/domain/documents";
+import { ASK_AGAIN_MS, askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
 
 /** A press of Publish as the row and the refusal read it. */
 interface PressView {
@@ -80,9 +81,8 @@ export interface TakeoverView {
 /** The endpoint of an artefact's publishing. */
 export const publishOf = (docId: string) => `/api/docs/${encodeURIComponent(docId)}/publish`;
 
-/** How long the dialog asks again while afk checks the version or writes the page, and how often. */
+/** How long the dialog asks again while afk checks the version or writes the page. */
 const WAIT_MS = 3 * 60_000;
-const ASK_AGAIN_MS = 3_000;
 
 /** The Confluence row before a publish: where the artefact goes, or the page it takes over (AFK-14937), or that no place is set. */
 function notYetWords(data: ArtefactPublishView): string {
@@ -143,14 +143,18 @@ export function PublishPress({ docId, productId, at }: { docId: string; productI
 const UNDRAWN = (n: number) => `Diagram ${n} wouldn't draw in this browser, so nothing was published. Check the diagram's mermaid in the artefact.`;
 
 /** The press's body: the version and the place the dialog shows, with a takeover's page and press (AFK-14937), and the version's diagrams where afk holds no pictures of them, drawn in the print colours. */
-async function pressBody(target: NonNullable<ArtefactPublishView["target"]>, place: ArtefactPlace, stage: (s: string) => void, takeover?: Takeover): Promise<Uint8Array> {
-  // Merge first publishes nothing, so it draws no diagram (AFK-14937).
-  const draw = takeover && "merge" in takeover ? [] : target.draw;
-  if (draw.length > 0) stage("Drawing the diagrams…");
+async function pressBody(target: NonNullable<ArtefactPublishView["target"]>, place: ArtefactPlace, takeover?: Takeover): Promise<Uint8Array> {
+  const draw = drawnFor(target, takeover);
   const pngs = await fencePngs(draw, UNDRAWN);
   const diagrams = draw.map((f, i) => ({ hash: f.hash, bytes: pngs[i].length }));
   return frameSend({ version: target.version, space: place.space, parent: place.parent, ...(place.page ? { page: place.page } : {}), ...takeover, diagrams }, pngs);
 }
+
+/** The diagrams a press draws: none for Merge first, which publishes nothing (AFK-14937). */
+const drawnFor = (target: NonNullable<ArtefactPublishView["target"]>, takeover?: Takeover) => (takeover && "merge" in takeover ? [] : target.draw);
+
+/** How a press reads while it runs: `doing`, its own word, set through `stage`; and whether its dialog has closed. */
+type PressWords = { stage: (s: string) => void; doing: string; closed: () => boolean };
 
 /** What a press answers: the publish once it ended, that afk is still checking or writing, or why not. */
 type PressAnswer = { publish?: PressView; checking?: boolean; publishing?: boolean; error?: string };
@@ -159,21 +163,23 @@ type PressAnswer = { publish?: PressView; checking?: boolean; publishing?: boole
 const pause = () => new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
 
 /**
- * The press posted, and posted again while afk answers that gitleaks is
- * still reading the version, up to `until`: true where the page is still
- * being written, false once it is published. Throws its refusal.
+ * The press, reading its own word (*Publishing…*, *Replacing…*) until afk
+ * first answers that gitleaks is still reading the version and *Checking for
+ * secrets…* from then on, asked again up to `until` (AFK-14964): true where
+ * afk is writing the page, when it reads its own word again, false once it is
+ * published. Throws its refusal.
  */
-async function pressedUntilChecked(press: () => Promise<Sent<PressAnswer>>, until: number, stage: (s: string) => void, doing: string): Promise<boolean> {
-  for (;;) {
-    stage(doing);
-    const res = await press();
-    if (!res.ok) throw new Error(res.line);
-    if (res.data.publish) return false;
-    if (res.data.publishing) return true;
-    if (Date.now() >= until) throw new Error("afk was still checking the version for secrets after three minutes. Publish again.");
-    stage("Checking for secrets…");
-    await pause();
-  }
+async function pressedUntilChecked(press: () => Promise<Sent<PressAnswer>>, until: number, { stage, doing, closed }: PressWords): Promise<boolean> {
+  stage(doing);
+  const answer = await askedWhileChecking(press, {
+    until,
+    stale: "afk was still checking the version for secrets after three minutes. Publish again.",
+    onChecking: () => stage(CHECKING),
+    closed,
+  });
+  if (answer.publish) return false;
+  stage(doing);
+  return true;
 }
 
 /** The artefact's publishing read until the press under way ends, up to `until`. Throws its refusal. */
@@ -189,9 +195,9 @@ async function writtenBy(read: () => Promise<ArtefactPublishView | null>, until:
 }
 
 /** The press, then, where afk is still writing the page, its publishing read until it ends. Throws its refusal. */
-async function published(press: () => Promise<Sent<PressAnswer>>, read: () => Promise<ArtefactPublishView | null>, stage: (s: string) => void, doing = "Publishing…"): Promise<void> {
+async function published(press: () => Promise<Sent<PressAnswer>>, read: () => Promise<ArtefactPublishView | null>, words: PressWords): Promise<void> {
   const until = Date.now() + WAIT_MS;
-  if (await pressedUntilChecked(press, until, stage, doing)) await writtenBy(read, until);
+  if (await pressedUntilChecked(press, until, words)) await writtenBy(read, until);
 }
 
 /** Why the dialog holds its press: the version names no place, or the product has no connection to publish through. */
@@ -260,15 +266,16 @@ function usePublishPress(docId: string, productId: string, target: NonNullable<A
   const { refresh } = useDetail<ArtefactPublishView>(endpoint, { pollMs: null });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const closed = useClosed();
   async function go(takeover?: Takeover, doing = "Publishing…") {
     const place = target.place;
     if (!post || !place) return;
     setError(null);
-    setBusy(doing);
+    setBusy(drawnFor(target, takeover).length > 0 ? "Drawing the diagrams…" : doing);
     try {
-      const body = await pressBody(target, place, setBusy, takeover);
+      const body = await pressBody(target, place, takeover);
       const send = () => post<PressAnswer>({ body });
-      await (takeover && "merge" in takeover ? mergedFirst(send) : published(send, () => readPublishing(endpoint), setBusy, doing));
+      await (takeover && "merge" in takeover ? mergedFirst(send) : published(send, () => readPublishing(endpoint), { stage: setBusy, doing, closed }));
       await onDone();
     } catch (e) {
       setError(sentence(e instanceof Error ? e.message : String(e)));

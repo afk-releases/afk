@@ -740,8 +740,8 @@ Todos tab, went with AFK-833):**
   (`classifyAttachment`), same media-type lists and same 125-entry
   extension set, and the same three block shapes with the typed text
   pushed last. No size cap on the extension's kinds, and text still required to send — both the
-  extension's own behaviour; from the `hub` delivery that carries AFK-14763's change, a Word, Excel or PowerPoint file past 32 MB is refused (`OFFICE_MAX_BYTES` in `attachments.ts`). Until AFK-14763, unsupported files raised its
-  exact sentence; from the `hub` delivery that carries AFK-14763's change,
+  extension's own behaviour; since 09:27 UTC on 23 Dec 2026 (AFK-14763), a Word, Excel or PowerPoint file past 32 MB is refused (`OFFICE_MAX_BYTES` in `attachments.ts`). Until AFK-14763, unsupported files raised its
+  exact sentence; since 09:27 UTC on 23 Dec 2026 (AFK-14763),
   the classifier has a fourth kind and the sentence is adapted (below).
 - Chips per the pill above: thumbnail, filename, `W×H` on images,
   hover ✕; above the input while composing, inside the sent bubble after.
@@ -764,7 +764,7 @@ Attachments diverge in four deliberate places, all recorded here because
 they are the parts a future reader would otherwise "correct" back:
 
 - **Word, Excel and PowerPoint files go as their text** (AFK-14763). From
-  the `hub` delivery that carries AFK-14763's change, `classifyAttachment`
+  09:27 UTC on 23 Dec 2026 (AFK-14763), `classifyAttachment`
   has an `office` kind for `.docx`, `.xlsx` and `.pptx`, which the
   extension refuses. Both send routes read each in the wiki tools' worker
   first (`office-read.ts`, 6 s a message), and it goes as a text

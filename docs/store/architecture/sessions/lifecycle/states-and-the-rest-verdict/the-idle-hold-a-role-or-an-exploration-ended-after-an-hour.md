@@ -86,8 +86,8 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   new Do for days behind a role wake that idle explorations kept out. The
   transcript names its job: "… to make room for a tech lead session", "…
   for an exploration".
-  From the `hub` delivery that carries AFK-14833's change, a lander
-  check's or a journey recording's pod Pending for room there is such work
+  From the `hub` delivery that carried AFK-14833's change at 09:27 UTC
+  on 23 Dec 2026, a lander check's or a journey recording's pod Pending for room there is such work
   too, last (`checkPodWaiting`), as the agent of the cell says where the
   pod stands (`podSaidRoom` in `cells/session-queue.ts`, kept as `podWaits`):
   on a cell that sizes no pool and keeps a reserve, or one whose Dos' pool
@@ -100,8 +100,9 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   make room for a landing's check", or "… for a journey's recording". From
   that delivery an idle exploration at client altitude may be ended for
   room too, by the same rests and spares (`roomEndsOn` in
-  `session-turn-ends.ts`, read only by `endForRoom` and `mayEndForRoom`),
-  though the idle hold still takes none, and a Do's routed question
+  `session-turn-ends.ts`, read only by `endForRoom` and `mayEndForRoom`,
+  until the `hub` delivery that carries AFK-14835's change, which folds it
+  into `idlesOn`, as above), though until then the idle hold takes none, and a Do's routed question
   revives it as it revives any idle-ended exploration.
 - **An exploration asking a person** (AFK-13839). From the `hub`
   delivery that carried AFK-13839's change at 19:41 UTC on 15 Dec 2026, the idle hold also takes a

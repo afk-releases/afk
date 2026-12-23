@@ -486,8 +486,8 @@ the desk detail on Activity, where the session region beside it shows that Verif
 (`sessionBeside` hides the link at `lg`, AFK-2289). The per-session
 figure is on each session row of the foot's **Work** section, on the row's
 second line at the title's end (`ReferenceRow` keeps such a row on two lines at
-every width, since one line starved a 184px pane's title; from the `hub`
-delivery carrying AFK-14739's change its meta wraps beside the token) — a
+every width, since one line starved a 184px pane's title; since 09:27 UTC on
+23 Dec 2026 (AFK-14739) its meta wraps beside the token) — a
 session's own turns, so rows can sum to less than the headline — and on the
 rows of the session history dropdown (`SessionHeader`). The filed-by and epic
 chips that shared the header overlapped on a phone.

@@ -2,7 +2,7 @@
 
 # read_queue: why a product's work waits, for a session
 
-From the `hub` delivery that carries AFK-14642's change, an exploration or a role reads why a product's work is or isn't starting with `read_queue` (`src/lib/tools/queue.ts`). It answers in afk's own reasons, as the ready sweep met them at its last tick, so a session on any installation can say what holds work rather than guess (AFK-14628's incident, where a session on a client's sample blamed a pause that wasn't there).
+From the `hub` delivery that carried AFK-14642's change at 09:27 UTC on 23 Dec 2026, an exploration or a role reads why a product's work is or isn't starting with `read_queue` (`src/lib/tools/queue.ts`). It answers in afk's own reasons, as the ready sweep met them at its last tick, so a session on any installation can say what holds work rather than guess (AFK-14628's incident, where a session on a client's sample blamed a pause that wasn't there).
 
 ## Who is served it
 

@@ -545,7 +545,7 @@ told it so.
 **afk's own documents in the release** (AFK-14643). A session on another
 client's product is refused the documents of afk's own product, and an
 installation other than Dev Squad's has no such product at all. So from the
-`hub` delivery that carries AFK-14643's change, an exploration, at product
+`hub` delivery that carried AFK-14643's change at 09:27 UTC on 23 Dec 2026, an exploration, at product
 or client altitude, and every role are served `read_afk_docs`
 (`tools/afk-docs.ts`, served where `readsByDate` holds, and refusing any
 other seat), which reads the copy of afk's published documents its own

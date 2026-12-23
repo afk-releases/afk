@@ -265,9 +265,10 @@ afk never reads an artefact as what is true of the product.
   the page through the publish use (`handPageOf`): who made it, who last
   edited it and when, and the change Replace makes. It refuses a page in
   another space, or under a parent other than the artefact's, naming the real
-  one, since afk never moves a page. *Replace* writes the version over the
-  page at the version the dialog read, then records it in `wiki_pages` as a
-  page afk made, and `artefact_publishes.replaced_page_version` holds the
+  one, since afk never moves a page. *Replace* first records the page in
+  `wiki_pages` as a page afk made, only while it stands at the version the
+  dialog read and before anything is sent (`takeOver` in
+  `artefact-publish.ts`), then writes the version over it, and `artefact_publishes.replaced_page_version` holds the
   page's version before. *Merge first* publishes nothing. It keeps the page
   as read in `artefact_page_reads`, and until afk writes the page,
   `read_doc` of the artefact gives the newest read as `confluence_page`, the

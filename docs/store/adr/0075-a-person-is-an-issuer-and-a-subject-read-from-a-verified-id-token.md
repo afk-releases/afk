@@ -42,6 +42,7 @@ A first sign-in makes the person; a later one refreshes their name and email fro
 | an artefact's version sent for review, by link or print, and its link revoked (AFK-14486, from the `hub` delivery that carried AFK-14486's change at 10:47 UTC on 22 Dec 2026) | `artefact_reviews.person_*`, `artefact_shares.created_by_person_*`, `revoked_by_person_*` |
 | an artefact's version published to Confluence, or refused (AFK-14487, from the `hub` delivery that carried AFK-14487's change at 10:47 UTC on 22 Dec 2026) | `artefact_publishes.person_*` |
 | an edit made in Confluence taken in or turned down (AFK-14492, from the `hub` delivery that carried AFK-14492's change at 10:47 UTC on 22 Dec 2026) | `artefact_publishes.decided_by_*`, and the version a take writes, `document_versions.person_*` |
+| Merge first on a page someone made by hand (AFK-14937, from the `hub` delivery that carries AFK-14937's change) | `artefact_page_reads.person_id`, `person_name`; a Replace is a publish, `artefact_publishes.person_*` |
 | a reach grant given or revoked | `reach_grants.given_by_person_id`, `revoked_by_person_id` |
 | Install now | the `hub` delivery's judgement, "on <name>'s Install now" (ADR 0085); until AFK-2282, a Mac's release run log's header (`<id>/<name>`) |
 | a settings write | a row of `setting_writes`: who, the scope (`all`, `client:<id>`, `product:<id>`), what, and the value, never a secret's |

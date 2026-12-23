@@ -5,8 +5,9 @@ import type { ReviewDiagram, ReviewHow } from "./domain/artefact-reviews";
  * its bounds, the Security standard's *Routes* (AFK-14473), and its frame,
  * which the review dialog writes and the route reads. A Publish press
  * travels in the same frame under the same bounds, carrying the diagrams
- * where the version holds none (AFK-14935). Nothing here reaches past the
- * bytes, so the browser imports it too.
+ * where the version holds none (AFK-14935), or, from a tab on the release
+ * before, as JSON naming the version and the place alone (AFK-14950).
+ * Nothing here reaches past the bytes, so the browser imports it too.
  */
 
 /** At most this many diagrams to a version: distinct fences, since identical ones share one file. */
@@ -68,7 +69,7 @@ export function frameSend(header: SendHeader | PressHeader, pngs: Uint8Array[]):
   return out;
 }
 
-/** A send's refusal, thrown by the readers below and caught once by `readSend`. */
+/** A send's or a press's refusal, thrown by the readers below and caught once by `readFrame` or `readJsonPress`. */
 class Refused extends Error {}
 
 const refuse = (why: string): never => {
@@ -83,6 +84,20 @@ export function readSend(body: Uint8Array): { header: SendHeader; diagrams: Revi
 /** A Publish press's body read back, as a send's is: its header and each PNG by its hash, or why it is refused. */
 export function readPress(body: Uint8Array): { header: PressHeader; diagrams: ReviewDiagram[] } | { refused: string } {
   return readFrame(body, pressHeaderOf);
+}
+
+/**
+ * A press as a tab on the release before sends it (AFK-14950): JSON naming
+ * the version and the place its dialog showed, read as a framed press's
+ * header is, carrying no diagrams whatever it names.
+ */
+export function readJsonPress(json: unknown): { header: PressHeader; diagrams: ReviewDiagram[] } | { refused: string } {
+  try {
+    return { header: pressHeaderOf({ ...(json as Record<string, unknown>), diagrams: [] }), diagrams: [] };
+  } catch (e) {
+    if (e instanceof Refused) return { refused: e.message };
+    throw e;
+  }
 }
 
 function readFrame<H extends { diagrams: { hash: string; bytes: number }[] }>(body: Uint8Array, read: (h: Record<string, unknown>) => H): { header: H; diagrams: ReviewDiagram[] } | { refused: string } {

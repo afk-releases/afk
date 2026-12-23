@@ -7,13 +7,13 @@ import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf } fro
 import { artefactDiagramHashes, keepArtefactDiagrams } from "@/lib/store/bound/artefact-reviews";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
-import { readCappedBytes } from "@/lib/capped-body";
+import { readCappedBytes, readCappedJson } from "@/lib/capped-body";
 import { may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
 import { scanVersion } from "@/lib/artefact-scan";
 import { diagramsRefusal, reviewFences, type ReviewFence } from "@/lib/artefact-review";
 import { artefactVersion, newestArtefactVersion } from "@/lib/artefact-versions";
-import { readPress, SEND_BODY_MAX } from "@/lib/review-send";
+import { readJsonPress, readPress, SEND_BODY_MAX } from "@/lib/review-send";
 import { movedRefusal, parentTitleOf, runPublish, spaceOfPage, type PublishRun } from "@/lib/artefact-publish";
 import { outsideRequest } from "@/lib/request-note";
 import { log } from "@/lib/log";
@@ -170,21 +170,48 @@ async function parentRead(req: Request, productId: string, target: { place: Arte
   return "title" in read ? { parentTitle: read.title } : { parentUnread: read.unread };
 }
 
-/** What a press carries: the version and the place its dialog showed, and the diagrams it drew where the version holds none. */
+/**
+ * What a press carries: the version and the place its dialog showed, and
+ * the diagrams it drew where the version holds none; a press from a tab on
+ * the release before carries none (AFK-14950).
+ */
 interface Press {
   version: number;
   place: ArtefactPlace;
   diagrams: ReviewDiagram[];
 }
 
-/** A press's body, the frame a send travels in (`readPress`), read under a send's cap before anything of it is parsed. */
+/**
+ * The cap on a JSON press, a tab on the release before's (AFK-14950): its
+ * body names a version's number, a space and a parent page alone, so it
+ * bounds those three fields and nothing that big is parsed.
+ */
+const JSON_PRESS_MAX = 4 * 1024;
+
+/**
+ * A press's body, read under its cap before anything of it is parsed: the
+ * frame a send travels in (`readPress`), under a send's cap, or, where it
+ * comes as JSON from a tab on the release before (AFK-14950), the version
+ * and the place alone, under {@link JSON_PRESS_MAX}, read as a frame's
+ * header is (`readJsonPress`). Either goes through the same checks after.
+ */
 async function pressOf(req: Request): Promise<Press> {
-  const body = await readCappedBytes(req, SEND_BODY_MAX);
-  if ("tooLarge" in body) return refuse(`a press is at most ${SEND_BODY_MAX} bytes`, 413);
-  const read = readPress(body.bytes);
+  const read = (req.headers.get("content-type") ?? "").startsWith("application/json") ? await jsonPress(req) : await framedPress(req);
   if ("refused" in read) return refuse(read.refused, 400);
   const { version, space, parent } = read.header;
   return { version, place: { space, parent }, diagrams: read.diagrams };
+}
+
+async function framedPress(req: Request) {
+  const body = await readCappedBytes(req, SEND_BODY_MAX);
+  if ("tooLarge" in body) return refuse(`a press is at most ${SEND_BODY_MAX} bytes`, 413);
+  return readPress(body.bytes);
+}
+
+async function jsonPress(req: Request) {
+  const body = await readCappedJson(req, JSON_PRESS_MAX);
+  if ("tooLarge" in body) return refuse(`a press is at most ${JSON_PRESS_MAX} bytes`, 413);
+  return readJsonPress(body.json);
 }
 
 const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
@@ -196,7 +223,9 @@ const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
  * (AFK-14935), at the place that version records, which must be the one the
  * dialog showed and, once afk has made the artefact's page, the page's own.
  * Where the version holds no pictures of its diagrams, the press carries
- * them, held to a send's bounds. The scans read the version again; only
+ * them, held to a send's bounds; a JSON press from a tab on the release
+ * before carries none, so it publishes only a version whose pictures afk
+ * holds or which has no diagrams (AFK-14950). The scans read the version again; only
  * once they pass are those pictures kept, then the press takes the
  * artefact's one claim and writes the page outside the request: answered
  * with the outcome where it ends within {@link PRESS_WAIT_MS}, and 202

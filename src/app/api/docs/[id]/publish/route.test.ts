@@ -498,3 +498,72 @@ describe("publishing a version nobody sent for review (AFK-14935)", () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe("a press from a tab on the release before (AFK-14950)", () => {
+  /** The release before's press as its `post` sends it (`bodyInit`): the version and the place as JSON, no diagrams. */
+  const oldPress = (id: string, body: unknown) =>
+    POST(new Request(`http://x/api/docs/${id}/publish`, { method: "POST", headers: { "content-type": "application/json", ...admin }, body: typeof body === "string" ? body : JSON.stringify(body) }), params(id));
+  async function oldPressed(id: string, body: unknown) {
+    let res = await oldPress(id, body);
+    for (let i = 0; res.status === 202 && i < 20; i++) {
+      await new Promise((done) => setImmediate(done));
+      res = await oldPress(id, body);
+    }
+    return res;
+  }
+  const untouched = async (id: string) => ({ page: await artefactPageOf(id), latest: (await artefactPublishes(id)).latest, kept: await artefactDiagramHashes(id, 1) });
+
+  it("publishes a version sent for review before the delivery, its stored set with it", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    expect(await said(await oldPressed(doc.id, { version: 1, ...ARCH }))).toMatchObject({ status: 201, body: { publish: { version: 1, by: "Jo Bloggs" } } });
+    expect(publishedPage("confluence", SITE, "90001")!.files.get(`${reviewFences(BODY)[0].hash}.png`)).toBe(PNG.length);
+    expect((await artefactPublishes(doc.id)).latest).toMatchObject({ state: "published", version: 1, place: ARCH });
+  });
+
+  it("publishes a version with no diagrams, and carries no diagrams whatever its JSON names", async () => {
+    const { doc } = await aWorld();
+    await updateDoc(doc.id, { content: "## Context\n\nPlain words.\n" });
+    const res = await oldPressed(doc.id, { version: 2, ...ARCH, diagrams: [{ hash: "f".repeat(64), bytes: 3 }] });
+    expect(res.status).toBe(201);
+    expect([...publishedPage("confluence", SITE, "90001")!.files.keys()]).toEqual([]);
+  });
+
+  it("refuses a mermaid version holding no stored set, as a framed press with no PNGs, keeping and publishing nothing", async () => {
+    const { doc } = await aWorld();
+    expect(await said(await oldPress(doc.id, { version: 1, ...ARCH }))).toEqual({
+      status: 409,
+      body: { error: "afk holds no pictures of version 1's diagrams, and the press carried none, so nothing was published. Open Publish to Confluence… again." },
+    });
+    expect(await untouched(doc.id)).toEqual({ page: null, latest: null, kept: [] });
+  });
+
+  it("refuses an older version, another place and a secret, as a framed press, publishing nothing", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    await updateDoc(doc.id, { content: "## Context\n\nUnsent.\n" });
+    expect(await said(await oldPress(doc.id, { version: 1, ...ARCH }))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/version 2 is the newest version, not version 1/) } });
+    expect(await said(await oldPress(doc.id, { version: 2, space: "ARCH", parent: "999" }))).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^the dialog showed page 999 in space ARCH, and version 2 records page 123456/) } });
+    scan.found = true;
+    expect(await said(await oldPressed(doc.id, { version: 2, ...ARCH }))).toMatchObject({ status: 422, body: { error: expect.stringMatching(/wasn't published\.$/) } });
+    expect([await artefactPageOf(doc.id), (await artefactPublishes(doc.id)).latest]).toEqual([null, null]);
+  });
+
+  it("refuses a body that isn't the old press, and one past its cap, before anything is read", async () => {
+    const { doc } = await aWorld();
+    await sendIt(doc.id);
+    const shape = "a press names the version, the space and the parent page the dialog showed";
+    expect({
+      noPlace: await said(await oldPress(doc.id, { version: 1 })),
+      noVersion: await said(await oldPress(doc.id, ARCH)),
+      notJson: await said(await oldPress(doc.id, "{version")),
+      big: await said(await oldPress(doc.id, { version: 1, ...ARCH, pad: "x".repeat(4 * 1024) })),
+    }).toEqual({
+      noPlace: { status: 400, body: { error: shape } },
+      noVersion: { status: 400, body: { error: "say which version to publish" } },
+      notJson: { status: 400, body: { error: shape } },
+      big: { status: 413, body: { error: "a press is at most 4096 bytes" } },
+    });
+    expect([await artefactPageOf(doc.id), (await artefactPublishes(doc.id)).latest]).toEqual([null, null]);
+  });
+});

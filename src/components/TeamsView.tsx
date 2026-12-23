@@ -10,6 +10,7 @@ import PressRefusal from "./PressRefusal";
 import { useChoices } from "./TeamDialogs";
 import { HolderPicker, NOBODY, PeopleRows, RunsList, holderWords, nextWords, peopleLine } from "./TeamParts";
 import { PersonAvatar } from "./PersonAvatar";
+import RefText from "./RefText";
 import { momentNearWords } from "@/lib/moment-words";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -255,7 +256,9 @@ function ProposedLine({ line }: { line: string }) {
   return (
     <p className="flex items-start gap-2 rounded-md bg-secondary px-3 py-2 text-sm text-muted-foreground">
       <UserRoundPlus aria-hidden className="mt-0.5 size-3.5 shrink-0 text-person-sky" />
-      {line}
+      <span>
+        <RefText text={line} />
+      </span>
     </p>
   );
 }

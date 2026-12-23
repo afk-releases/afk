@@ -7,7 +7,7 @@
 // the client; Add the team locked where the name is taken; the read-only
 // foot for anyone else; and how it settled.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LeanInboxItem, NewTeamOf } from "@/lib/domain/activity";
 import type { Sight } from "@/lib/sight";
@@ -30,6 +30,7 @@ vi.mock("./ScopeProvider", () => ({ useScope: () => ({ scope: { kind: "client", 
 
 const { default: NewTeamPane } = await import("./NewTeamPane");
 const { SightProvider } = await import("./SightProvider");
+const { RefPrefixProvider } = await import("./RefPrefixProvider");
 
 afterEach(() => {
   cleanup();
@@ -89,9 +90,11 @@ const VIEWER: Sight = { all: null, clients: { c1: "viewer" }, products: { p1: "v
 
 function Pane({ sight, of }: { sight: Sight; of: LeanInboxItem }) {
   return (
-    <SightProvider sight={sight}>
-      <NewTeamPane item={of} readOnly={false} onActed={async () => {}} />
-    </SightProvider>
+    <RefPrefixProvider seed={["ACME"]}>
+      <SightProvider sight={sight}>
+        <NewTeamPane item={of} readOnly={false} onActed={async () => {}} />
+      </SightProvider>
+    </RefPrefixProvider>
   );
 }
 
@@ -106,6 +109,7 @@ describe("a proposed team's pane (AFK-14771)", () => {
     expect(text).toContain("Name and role only. afk never contacts them.");
     expect(text).toContain("Admin at Acme Ltd");
     expect(text).toContain("Read in Teams we work with, row 3 · proposed by");
+    expect(screen.getAllByRole("link", { name: /ACME-170/ }).length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole("link", { name: "Teams we work with" }).getAttribute("href")).toBe("/docs/d1");
     expect(text).toContain("Add the team adds it to Acme Ltd's Teams as it reads here. Change it… opens it in Add a team first. Don't add it… leaves it out, with your reason if you give one. ACME-170 is told which.");
     expect(screen.getByRole("button", { name: "Change it…" })).toBeTruthy();
@@ -155,6 +159,8 @@ describe("a proposed team's pane (AFK-14771)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change it…" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("As ACME-170 proposed it, from Teams we work with, row 3. What you change here is told to ACME-170.");
+    // Its refs read as RefText's pills, as the pane's own lines do (AFK-14975).
+    expect(within(dialog).getAllByRole("link", { name: /ACME-170/ })).toHaveLength(2);
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Identity and access");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Identity & access" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));

@@ -2107,6 +2107,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
+                  },
+                  "page": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
                   }
                 },
                 "required": [
@@ -2211,6 +2216,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
@@ -2320,6 +2330,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
@@ -3297,6 +3312,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
@@ -16630,6 +16650,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20

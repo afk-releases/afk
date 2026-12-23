@@ -86,6 +86,7 @@ const inReview = (over: Partial<ArtefactPublishView> = {}): ArtefactPublishView 
   publishing: false,
   use: true,
   edit: null,
+  pageRead: null,
   ...over,
 });
 const published = { version: 4, at: "2026-12-19T10:00:00.000Z", by: "Laurence Hartgill", words: null, place: ARCH, parentTitle: null, url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/90001" };

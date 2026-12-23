@@ -28,6 +28,8 @@ export interface ArtefactPublish {
   endedAt: string | null;
   /** The edit someone made in Confluence that refused it, where one did (AFK-14492). */
   edit: ConfluenceEdit | null;
+  /** Where it took over a page someone made by hand, the page's Confluence version it wrote over (AFK-14937). */
+  replacedPageVersion: number | null;
 }
 
 /** How a person decided an edit made in Confluence: taken into a version of the artefact, or turned down. */
@@ -68,4 +70,49 @@ export interface ArtefactPage {
   documentVersion: number | null;
   /** The page's own version in Confluence as afk last wrote it. */
   pageVersion: number | null;
+}
+
+/**
+ * A page someone made by hand that an artefact takes over (AFK-14937), as
+ * afk reads it before writing it: its Confluence version, title, who made
+ * it, who last changed it and when, and where it sits.
+ */
+export interface HandPage {
+  pageId: string;
+  version: number;
+  title: string;
+  space: string;
+  /** The id of the page it sits under, null where it sits at the space's top. */
+  parent: string | null;
+  createdBy: string | null;
+  editedBy: string | null;
+  editedAt: string | null;
+  url: string;
+}
+
+/**
+ * The page a person's Merge first read (AFK-14937): the page as it stood,
+ * its body as markdown, and who pressed it and when. It is the client's
+ * words, to read as data.
+ */
+export interface PageRead {
+  pageId: string;
+  pageVersion: number;
+  title: string;
+  createdBy: string | null;
+  editedBy: string | null;
+  editedAt: string | null;
+  body: string;
+  by: Actor | null;
+  at: string;
+}
+
+/** A page another artefact of the client, or afk's own wiki, already records, refused at the record (AFK-14937). */
+export class PageHeld extends Error {
+  constructor(
+    readonly pageId: string,
+    readonly documentId: string | null,
+  ) {
+    super(`afk already writes page ${pageId} for ${documentId ? "another artefact" : "afk's own wiki"}, so this artefact can't take it over`);
+  }
 }

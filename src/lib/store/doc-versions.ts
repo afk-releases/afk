@@ -45,10 +45,11 @@ const VERSION_COLUMNS = `document_id, version, kind, title, description, folder,
  */
 const KEPT_COLUMNS = `${VERSION_COLUMNS}, sources, confluence`;
 
-/** A version's kept place as JSON: `{"space", "parent"}`, or `{}` where its write cleared it. */
+/** A version's kept place as JSON: `{"space", "parent"}`, with `"page"` where it takes over a page (AFK-14937), or `{}` where its write cleared it. */
 export function placeOfJson(json: string): ArtefactPlace | null {
   const p = JSON.parse(json) as Partial<ArtefactPlace>;
-  return typeof p.space === "string" && typeof p.parent === "string" ? { space: p.space, parent: p.parent } : null;
+  if (typeof p.space !== "string" || typeof p.parent !== "string") return null;
+  return typeof p.page === "string" ? { space: p.space, parent: p.parent, page: p.page } : { space: p.space, parent: p.parent };
 }
 
 /** What a listing reads of a version: everything but the text. */

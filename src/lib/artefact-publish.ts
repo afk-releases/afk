@@ -1,16 +1,18 @@
 import type { ArtefactPlace } from "./domain/documents";
-import type { ArtefactPage, ArtefactPublish } from "./domain/artefact-publishes";
+import { PageHeld, type ArtefactPage, type ArtefactPublish, type HandPage } from "./domain/artefact-publishes";
 import type { ClientConnectionRow } from "./store/connections";
 import { adapterFor } from "./connections/check";
+import { atlassianBoundMs } from "./connections/atlassian";
 import { readConnectionCredential } from "./connections/credential";
 import { ConnectionRefused, type ConnectionContext, type PublishedPage, type PublishPort } from "./connections/types";
 import { markdownStorage } from "./connections/confluence-markdown";
 import { storageMarkdown } from "./connections/confluence-storage";
-import { PAGE_READ_MAX } from "./artefact-edit";
+import { PAGE_READ_MAX, asSent } from "./artefact-edit";
+import { diffParts } from "./doc-diff";
 import type { EditRead } from "./store/artefact-publishes";
 import { reviewFences } from "./artefact-review";
 import { getArtefactDiagram } from "./store/bound/artefact-reviews";
-import { artefactPageOf, decidedEditAt, endPublish, putArtefactPage } from "./store/bound/artefact-publishes";
+import { artefactPageOf, decidedEditAt, endPublish, pageRecordedFor, putArtefactPage } from "./store/bound/artefact-publishes";
 import { log } from "./log";
 
 /**
@@ -19,7 +21,10 @@ import { log } from "./log";
  * its diagrams under the parent the artefact records, through the product's
  * publish use. It writes only a page it made, found by the artefact, and
  * only while that page stands at the version afk last wrote, so an edit
- * someone made in Confluence is never written over. It deletes nothing.
+ * someone made in Confluence is never written over; or a page someone made
+ * by hand that the artefact names to take over, at the version an Admin of
+ * the product saw in the Publish dialog and pressed Replace at (AFK-14937).
+ * It deletes nothing, and moves no page.
  */
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -37,16 +42,43 @@ export const pagePlace = (site: string, space: string) => `${site}/${space}`;
 /** The space a recorded page's place names. */
 export const spaceOfPage = (page: Pick<ArtefactPage, "place">) => page.place.split("/")[1] ?? "";
 
+/** A place in words: `page 123 in space ARCH`, and the page it takes over where it names one (AFK-14937). */
+export const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}${p.page ? `, taking over page ${p.page}` : ""}`;
+
 /**
- * Why a version may not go to `place` once afk has made the artefact's page
- * (AFK-14470's term d): a page stays where afk made it, since moving a
- * published page is no part of publishing. Null where it may.
+ * Why a version may not go to `place` once afk has made or taken over the
+ * artefact's page (AFK-14470's term d): a page stays where afk wrote it,
+ * since moving a published page is no part of publishing, and an artefact
+ * takes over no other page once it has one. Null where it may.
  */
 export function movedRefusal(page: ArtefactPage | null, place: ArtefactPlace): string | null {
   if (!page) return null;
-  if (spaceOfPage(page) === place.space && page.parent === place.parent) return null;
-  return `afk published this artefact as page ${page.pageId}, under page ${page.parent} in space ${spaceOfPage(page)}, and a published page stays where it is, so a version going under page ${place.parent} in space ${place.space} isn't published`;
+  const at = spaceOfPage(page) === place.space && page.parent === place.parent;
+  const same = place.page === undefined || place.page === page.pageId;
+  if (at && same) return null;
+  return `afk published this artefact as page ${page.pageId}, under page ${page.parent} in space ${spaceOfPage(page)}, and a published page stays where it is, so a version going to ${placeWords(place)} isn't published`;
 }
+
+/** Why afk may not take over a page someone made by hand (AFK-14937): the clause, and whether the session fixes it by naming the page's real parent. */
+export interface HandRefusal {
+  clause: string;
+  parent: boolean;
+}
+
+/**
+ * Why afk may not take over the page `id` at `place` (AFK-14937): it is
+ * gone, in another space, or under a page other than the artefact's
+ * parent, since afk never moves a page. Null where it may.
+ */
+export function handRefusal(page: HandPage | null, id: string, place: ArtefactPlace): HandRefusal | null {
+  if (!page) return { clause: `page ${id} is gone from Confluence, or afk's account can't see it`, parent: false };
+  if (page.space !== place.space) return { clause: `the page is in space ${page.space || "another"}, not ${place.space}`, parent: false };
+  if (page.parent === place.parent) return null;
+  return { clause: `the page is under ${page.parent ? `page ${page.parent}` : `the top of space ${place.space}`}, not page ${place.parent}`, parent: true };
+}
+
+/** A takeover's refusal as a sentence: the clause, what came of it, and where the session fixes it, how. */
+export const refusalWords = (r: HandRefusal, so: string) => `${r.clause}, ${so}.${r.parent ? " The session writing the artefact names its real parent." : ""}`;
 
 /** What one publish writes: the version, where, through which connection, and the claim it ends. */
 export interface PublishRun {
@@ -55,6 +87,8 @@ export interface PublishRun {
   version: { version: number; title: string; content: string };
   place: ArtefactPlace;
   connection: Pick<ClientConnectionRow, "tool" | "reach" | "credentialRef">;
+  /** Where the place takes over a page someone made by hand, its Confluence version the Publish dialog showed, which the press replaces (AFK-14937). */
+  replaces?: number;
 }
 
 /** The connection a publish goes through, and the client that holds it. */
@@ -86,6 +120,71 @@ export async function parentTitleOf(through: Through, place: ArtefactPlace): Pro
   }
 }
 
+/**
+ * A page someone made by hand that the artefact's place names to take over,
+ * as the Publish dialog reads it before anything is written (AFK-14937):
+ * the page, why afk can't take it over where it can't, and its body as
+ * markdown, through the reader `read_wiki_page` uses, under
+ * `PAGE_READ_MAX`, or why afk couldn't read it. The body is the client's
+ * words, to read as data. Never throws: a read that fails gives its words.
+ * It runs on a person's request, the dialog's or Merge first's, so it ends
+ * at `HAND_PAGE_BOUNDS` of Atlassian's bound however many calls remain,
+ * inside the door's cut (Verification standard 2.33).
+ */
+export async function handPageOf(through: Through, place: ArtefactPlace & { page: string }): Promise<HandRead | { failed: string }> {
+  const within = HAND_PAGE_BOUNDS * atlassianBoundMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ failed: string }>((done) => {
+    timer = setTimeout(() => done({ failed: `Confluence didn't answer within ${within / 1000} s, so afk stopped reading page ${place.page}` }), within);
+  });
+  try {
+    return await Promise.race([readHandPage(through, place), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** How many of Atlassian's bounds a read of a page made by hand may take in all: the context, the page and its body, one after another. */
+export const HAND_PAGE_BOUNDS = 3;
+
+type HandRead = { page: HandPage | null; refusal: HandRefusal | null; body: string | null; unread: string | null };
+
+async function readHandPage(through: Through, place: ArtefactPlace & { page: string }): Promise<HandRead | { failed: string }> {
+  try {
+    const { port, ctx } = await contextOf(through, place.space);
+    const page = await port.handPage(ctx, place.page);
+    const refusal = handRefusal(page, place.page, place);
+    if (!page || refusal) return { page, refusal, body: null, unread: null };
+    try {
+      const storage = await port.body(ctx, place.page, PAGE_READ_MAX);
+      return { page, refusal, body: storage === null ? null : storageMarkdown(storage, { space: place.space }), unread: storage === null ? `page ${place.page} is gone from Confluence` : null };
+    } catch (e) {
+      return { page, refusal, body: null, unread: (e as Error).message };
+    }
+  } catch (e) {
+    const words = (e as Error).message;
+    if (!(e instanceof ConnectionRefused)) log.error("artefacts", `reading page ${place.page} to take over: ${words}`);
+    return { failed: words };
+  }
+}
+
+/** A page someone made by hand, as markdown, set beside a version as Confluence would be sent it: the change Replace makes, drawn as History draws one (AFK-14937). */
+export const pageDiff = (body: string, content: string) => diffParts(body, asSent(content));
+
+/**
+ * A page read to take over as the Publish dialog shows it (AFK-14937): the
+ * page's facts, why afk can't take it over, why its text wasn't read, and
+ * the change Replace makes, from the page to the version as Confluence
+ * would be sent it, drawn as History draws one.
+ */
+export function takeoverView(read: { page: HandPage | null; refusal: HandRefusal | null; body: string | null; unread: string | null }, content: string) {
+  const diff = read.body === null ? null : pageDiff(read.body, content);
+  const p = read.page;
+  const page = p && { id: p.pageId, title: p.title, version: p.version, createdBy: p.createdBy, editedBy: p.editedBy, editedAt: p.editedAt, url: p.url };
+  const refusal = read.refusal && refusalWords(read.refusal, "so afk can't take it over");
+  return { page, refusal, unread: read.unread, same: diff ? diff.parts.length === 0 : null, parts: diff?.parts ?? null, cut: diff?.cut ?? false };
+}
+
 /** The version's diagrams, as the PNGs a send for review or a Publish press kept (AFK-14935), each under the name its storage body gives it. */
 async function diagramsOf(run: PublishRun): Promise<{ name: string; bytes: Uint8Array }[]> {
   const out: { name: string; bytes: Uint8Array }[] = [];
@@ -110,7 +209,7 @@ async function diagramsOf(run: PublishRun): Promise<{ name: string; bytes: Uint8
 export async function runPublish(run: PublishRun): Promise<ArtefactPublish | null> {
   try {
     const page = await writePage(run);
-    return await endPublish(run.claim.id, { state: "published", pageId: page.id, pageVersion: page.version });
+    return await endPublish(run.claim.id, { state: "published", pageId: page.id, pageVersion: page.version, replacedPageVersion: page.replaced ?? null });
   } catch (e) {
     const words = (e as Error).message;
     if (!(e instanceof ConnectionRefused)) log.error("artefacts", `publishing ${run.doc.id} version ${run.version.version}: ${words}`);
@@ -147,7 +246,7 @@ interface Writing {
   record: (pageId: string, url: string, pageVersion: number, documentVersion: number | null) => Promise<void>;
 }
 
-async function writePage(run: PublishRun): Promise<{ id: string; version: number }> {
+async function writePage(run: PublishRun): Promise<{ id: string; version: number; replaced?: number }> {
   // Read again under the claim, before anything is sent: a press that read no page may have passed while another made one elsewhere (AFK-14470's term d).
   const made = await artefactPageOf(run.doc.id);
   const moved = movedRefusal(made, run.place);
@@ -163,7 +262,35 @@ async function writePage(run: PublishRun): Promise<{ id: string; version: number
     record: (pageId, url, pageVersion, documentVersion) =>
       putArtefactPage({ claimId: run.claim.id, documentId: run.doc.id, productId: run.doc.productId, place: pagePlace(run.connection.reach, space), pageId, url, parent, parentTitle, title: run.version.title, documentVersion, pageVersion }),
   };
-  return made ? await updatePage(run, w, made) : await createPage(run, w);
+  if (made) return await updatePage(run, w, made);
+  return run.place.page ? await takeOver(run, w, run.place.page) : await createPage(run, w);
+}
+
+/**
+ * The page someone made by hand, written over as the artefact's own
+ * (AFK-14937): only a page no other artefact or afk's wiki holds, in the
+ * place's space under its parent, and only while it stands at the version
+ * the Publish dialog showed the Admin who pressed Replace. It is recorded
+ * before anything is sent, as a page afk made is, so a publish that stops
+ * part way writes it next time; then its files, then the version's body
+ * under the artefact's title. Confluence keeps the page's earlier versions.
+ */
+async function takeOver(run: PublishRun, w: Writing, pageId: string): Promise<{ id: string; version: number; replaced: number }> {
+  if (run.replaces === undefined) throw new ConnectionRefused(`version ${run.version.version} takes over page ${pageId}, and only Replace in the Publish dialog writes over it`);
+  const held = await pageRecordedFor(pageId, run.doc.productId);
+  if (held) throw new ConnectionRefused(new PageHeld(pageId, held.documentId).message);
+  const stands = await w.port.handPage(w.ctx, pageId);
+  const refusal = handRefusal(stands, pageId, run.place);
+  if (refusal) throw new ConnectionRefused(refusalWords(refusal, "so nothing was published"));
+  if (stands!.version !== run.replaces) throw new ConnectionRefused("the page changed in Confluence after the dialog read it, so nothing was published. Open Publish to Confluence… again.");
+  try {
+    await w.record(pageId, stands!.url, stands!.version, null);
+  } catch (e) {
+    // Another artefact's Replace of the same page recorded it while this one read the page.
+    if (e instanceof PageHeld) throw new ConnectionRefused(e.message);
+    throw e;
+  }
+  return { ...(await filed(run, w, pageId, stands!.version)), replaced: stands!.version };
 }
 
 /** What a new page with diagrams holds until its files are on it: a body that names none. */

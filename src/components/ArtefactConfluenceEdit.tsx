@@ -9,9 +9,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { useSight } from "./SightProvider";
 import { useWrite, type Sent } from "./useWrite";
-import { Diff } from "./DocHistory";
-import { ScrollRegion } from "./ScrollRegion";
-import Loading from "./Loading";
+import { EditDiff } from "./EditDiff";
 import PressRefusal from "./PressRefusal";
 import { publishOf, type ArtefactPublishView } from "./ArtefactPublish";
 
@@ -171,24 +169,5 @@ function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The person's change, drawn as History draws a version's, or why it isn't. */
-function EditDiff({ shown, failed }: { shown: EditDiffView["edit"]; failed: boolean }) {
-  const body = shown?.parts ? (
-    <Diff parts={shown.parts} />
-  ) : failed ? (
-    <p role="status" className="text-sm text-muted-foreground">
-      The edit couldn&rsquo;t be read.
-    </p>
-  ) : (
-    <Loading />
-  );
-  return (
-    <ScrollRegion label="The edit" className="max-h-[60vh] overflow-y-auto">
-      {body}
-      {shown?.cut && <p className="mt-2 text-xs text-muted-foreground">The edit is longer than afk shows here.</p>}
-    </ScrollRegion>
   );
 }

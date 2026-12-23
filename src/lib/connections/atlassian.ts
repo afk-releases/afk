@@ -35,9 +35,12 @@ export function setAtlassianFetchForTests(f: Fetch | null, boundMs: number | nul
   clouds.clear();
 }
 
+/** The bound on one call, as the suite set it or `ATLASSIAN_BOUND_MS`. */
+export const atlassianBoundMs = () => g.__afkAtlassianBoundMs ?? ATLASSIAN_BOUND_MS;
+
 /** One fetch and its body, bounded together, a timeout said in words naming who didn't answer. */
 async function atlFetch(url: string, init: RequestInit, who: string, cap?: ReadCap): Promise<{ status: number; text: string }> {
-  const bound = g.__afkAtlassianBoundMs ?? ATLASSIAN_BOUND_MS;
+  const bound = atlassianBoundMs();
   try {
     const res = await (g.__afkAtlassianFetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(bound) });
     return { status: res.status, text: cap ? await cappedText(res, cap) : await res.text() };

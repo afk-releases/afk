@@ -28,7 +28,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const claim = { id: "c1", documentId: "d1", version: 1, place: { space: "ARCH", parent: "1" }, state: "publishing" as const, pageId: null, pageVersion: null, words: null, by: null, at: "", endedAt: null, edit: null };
+const claim = { id: "c1", documentId: "d1", version: 1, place: { space: "ARCH", parent: "1" }, state: "publishing" as const, pageId: null, pageVersion: null, words: null, by: null, at: "", endedAt: null, edit: null, replacedPageVersion: null };
 
 describe("a publish whose claim can't be ended (AFK-14487)", () => {
   it("logs what ended it and settles null, rejecting nothing", async () => {

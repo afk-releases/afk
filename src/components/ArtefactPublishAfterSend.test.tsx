@@ -31,7 +31,7 @@ const { SendForReviewPress } = await import("./ArtefactReview");
 const { PublishPress } = await import("./ArtefactPublish");
 
 const ARCH = { space: "ARCH", parent: "123456" };
-const notSent: ArtefactPublishView = { place: ARCH, target: null, published: null, refusal: null, publishing: false, use: true, edit: null };
+const notSent: ArtefactPublishView = { place: ARCH, target: null, published: null, refusal: null, publishing: false, use: true, edit: null, pageRead: null };
 const sentAt = (version: number): ArtefactPublishView => ({ ...notSent, target: { version, title: "High-level design", place: ARCH, draw: [] } });
 
 let publish: ArtefactPublishView = notSent;

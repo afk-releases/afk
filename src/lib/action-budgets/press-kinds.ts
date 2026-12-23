@@ -114,7 +114,7 @@ export const SAYS: readonly string[] = [
   "src/components/DesignShareDialog.tsx DesignShareDialog POST /api/designs/[id]/shares",
   "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog DELETE /api/docs/[id]/reviews/[share]",
   "src/components/ArtefactReviewDialog.tsx ArtefactReviewDialog POST /api/docs/[id]/reviews",
-  "src/components/ArtefactPublish.tsx PublishDialog POST /api/docs/[id]/publish",
+  "src/components/ArtefactPublish.tsx usePublishPress POST /api/docs/[id]/publish",
   "src/components/ArtefactConfluenceEdit.tsx useDecide POST /api/docs/[id]/confluence-edit",
   "src/components/DocPurgeCard.tsx DocPurgeCard POST /api/doc-purge",
   "src/components/EpicPane.tsx EpicPane POST /api/products/[id]/place",
@@ -287,6 +287,8 @@ export const SAYS: readonly string[] = [
  * word holds until the result shows is read in its render test instead.
  */
 export const UNJUDGED_WORD: Record<string, string> = {
+  "src/components/ArtefactPublish.tsx usePublishPress POST /api/docs/[id]/publish":
+    "`go` sets `busy` to the press's word before it hands `post` to `published` or `mergedFirst` as a closure, which the reading doesn't follow; PublishDialog draws Publishing…, Replacing… or Reading the page… on the press (AFK-14937).",
   "src/components/TeamDialogs.tsx usePatch PATCH /api/teams/[id]": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/TeamDialogs.tsx ChangeHolder PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/TeamDialogs.tsx TieProduct POST /api/teams/[id]/products": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",

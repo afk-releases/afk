@@ -32,7 +32,7 @@ import { addedToPublishedDoc, NEUTRAL_FIXTURES, PUBLISHED_FILE, type GuardFindin
 import type { DesignOwner } from "../designs";
 import { applyEdit } from "../apply-edit";
 import { versionWithSources, withSources, type SourceView } from "./artefact-sources";
-import { withConfluenceEdit, withPlace } from "./artefact-place";
+import { withConfluenceEdit, withPageRead, withPlace } from "./artefact-place";
 import { artefactFields, artefactFirst, artefactsGroup, artefactWritesFor, refuseArtefactMove, requireArtefactEdit, requireArtefactUpdate } from "./docs-artefacts";
 import { ownerFrom, ownerOf, requireDoc, requireOwnerRead, requireOwnerWrite, requireReadable, requireWritable, storedOwner, type WriteGate } from "./docs-owners";
 import { isQualityRegister, isSignedDoc, policyFollowUp, referenceOwner, registerOwner, requireQualityReferenceShape, requireReferencePlace } from "./docs-signed";
@@ -834,7 +834,7 @@ export function docsSurface(scope: DocsSurfaceScope) {
         );
       }
       await requireReadable(doc, writer, product);
-      const withDrawn = await withConfluenceEdit(await withPlace((await withSources([doc]))[0], doc.id), doc.id);
+      const withDrawn = await withPageRead(await withConfluenceEdit(await withPlace((await withSources([doc]))[0], doc.id), doc.id), doc.id);
       if (section === undefined) return JSON.stringify(await wholeOrPartsMet(withDrawn, paths, repo), null, 2);
       // One section of a long document (AFK-1742): a Verify applies one rule to one diff.
       const found = sectionOf(doc.content, section);

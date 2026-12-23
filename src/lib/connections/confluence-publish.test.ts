@@ -133,3 +133,30 @@ describe("reading a published page's body back (AFK-14492)", () => {
     await expect(port.body(ctx, "90001", 1024)).rejects.toThrow("Page 90001 answered with 999999 bytes, past the 1024 afk reads back, so afk didn't read it.");
   });
 });
+
+describe("reading a page someone made by hand, to take it over (AFK-14937)", () => {
+  it("reads its title, space, parent, who made it, and its version with who changed it last and when", async () => {
+    const names: Record<string, string> = { "sam-1": "Sam Okafor", "priya-1": "Priya Shah" };
+    answer = (c) =>
+      c.url === "/api/v2/users-bulk"
+        ? { status: 200, body: { results: [{ accountId: (c.json!.accountIds as string[])[0], displayName: names[(c.json!.accountIds as string[])[0]] }] } }
+        : c.url === "/api/v2/spaces/77001"
+          ? { status: 200, body: { id: 77001, key: "ARCH" } }
+          : c.url === "/api/v2/pages/55501?include-version=true"
+            ? { status: 200, body: { ...PAGE, id: "55501", title: "HLD (pasted)", parentId: "123456", authorId: "sam-1", _links: { webui: "/spaces/ARCH/pages/55501" } } }
+            : { status: 404, body: {} };
+    expect(await port.handPage(ctx, "55501")).toEqual({
+      pageId: "55501",
+      version: 3,
+      title: "HLD (pasted)",
+      space: "ARCH",
+      parent: "123456",
+      createdBy: "Sam Okafor",
+      editedBy: "Priya Shah",
+      editedAt: "2026-12-20T14:05:00.000Z",
+      url: `https://${SITE}/wiki/spaces/ARCH/pages/55501`,
+    });
+    expect(await port.handPage(ctx, "55502")).toBeNull();
+    await expect(port.handPage(ctx, "https://acme.atlassian.net/wiki/pages/55501")).rejects.toThrow("is not a Confluence page's id.");
+  });
+});

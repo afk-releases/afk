@@ -529,6 +529,24 @@ const publish: PublishPort = {
     const [space, by] = await Promise.all([keyOf(ctx, r.data.spaceId), nameOf(ctx, r.data.version?.authorId)]);
     return { version: r.data.version?.number ?? 1, by, at: isoTime(r.data.version?.createdAt) ?? null, space, url: urlOf(ctx, r.data) };
   },
+  async handPage(ctx, id) {
+    if (!PAGE_ID.test(id)) throw new ConnectionRefused(`${id} is not a Confluence page's id.`);
+    const r = await atl<Page & { createdAt?: string }>(ctx, API, "GET", v2(`/pages/${id}?include-version=true`));
+    if (r.status === 404) return null;
+    if (r.status !== 200) throw atlError(API, `Reading page ${id} failed`, r);
+    const [space, createdBy, editedBy] = await Promise.all([keyOf(ctx, r.data.spaceId), nameOf(ctx, r.data.authorId), nameOf(ctx, r.data.version?.authorId)]);
+    return {
+      pageId: r.data.id,
+      version: r.data.version?.number ?? 1,
+      title: r.data.title,
+      space,
+      parent: r.data.parentId ?? null,
+      createdBy,
+      editedBy,
+      editedAt: isoTime(r.data.version?.createdAt) ?? null,
+      url: urlOf(ctx, r.data),
+    };
+  },
   async body(ctx, id, maxBytes) {
     if (!PAGE_ID.test(id)) throw new ConnectionRefused(`${id} is not a Confluence page's id.`);
     const tooBig = (n: number) => `Page ${id} answered with ${n} bytes, past the ${maxBytes} afk reads back, so afk didn't read it.`;

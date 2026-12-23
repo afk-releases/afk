@@ -125,7 +125,7 @@ async function createArtefact(args: CreateArgs, { writer, product, gate }: Write
   await gate?.(null);
   await requireArtefactClean({ title: doc.title, description: doc.description ?? "", content: doc.content });
   const drawnFrom = await sourcesFor(named.productId, sources);
-  const place = await placeFor({ id: null, artefact: true }, confluence);
+  const place = await placeFor({ id: null, artefact: true, productId: named.productId }, confluence);
   const made = await createDoc({ productId: named.productId, artefact: true }, doc.title, doc.content, "", writer, {
     description: doc.description ?? "",
     sources: drawnFrom ?? null,

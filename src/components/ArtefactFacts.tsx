@@ -5,7 +5,7 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import { sourceMovedOn, type ArtefactSource, type DocWithWriter } from "@/lib/domain/documents";
 import { ReviewFact } from "./ArtefactReview";
-import { ConfluenceFact, PublishRefusal, publishOf, type ArtefactPublishView } from "./ArtefactPublish";
+import { ConfluenceFact, PageReadFact, PublishRefusal, publishOf, type ArtefactPublishView } from "./ArtefactPublish";
 import { ConfluenceEditFact } from "./ArtefactConfluenceEdit";
 import { useDetail } from "@/lib/client-data";
 
@@ -14,7 +14,9 @@ import { useDetail } from "@/lib/client-data";
  * its Review row (AFK-14486), which version was sent for review; its
  * Confluence row (AFK-14487), where it goes or was published, under the
  * refusal of its newest publish where there is one; its Confluence edit
- * row (AFK-14492), an edit someone made there that a refusal read; and its
+ * row (AFK-14492), an edit someone made there that a refusal read; its
+ * Merge row (AFK-14937), a page someone made by hand that a person's Merge
+ * first read, until afk writes it; and its
  * Drawn from row (AFK-14485, `artefact-source-changed.html`), the tree
  * documents and the product's role documents (AFK-14942) its newest
  * version drew on, one to a line. A source that has
@@ -30,7 +32,9 @@ export default function ArtefactFacts({ doc, onNavigateDoc }: { doc: DocWithWrit
 }
 
 function Facts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id: string) => void }) {
-  const edit = useDetail<ArtefactPublishView>(publishOf(doc.id), { pollMs: null }).data?.edit;
+  const publishing = useDetail<ArtefactPublishView>(publishOf(doc.id), { pollMs: null }).data;
+  const edit = publishing?.edit;
+  const pageRead = publishing?.pageRead;
   const sources = doc.sources ?? [];
   return (
     <>
@@ -45,6 +49,11 @@ function Facts({ doc, onNavigateDoc }: { doc: DocWithWriter; onNavigateDoc?: (id
         {edit && doc.productId && (
           <Fact label="Confluence edit">
             <ConfluenceEditFact docId={doc.id} productId={doc.productId} edit={edit} />
+          </Fact>
+        )}
+        {pageRead && (
+          <Fact label="Merge">
+            <PageReadFact docId={doc.id} read={pageRead} />
           </Fact>
         )}
         {sources.length > 0 && (

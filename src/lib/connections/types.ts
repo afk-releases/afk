@@ -1,4 +1,5 @@
 import type { ConnectionKind, ConnectionTool, Identity } from "../store/connections";
+import type { HandPage } from "../domain/artefact-publishes";
 export type { ConnectionKind, ConnectionTool, Identity } from "../store/connections";
 
 /**
@@ -292,6 +293,8 @@ export interface PublishPort {
   parent(ctx: ConnectionContext, space: string, parent: string): Promise<{ title: string }>;
   /** A page by its id, as it stands: its version, and who changed it last and when; null where it is gone. */
   page(ctx: ConnectionContext, id: string): Promise<PublishedPage | null>;
+  /** A page someone made by hand that an artefact takes over (AFK-14937), by its id: its title, space, parent, who made it, and its version with who changed it last and when; null where it is gone. */
+  handPage(ctx: ConnectionContext, id: string): Promise<HandPage | null>;
   /** A page's body as Confluence's storage format, read under `maxBytes` and refused past it (AFK-14492); null where the page is gone. */
   body(ctx: ConnectionContext, id: string, maxBytes: number): Promise<string | null>;
   /** A new page under `parent`, at version 1. */

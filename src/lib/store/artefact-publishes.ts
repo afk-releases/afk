@@ -2,7 +2,8 @@ import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import type { Actor } from "../domain/jobs";
 import type { ArtefactPlace } from "../domain/documents";
-import type { ArtefactPage, ArtefactPublish, ConfluenceEdit, EditDecision, PublishState } from "../domain/artefact-publishes";
+import type { ArtefactPage, ArtefactPublish, ConfluenceEdit, EditDecision, HandPage, PageRead, PublishState } from "../domain/artefact-publishes";
+import { PageHeld } from "../domain/artefact-publishes";
 
 interface PublishRow {
   id: string;
@@ -28,6 +29,20 @@ interface PublishRow {
   decided_by_name: string | null;
   decided_at: string | Date | null;
   taken_version: number | null;
+  replaced_page_version: number | null;
+}
+
+interface ReadRow {
+  page_id: string;
+  page_version: number;
+  title: string;
+  created_by: string | null;
+  edited_by: string | null;
+  edited_at: string | Date | null;
+  body: string;
+  person_id: string | null;
+  person_name: string | null;
+  at: string | Date;
 }
 
 interface PageRow {
@@ -59,6 +74,20 @@ export interface RedraftTodo {
 
 const iso = (v: string | Date) => new Date(v).toISOString();
 
+function readOf(r: ReadRow): PageRead {
+  return {
+    pageId: r.page_id,
+    pageVersion: r.page_version,
+    title: r.title,
+    createdBy: r.created_by,
+    editedBy: r.edited_by,
+    editedAt: r.edited_at ? iso(r.edited_at) : null,
+    body: r.body,
+    by: r.person_id ? { id: r.person_id, name: r.person_name ?? "" } : null,
+    at: iso(r.at),
+  };
+}
+
 function toPublish(r: PublishRow): ArtefactPublish {
   return {
     id: r.id,
@@ -73,6 +102,7 @@ function toPublish(r: PublishRow): ArtefactPublish {
     at: iso(r.at),
     endedAt: r.ended_at ? iso(r.ended_at) : null,
     edit: editOf(r),
+    replacedPageVersion: r.replaced_page_version ?? null,
   };
 }
 
@@ -182,15 +212,17 @@ export function makeArtefactPublishes(db: PgDb) {
   /** Ends a claim, published or refused, with the page it wrote, the words of a refusal, and an edit in Confluence that refused it (AFK-14492). */
   async function endPublish(
     id: string,
-    end: { state: "published" | "refused"; pageId?: string | null; pageVersion?: number | null; words?: string | null; edit?: EditRead },
+    end: { state: "published" | "refused"; pageId?: string | null; pageVersion?: number | null; words?: string | null; edit?: EditRead; replacedPageVersion?: number | null },
   ): Promise<ArtefactPublish | null> {
     const row = (await db
       .prepare(
         `UPDATE artefact_publishes SET state = ?, page_id = COALESCE(?, page_id), page_version = COALESCE(?, page_version), words = ?, ended_at = ?,
-                edit_page_version = ?, edit_by = ?, edit_at = ?, edit_base = ?, edit_body = ?
+                edit_page_version = ?, edit_by = ?, edit_at = ?, edit_base = ?, edit_body = ?, replaced_page_version = ?
           WHERE id = ? AND state = 'publishing' RETURNING *`,
       )
-      .get(end.state, end.pageId ?? null, end.pageVersion ?? null, end.words ?? null, new Date().toISOString(), ...editColumns(end.edit), id)) as PublishRow | undefined;
+      .get(end.state, end.pageId ?? null, end.pageVersion ?? null, end.words ?? null, new Date().toISOString(), ...editColumns(end.edit), end.replacedPageVersion ?? null, id)) as
+      | PublishRow
+      | undefined;
     return row ? toPublish(row) : null;
   }
 
@@ -282,7 +314,8 @@ export function makeArtefactPublishes(db: PgDb) {
    * ends with the version it wrote. A null `documentVersion` keeps the one
    * recorded. Only the publish holding the artefact's claim writes it, so
    * the update or the insert is the only write of that row; one whose claim
-   * has lapsed, which a later press may hold now, is refused.
+   * has lapsed, which a later press may hold now, is refused, and so is an
+   * insert of a page another document of the client holds (`PageHeld`).
    */
   async function putArtefactPage(w: PageWrite): Promise<void> {
     await db.transaction(async () => {
@@ -295,6 +328,15 @@ export function makeArtefactPublishes(db: PgDb) {
         )
         .run(w.pageId, w.url, w.title, w.place, w.parent, w.parentTitle, w.documentVersion, w.pageVersion, w.documentId);
       if (updated.changes > 0) return;
+      // A page someone made by hand that two artefacts named (AFK-14937): transactions never interleave, so the first to record it holds it.
+      const held = (await db
+        .prepare(
+          `SELECT w.document_id FROM wiki_pages w JOIN products p ON p.id = w.product_id
+            WHERE w.tool = 'confluence' AND w.page_id = ? AND p.client_id = (SELECT client_id FROM products WHERE id = ?)
+            LIMIT 1`,
+        )
+        .get(w.pageId, w.productId)) as { document_id: string | null } | undefined;
+      if (held) throw new PageHeld(w.pageId, held.document_id);
       await db
         .prepare(
           `INSERT INTO wiki_pages (id, product_id, tool, place, page_id, url, parent, parent_title, title, document_id, document_version, page_version)
@@ -349,7 +391,42 @@ export function makeArtefactPublishes(db: PgDb) {
     return new Set(rows.map((r) => r.id));
   }
 
-  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit, publishedArtefacts, redraftTodos, artefactsKept };
+  /**
+   * Which document of the product's client afk already records Confluence
+   * page `pageId` for (AFK-14937): an artefact's id, or null for a page afk's
+   * own wiki writes; undefined where none. Only an artefact with no page of
+   * its own asks, so a page found is always another's. A page of another
+   * client's is never named, since its id says nothing here.
+   */
+  async function pageRecordedFor(pageId: string, productId: string): Promise<{ documentId: string | null } | undefined> {
+    const row = (await db
+      .prepare(
+        `SELECT w.document_id FROM wiki_pages w JOIN products p ON p.id = w.product_id
+          WHERE w.tool = 'confluence' AND w.page_id = ? AND p.client_id = (SELECT client_id FROM products WHERE id = ?)
+          LIMIT 1`,
+      )
+      .get(pageId, productId)) as { document_id: string | null } | undefined;
+    return row ? { documentId: row.document_id } : undefined;
+  }
+
+  /** Records a person's Merge first (AFK-14937): the page someone made by hand, as afk read it, with its body as markdown. */
+  async function putPageRead(documentId: string, page: HandPage, body: string, by: Actor | null): Promise<PageRead> {
+    const row = (await db
+      .prepare(
+        `INSERT INTO artefact_page_reads (id, document_id, page_id, page_version, title, created_by, edited_by, edited_at, body, person_id, person_name, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      )
+      .get(randomUUID(), documentId, page.pageId, page.version, page.title, page.createdBy, page.editedBy, page.editedAt, body, by?.id ?? null, by?.name ?? null, new Date().toISOString())) as ReadRow;
+    return readOf(row);
+  }
+
+  /** An artefact's newest Merge first read of page `pageId` (AFK-14937), or null where none was pressed. */
+  async function pageReadOf(documentId: string, pageId: string): Promise<PageRead | null> {
+    const row = (await db.prepare("SELECT * FROM artefact_page_reads WHERE document_id = ? AND page_id = ? ORDER BY at DESC, seq DESC LIMIT 1").get(documentId, pageId)) as ReadRow | undefined;
+    return row ? readOf(row) : null;
+  }
+
+  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, pageRecordedFor, putPageRead, pageReadOf, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit, publishedArtefacts, redraftTodos, artefactsKept };
 }
 
 export type ArtefactPublishes = ReturnType<typeof makeArtefactPublishes>;

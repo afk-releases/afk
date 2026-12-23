@@ -8878,7 +8878,7 @@
             }
           },
           "confluence": {
-            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused.",
+            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused. Where someone already pasted the artefact into Confluence by hand, add `page`, that page's id, and set `parent` to the page it sits under: afk then takes that page over, once an Admin of the product has seen it in the Publish dialog and pressed Replace, rather than making a new one beside it.",
             "anyOf": [
               {
                 "type": "object",
@@ -8889,6 +8889,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
@@ -8952,7 +8957,7 @@
             }
           },
           "confluence": {
-            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused.",
+            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused. Where someone already pasted the artefact into Confluence by hand, add `page`, that page's id, and set `parent` to the page it sits under: afk then takes that page over, once an Admin of the product has seen it in the Publish dialog and pressed Replace, rather than making a new one beside it.",
             "anyOf": [
               {
                 "type": "object",
@@ -8963,6 +8968,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20
@@ -9072,7 +9082,7 @@
             }
           },
           "confluence": {
-            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused.",
+            "description": "On an artefact only: where it goes in the client's Confluence when an Admin of the product publishes it, as `{ space, parent }`: the space's key (`ARCH`) and the id of the page it goes under (the digits in that page's address). Set the place the client's documentation calls for. Left out, the version keeps the place the one before named; null clears it. Once the artefact is published its place is fixed, and a write naming another is refused. Where someone already pasted the artefact into Confluence by hand, add `page`, that page's id, and set `parent` to the page it sits under: afk then takes that page over, once an Admin of the product has seen it in the Publish dialog and pressed Replace, rather than making a new one beside it.",
             "anyOf": [
               {
                 "type": "object",
@@ -9083,6 +9093,11 @@
                     "maxLength": 255
                   },
                   "parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  },
+                  "page": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20

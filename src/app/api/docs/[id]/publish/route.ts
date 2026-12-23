@@ -3,7 +3,7 @@ import { getDoc } from "@/lib/store/bound/docs";
 import { artefactPlaceOf } from "@/lib/store/bound/doc-versions";
 import { getProduct } from "@/lib/store/bound/products";
 import { publishUseOf } from "@/lib/store/bound/connections";
-import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf } from "@/lib/store/bound/artefact-publishes";
+import { artefactPageOf, artefactPublishes, claimPublish, confluenceEditOf, pageReadOf, putPageRead } from "@/lib/store/bound/artefact-publishes";
 import { artefactDiagramHashes, keepArtefactDiagrams } from "@/lib/store/bound/artefact-reviews";
 import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
@@ -14,11 +14,11 @@ import { scanVersion } from "@/lib/artefact-scan";
 import { diagramsRefusal, reviewFences, type ReviewFence } from "@/lib/artefact-review";
 import { artefactVersion, newestArtefactVersion } from "@/lib/artefact-versions";
 import { readJsonPress, readPress, SEND_BODY_MAX } from "@/lib/review-send";
-import { movedRefusal, parentTitleOf, runPublish, spaceOfPage, type PublishRun } from "@/lib/artefact-publish";
+import { handPageOf, pageDiff, refusalWords, movedRefusal, parentTitleOf, placeWords, runPublish, spaceOfPage, takeoverView, type PublishRun } from "@/lib/artefact-publish";
 import { outsideRequest } from "@/lib/request-note";
 import { log } from "@/lib/log";
 import type { ArtefactPlace, DocMeta } from "@/lib/domain/documents";
-import type { ArtefactPage, ArtefactPublish, ConfluenceEdit } from "@/lib/domain/artefact-publishes";
+import type { ArtefactPage, ArtefactPublish, ConfluenceEdit, PageRead } from "@/lib/domain/artefact-publishes";
 import type { ReviewDiagram } from "@/lib/domain/artefact-reviews";
 
 export const dynamic = "force-dynamic";
@@ -113,8 +113,14 @@ function editView(edit: ConfluenceEdit | null) {
  * Admin of the product alone, it also reads in Confluence the title of the
  * parent page Publish would write under, through the product's publish use
  * as a publish reads it (AFK-14528): `parentTitle`, or `parentUnread` with
- * why where the read fails. Anyone else's ask, and a plain read, reach
- * nothing past the store.
+ * why where the read fails. Where the version takes over a page someone
+ * made by hand that afk hasn't written yet (AFK-14937), it reads that page
+ * too: `takeover`, the page with who made it and who last changed it and
+ * when, why afk can't take it over where it can't, and the change Replace
+ * makes, or `takeoverUnread` with why. Anyone else's ask, and a plain read,
+ * reach nothing past the store: `pageRead` says who last pressed Merge
+ * first on that page, and when, and with `?merge=1` `pageReadDiff` sets
+ * what it read beside the newest version.
  */
 export const GET = answering(async (req: Request, { params }: Params) => {
   const { id } = await params;
@@ -122,6 +128,13 @@ export const GET = answering(async (req: Request, { params }: Params) => {
   const [page, presses, newest, use, edit] = await Promise.all([artefactPageOf(id), artefactPublishes(id), artefactPlaceOf(id), publishUseOf(doc.productId), confluenceEditOf(id)]);
   const target = await targetOf(id, page?.documentVersion ?? null);
   const latest = presses.latest;
+  // Each Confluence read runs beside the others, so the slowest alone counts against the door's cut.
+  const [pageRead, parent, takeover, merge] = await Promise.all([
+    page ? null : pageReadView(id, newest),
+    parentRead(req, doc.productId, target, use),
+    page ? {} : takeoverRead(req, { id, productId: doc.productId }, target, use),
+    page ? {} : mergeDiff(req, id, newest),
+  ]);
   return NextResponse.json(
     {
       place: newest,
@@ -131,7 +144,10 @@ export const GET = answering(async (req: Request, { params }: Params) => {
       publishing: latest?.state === "publishing",
       use: !!use,
       edit: editView(edit),
-      ...(await parentRead(req, doc.productId, target, use)),
+      pageRead,
+      ...parent,
+      ...takeover,
+      ...merge,
     },
     { headers: { "cache-control": "no-store" } },
   );
@@ -171,14 +187,52 @@ async function parentRead(req: Request, productId: string, target: { place: Arte
 }
 
 /**
- * What a press carries: the version and the place its dialog showed, and
- * the diagrams it drew where the version holds none; a press from a tab on
- * the release before carries none (AFK-14950).
+ * The newest Merge first on the page the version takes over (AFK-14937), as
+ * the Confluence row names it: whose and when, and the page's version then.
  */
+async function pageReadView(id: string, place: ArtefactPlace | null) {
+  if (!place?.page) return null;
+  const read = await pageReadOf(id, place.page);
+  return read ? { pageId: read.pageId, pageVersion: read.pageVersion, title: read.title, by: read.by?.name ?? null, at: read.at } : null;
+}
+
+/**
+ * With `?merge=1`, as *Show the page* asks (AFK-14937): the page a Merge
+ * first read, set beside the artefact's newest version as Confluence would
+ * be sent it, while afk hasn't written the page. The client's words, read
+ * by whoever reads the artefact, as an edit made in Confluence is.
+ */
+async function mergeDiff(req: Request, id: string, place: ArtefactPlace | null) {
+  if (new URL(req.url).searchParams.get("merge") !== "1" || !place?.page) return {};
+  const [read, newest] = await Promise.all([pageReadOf(id, place.page), newestArtefactVersion(id)]);
+  if (!read || !newest) return {};
+  return { pageReadDiff: { version: newest.version, ...pageDiff(read.body, newest.content) } };
+}
+
+/**
+ * The dialog's read of the page someone made by hand that the version
+ * takes over, through the product's publish use (AFK-14937): who made it,
+ * who last changed it and when, why afk can't take it over where it can't,
+ * and the change Replace makes. Nothing where the request doesn't ask, the
+ * reader isn't an Admin of the product, or the version takes over no page.
+ */
+async function takeoverRead(req: Request, doc: { id: string; productId: string }, target: { version: number; place: ArtefactPlace | null } | null, use: { connection: PublishRun["connection"] } | null) {
+  const page = target?.place?.page;
+  if (!target || !page) return {};
+  if (!use || !askedForParent(req, doc.productId)) return {};
+  const [product, version] = await Promise.all([getProduct(doc.productId), artefactVersion(doc.id, target.version)]);
+  if (!product || !version) return { takeoverUnread: "afk couldn't find the product or the version" };
+  const read = await handPageOf({ connection: use.connection, clientId: product.clientId }, { ...target.place!, page });
+  return "failed" in read ? { takeoverUnread: read.failed } : { takeover: takeoverView(read, version.content) };
+}
+
+/** What a press carries: the version and the place its dialog showed, the diagrams it drew where the version holds none (a press from a tab on the release before carries none: AFK-14950), and on a takeover the page's version Replace writes over, or Merge first (AFK-14937). */
 interface Press {
   version: number;
   place: ArtefactPlace;
   diagrams: ReviewDiagram[];
+  replaces?: number;
+  merge: boolean;
 }
 
 /**
@@ -198,8 +252,8 @@ const JSON_PRESS_MAX = 4 * 1024;
 async function pressOf(req: Request): Promise<Press> {
   const read = (req.headers.get("content-type") ?? "").startsWith("application/json") ? await jsonPress(req) : await framedPress(req);
   if ("refused" in read) return refuse(read.refused, 400);
-  const { version, space, parent } = read.header;
-  return { version, place: { space, parent }, diagrams: read.diagrams };
+  const { version, space, parent, page, replaces, merge } = read.header;
+  return { version, place: page === undefined ? { space, parent } : { space, parent, page }, diagrams: read.diagrams, replaces, merge: merge === true };
 }
 
 async function framedPress(req: Request) {
@@ -213,8 +267,6 @@ async function jsonPress(req: Request) {
   if ("tooLarge" in body) return refuse(`a press is at most ${JSON_PRESS_MAX} bytes`, 413);
   return readJsonPress(body.json);
 }
-
-const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
 
 /**
  * *Publish to Confluence…* (AFK-14487, the Security standard's *Routes*, an
@@ -230,6 +282,9 @@ const placeWords = (p: ArtefactPlace) => `page ${p.parent} in space ${p.space}`;
  * artefact's one claim and writes the page outside the request: answered
  * with the outcome where it ends within {@link PRESS_WAIT_MS}, and 202
  * otherwise, and the dialog reads it again.
+ * Where the version takes over a page someone made by hand (AFK-14937),
+ * the press is Replace, carrying the page's version the dialog showed, or
+ * Merge first, which reads the page for the artefact and publishes nothing.
  */
 export const POST = answering(async function publish(req: Request, { params }: Params) {
   const refused = notAPersonRefusal(req, "Publishing an artefact to Confluence");
@@ -240,6 +295,7 @@ export const POST = answering(async function publish(req: Request, { params }: P
   const press = await pressOf(req);
   const { target, place } = await pressedPlace(id, press);
   const { product, use } = await publishingThrough(doc.productId);
+  if (press.merge) return await mergeFirst(req, id, place, { connection: use.connection, clientId: product.clientId });
   const version = (await artefactVersion(id, target.version))!;
   diagramsMatched(target, press.diagrams);
   const scan = await scanVersion(doc, version);
@@ -247,7 +303,7 @@ export const POST = answering(async function publish(req: Request, { params }: P
   if (scan.state === "refused") refuse(`${scan.words}, so version ${target.version} wasn't published.`);
   await diagramsKept(id, target.version, press.diagrams);
   const claim = (await claimPublish({ documentId: id, version: target.version, place, by: await actorFrom(req) })) ?? refuse("another publish of this artefact is under way: wait for it to end.", 409);
-  const run = outsideRequest(() => runPublish({ claim, doc: { id, productId: doc.productId, clientId: product.clientId }, version, place, connection: use.connection })).catch((e: unknown) => {
+  const run = outsideRequest(() => runPublish({ claim, doc: { id, productId: doc.productId, clientId: product.clientId }, version, place, connection: use.connection, replaces: press.replaces })).catch((e: unknown) => {
     // Nothing awaits it once the press has answered 202: what ended it is logged, and its claim lapses.
     log.error("artefacts", `publishing ${id} version ${target.version} ended unrecorded: ${(e as Error).message}`);
     return null;
@@ -271,7 +327,36 @@ async function pressedPlace(id: string, press: Press) {
   }
   const moved = movedRefusal(page, place);
   if (moved) refuse(`${moved}.`);
+  pressedTakeover(press, target.version, page, place);
   return { target, place };
+}
+
+/**
+ * A takeover's press against the page the version takes over and afk
+ * hasn't written yet (AFK-14937): Replace or Merge first only where there
+ * is one, and nothing else where there is.
+ */
+function pressedTakeover(press: Press, version: number, page: ArtefactPage | null, place: ArtefactPlace): void {
+  const taking = page ? null : place.page;
+  const takeover = press.merge || press.replaces !== undefined;
+  if (takeover && !taking) refuse(`version ${version} takes over no page someone made by hand, so nothing was published. Open Publish to Confluence… again.`, 409);
+  if (!takeover && taking) refuse(`version ${version} takes over page ${taking}, and only Replace in the Publish dialog writes over it, so nothing was published.`, 409);
+}
+
+/**
+ * *Merge first* (AFK-14937): the page someone made by hand that the
+ * version takes over, read through the publish use and kept on the
+ * artefact with who pressed it, as the client's words a session reads only
+ * as data. Nothing is published. Refused where afk can't take the page
+ * over, or couldn't read its body.
+ */
+async function mergeFirst(req: Request, id: string, place: ArtefactPlace, through: Parameters<typeof handPageOf>[0]): Promise<NextResponse> {
+  const read = await handPageOf(through, { ...place, page: place.page! });
+  if ("failed" in read) return refuse(`${read.failed}, so nothing was read for merging.`);
+  if (read.refusal) return refuse(refusalWords(read.refusal, "so nothing was read for merging"));
+  if (read.body === null) return refuse(`afk couldn't read page ${place.page}: ${read.unread ?? "Confluence gave no body"}. Nothing was read for merging.`);
+  const kept: PageRead = await putPageRead(id, read.page!, read.body, await actorFrom(req));
+  return NextResponse.json({ read: { pageId: kept.pageId, pageVersion: kept.pageVersion, by: kept.by?.name ?? null, at: kept.at } }, { status: 201 });
 }
 
 /** The product and the publish use its artefacts go through, refused where it has none. */

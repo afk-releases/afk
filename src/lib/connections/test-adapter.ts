@@ -7,6 +7,7 @@ import type {
   WhoAmI,
 } from "./types";
 import { ConnectionRefused, TOOLS } from "./types";
+import type { HandPage } from "../domain/artefact-publishes";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { sizeWords } from "../wiki-attachments/limits";
@@ -75,6 +76,11 @@ import { PAGE_ID, checkPlace, searchCql } from "./confluence";
  * edit of such a page in Confluence, which moves its version on under their
  * name; their editor names each file the body named before it was on the
  * page `UNKNOWN_ATTACHMENT`, as Confluence's does (AFK-14755).
+ * `playHandPage` plays a page someone made by hand, which an artefact may
+ * take over (AFK-14937); a `page:` line's page reads as one too, with
+ * `page-version:` and `page-by:` lines giving its version and its people.
+ * Its `slowMs` has a read of it as a page made by hand answer only after
+ * that long, as a Confluence slow to answer does.
  */
 
 interface Played {
@@ -113,6 +119,10 @@ interface PlayedPage {
    * hasn't shown whether a later body naming it clears it (AFK-14755).
    */
   unfound: Set<string>;
+  /** Who made it, where someone made it by hand (AFK-14937); afk's own pages are made by the credential's account. */
+  createdBy?: string;
+  /** How long each read of it waits before it answers. */
+  slowMs?: number;
 }
 
 /** The files a storage body names, as its images' `ri:filename`s. */
@@ -185,6 +195,33 @@ export function playWikiEdit(tool: ConnectionTool, site: string, id: string, edi
   Object.assign(page, { version: page.version + 1, by: edit.by, at: edit.at ?? new Date().toISOString(), body });
 }
 
+/**
+ * For tests: a page someone made by hand at a site (AFK-14937), as a page
+ * pasted into Confluence before afk published there: at `version`, made by
+ * `createdBy` and last changed by `by`. afk may take it over, and then
+ * writes it as one of its own.
+ */
+export function playHandPage(
+  tool: ConnectionTool,
+  site: string,
+  page: { id: string; space: string; parent: string; title: string; body: string; createdBy: string; by?: string; version?: number; at?: string; slowMs?: number },
+): void {
+  publishedAt(tool, site).push({
+    id: page.id,
+    space: page.space,
+    parent: page.parent,
+    title: page.title,
+    body: page.body,
+    version: page.version ?? 1,
+    by: page.by ?? page.createdBy,
+    at: page.at ?? new Date().toISOString(),
+    files: new Map(),
+    unfound: new Set(),
+    createdBy: page.createdBy,
+    slowMs: page.slowMs,
+  });
+}
+
 /** What the team does to one of afk's issues, as `playTeam` plays it. */
 export type TeamAct =
   | { state: string; reason?: string }
@@ -243,6 +280,38 @@ function pagesSaid(credential: Record<string, string>): { space: string; id: str
       return { space, id, title, parent: parent === "-" ? null : parent, text: text.join(" | ").replace(/\\n/g, "\n"), blog: m[1].toLowerCase() === "blog" };
     })
     .filter((p) => p.space && p.id && p.title);
+}
+
+/**
+ * A page a `page:` line says, as one someone made by hand that an artefact
+ * may take over (AFK-14937), so a copy of afk shows the takeover without a
+ * test playing it: its version and change time from a `page-version:` line,
+ * and who made it and who changed it last from a `page-by:` line,
+ * `<id> | <made by> | <changed by>`.
+ */
+function saidHandPage(ctx: ConnectionContext, id: string): HandPage | null {
+  const page = pagesSaid(ctx.credential).find((p) => p.id === id);
+  if (!page) return null;
+  const version = versionsSaid(ctx.credential).get(id);
+  const by = byLine(ctx.credential, id);
+  const url = `https://${siteAlone(ctx.place)}/wiki/spaces/${page.space}/pages/${id}`;
+  return { pageId: id, version: version?.version ?? 1, title: page.title, space: page.space, parent: page.parent, createdBy: by[0] ?? null, editedBy: by[1] ?? null, editedAt: version?.changedAt ?? null, url };
+}
+
+/** The body of a page a `page:` line says, as its storage (AFK-14937). */
+function saidBody(credential: Record<string, string>, id: string): { body: string } | undefined {
+  const page = pagesSaid(credential).find((p) => p.id === id);
+  return page && { body: page.text };
+}
+
+/** A `page-by:` line's names for a page: who made it, then who changed it last. */
+function byLine(credential: Record<string, string>, id: string): string[] {
+  for (const line of credentialText(credential).split("\n")) {
+    const m = /^\s*page-by\s*:\s*(.+)$/i.exec(line);
+    const [said = "", ...names] = m ? m[1].split("|").map((x) => x.trim()) : [];
+    if (said === id) return names;
+  }
+  return [];
 }
 
 /** A `page-version:` line's version and change time for each page id (AFK-10335). */
@@ -454,8 +523,17 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
         const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id);
         return page ? { version: page.version, space: page.space, by: page.by, at: page.at, url: publishedAddress(ctx, page) } : null;
       },
-      async body(ctx, id, maxBytes) {
+      async handPage(ctx, id) {
         const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id);
+        if (!page) return saidHandPage(ctx, id);
+        const createdBy = page.createdBy ?? selfOf(ctx.credential);
+        const read = { pageId: page.id, version: page.version, title: page.title, space: page.space, parent: page.parent, createdBy, editedBy: page.by, editedAt: page.at, url: publishedAddress(ctx, page) };
+        // The page as it stood when asked, answered late.
+        if (page.slowMs) await new Promise((done) => setTimeout(done, page.slowMs));
+        return read;
+      },
+      async body(ctx, id, maxBytes) {
+        const page = publishedAt(ctx.tool, siteAlone(ctx.place)).find((p) => p.id === id) ?? saidBody(ctx.credential, id);
         if (!page) return null;
         if (Buffer.byteLength(page.body) > maxBytes) throw new ConnectionRefused(`Page ${id} is past ${maxBytes} bytes, so afk didn't read it back.`);
         return page.body;

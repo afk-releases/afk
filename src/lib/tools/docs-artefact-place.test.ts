@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { todoDocsTools } from "./docs";
 import { createDoc } from "@/lib/store/bound/docs";
 import { createProduct } from "@/lib/store/bound/products";
+import { createClient } from "@/lib/store/bound/clients";
+import { connection } from "@/lib/store/bound/connection";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { artefactPlaceOf } from "@/lib/store/bound/doc-versions";
 import { claimPublish, decideEdit, endPublish, putArtefactPage } from "@/lib/store/bound/artefact-publishes";
@@ -121,5 +123,60 @@ describe("an edit made in Confluence, as read_doc gives it (AFK-14492)", () => {
     const later = (await claimPublish({ documentId: id, version: 2, place: ARCH, by: null }))!;
     await endPublish(later.id, { state: "published", pageId: "90001", pageVersion: 3 });
     expect(JSON.parse(await run(w.tools, "read_doc", { doc_id: id })).confluence_edit).toBeUndefined();
+  });
+});
+
+describe("a page someone made by hand, for an artefact to take over (AFK-14937)", () => {
+  /** Two products of one client, and a product of another. */
+  async function aClient() {
+    const client = await createClient(`Takeover ${++n} ${Math.random().toString(36).slice(2, 8)}`);
+    const make = async (clientId: string) => {
+      const product = await createProduct(`Taken ${++n} ${Math.random().toString(36).slice(2, 8)}`, { clientId });
+      const todo = await createTodo(product.id, "Write the design", BY_HUMAN);
+      return { product, tools: await todoDocsTools(product.id, todo.id) };
+    };
+    const other = await createClient(`Elsewhere ${++n} ${Math.random().toString(36).slice(2, 8)}`);
+    return { one: await make(client.id), two: await make(client.id), apart: await make(other.id) };
+  }
+  const TAKE = { ...ARCH, page: "55501" };
+
+  it("keeps the page's id on the version beside the space and parent, read back by read_doc, and carries it forward", async () => {
+    const { one } = await aClient();
+    const id = await anArtefact(one, { space: "ARCH", parent: "123456", page: " 55501 " });
+    expect(await artefactPlaceOf(id)).toEqual(TAKE);
+    await run(one.tools, "edit_doc", { doc_id: id, old_string: "Clean.", new_string: "Clean still." });
+    expect(JSON.parse(await run(one.tools, "read_doc", { doc_id: id })).confluence).toEqual(TAKE);
+    await run(one.tools, "update_doc", { doc_id: id, confluence: ARCH });
+    expect(await artefactPlaceOf(id)).toEqual(ARCH);
+  });
+
+  it("refuses a page that isn't a page's id, or is the parent too", async () => {
+    const { one } = await aClient();
+    await expect(anArtefact(one, { ...ARCH, page: "https://acme.atlassian.net/wiki/pages/55501" })).rejects.toThrow(/is not a Confluence page's id: name the page to take over/);
+    await expect(anArtefact(one, { ...ARCH, page: "123456" })).rejects.toThrow(/can't be both the page to take over and the page it sits under/);
+  });
+
+  it("refuses a page afk already writes for another of the client's artefacts, or for its own wiki, and not one another client's afk writes", async () => {
+    const { one, two, apart } = await aClient();
+    const theirs = await anArtefact(two, ARCH);
+    await putArtefactPage({ claimId: (await claimPublish({ documentId: theirs, version: 1, place: ARCH, by: null }))!.id, documentId: theirs, productId: two.product.id, place: "acme.atlassian.net/ARCH", pageId: "55501", url: "https://acme.atlassian.net/wiki/spaces/ARCH/pages/55501", parent: "123456", parentTitle: "Solution designs", title: "Theirs", documentVersion: 1, pageVersion: 1 });
+    await expect(anArtefact(one, TAKE)).rejects.toThrow("afk already writes page 55501 in Confluence for another artefact, so this artefact can't take it over. Nothing was written.");
+    await connection.db.prepare("INSERT INTO wiki_pages (id, product_id, tool, place, page_id, url, parent, title) VALUES (?, ?, 'confluence', 'acme.atlassian.net/ENG', '66601', 'https://acme.atlassian.net/wiki/x', '1', 'Runbook')").run(`wp-${n}`, one.product.id);
+    const id = await anArtefact(one, ARCH);
+    await expect(run(one.tools, "update_doc", { doc_id: id, confluence: { ...ARCH, page: "66601" } })).rejects.toThrow(/afk already writes page 66601 in Confluence for afk's own wiki/);
+    // The same page's id at another client says nothing of this one's.
+    expect(await artefactPlaceOf(await anArtefact(apart, TAKE))).toEqual(TAKE);
+    // The artefact that holds the page names it again freely.
+    await run(two.tools, "update_doc", { doc_id: theirs, confluence: TAKE });
+    expect(await artefactPlaceOf(theirs)).toEqual(TAKE);
+  });
+
+  it("fixes the page once afk has published the artefact: another page to take over is refused", async () => {
+    const { one } = await aClient();
+    const id = await anArtefact(one, ARCH);
+    await published(one.product.id, id);
+    await expect(run(one.tools, "update_doc", { doc_id: id, confluence: TAKE })).rejects.toThrow(/as page 90001, under page 123456 in space ARCH, so its place in Confluence is fixed and can't move to page 123456 in space ARCH, taking over page 55501/);
+    await run(one.tools, "update_doc", { doc_id: id, confluence: { ...ARCH, page: "90001" } });
+    expect(await artefactPlaceOf(id)).toEqual({ ...ARCH, page: "90001" });
   });
 });

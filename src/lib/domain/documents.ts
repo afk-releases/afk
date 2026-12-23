@@ -116,6 +116,8 @@ export interface DocWithWriter extends Doc {
 export interface ArtefactPlace {
   space: string;
   parent: string;
+  /** The id of a page someone made by hand there that the artefact takes over, where it names one (AFK-14937). */
+  page?: string;
 }
 
 /**

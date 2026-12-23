@@ -51,6 +51,12 @@ export interface PressHeader {
   version: number;
   space: string;
   parent: string;
+  /** The page someone made by hand that the place takes over, where it names one (AFK-14937). */
+  page?: string;
+  /** On a takeover, Replace's page version, the one the dialog showed. */
+  replaces?: number;
+  /** On a takeover, Merge first, which publishes nothing. */
+  merge?: boolean;
   diagrams: { hash: string; bytes: number }[];
 }
 
@@ -144,7 +150,31 @@ function headerOf(h: Record<string, unknown>): SendHeader {
 
 function pressHeaderOf(h: Record<string, unknown>): PressHeader {
   if (typeof h.space !== "string" || typeof h.parent !== "string") refuse("a press names the version, the space and the parent page the dialog showed");
-  return { version: versionOf(h.version, "publish"), space: h.space as string, parent: h.parent as string, diagrams: diagramsOf(h.diagrams ?? []) };
+  return { version: versionOf(h.version, "publish"), space: h.space as string, parent: h.parent as string, ...takeoverOf(h), diagrams: diagramsOf(h.diagrams ?? []) };
+}
+
+/** A takeover's part of a press's header (AFK-14937): the page, and Replace's page version or Merge first, each only where named. */
+function takeoverOf(h: Record<string, unknown>): Pick<PressHeader, "page" | "replaces" | "merge"> {
+  return { ...pageOf(h.page), ...replacesOf(h.replaces), ...mergeOf(h.merge) };
+}
+
+function pageOf(v: unknown): Pick<PressHeader, "page"> {
+  if (v === undefined) return {};
+  if (typeof v !== "string") refuse("a press names the page it takes over by its id");
+  return { page: v as string };
+}
+
+function replacesOf(v: unknown): Pick<PressHeader, "replaces"> {
+  if (v === undefined) return {};
+  const version = Number.isInteger(v) ? (v as number) : 0;
+  if (version < 1) refuse("Replace names the page's version the dialog showed");
+  return { replaces: version };
+}
+
+function mergeOf(v: unknown): Pick<PressHeader, "merge"> {
+  if (v === undefined) return {};
+  if (v !== true) refuse("Merge first is a press of its own");
+  return { merge: true };
 }
 
 function versionOf(v: unknown, act = "send"): number {

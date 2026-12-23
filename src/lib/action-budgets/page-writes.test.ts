@@ -205,6 +205,8 @@ const PENDING_IN: Record<string, Covers[]> = {
   // A team's Inbox item's presses (AFK-14296): its dialogs hand their senders to useTeamWrite or useSend, each setting its busy word before it sends.
   "src/components/TeamPane.tsx NextDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PATCH /api/teams/[id]"] }],
   "src/components/TeamPane.tsx AssignDialog": [{ why: "It hands its sender to useTeamWrite, whose `save` sets `saving` before it sends; the press reads Saving… until afk answers.", writes: ["PUT /api/teams/[id]/holder"] }],
+  // Publish's press (AFK-14937): a hook that hands its busy word back to the dialog.
+  "src/components/ArtefactPublish.tsx usePublishPress": [{ why: "`go` sets `busy` before it sends, and PublishDialog draws it on the press it handed `go` to: Publishing…, Replacing… or Reading the page…, then Checking for secrets… until afk answers.", writes: ["POST /api/docs/[id]/publish"] }],
   // A proposed team's presses (AFK-14771): each sender goes to Presses' `press`, which sets `busy` before it sends.
   "src/components/NewTeamPane.tsx Presses": [{ why: "Each sender goes to `press`, which sets `busy` before it sends; Add the team reads Adding… and Don't add it Saving… until afk answers.", writes: ["POST /api/clients/[id]/teams", "POST /api/clients/[id]/team-proposals/[proposal]/decline"] }],
   "src/components/ConversationDialog.tsx FileConversationDialog": [{ why: "It hands its sender to useSend, whose `go` sets `busy` before it sends; File it reads Filing… until afk answers.", writes: ["POST /api/teams/[id]/conversations"] }],

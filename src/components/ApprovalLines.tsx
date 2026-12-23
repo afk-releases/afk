@@ -19,6 +19,8 @@ export interface ApprovalGate extends GateState {
   hub: boolean;
   scope: string;
   you: { id: string; name: string; as: { asRole: string; asSource: string } | null; approved: boolean } | null;
+  /** On a stored Delivery item that holds afk's next release, since when (AFK-14846). */
+  releaseSince?: string;
 }
 
 /** The gate's read, which a Delivery's reasons share (AFK-14591): one fetch per URL. */

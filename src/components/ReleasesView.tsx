@@ -877,9 +877,24 @@ function holdWords(hold: NextHold | null | undefined, after: PlaceRung | null, r
   if (!hold) return hold === null ? `takes ${build} next` : null;
   if (hold.kind === "running") return `a delivery to staging is under way; staging takes ${build} once it ends`;
   if (hold.kind === "release-hold") return localMoments(hold.why);
+  if (hold.kind === "item") return itemWords(hold.items);
   const once = `takes ${build} once ${after ? RUNG_WORD[after] : "the next place"} takes ${repo} ${short(hold.sha)}`;
   const soak = hold.kind === "soaking-again" ? `, which afk soaks again from ${sinceWords(hold.from)} after a spell crossed its targets` : "";
   return `${once}${soak}, or staging refuses it`;
+}
+
+/** Delivery items holding afk's own prepare (AFK-14846): the one holding longest, and how many more. */
+function itemWords(items: Extract<NextHold, { kind: "item" }>["items"]): string {
+  const [first] = items;
+  const more = items.length > 1 ? ` and ${items.length - 1} more` : "";
+  return `waits since ${sinceWords(first.since)} on approval of ${first.target} ${short(first.version)}${more}`;
+}
+
+/** The hold line on a phone's card: staging's own holds as "Staging …", a release hold as written, and items' line capitalised (AFK-14846). */
+function cardHoldWords(hold: NextHold | null | undefined, words: string): string {
+  if (hold?.kind === "release-hold") return words;
+  if (hold?.kind === "item") return words.charAt(0).toUpperCase() + words.slice(1);
+  return `Staging ${words}`;
 }
 
 function NextRow({
@@ -1005,7 +1020,7 @@ function NextCard({ next, build, hold, rungs, open }: { next: NextRelease; build
       {hold && (
         <>
           {" "}
-          <span className="line-clamp-2 pl-5.5 text-xs text-muted-foreground">{next.hold?.kind === "release-hold" ? hold : `Staging ${hold}`}</span>
+          <span className="line-clamp-2 pl-5.5 text-xs text-muted-foreground">{cardHoldWords(next.hold, hold)}</span>
         </>
       )}
     </>

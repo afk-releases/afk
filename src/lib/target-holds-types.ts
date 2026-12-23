@@ -17,6 +17,12 @@ export interface Hold {
   version: string | null;
   /** A card a person has accepted, waiting for its identical call to spend the Accept (AFK-2784): the one card that call goes over. */
   accepted?: boolean;
+  /**
+   * On a `card` hold, the Delivery item it waits on, unanswered (AFK-14846):
+   * stored, by its id, or live in its asker's conversation. Absent on a
+   * role's verdict, an accepted item and a Question naming the delivery.
+   */
+  item?: { stored: string } | { live: true };
   /** The hold in words, for a refusal or a reader. */
   says: string;
 }

@@ -162,6 +162,11 @@ export function makeOps(db: PgDb) {
   const wokenForStmt = db.prepare(
     `SELECT 1 FROM ops_wakes WHERE product_id = ? AND kind = ? AND subject = ? AND (?::timestamptz IS NULL OR woken_at >= ?::timestamptz) LIMIT 1`,
   );
+  const firstWokenStmt = db.prepare(
+    `SELECT subject, min(woken_at) AS woken_at FROM ops_wakes
+      WHERE product_id = ? AND kind = ? AND subject IN (SELECT value FROM json_array_elements_text(?::json) AS value)
+      GROUP BY subject`,
+  );
   const wokenAmongStmt = db.prepare(
     `SELECT DISTINCT subject FROM ops_wakes
       WHERE product_id = ? AND kind = ? AND subject IN (SELECT value FROM json_array_elements_text(?::json) AS value)`,
@@ -283,6 +288,17 @@ export function makeOps(db: PgDb) {
     if (subjects.length === 0) return new Set();
     const rows = (await wokenAmongStmt.all(productId, kind, JSON.stringify(subjects))) as { subject: string }[];
     return new Set(rows.map((r) => r.subject));
+  }
+
+  /**
+   * When a wake of this kind first went out for each of `subjects` that has
+   * one (AFK-14846): the earliest, so a second stamp of the same subject
+   * never moves it. One statement however many there are.
+   */
+  async function opsFirstWoken(productId: string, kind: OpsWakeKind, subjects: string[]): Promise<Map<string, string>> {
+    if (subjects.length === 0) return new Map();
+    const rows = (await firstWokenStmt.all(productId, kind, JSON.stringify(subjects))) as { subject: string; woken_at: string | Date }[];
+    return new Map(rows.map((r) => [r.subject, new Date(r.woken_at).toISOString()]));
   }
 
   /**
@@ -454,6 +470,7 @@ export function makeOps(db: PgDb) {
     lastOpsWake,
     opsWokenFor,
     opsWokenAmong,
+    opsFirstWoken,
     recentOpsWakes,
     proposeDelivery,
     listDeliveryProposals,

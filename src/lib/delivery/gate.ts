@@ -1172,7 +1172,12 @@ const refuse = (why: string, killSwitch = false): DeliveryRefusal => (killSwitch
  * an evaluation.
  */
 export function heldAgainst(holds: Hold[], who: DeliveryAsker, target: string): Hold | null {
-  return holds.find((h) => h.why === "delivery" || h.why === "tool" || (h.why === "card" && !who.person && (h.target !== target || !sameAsker(h.by, who)))) ?? null;
+  return everyHeldAgainst(holds, who, target)[0] ?? null;
+}
+
+/** Every hold `heldAgainst` reads as refusing `who`, in order: the first is the one it names (AFK-14846). */
+export function everyHeldAgainst(holds: Hold[], who: DeliveryAsker, target: string): Hold[] {
+  return holds.filter((h) => h.why === "delivery" || h.why === "tool" || (h.why === "card" && !who.person && (h.target !== target || !sameAsker(h.by, who))));
 }
 
 /**

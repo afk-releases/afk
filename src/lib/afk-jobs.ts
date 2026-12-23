@@ -31,6 +31,14 @@ export function afkLines(policy: OpsPolicyReading): Map<string, DeliveryRule> {
  */
 export const afkPrepareSubject = (buildId: string): string => `afk:${buildId}`;
 
+/**
+ * afk's stamp on a delivery whose Delivery item held its own prepare of a
+ * build it would otherwise take (AFK-14846), kind `prepare` beside
+ * `afkPrepareSubject`: the first stamp is the time Releases and the item
+ * name, kept by the delivery, so an item replacing another keeps it.
+ */
+export const afkItemSubject = (deliveryId: string): string => `afk-item:${deliveryId}`;
+
 /** The clock afk's promotion ticks on (`promote-sweep.ts`), which a landing that proposes something nudges. */
 export const PROMOTE_CLOCK = "promote sweep";
 

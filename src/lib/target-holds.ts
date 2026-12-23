@@ -224,7 +224,8 @@ export async function holds(product: Pick<Product, "id">, targetName: string, op
             ? "waits on the user's card"
             : `waits on the answer to a question naming it (${card.id})`;
       const voids = own ? "an evaluation now would void it" : `anything applied to ${targetName} now would move the cluster under it`;
-      out.push({ why: "card", target: d.target, by, until: null, id: d.id, version: d.version, ...(card?.answeredAt ? { accepted: true } : {}), says: `${asker(d)}'s evaluation of ${d.target} at ${short(d.version)}${inCluster(d.target)}${own ? "" : ","} ${waits}, and ${voids} (delivery ${d.id})` });
+      const item = !card ? { live: true as const } : card.card && !card.answeredAt ? { stored: card.id } : null;
+      out.push({ why: "card", target: d.target, by, until: null, id: d.id, version: d.version, ...(card?.answeredAt ? { accepted: true } : {}), ...(item ? { item } : {}), says: `${asker(d)}'s evaluation of ${d.target} at ${short(d.version)}${inCluster(d.target)}${own ? "" : ","} ${waits}, and ${voids} (delivery ${d.id})` });
     } else if (own && (d.job === "ops_manager" || d.job === AFK_PROMOTION_JOB || (d.sessionId && (await on(d.sessionId))))) {
       out.push({ why: "evaluation", target: targetName, by, until: null, id: d.id, version: d.version, says: `${asker(d)} evaluated ${targetName} at ${short(d.version)} and has not confirmed it yet (delivery ${d.id})` });
     }

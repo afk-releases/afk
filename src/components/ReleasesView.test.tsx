@@ -67,6 +67,8 @@ vi.mock("./PageHeader", () => ({ default: ({ title, meta }: { title: string; met
 const { default: ReleasesView } = await import("./ReleasesView");
 
 const at = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+/** A Delivery item holding afk's next release (AFK-14846), as hub-infra's held it on 22 Dec 2026: the longest holding. */
+const ITEM = { delivery: "1c8e3efe", target: "hub-infra", version: "d115556" + "2".repeat(33), since: at(2), item: "5037c817" };
 const r = (state: VersionRung["state"], over: Partial<VersionRung> = {}): VersionRung => ({ state, at: state === "absent" || state === "none" ? null : at(2), until: null, line: null, ...over });
 
 const row = (sha: string, over: Partial<VersionRow>): VersionRow => ({
@@ -409,6 +411,9 @@ describe("Releases", () => {
       [{ kind: "running" }, "a delivery to staging is under way; staging takes the newest build once it ends"],
       [{ kind: "soaking-again", key: `afk@${SHA}`, sha: SHA, from: at(1) }, "takes the newest build once production takes afk 7c21d4e, which afk soaks again from"],
       [{ kind: "release-hold", why: "The ops manager holds new releases until AFK-6039 lands." }, "The ops manager holds new releases until AFK-6039 lands."],
+      // AFK-14846: a Delivery item in the release target's cluster, and the one holding longest of three.
+      [{ kind: "item", items: [ITEM] }, `waits since ${sinceWords(ITEM.since)} on approval of hub-infra d115556`],
+      [{ kind: "item", items: [ITEM, { ...ITEM, delivery: "d2", target: "devsquad-cell-fence", since: at(1) }, { ...ITEM, delivery: "d3", since: at(0.5) }] }, `waits since ${sinceWords(ITEM.since)} on approval of hub-infra d115556 and 2 more`],
     ];
     for (const [hold, words] of cases) {
       const v = versions();
@@ -418,6 +423,16 @@ describe("Releases", () => {
       expect(deskButton("Next release").textContent).toContain(words);
       cleanup();
     }
+  });
+
+  it("on a phone, says the item holding the next release capitalised, with no Staging before it (AFK-14846)", () => {
+    const v = versions();
+    v.groups[0].next = { ...v.groups[0].next!, hold: { kind: "item", items: [{ ...ITEM, target: "devsquad-cell-fence" }, { ...ITEM, delivery: "d2", since: at(1) }] } };
+    page.versions = v;
+    render(<ReleasesView productId="p" />);
+    const card = screen.getAllByRole("button", { name: /^Next release/ })[1];
+    const line = [...card.querySelectorAll(".line-clamp-2")].map((e) => e.textContent);
+    expect(line).toEqual([`Waits since ${sinceWords(ITEM.since)} on approval of devsquad-cell-fence d115556 and 1 more`]);
   });
 
   // Criterion 7: a phone's line only where a place waits, refused it or rolled it back.

@@ -448,7 +448,7 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
     },
     prepareDue: async (product, lines) => {
       const { trainBuilds } = await import("../store/bound/release-builds");
-      return await prepares.afkPrepareDue(product, await trainBuilds(product.id), lines, { woken: (subject, since) => ops.opsWokenFor(product.id, "prepare", subject, since), refused: staging.roundsRefused, midTurn: await liveMidTurn() });
+      return await prepares.afkPrepareDue(product, await trainBuilds(product.id), lines, { woken: (subject, since) => ops.opsWokenFor(product.id, "prepare", subject, since), stamp: async (subject) => void (await ops.recordOpsWake(product.id, "prepare", subject)), refused: staging.roundsRefused, midTurn: await liveMidTurn() });
     },
     prepare: async (product, due) => {
       const [{ afkPrepareSubject }, { incidentSubject }, { prepareRelease }] = await Promise.all([import("../afk-jobs"), import("../release-hold"), import("../release-train")]);

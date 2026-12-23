@@ -1,7 +1,7 @@
 "use client";
 
 import { ArchitectureChange, TextFold } from "./ArchitectureViews";
-import { Fragment, type ReactNode } from "react";
+import { createContext, Fragment, useContext, type ReactNode } from "react";
 import Markdown from "./Markdown";
 import { Badge } from "@/components/ui/badge";
 import { ARCHITECTURE_TITLE } from "@/lib/domain/sessions";
@@ -26,6 +26,7 @@ import { mergeWhen } from "@/lib/pull-requests/record";
 import { useDetail } from "@/lib/client-data";
 import { ROLE_OR_GROUP_LABEL } from "@/lib/domain/delivery-chains";
 import { approvalWorded } from "@/lib/approval-words";
+import { sinceWords } from "@/lib/moment-words";
 import { GATE_POLL_MS, gateUrl, type ApprovalGate } from "./ApprovalLines";
 
 /*
@@ -451,11 +452,21 @@ const mayApprove = (gate: ApprovalGate) => !gate.hub || !!gate.you?.as;
  * whose approval it records, its group's words to anyone else, and while the
  * gate is unread or its read failed, never *you*.
  */
-function useDeliveryWho(gateKey: string): DeliveryWho {
-  const { data } = useDetail<ApprovalGate>(gateUrl(gateKey), { pollMs: GATE_POLL_MS });
+function deliveryWhoOf(data: ApprovalGate | undefined | null): DeliveryWho {
   if (data && mayApprove(data)) return YOU_APPROVE;
   return groupWho(ROLE_OR_GROUP_LABEL[data?.group ?? "production"]);
 }
+
+/**
+ * Whether the card is drawn in a Delivery item's pane in the Inbox
+ * (AFK-14846): only there does it say that afk's next release waits on it.
+ * The session's own transcript draws the same card from the same gate, and
+ * leaves it as asked.
+ */
+export const InInboxPane = createContext(false);
+
+/** The line a Delivery item's pane in the Inbox draws while it holds afk's next release (AFK-14846). */
+export const releaseWaitWords = (since: string) => `afk's next release has waited on this since ${sinceWords(since)}; staging takes no new build until it's answered.`;
 
 /**
  * Why a delivery's card went up where no `ask` reserves its target (AFK-6372):
@@ -499,10 +510,12 @@ function DeliveryCardBody({ input, gateKey }: { input: unknown; gateKey?: string
 }
 
 function DeliveryCardRead({ input, gateKey }: { input: unknown; gateKey: string }) {
-  return <DeliveryCardText input={input} who={useDeliveryWho(gateKey)} />;
+  const { data } = useDetail<ApprovalGate>(gateUrl(gateKey), { pollMs: GATE_POLL_MS });
+  const inPane = useContext(InInboxPane);
+  return <DeliveryCardText input={input} who={deliveryWhoOf(data)} releaseSince={inPane ? (data?.releaseSince ?? null) : null} />;
 }
 
-function DeliveryCardText({ input, who }: { input: unknown; who: DeliveryWho }) {
+function DeliveryCardText({ input, who, releaseSince = null }: { input: unknown; who: DeliveryWho; releaseSince?: string | null }) {
   const i = asRecord(input);
   const block = "rounded border border-border bg-card px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words max-h-72 overflow-y-auto";
   if (i.kind === "delivery") {
@@ -520,6 +533,7 @@ function DeliveryCardText({ input, who }: { input: unknown; who: DeliveryWho }) 
             {i.watched.length > 0 ? `Watched by: ${i.watched.map(String).join(", ")}` : "Nothing watches this place."}
           </p>
         )}
+        {releaseSince && <p className="text-2xs text-muted-foreground break-words">{releaseWaitWords(releaseSince)}</p>}
         {waitingOf(i.waiting).length > 0 && <Unblocks label="Unblocks" needs={waitingOf(i.waiting)} className="pt-1" />}
         {why.map((w) => (
           <Fragment key={w.says}>

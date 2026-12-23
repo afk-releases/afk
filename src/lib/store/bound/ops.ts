@@ -14,6 +14,7 @@ export const {
   lastOpsWake,
   opsWokenFor,
   opsWokenAmong,
+  opsFirstWoken,
   recentOpsWakes,
   proposeDelivery,
   listDeliveryProposals,

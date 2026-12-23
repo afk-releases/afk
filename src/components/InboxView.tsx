@@ -71,6 +71,7 @@ import { useYou } from "./you-context";
 import RefChip, { ChipIcon, INLINE_ICON } from "./RefChip";
 import { Unblocks } from "./Unblocks";
 import SessionPanel from "./SessionPanel";
+import { InInboxPane } from "./PermissionBody";
 import ApprovalLines from "./ApprovalLines";
 import TodoDetail from "./TodoDetail";
 import AskRowWhy from "./AskRowWhy";
@@ -1339,7 +1340,10 @@ function SessionItemPane({
         <InboxAssign item={item} hidden={left} />
       </header>
       <div className="min-h-0 flex-1">
-        <SessionPanel key={session.id} sessionId={session.id} readOnly={settled} onRevived={onActed} />
+        {/* Only the pane says a Delivery holds afk's next release (AFK-14846); the session's own page leaves its card as asked. */}
+        <InInboxPane.Provider value={true}>
+          <SessionPanel key={session.id} sessionId={session.id} readOnly={settled} onRevived={onActed} />
+        </InInboxPane.Provider>
       </div>
     </div>
   );

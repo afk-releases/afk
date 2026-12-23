@@ -447,14 +447,27 @@ export const RELEASE_TODOS_LISTED = 8;
  * What keeps staging from taking the newest build (AFK-12339), where something
  * does: a delivery to staging under way, staging holding a release the next
  * step hasn't taken, staging holding one afk soaks again `from` an instant
- * after a spell crossed its targets (AFK-12235), or the ops manager's release
- * hold with its own why.
+ * after a spell crossed its targets (AFK-12235), the ops manager's release
+ * hold with its own why, or Delivery items in the release target's cluster
+ * that alone hold afk's own prepare (AFK-14846), longest holding first.
  */
 export type NextHold =
   | { kind: "running" }
   | { kind: "holds"; key: string; sha: string }
   | { kind: "soaking-again"; key: string; sha: string; from: string }
-  | { kind: "release-hold"; why: string };
+  | { kind: "release-hold"; why: string }
+  | { kind: "item"; items: HoldingItem[] };
+
+/** A Delivery item holding afk's own prepare (AFK-14846), by its delivery. */
+export interface HoldingItem {
+  delivery: string;
+  target: string;
+  version: string;
+  /** When afk's promotion first found it holding a build it would otherwise prepare. */
+  since: string;
+  /** The stored item's id; null for one live in its asker's conversation. */
+  item: string | null;
+}
 
 /** The newest build of the release train's repo, as the next release names it. */
 export interface NextBuild {

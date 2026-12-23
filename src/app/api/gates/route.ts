@@ -11,16 +11,18 @@ import { questionScope, scopeOfSession } from "@/lib/scope-of";
 import { liveSessions } from "@/lib/live-sessions";
 import type { ApproverGroup } from "@/lib/domain/delivery-chains";
 import type { RoleScope } from "@/lib/domain/jobs";
+import type { DeferredQuestion } from "@/lib/domain/cards";
+import { releaseWaitOf } from "@/lib/versions-read";
 
 export const dynamic = "force-dynamic";
 
-/** A gate's group and scope, from its key; null where it names no gate. */
-async function gateOf(key: string): Promise<{ group: ApproverGroup; scope: RoleScope } | null> {
+/** A gate's group and scope, from its key, with the stored item a `card:` key names; null where it names no gate. */
+async function gateOf(key: string): Promise<{ group: ApproverGroup; scope: RoleScope; item?: DeferredQuestion } | null> {
   const [kind, id, requestId] = key.split(":");
   if (kind === "card" && id) {
     const q = await getDeferredQuestion(id);
     const group = q?.card ? groupOfCard(q.card.tool, q.card.proposal) : null;
-    return q && group ? { group, scope: questionScope(q) } : null;
+    return q && group ? { group, scope: questionScope(q), item: q } : null;
   }
   if (kind === "live" && id && requestId) {
     const pending = liveSessions.get(id)?.pendingPermission;
@@ -48,6 +50,8 @@ async function gateOf(key: string): Promise<{ group: ApproverGroup; scope: RoleS
  * which is the line saying how their approval is recorded. `key` is the
  * gate: `card:<question>`, `live:<session>:<request>`, `amendment:<id>`,
  * `release:<commit>`, `click-op:<todo>:<hash>`. 404 where it names no approval card.
+ * A stored Delivery item that holds afk's next release says since when
+ * (`releaseWaitOf`, AFK-14846), which only its pane in the Inbox draws.
  */
 export async function GET(req: Request) {
   const key = new URL(req.url).searchParams.get("key") ?? "";
@@ -59,8 +63,10 @@ export async function GET(req: Request) {
   const reader = (await actorFrom(req)) ?? (world.hub ? null : await macPerson());
   const as = reader ? asApprover(world, reader.id, gate.group, gate.scope) : null;
   const state = await gateState(key, gate.group, gate.scope, world);
+  const releaseSince = gate.item ? await releaseWaitOf(gate.item) : null;
   return NextResponse.json({
     ...state,
+    ...(releaseSince ? { releaseSince } : {}),
     hub: world.hub,
     scope: await scopeLabel(gate.scope),
     you: reader ? { id: reader.id, name: reader.name, as, approved: state.approvals.some((a) => a.person?.id === reader.id) } : null,

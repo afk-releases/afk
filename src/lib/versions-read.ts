@@ -15,6 +15,7 @@ import {
   VERSIONS_PAGE,
   waitingOf,
   type DeliveryTarget,
+  type HoldingItem,
   type NextBuild,
   type NextHold,
   type OpenedRelease,
@@ -40,6 +41,12 @@ import { mainRefOf } from "./main-ref";
 import { listDeliveryChains } from "./store/bound/chains";
 import { stagingBefore, stagingHold, type StagingHold } from "./delivery/candidates";
 import { readReleaseHold } from "./release-hold";
+import { opsFirstWoken } from "./store/bound/ops";
+import { getDeferredQuestion } from "./store/bound/deferred-questions";
+import type { DeferredQuestion } from "./domain/cards";
+import { afkItemSubject } from "./afk-jobs";
+import { cardDeliveryTarget } from "./stored-card";
+import { releaseClusterOf } from "./release-cluster";
 
 /* ---------------------------------------------------------------------------
  * Releases by version, as a look reads it (AFK-5513): what `versions.ts`
@@ -589,7 +596,28 @@ export async function readNextHold(productId: string): Promise<NextHold | null> 
   const staging = await stagingHoldOf(product, targets, train);
   if (staging) return staging;
   const reading = await readReleaseHold(productId);
-  return reading && !reading.lifted ? { kind: "release-hold", why: reading.hold.why } : null;
+  if (reading && !reading.lifted) return { kind: "release-hold", why: reading.hold.why };
+  return await itemHoldOf(product, train);
+}
+
+/**
+ * The Delivery items that alone hold afk's own prepare (AFK-14846), as that
+ * prepare reads them (`itemsHoldingPrepare`), each with when afk's
+ * promotion first found its delivery holding a build: longest first. Only
+ * a delivery afk stamped counts, so an item holding no build it would take
+ * says nothing. Null where none does.
+ */
+async function itemHoldOf(product: Product, train: TrainGroup): Promise<NextHold | null> {
+  const { itemsHoldingPrepare } = await import("./proposed-deliveries-prepare");
+  const held = await itemsHoldingPrepare(product, train.target);
+  if (!held) return null;
+  const first = await opsFirstWoken(product.id, "prepare", held.map((h) => afkItemSubject(h.id)));
+  const items = held.flatMap((h): HoldingItem[] => {
+    const since = first.get(afkItemSubject(h.id));
+    return since && h.item ? [{ delivery: h.id, target: h.target, version: h.version ?? "", since, item: "stored" in h.item ? h.item.stored : null }] : [];
+  });
+  items.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+  return items.length ? { kind: "item", items } : null;
 }
 
 /** What staging's own hold keeps from it, where something does: a delivery under way, or the release it holds, by the commit its candidate carries. */
@@ -614,10 +642,51 @@ export function heldRelease(hold: Pick<StagingHold, "soak">, release: { key: str
   return hold.soak?.state === "again" ? { kind: "soaking-again", ...release, from: hold.soak.from } : { kind: "holds", ...release };
 }
 
+/**
+ * What holds staging, kept: the one reading Releases' row and a Delivery
+ * item's pane both take (AFK-14846). A stored item it names drops it once
+ * answered, so the next look reads it afresh.
+ */
+async function keptNextHold(productId: string) {
+  return await keep(
+    {
+      key: holdKey(productId),
+      ttlMs: NEXT_HOLD_MS,
+      tags: [`releases:${productId}`],
+      read: () => readNextHold(productId),
+      still: async (hold) => (hold?.kind === "item" ? (await Promise.all(hold.items.map((i) => itemStands(i.item)))).join(",") : ""),
+    },
+    KEPT_WAIT_MS,
+  );
+}
+
+/** Whether a stored item stands, as the kept reading's `still` reads it: answered, withdrawn or gone drops the reading. */
+async function itemStands(id: string | null): Promise<string> {
+  if (!id) return "live";
+  const q = await getDeferredQuestion(id);
+  return q ? `${q.answeredAt ?? ""}/${q.withdrawnAt ?? ""}` : "gone";
+}
+
+/**
+ * Since when afk's next release has waited on a Delivery item (AFK-14846),
+ * as its pane in the Inbox says: from the kept reading Releases' row takes,
+ * where the item is unanswered and counted there. Null otherwise, and an
+ * item on a target outside the release target's cluster reads nothing past
+ * the products and targets the store caches.
+ */
+export async function releaseWaitOf(q: Pick<DeferredQuestion, "id" | "productId" | "card" | "answeredAt" | "withdrawnAt">): Promise<string | null> {
+  const target = cardDeliveryTarget(q.card);
+  if (!target || q.answeredAt || q.withdrawnAt || !q.productId) return null;
+  const product = (await listAllProducts()).find((p) => p.id === q.productId);
+  if (!product || !(await releaseClusterOf(product, target))) return null;
+  const hold = (await keptNextHold(product.id))?.value;
+  return hold?.kind === "item" ? (hold.items.find((i) => i.item === q.id)?.since ?? null) : null;
+}
+
 /** The list with what holds staging on the train's next release, where a reading of it is kept: absent while the first is read. */
 async function withHold(product: Product, list: VersionsPayload): Promise<VersionsPayload> {
   if (!list.groups.some((g) => g.train && g.next)) return list;
-  const k = await keep({ key: holdKey(product.id), ttlMs: NEXT_HOLD_MS, tags: [`releases:${product.id}`], read: () => readNextHold(product.id) }, KEPT_WAIT_MS);
+  const k = await keptNextHold(product.id);
   if (!k) return list;
   return { ...list, groups: list.groups.map((g) => (g.train && g.next ? { ...g, next: { ...g.next, hold: k.value } } : g)) };
 }

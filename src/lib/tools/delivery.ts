@@ -19,6 +19,7 @@ import type { ApproveDeliveryCard, ChainProposal, ChainsProposal, PlacesProposal
 import { alsoReachProblem, describeTarget, placeKeepsApproval, placeLine, placeSchema, fromProblem, targetProblem, targetSpecSchema } from "../delivery/targets";
 import { hostsOf, hostsProblem } from "../delivery/hosted";
 import { withHeld } from "../stored-card";
+import { releaseClusterOf } from "../release-cluster";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { MAIN_UNREAD, mainRefOf } from "../main-ref";
 import { declaredEnvironment } from "../environments/declared";
@@ -100,6 +101,22 @@ function report(d: Delivery) {
     created_at: d.createdAt,
     ...(d.finishedAt ? { finished_at: d.finishedAt } : {}),
   };
+}
+
+/**
+ * A stored Delivery item's note, telling its asker where the item holds afk's
+ * own prepare (AFK-14846): on the release target or a mate in its cluster,
+ * while it stands afk prepares no new release.
+ */
+export async function withReleaseHeld(product: Product, target: string, stored: string): Promise<string> {
+  const release = await releaseClusterOf(product, target);
+  if (!release) return stored;
+  const holds = `While this item stands, afk prepares no new release of ${release}, so staging takes no new build until it is answered.`;
+  try {
+    return JSON.stringify({ ...(JSON.parse(stored) as Record<string, unknown>), holds });
+  } catch {
+    return `${stored} ${holds}`;
+  }
 }
 
 /** How many of a change set's lines a listed delivery carries, and how much of its output, from the end (AFK-10532). */
@@ -212,7 +229,8 @@ export function deliveryTools(opts: { productId: string; sessionId: string; appr
       // Stored for a user not in the turn (AFK-891): the delivery waits, still evaluated, for the identical call after an Accept.
       // Held by a card on a mate in its cluster (AFK-2419): still evaluated, for the identical call once that card is answered.
       // Held on lines a wait lifts (AFK-6580): still evaluated, for the identical call once they're met, its card's Accept unspent.
-      if (outcome.state === "stored" || outcome.state === "held") return outcome.note;
+      if (outcome.state === "held") return outcome.note;
+      if (outcome.state === "stored") return await withReleaseHeld(product, outcome.delivery.target, outcome.note);
       return JSON.stringify({
         ...report(outcome.delivery),
         state: outcome.state,

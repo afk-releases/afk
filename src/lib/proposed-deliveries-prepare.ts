@@ -22,8 +22,8 @@ import { releasePrep, releaseTarget, type ReleaseTarget } from "./release-target
 import { targetRepo } from "./delivery/target-repo";
 import { deliveryWaitOf, holds, type WaitingTodo } from "./target-holds";
 import type { Hold } from "./target-holds-types";
-import { AFK_PROMOTION, heldAgainst, type DeliveryAsker } from "./delivery/gate";
-import { AFK_PROMOTION_JOB, afkLines, afkPrepareSubject } from "./afk-jobs";
+import { AFK_PROMOTION, everyHeldAgainst, type DeliveryAsker } from "./delivery/gate";
+import { AFK_PROMOTION_JOB, afkItemSubject, afkLines, afkPrepareSubject } from "./afk-jobs";
 import { opsPolicyAcross } from "./ops-wakes";
 import { holdsBuild, incidentsLandedIn, incidentSubject, incidentWaits, pastTheHold, readReleaseHold, type IncidentPast, type PastHold, type ReleaseHoldReading } from "./release-hold";
 import { AFK_BUILD, carries, noTurn, preparedRelease, preparerHolds, ran, releaseWaiters, remainingWaiters, stagingAt, stagingTargetsBefore, trainOf, unread, type DueSeams, type EvaluatorMidTurn, type EvidenceItemsNow, type Waiter } from "./proposed-deliveries";
@@ -210,7 +210,9 @@ export interface AfkPrepare {
  * target, whatever would refuse the prepare at its start (`prepareHold`,
  * AFK-9992), a Delivery item on a mate in its cluster among them, and the
  * session that prepared the release before having it in hand
- * (`preparerHolds`).
+ * (`preparerHolds`). Where unanswered Delivery items alone keep the build
+ * back, each one's delivery is stamped the first time (`afkItemSubject`,
+ * AFK-14846): the time the next release's hold names.
  *
  * Where the newest build's range past what the release target runs adds a
  * store step marked `-- contracts:` whose named step the release the
@@ -245,6 +247,8 @@ export async function afkPrepareDue(product: Product, builds: ReleaseBuild[], li
 /** What `afkPrepareDue` reads beside the builds and the policy's lines, handed in by the sweep: afk's stamps by subject. */
 export interface AfkPrepareOptions extends DueSeams {
   woken: (subject: string, since?: string) => Promise<boolean>;
+  /** Stamps a subject, as `woken` reads it: where Delivery items alone hold the build, each delivery's `afkItemSubject` once (AFK-14846). */
+  stamp?: (subject: string) => Promise<void>;
 }
 
 /** What `afkPrepareDue` has read once it knows afk may prepare on this hub and the newest build is untried and not yet carried. */
@@ -397,7 +401,11 @@ async function afkPrepareHeld(a: AfkPrepareRead, pick: AfkPicked): Promise<boole
   const standing = await holds(a.product, a.train.target);
   if (standing.some(holdsPrepare)) return true;
   // A Delivery item on a mate holds it until it is answered.
-  if (pick.built && (await prepareHold(a.product, a.train.target, pick.built.id, AFK_PROMOTION, standing))) return true;
+  const held = pick.built ? await prepareHolds(a.product, a.train.target, pick.built.id, AFK_PROMOTION, standing) : [];
+  if (held.length) {
+    await stampItems(a.opts, held);
+    return true;
+  }
   return await preparerHolds(a.product, pick.prepared, a.train.target, a.chains, a.targets, a.opts.midTurn ?? noTurn, a.now, pick.spent?.deliveryId ?? null);
 }
 
@@ -439,9 +447,50 @@ export async function afkPrepareFailed(build: Pick<ReleaseBuild, "id" | "deliver
  * before, which the prepare supersedes. Null where nothing does.
  */
 export async function prepareHold(product: Pick<Product, "id">, targetName: string, buildId: string, who: DeliveryAsker, standing?: Hold[]): Promise<Hold | null> {
+  return (await prepareHolds(product, targetName, buildId, who, standing))[0] ?? null;
+}
+
+/**
+ * Every hold `prepareHold` reads as refusing the prepare, in order, the
+ * first being the one it names (AFK-14846). `buildId` null reads it for a
+ * build not yet prepared, as the next release's hold does: the card on every
+ * release prepared before is superseded.
+ */
+export async function prepareHolds(product: Pick<Product, "id">, targetName: string, buildId: string | null, who: DeliveryAsker, standing?: Hold[]): Promise<Hold[]> {
   const superseding = new Set((await preparedReleaseBuilds(product.id)).flatMap((b) => (b.deliveryId && b.id !== buildId ? [b.deliveryId] : [])));
   const all = standing ?? (await holds(product, targetName));
-  return heldAgainst(all.filter((h) => !(h.why === "card" && superseding.has(h.id))), who, targetName);
+  return everyHeldAgainst(all.filter((h) => !(h.why === "card" && superseding.has(h.id))), who, targetName);
+}
+
+/**
+ * The holds of `held` where every one is an unanswered Delivery item
+ * (AFK-14846: `item` on a card hold), or null where anything else holds too:
+ * a running delivery, a tool's call, a role's verdict, an accepted item or
+ * a Question naming the delivery.
+ */
+export function itemsAlone(held: Hold[]): Hold[] | null {
+  return held.length && held.every((h) => h.why === "card" && h.item) ? held : null;
+}
+
+/**
+ * The Delivery items that alone hold afk's prepare of a build not yet
+ * prepared on `targetName`, as `afkPrepareHeld` reads them (AFK-14846): null
+ * where a hold on the release target keeps it back first (`holdsPrepare`),
+ * or anything but such items holds it.
+ */
+export async function itemsHoldingPrepare(product: Pick<Product, "id">, targetName: string): Promise<Hold[] | null> {
+  const standing = await holds(product, targetName);
+  if (standing.some(holdsPrepare)) return null;
+  return itemsAlone(await prepareHolds(product, targetName, null, AFK_PROMOTION, standing));
+}
+
+/** Stamps each delivery whose Delivery item alone holds afk's prepare, once: the first tick that found it is when it began to hold the release (AFK-14846). */
+async function stampItems(opts: AfkPrepareOptions, held: Hold[]): Promise<void> {
+  if (!opts.stamp) return;
+  for (const h of itemsAlone(held) ?? []) {
+    const subject = afkItemSubject(h.id);
+    if (!(await opts.woken(subject))) await opts.stamp(subject);
+  }
 }
 
 /** A hold on the release target that keeps a prepare wake back: a delivery, a tool's call, or a prepare's own `release` landing on afk-deploy (AFK-5658). */

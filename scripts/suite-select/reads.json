@@ -17,6 +17,7 @@
   "cell-agent/check-image-platform.test.ts",
   "cell-agent/check-pressure.test.ts",
   "cell-agent/check-record.test.ts",
+  "cell-agent/check-room-fixed.test.ts",
   "cell-agent/check-waits.test.ts",
   "cell-agent/checks-pool-word.test.ts",
   "cell-agent/click-op-run.test.ts",
@@ -2084,6 +2085,7 @@
   "cell-agent/check-pressure.test.ts",
   "cell-agent/check-record.kube.test.ts",
   "cell-agent/check-record.test.ts",
+  "cell-agent/check-room-fixed.test.ts",
   "cell-agent/check-waits.test.ts",
   "cell-agent/checks-pool-word.test.ts",
   "cell-agent/checks-pool.test.ts",
@@ -4565,6 +4567,9 @@
   "cell-agent/__snapshots__/check-record.test.ts.snap": [
    "cell-agent/check-record.test.ts"
   ],
+  "cell-agent/__snapshots__/check-room-fixed.test.ts.snap": [
+   "cell-agent/check-room-fixed.test.ts"
+  ],
   "cell-agent/__snapshots__/check-waits.test.ts.snap": [
    "cell-agent/check-waits.test.ts"
   ],
@@ -4821,6 +4826,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5136,6 +5142,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5358,6 +5365,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5635,6 +5643,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5838,6 +5847,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",
@@ -5987,6 +5997,7 @@
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
+   "cell-agent/check-room-fixed.test.ts",
    "cell-agent/check-waits.test.ts",
    "cell-agent/checks-pool-word.test.ts",
    "cell-agent/click-op-run.test.ts",

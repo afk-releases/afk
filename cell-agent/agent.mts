@@ -1990,7 +1990,9 @@ export const CHECKS_POOL_WAIT_MS = Number(process.env.CELL_CHECKS_POOL_WAIT_MS ?
  * cluster's autoscaler before the hub hears it waits for room (AFK-4435):
  * the autoscaler reads a Pending pod once a scan, every ten seconds by its
  * `--scan-interval` default, a bound afk doesn't set, so 30 s is three
- * scans. Settable, as `CELL_CHECK_ROOM_GRACE_MS`.
+ * scans. A pod on the cell's own pool where its sessions' room is fixed
+ * waits none of it, since no autoscaler sizes that pool (AFK-14853).
+ * Settable, as `CELL_CHECK_ROOM_GRACE_MS`.
  */
 export const CHECK_ROOM_GRACE_MS = Number(process.env.CELL_CHECK_ROOM_GRACE_MS ?? 30_000);
 /** How long a passed hand-back check's files have to reach the agent (AFK-2585). */
@@ -6719,17 +6721,19 @@ const base=process.env.BAO;
    * where the cluster's autoscaler last said it is adding one for it, else
    * for room, once it has waited `CHECK_ROOM_GRACE_MS` with no word (the
    * autoscaler reads a new pod within seconds); before that, nothing yet.
-   * Only its own events since it was made count, since a pod made again
-   * on the cell's pool has the same name. The autoscaler's newest word
-   * comes back beside it (AFK-5383).
+   * A pod on the cell's own pool where its sessions' room is fixed
+   * (`fixed`, AFK-14623) waits for room at once (AFK-14853): no node is
+   * added there, so no word comes to wait for. Only its own events since it
+   * was made count, since a pod made again on the cell's pool has the same
+   * name. The autoscaler's newest word comes back beside it (AFK-5383).
    */
-  async checkPodWait(ns: string, pod: Record<string, any>, unplacedMs: number): Promise<{ room: CheckPodRoom | null; word: CheckScaleWord | null }> {
+  async checkPodWait(ns: string, pod: Record<string, any>, unplacedMs: number, fixed = false): Promise<{ room: CheckPodRoom | null; word: CheckScaleWord | null }> {
     const name = String(pod.metadata?.name ?? "");
     const selector = encodeURIComponent(`involvedObject.kind=Pod,involvedObject.name=${name}`);
     const events = await this.kube.list(`/api/v1/namespaces/${ns}/events?fieldSelector=${selector}`).catch(() => []);
     // The word itself goes back too, so a pod that falls back records the word its hub was told (AFK-5383).
     const word = scaleWordOf(events, pod.metadata?.creationTimestamp ?? null);
-    return { room: waitOfWord(word) ?? (unplacedMs >= CHECK_ROOM_GRACE_MS ? "room" : null), word };
+    return { room: waitOfWord(word) ?? (fixed || unplacedMs >= CHECK_ROOM_GRACE_MS ? "room" : null), word };
   }
 
   /**
@@ -7049,7 +7053,7 @@ const base=process.env.BAO;
   /** What an unplaced check's pod waits for, read only where no node has taken it. */
   private async checkWaiting(w: CheckRun, last: Record<string, any>, unscheduled: string | null): Promise<CheckPodWaiting | null> {
     if (last.spec?.nodeName || !unscheduled) return null;
-    return await this.checkPodWait(w.ns, last, Date.now() - w.unplacedSince!);
+    return await this.checkPodWait(w.ns, last, Date.now() - w.unplacedSince!, fixedRoom(this.cfg) && checkRanOn(w) === "cell");
   }
 
   /** When a check's first pod was made, and what else of its client's its node held as its command started (AFK-4595). */

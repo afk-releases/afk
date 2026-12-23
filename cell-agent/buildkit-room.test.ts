@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Agent, BUILDKIT_ROOM, buildkitDiskLine, dayKeptOf, keptOf, NOTHING_KEPT, parseBuildkitDu, pruneArgsOf, readConfig, RELEASE_STAMP, releaseStampOf, type Kube, type ReleaseStamp } from "./agent.mts";
+import { Agent, BUILDKIT_ROOM, buildkitDiskLine, dayKeptOf, keptOf, NOTHING_KEPT, parseBuildkitDu, pruneArgsOf, readConfig, RELEASE_STAMP, releaseStampOf, remakesShort, SHARED_DISK_PAST, sharedClaimBytes, type Kube, type ReleaseStamp } from "./agent.mts";
 
 // Room on a BuildKit's disk before each build (AFK-6222): on 9 Nov eight
 // copies of afk filled Dev Squad's fenced BuildKit's 32Gi, its GC freed
@@ -520,5 +520,125 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     expect(pruned.filter((d) => stage.includes(d) || copies.includes(d))).toEqual([]);
     expect(pruned.length).toBeGreaterThan(100);
     expect(Math.max(...readings)).toBeLessThan(0.7);
+  });
+});
+
+// On the client's local sample its claims are local-path (AFK-14836): a
+// directory on the kind node, with no size of its own, so df under a
+// BuildKit's state read the node's whole disk, which session disks, images
+// and the Zot share, and every build remade the fenced BuildKit.
+describe("a BuildKit's disk on a filesystem its claim shares (AFK-14836)", () => {
+  const KiB = 1024;
+  const dfOut = (sizeGiB: number, usedGiB: number) => `Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root ${sizeGiB * GiB / KiB} ${usedGiB * GiB / KiB} ${(sizeGiB - usedGiB) * GiB / KiB} 90% /state\n`;
+  const claimOf = (request: string, capacity?: string) => ({ spec: { resources: { requests: { storage: request } } }, ...(capacity ? { status: { capacity: { storage: capacity } } } : {}) });
+  const OPEN_CLAIM = "/api/v1/namespaces/afk-cell-fixture/persistentvolumeclaims/buildkit-state";
+
+  // A cell whose BuildKit's `disk` sidecar answers df with `df`, and du of its state with each of `own` in turn (an Error fails it), its claims reading as `claim`.
+  const cellOn = (df: string | string[], own: (number | string | Error)[], claim: Record<string, unknown> | null) => {
+    const removed: string[] = [];
+    const ran: string[][] = [];
+    const kube = {
+      get: async (p: string) => (p === CLAIM || p === OPEN_CLAIM ? (removed.includes(p) ? null : claim) : p.includes("/podtemplates/") ? { metadata: { annotations: {} }, template: { spec: { containers: [{ name: "buildkitd" }], volumes: [] } } } : { status: { readyReplicas: 1 } }),
+      apply: async () => {},
+      patch: async () => ({}),
+      remove: async (p: string) => void removed.push(p),
+      list: async () => [],
+    } as unknown as Kube;
+    const agent = new Agent(cfg, kube);
+    agent.fencedNet = async () => ({ resolver: "10.0.0.53", zot: "10.0.0.5" });
+    const dfs = Array.isArray(df) ? [...df] : null;
+    agent.buildkitDiskExec = async (_name: string, args: string[]) => {
+      ran.push(args);
+      if (args[0] === "df") return dfs ? dfs.shift()! : (df as string);
+      if (args.at(-1) === "/state") {
+        const next = own.shift();
+        if (next === undefined || next instanceof Error) throw next ?? new Error("no more readings");
+        if (typeof next === "string") return next;
+        return `${Math.round(next * GiB / KiB)}\t/state\n`;
+      }
+      return `${3 * GiB / KiB}\t/state/runc-overlayfs/content/ingest\n`;
+    };
+    agent.buildkitDu = async () => null;
+    const pruned: number[] = [];
+    agent.pruneBuildkit = async (_addr: string, mb: number) => void pruned.push(mb);
+    agent.buildkitKept = async () => NOTHING_KEPT;
+    const warned: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => (warned.push(String(chunk)), true));
+    return { agent, removed, ran, pruned, warned };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  // What one makeRoom did: whether it remade, what it told, pruned and removed, whether the remake warning was logged, and what it kept for the hello.
+  const roomOn = async (cell: ReturnType<typeof cellOn>, way: never, p: string) => {
+    const told: string[] = [];
+    const remade = await cell.agent.makeRoom(way, p, (l) => told.push(l));
+    const kept = cell.agent.buildkitDisks.get(p === OPEN ? "open" : "c1");
+    return { remade, told, pruned: cell.pruned.length, removed: cell.removed, warned: cell.warned.some((l) => l.includes("is remade on an empty one")), kept: kept ?? null, keptShared: kept ? "sharedFreeBytes" in kept : null, duOfState: cell.ran.some((a) => a[0] === "du" && a.at(-1) === "/state") };
+  };
+
+  it("builds on the sample's reading without a prune or a remake: a 32Gi claim on a 500 GB node disk 90% full, its state 1.2 GB", async () => {
+    // What the hub keeps is the claim's figures, and nothing of the node's.
+    expect(await roomOn(cellOn(dfOut(500, 450), [1.2], claimOf("32Gi", "32Gi")), fenced, FENCED)).toMatchObject({
+      remade: false,
+      told: ["the fenced BuildKit's disk 4% full (1.2 GB of 32.0 GB, 30.8 GB free) as its claim reads it, on a filesystem it shares with 50.0 GB free; cache unread; ingests 3.0 GB"],
+      pruned: 0,
+      removed: [],
+      warned: false,
+      kept: { usedBytes: Math.round((1.2 * GiB) / KiB) * KiB, sizeBytes: 32 * GiB, made: null },
+      keptShared: false,
+    });
+  });
+
+  it("still prunes, and remakes, a fenced BuildKit whose own state fills its claim on a shared filesystem", async () => {
+    expect(await roomOn(cellOn(dfOut(500, 450), [30, 29], claimOf("32Gi", "32Gi")), fenced, FENCED)).toMatchObject({
+      remade: true,
+      told: expect.arrayContaining(["the fenced BuildKit's prune left 3.0 GB free, short of the 16.0 GB one build needs: remaking it on an empty disk"]),
+      pruned: 1,
+      removed: [FENCED, CLAIM],
+    });
+  });
+
+  it("reads the open BuildKit's claim the same way, and builds without pruning", async () => {
+    expect(await roomOn(cellOn(dfOut(500, 450), [2], claimOf("64Gi", "64Gi")), opened, OPEN)).toMatchObject({
+      remade: false,
+      told: [expect.stringMatching(/^the cell's BuildKit's disk 3% full \(2\.0 GB of 64\.0 GB, 62\.0 GB free\) as its claim reads it/)],
+      pruned: 0,
+    });
+  });
+
+  it("reads a disk of its own by df as before, and du of its state never runs", async () => {
+    expect(await roomOn(cellOn([dfOut(31, 30), dfOut(31, 29)], [], claimOf("32Gi", "32Gi")), fenced, FENCED)).toMatchObject({
+      remade: true,
+      told: expect.arrayContaining(["the fenced BuildKit's disk 97% full (30.0 GB of 31.0 GB, 1.0 GB free); cache unread; ingests 3.0 GB"]),
+      removed: [FENCED, CLAIM],
+      duOfState: false,
+    });
+  });
+
+  it("never falls back to df's figures where du of the state fails on a shared filesystem: before the build it holds nothing back, and after a prune it builds without a remake", async () => {
+    const before = await roomOn(cellOn(dfOut(500, 450), [new Error("du: timed out")], claimOf("32Gi", "32Gi")), fenced, FENCED);
+    const after = await roomOn(cellOn(dfOut(500, 450), [20, new Error("du: timed out")], claimOf("32Gi", "32Gi")), fenced, FENCED);
+    expect({ before, after }).toMatchObject({
+      before: { remade: false, told: ["the fenced BuildKit's disk can't be read: du: timed out"], pruned: 0 },
+      after: { remade: false, told: expect.arrayContaining(["the fenced BuildKit's prune left a disk that can't be read, short of the 16.0 GB one build needs: building anyway"]), pruned: 1, removed: [], warned: false },
+    });
+  });
+
+  it("reads a du on a shared filesystem that answers nothing, or no size, as a disk that can't be read, never as empty", async () => {
+    const read = async (said: string) => await roomOn(cellOn(dfOut(500, 450), [said], claimOf("32Gi", "32Gi")), fenced, FENCED);
+    const unread = { remade: false, told: ["the fenced BuildKit's disk can't be read: du said nothing that reads as /state's size"], kept: null };
+    expect([await read(""), await read("du: cannot access '/state'\n")]).toMatchObject([unread, unread]);
+  });
+
+  it("remakes only a fenced BuildKit outside a sandbox, and on a shared filesystem only where the prune's reading came back", () => {
+    const at = (fenced: boolean, sandbox: boolean, readAfter: boolean, shared: boolean) => remakesShort({ fenced, sandbox, readAfter, shared });
+    expect([at(true, false, true, false), at(true, false, false, false), at(true, false, true, true), at(true, false, false, true), at(false, false, true, false), at(true, true, true, false)]).toEqual([true, true, true, false, false, false]);
+  });
+
+  it("takes a filesystem as shared only past half as large again as the larger of the claim's request and capacity, and keeps df's figures where the claim can't be read", () => {
+    const df = (sizeGiB: number) => ({ sizeBytes: sizeGiB * GiB });
+    // The last but four is a claim growing from 32Gi to 64Gi whose filesystem has grown before its capacity says so.
+    const cases: [number, Record<string, unknown> | null][] = [[500, claimOf("32Gi", "32Gi")], [31.4, claimOf("32Gi", "32Gi")], [48, claimOf("32Gi", "32Gi")], [49, claimOf("32Gi", "32Gi")], [63, claimOf("64Gi", "32Gi")], [500, claimOf("32Gi")], [500, null], [500, claimOf("lots")], [500, {}]];
+    expect({ past: SHARED_DISK_PAST, read: cases.map(([size, claim]) => sharedClaimBytes(df(size), claim)) }).toEqual({ past: 1.5, read: [32 * GiB, null, null, 32 * GiB, null, 32 * GiB, null, null, null] });
   });
 });

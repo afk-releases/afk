@@ -9119,8 +9119,9 @@ const base=process.env.BAO;
       return null;
     });
     if (!read) return (await stamp(), false);
-    const disk: BuildkitDisk = { ...read, kind: client ? "fenced" : "open", clientId: client?.id ?? null, made: null };
-    told(`${named}'s ${buildkitDiskLine(disk)}`);
+    const { sharedFreeBytes, ...figures } = read;
+    const disk: BuildkitDisk = { ...figures, kind: client ? "fenced" : "open", clientId: client?.id ?? null, made: null };
+    told(`${named}'s ${buildkitDiskLine(read)}`);
     this.buildkitDisks.set(key, disk);
     const room = Math.floor(disk.sizeBytes * BUILDKIT_ROOM);
     if (disk.sizeBytes - disk.usedBytes >= room) return (await stamp(), false);
@@ -9134,8 +9135,7 @@ const base=process.env.BAO;
       return false;
     }
     const short = after ? `${gib(after.sizeBytes - after.usedBytes)} free` : "a disk that can't be read";
-    // A sandboxed cell's fenced BuildKit keeps its state in its memory, and the open one's disk is the chart's: neither is remade.
-    if (!client || this.cfg.sandbox) {
+    if (!remakesShort({ fenced: !!client, sandbox: !!this.cfg.sandbox, readAfter: !!after, shared: sharedFreeBytes !== undefined })) {
       told(`${named}'s prune left ${short}, short of the ${gib(room)} one build needs: building anyway`);
       return false;
     }
@@ -9152,10 +9152,10 @@ const base=process.env.BAO;
    * the disk as the last prune left it, null where it can't be read, and
    * what that prune left.
    */
-  async pruneInPasses(way: WayOut, { name, room }: { name: string; room: number }, kept: BuildkitKept, told: (line: string) => void): Promise<{ after: Omit<BuildkitDisk, "kind" | "clientId" | "made"> | null; left: string[] }> {
+  async pruneInPasses(way: WayOut, { name, room }: { name: string; room: number }, kept: BuildkitKept, told: (line: string) => void): Promise<{ after: BuildkitDiskRead | null; left: string[] }> {
     const addr = way.buildkit!.addr;
     const named = way.buildkit!.client ? "the fenced BuildKit" : "the cell's BuildKit";
-    let after: Omit<BuildkitDisk, "kind" | "clientId" | "made"> | null = null;
+    let after: BuildkitDiskRead | null = null;
     let left: string[] = [];
     for (const pass of keepPasses(kept)) {
       left = keptIds(pass);
@@ -9227,18 +9227,34 @@ const base=process.env.BAO;
    * A BuildKit's disk: df and the ingests' size from its pod's `disk`
    * sidecar, which mounts its state read-only (as Zot's does, AFK-1813), and
    * what the cache's records hold from `buildctl du`, Shared apart from the
-   * rest. Throws where df can't be read; du and the ingests read as null.
+   * rest. Where df reads a filesystem its claim shares, as local-path's does
+   * (AFK-14836), the disk is the claim's size ({@link sharedClaimBytes}) with
+   * du of its state as used, and what the filesystem has free besides.
+   * Throws where df, or that du, can't be read; `buildctl du` and the
+   * ingests read as null.
    */
-  async readBuildkitDisk(name: string, addr: string): Promise<Omit<BuildkitDisk, "kind" | "clientId" | "made">> {
-    const exec = (args: string[]) => sh("/tools/kubectl", ["-n", this.cfg.namespace, "exec", `deploy/${name}`, "-c", "disk", "--", ...args], { timeoutMs: 60_000, stdoutOnly: true });
+  async readBuildkitDisk(name: string, addr: string): Promise<BuildkitDiskRead> {
+    const exec = (args: string[]) => this.buildkitDiskExec(name, args);
     const df = parseDf(await exec(["df", "-Pk", BUILDKIT_STATE]), new Date().toISOString());
     if (!df) throw new Error("df said nothing that reads as a disk");
-    const ingest = await exec(["du", "-sk", `${BUILDKIT_STATE}/runc-overlayfs/content/ingest`]).then((out) => {
-      const kb = Number(out.trim().split(/\s+/)[0]);
-      return Number.isFinite(kb) ? kb * 1024 : null;
-    }, () => null);
-    const du = await sh("/tools/buildctl", ["--addr", addr, "du", "--format", "{{json .}}"], { timeoutMs: 60_000, stdoutOnly: true }).then(parseBuildkitDu, () => null);
-    return { ...df, sharedBytes: du?.sharedBytes ?? null, privateBytes: du?.privateBytes ?? null, ingestBytes: ingest };
+    const claim = sharedClaimBytes(df, await this.kube.get(`/api/v1/namespaces/${this.cfg.namespace}/persistentvolumeclaims/${name}-state`).catch(() => null));
+    // On a filesystem the claim shares, BuildKit's own use is what du counts under its state: one du can't read throws, never falling back to df's (AFK-14836).
+    const own = claim === null ? null : kbOf(await exec(["du", "-sk", BUILDKIT_STATE]));
+    if (claim !== null && own === null) throw new Error(`du said nothing that reads as ${BUILDKIT_STATE}'s size`);
+    const ingest = await exec(["du", "-sk", `${BUILDKIT_STATE}/runc-overlayfs/content/ingest`]).then(kbOf, () => null);
+    const du = await this.buildkitDu(addr).catch(() => null);
+    const figures = claim === null ? df : { usedBytes: own!, sizeBytes: claim, at: df.at, sharedFreeBytes: Math.max(0, df.sizeBytes - df.usedBytes) };
+    return { ...figures, sharedBytes: du?.sharedBytes ?? null, privateBytes: du?.privateBytes ?? null, ingestBytes: ingest };
+  }
+
+  /** What the cache's records hold, by `buildctl du` ({@link parseBuildkitDu}); null where it doesn't parse. */
+  async buildkitDu(addr: string): Promise<{ sharedBytes: number; privateBytes: number } | null> {
+    return parseBuildkitDu(await sh("/tools/buildctl", ["--addr", addr, "du", "--format", "{{json .}}"], { timeoutMs: 60_000, stdoutOnly: true }));
+  }
+
+  /** A command in a BuildKit's `disk` sidecar, which mounts its state read-only; answers its stdout. */
+  async buildkitDiskExec(name: string, args: string[]): Promise<string> {
+    return await sh("/tools/kubectl", ["-n", this.cfg.namespace, "exec", `deploy/${name}`, "-c", "disk", "--", ...args], { timeoutMs: 60_000, stdoutOnly: true });
   }
 
   /**
@@ -9266,7 +9282,7 @@ const base=process.env.BAO;
 
   /** What the cache's records hold, Shared and not, by `buildctl du`; null where it doesn't answer (AFK-5146). */
   async buildkitCacheBytes(addr: string): Promise<number | null> {
-    const du = await sh("/tools/buildctl", ["--addr", addr, "du", "--format", "{{json .}}"], { timeoutMs: 60_000, stdoutOnly: true }).then(parseBuildkitDu, () => null);
+    const du = await this.buildkitDu(addr).catch(() => null);
     return du ? du.sharedBytes + du.privateBytes : null;
   }
 
@@ -12089,6 +12105,56 @@ export const BUILDKIT_ROOM = 0.5;
 
 const gib = (b: number) => `${(b / 2 ** 30).toFixed(1)} GB`;
 
+/** A BuildKit's disk as {@link Agent.readBuildkitDisk} reads it: on a filesystem its claim shares, what that filesystem has free besides, which stays in the agent. */
+export type BuildkitDiskRead = Omit<BuildkitDisk, "kind" | "clientId" | "made"> & { sharedFreeBytes?: number };
+
+/**
+ * How much larger than its claim a BuildKit's filesystem reads before the
+ * claim is taken to share it (AFK-14836). A claim with a size of its own
+ * (a cloud disk) reads at or a little under its capacity, for the
+ * filesystem's own overhead, and a claim growing reads under its new request
+ * until the disk grows; so a filesystem half as large again as the larger of
+ * the two can only be one the claim shares, as local-path's directory on a
+ * node shares the node's disk.
+ */
+export const SHARED_DISK_PAST = 1.5;
+
+/**
+ * The size a BuildKit's disk is read at where df reads a filesystem its
+ * claim shares (AFK-14836): the larger of the claim's request and capacity.
+ * Null where it doesn't share one, where the claim is missing (a fenced
+ * BuildKit whose state is in its memory) or its size can't be read: df's
+ * figures stand then.
+ */
+export function sharedClaimBytes(df: Pick<CellDisk, "sizeBytes">, claim: Record<string, any> | null): number | null {
+  const sizes = [claim?.spec?.resources?.requests?.storage, claim?.status?.capacity?.storage].flatMap((q) => {
+    try {
+      return typeof q === "string" ? [bytesOf(q)] : [];
+    } catch {
+      return [];
+    }
+  });
+  const size = sizes.length > 0 ? Math.max(...sizes) : 0;
+  return size > 0 && df.sizeBytes > size * SHARED_DISK_PAST ? size : null;
+}
+
+/**
+ * Whether a BuildKit the prune left short is remade on an empty disk. A
+ * sandboxed cell's fenced BuildKit keeps its state in its memory, and the
+ * open one's disk is the chart's: neither is. Nor is one on a filesystem its
+ * claim shares whose disk can't be read after the prune, since a new claim
+ * lands on the same filesystem (AFK-14836).
+ */
+export function remakesShort(d: { fenced: boolean; sandbox: boolean; readAfter: boolean; shared: boolean }): boolean {
+  return d.fenced && !d.sandbox && (d.readAfter || !d.shared);
+}
+
+/** The bytes `du -sk` says a path holds; null where its output doesn't read as a size. */
+function kbOf(out: string): number | null {
+  const kb = Number(out.trim().split(/\s+/)[0]);
+  return out.trim() !== "" && Number.isFinite(kb) && kb >= 0 ? kb * 1024 : null;
+}
+
 /** `buildctl du --format '{{json .}}'`'s records, totalled: Shared apart from the rest; null where it doesn't parse. */
 export function parseBuildkitDu(stdout: string): { sharedBytes: number; privateBytes: number } | null {
   let records: unknown;
@@ -12309,10 +12375,11 @@ export function keptLineOf(k: BuildkitKept): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 }
 
-/** A BuildKit's reading as its build's output says it: df's figures, then what the cache's records hold, and what is outside them. */
-export function buildkitDiskLine(d: Pick<BuildkitDisk, "usedBytes" | "sizeBytes" | "sharedBytes" | "privateBytes" | "ingestBytes">): string {
+/** A BuildKit's reading as its build's output says it: df's figures, or on a filesystem its claim shares the claim's ({@link sharedClaimBytes}), then what the cache's records hold, and what is outside them. */
+export function buildkitDiskLine(d: Pick<BuildkitDiskRead, "usedBytes" | "sizeBytes" | "sharedBytes" | "privateBytes" | "ingestBytes" | "sharedFreeBytes">): string {
   const pct = Math.round((d.usedBytes / d.sizeBytes) * 100);
   const parts = [`disk ${pct}% full (${gib(d.usedBytes)} of ${gib(d.sizeBytes)}, ${gib(Math.max(0, d.sizeBytes - d.usedBytes))} free)`];
+  if (d.sharedFreeBytes !== undefined) parts[0] += ` as its claim reads it, on a filesystem it shares with ${gib(d.sharedFreeBytes)} free`;
   if (d.privateBytes !== null && d.sharedBytes !== null) {
     parts.push(`cache ${gib(d.privateBytes)} private and ${gib(d.sharedBytes)} shared`);
     parts.push(`${gib(Math.max(0, d.usedBytes - d.privateBytes - d.sharedBytes))} outside the cache's records`);

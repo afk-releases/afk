@@ -3,23 +3,31 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns/format";
-import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleX, Clock, ListChecks, MessageCircleQuestion } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronDown, ChevronRight, Clock, ListChecks, MessageCircleQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HOW_WORDS, REQUEST_KIND_WORD } from "@/lib/domain/requests";
+import { REQUEST_KIND_WORD } from "@/lib/domain/requests";
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import type { BriefAsk, BriefIssue, BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import { isNamedKey, type BriefAsk, type BriefIssue, type BriefRequest, type TeamBrief } from "@/lib/domain/teams";
 import { answeredLine, dayOf, latestAnswer, mergedWords, raisesLine, recordedBy, roleWords } from "@/lib/requests/words";
 import AnsweredWhere from "./AnsweredWhere";
 import RefText from "./RefText";
 import RefIcon from "./RefIcon";
 import { stateWord } from "./IssueThread";
-import { useMay } from "./SightProvider";
-import { TITLE_LINK } from "./TeamParts";
+import { NOT_SIGNED_IN } from "@/lib/guest-words";
+import { momentNearWords } from "@/lib/moment-words";
+import { Badge } from "@/components/ui/badge";
+import { footLine } from "./InboxAssign";
+import { useKeptOwner } from "./OwnerLine";
+import { PersonAvatar } from "./PersonAvatar";
+import { REQUEST_KIND_TONE, REQUEST_TONE, REQUEST_TONE_ICON } from "./RequestParts";
+import { TeamAssign } from "./TeamAssign";
+import { lastConversationWords, TITLE_LINK } from "./TeamParts";
+import { useYou } from "./you-context";
 
 /* ---------------------------------------------------------------------------
  * The pieces of the pane of a team's Inbox item (AFK-14296), which `TeamPane`
- * lays out: the people line, the next conversation and when they were last
- * met, a stall line, a request's row with its chip, what it unblocks and
+ * lays out: the people line, the next conversation and the last, a stall
+ * line, a request's row with its chip, what it unblocks and
  * when it is needed, a linked issue's row (AFK-14305), an Ask naming the
  * team (AFK-14303), Answered folded with Correct it…, and the foot.
  * ------------------------------------------------------------------------- */
@@ -32,19 +40,23 @@ export function peopleLine(data: TeamBrief): ReactNode {
   return parts.length > 0 ? parts.join(" · ") : "No people named yet";
 }
 
-/** The next conversation and when they were last met: "Next conversation Fri 18 Dec, 10:00 · Change… · Last met 4 Dec, weekly sync". */
+/**
+ * The next conversation and the last (AFK-14974): "Next conversation 18 Dec,
+ * 10:00 · Change… · Last conversation 4 Dec, weekly sync", or "No next
+ * conversation yet · Set a date…", Change… or Set a date… for whoever may
+ * press.
+ */
 export function NextLine({ data, presses, onChange }: { data: TeamBrief; presses: boolean; onChange: () => void }) {
   const next = data.team.nextConversationAt;
-  const last = data.lastMet;
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
       <CalendarDays aria-hidden className="size-3.5" />
       {next ? (
         <span>
-          Next conversation <span className="font-medium text-foreground">{format(new Date(next), "EEE d MMM, HH:mm")}</span>
+          Next conversation <span className="font-medium text-foreground">{momentNearWords(next)}</span>
         </span>
       ) : (
-        <span>No next conversation set</span>
+        <span>No next conversation yet</span>
       )}
       {presses && (
         <Button variant="link" size="sm" className="h-auto min-h-11 px-0 text-xs lg:min-h-0" onClick={onChange}>
@@ -52,7 +64,7 @@ export function NextLine({ data, presses, onChange }: { data: TeamBrief; presses
         </Button>
       )}
       <span aria-hidden>·</span>
-      <span>{last ? `Last met ${dayOf(last.at)}${last.title ? `, ${last.title}` : ` ${HOW_WORDS[last.how]}`}` : "Never met"}</span>
+      <span>{lastConversationWords(data.lastMet)}</span>
     </p>
   );
 }
@@ -74,22 +86,25 @@ export function positionLine(r: BriefRequest, me: string | null): string {
   return r.events.raises.length > 0 ? raisesLine(r.events.raises, me) : "Not raised";
 }
 
-/** A request's chip: Not raised, Raised, Answered or Closed: they said no. */
+/** Where a request stands, as its tone on the request page's `Badge` (AFK-14974): Not raised, Raised, Answered or Closed: they said no. */
+function chipOf(r: BriefRequest): [tone: keyof typeof REQUEST_TONE, word: string] {
+  if (r.state === "closed") return r.closed?.how === "no" ? ["destructive", "Closed: they said no"] : ["success", "Answered"];
+  return r.events.raises.length > 0 || r.tracker !== null ? ["info", "Raised"] : ["muted", "Not raised"];
+}
+
+/** A request's chip, the request page's own `Badge` in the same tone and glyph. */
 function Chip({ r }: { r: BriefRequest }) {
-  const raised = r.events.raises.length > 0 || r.tracker !== null;
-  const [Icon, word, tone] =
-    r.state === "closed"
-      ? r.closed?.how === "no"
-        ? [CircleX, "Closed: they said no", "bg-destructive-soft text-destructive"]
-        : [CircleCheck, "Answered", "bg-success-soft text-success"]
-      : raised
-        ? [CircleDot, "Raised", "bg-info-soft text-info"]
-        : [CircleDashed, "Not raised", "border border-border text-muted-foreground"];
+  return <StateBadge tone={chipOf(r)[0]} word={chipOf(r)[1]} />;
+}
+
+/** One state as a `Badge`, in its tone with its glyph. */
+function StateBadge({ tone, word }: { tone: keyof typeof REQUEST_TONE; word: string }) {
+  const Icon = REQUEST_TONE_ICON[tone];
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs ${tone}`}>
-      <Icon aria-hidden className="size-3" />
+    <Badge className={REQUEST_TONE[tone]}>
+      <Icon aria-hidden />
       {word}
-    </span>
+    </Badge>
   );
 }
 
@@ -126,8 +141,10 @@ export function RequestRow({ r, me }: { r: BriefRequest; me: string | null }) {
   return (
     <div className="flex flex-col gap-1 rounded-lg border border-border bg-secondary px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <MessageCircleQuestion aria-hidden className="size-3.5 text-person-sky" />
-        <span className="text-2xs text-muted-foreground">{REQUEST_KIND_WORD[r.kind]}</span>
+        <Badge className={REQUEST_KIND_TONE}>
+          <MessageCircleQuestion aria-hidden />
+          {REQUEST_KIND_WORD[r.kind]}
+        </Badge>
         <Chip r={r} />
         <span className="ml-auto flex flex-wrap items-center gap-x-2">
           <Unblocks r={r} />
@@ -180,10 +197,7 @@ export function IssueRow({ i }: { i: BriefIssue }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <RefIcon kind={{ names: "todo", kind: null, hold: "issue", productId: "", restricted: i.restricted }} />
         <span className="font-mono text-2xs text-muted-foreground">{i.ref}</span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-info-soft px-2 py-0.5 text-2xs text-info">
-          <CircleDot aria-hidden className="size-3" />
-          Raised
-        </span>
+        <StateBadge tone="info" word="Raised" />
         <span className="ml-auto flex flex-wrap items-center gap-x-2">
           <Unblocks r={i} />
         </span>
@@ -234,10 +248,16 @@ export function Answered({ data, me, presses, onCorrect }: { data: TeamBrief; me
   const [open, setOpen] = useState(false);
   return (
     <section aria-label="Answered" className="flex flex-col gap-2">
-      <Button variant="ghost" size="sm" className="w-fit px-1 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
+      {/* A head in the type of Open requests · N, which opens and folds what it heads (AFK-14974). */}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="-my-2.5 inline-flex min-h-11 w-fit items-center gap-1 rounded-sm text-2xs tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring lg:my-0 lg:min-h-6"
+      >
+        {open ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
         Answered · {data.answered.length}
-      </Button>
+      </button>
       {open &&
         data.answered.map((r) => {
           const a = latestAnswer(r.events);
@@ -271,20 +291,34 @@ export function Answered({ data, me, presses, onCorrect }: { data: TeamBrief; me
   );
 }
 
-/** The foot: who it waits on, for how long, and Assign… where the reader names holders; or, read only, who acts. */
-export function Foot({ item, data, readLine, onAssign }: { item: LeanInboxItem; data: TeamBrief; readLine: string | null; onAssign: () => void }) {
-  // Naming a holder needs steer at the client (Laurence's answer 2); its dialog sends it.
-  const assign = useMay("steer", { kind: "client", id: data.client.id });
-  const days = item.team ? Math.max(0, Math.floor((Date.now() - Date.parse(item.team.oldestAt)) / 86_400_000)) : 0;
+/**
+ * The foot (AFK-14974), the Inbox's shared one as `InboxAssign` draws it:
+ * the faces of whom the Team waits on, its holder or else the client's
+ * Admins, a line naming them, who of them has seen it and how long it has
+ * waited, counted from its oldest open request, and Assign… at the right,
+ * which names a new holder. A holder named but not signed in yet is named
+ * there, as the team's page names them, since the Team waits on the Admins
+ * until they sign in.
+ */
+export function Foot({ item, data }: { item: LeanInboxItem; data: TeamBrief }) {
+  const you = useYou();
+  const { shown, keep } = useKeptOwner(data.team.holder ?? data.named ?? null);
+  // Whom the press names is drawn at once (AFK-13835), a face only for one who is in afk.
+  const pending = !!shown && isNamedKey(shown.id);
+  const faces = shown && !pending ? [shown] : (item.to?.who ?? []).slice(0, 3);
+  // As the team's page names them (`holderWords`).
+  const named = pending ? ` ${shown!.name} · Guest · ${NOT_SIGNED_IN}.` : "";
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
-      <p className="min-w-0 flex-1 text-xs text-muted-foreground">{readLine ?? `${item.why ?? "Waiting on whoever holds the team"}; waiting ${days} ${days === 1 ? "day" : "days"}.`}</p>
-      {assign && !item.settled && (
-        <Button variant="outline" size="sm" onClick={onAssign}>
-          Assign…
-        </Button>
+    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+      {faces.length > 0 && (
+        <span className="flex shrink-0 -space-x-1">
+          {faces.map((p) => (
+            <PersonAvatar key={p.id} name={p.name} id={p.id} size="xs" />
+          ))}
+        </span>
       )}
+      <span className="min-w-0 flex-1">{`${footLine({ ...item, at: item.team?.oldestAt ?? item.at }, null, you?.id ?? null)}${named}`}</span>
+      <TeamAssign team={data.team} client={data.client} current={shown} onChanged={keep} />
     </div>
   );
 }
-

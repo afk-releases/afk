@@ -26,6 +26,8 @@ vi.mock("@/lib/client-data", () => ({
     return { data, missing: false, failure: data || url === null ? null : "afk couldn't be reached." };
   },
   useDetail: (url: string) => {
+    // Assign…'s menu reads the client's team choices as it opens (AFK-14974).
+    if (url.endsWith("/teams/choices")) return { data: choices, failure: null, missing: false, refresh: async () => {} };
     asked.push(url);
     return { data: page.payload, setData: (next: (had: TeamPayload | null) => TeamPayload | null) => (page.payload = next(page.payload)), refresh: async () => {}, failure: null, missing: false };
   },
@@ -123,7 +125,9 @@ describe("a team's record (AFK-14294)", () => {
     expect(screen.getByRole("link", { name: "payments-api" }).getAttribute("href")).toBe("/p/payments-api");
     expect(screen.getByRole("link", { name: "Working agreement" }).getAttribute("href")).toBe("/docs/d1");
     expect(screen.getByText(/accepted 3 Nov/)).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Change…" })).toHaveLength(2);
+    // Who holds it is the shared Assign…, beside the next conversation's Change… (AFK-14974).
+    expect(screen.getAllByRole("button", { name: "Change…" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Assign…" })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Tie a product…" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Tie it" }));
@@ -168,7 +172,7 @@ describe("a team's record (AFK-14294)", () => {
 
 // AFK-14296: the record's Conversations list reads the conversation record.
 describe("a team's conversations (AFK-14296)", () => {
-  it("says when they were last heard from, lists each conversation, and opens one onto what it gave", async () => {
+  it("says when the last conversation was, lists each conversation, and opens one onto what it gave", async () => {
     page.payload = record({
       team: {
         ...payments,
@@ -179,7 +183,7 @@ describe("a team's conversations (AFK-14296)", () => {
       },
     });
     show(VIEWER);
-    expect(screen.getByText("Last heard from 11 Dec on Teams")).toBeTruthy();
+    expect(screen.getByText("Last conversation 11 Dec, on Teams")).toBeTruthy();
     const rows = screen.getAllByRole("button", { expanded: false });
     expect(rows.map((r) => r.textContent)).toEqual(["11 DecTeamsTyped in afk by Jo Bell1 answer", "4 DecMeetingTyped in afk by Jo Bell1 raised"]);
     fireEvent.click(rows[0]);
@@ -187,10 +191,10 @@ describe("a team's conversations (AFK-14296)", () => {
     await expectAccessible(document.body, "TeamRecord: its conversations");
   });
 
-  it("says a team never met is never met", () => {
+  it("says a team never met has had no conversation yet", () => {
     page.payload = record({ team: { ...payments, conversations: [] } });
     show(VIEWER);
-    expect(document.body.textContent).toContain("Never met.");
+    expect(document.body.textContent).toContain("No conversation yet. A conversation shows here once one is filed");
   });
 });
 
@@ -270,6 +274,59 @@ describe("a filed conversation (AFK-14297)", () => {
   });
 });
 
+// AFK-14974: the team page's presses in line with afk's: the header's as JourneyView draws its own, each box's action outline, and Who holds it the shared Assign….
+describe("a team's page in line with the Inbox (AFK-14974)", () => {
+  /** Whether a press is the system's outline button. */
+  const outline = (b: HTMLElement) => /(^|\s)border-border(\s|$)/.test(b.className) && !/(^|\s)bg-primary(\s|$)/.test(b.className);
+
+  it("draws Rename… and Remove… as outline presses with icons, and every box's action in the one outline look", () => {
+    page.payload = record({ edits: true, steers: true, admin: true });
+    choices = { candidates: [] };
+    show(ADMIN);
+    for (const name of ["Rename…", "Remove…"]) {
+      const press = screen.getByRole("button", { name });
+      expect([outline(press), !!press.querySelector("svg")]).toEqual([true, true]);
+    }
+    for (const name of ["Assign…", "Edit…", "Tie a product…", "Change…"]) expect(outline(screen.getByRole("button", { name }))).toBe(true);
+  });
+
+  it("shows who holds it with an avatar, and its Assign… opens the menu a Team's foot opens, writing the pick with what it saw", async () => {
+    page.payload = record({ edits: true, steers: true, admin: true });
+    choices = {
+      candidates: [
+        { id: "jo", name: "Jo Bell", role: "Member at acme-shop" },
+        { id: "priya", name: "Priya Shah", role: "Member at Acme Ltd" },
+      ],
+      guests: [{ id: "maria", name: "Maria Costa", role: "Guest at Acme Ltd" }],
+      namesPending: true,
+    };
+    show(ADMIN);
+    const box = screen.getByRole("heading", { name: "Who holds it" }).closest("section")!;
+    expect(box.textContent).toContain("JBJo Bell");
+    fireEvent.click(within(box).getByRole("button", { name: "Assign…" }));
+    const rows = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+    expect(rows).toEqual(["JBJo BellMember at acme-shopHolds it", "PSPriya ShahMember at Acme Ltd", "MCMaria CostaGuest at Acme Ltd", "Nobody: back to Acme Ltd's Admins", "Someone not in afk yet…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Priya Shah/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ url: "/api/teams/t1/holder", method: "PUT", body: { holderId: "priya", from: "jo" } });
+    await expectAccessible(document.body, "TeamRecord: Who holds it");
+  });
+
+  it("names nobody yet with no avatar, and one named before sign-in as a Guest who hasn't signed in yet", () => {
+    page.payload = record({ team: { ...payments, holder: null } });
+    show(VIEWER);
+    const box = () => screen.getByRole("heading", { name: "Who holds it" }).closest("section")!;
+    // No initials before the words: nobody holds it, so no face.
+    expect(box().textContent?.startsWith("Who holds itNobody yetRaises")).toBe(true);
+    cleanup();
+    page.payload = record({ team: { ...payments, holder: null, seats: [{ name: "Maria Costa", rowName: null, personId: null, pendingId: "e1", asHolder: true }] } });
+    show(VIEWER);
+    expect(box().textContent).toContain("Maria Costa · Guest · hasn't signed in yet");
+  });
+
+
+});
+
 // AFK-14739: jsdom lays nothing out, so the classes that keep the record in a phone's column are held here.
 describe("the record in a narrow column (AFK-14739)", () => {
   const cls = (el: Element) => el.className.split(/\s+/);
@@ -287,7 +344,9 @@ describe("the record in a narrow column (AFK-14739)", () => {
     show(ADMIN);
     const head = screen.getByRole("heading", { name: "Conversations" });
     expect(cls(head.closest("section")!.parentElement!.parentElement!)).toContain("grid-cols-[minmax(0,1fr)]");
-    expect(cls(head.parentElement!)).toEqual(expect.arrayContaining(["flex-wrap", "justify-between"]));
+    // The box is a Settings card (AFK-14974): its head wraps above its press, which keeps to the right.
+    expect(cls(head.parentElement!)).toContain("flex-wrap");
+    expect(cls(screen.getByRole("button", { name: "File a conversation…" }).parentElement!)).toContain("ml-auto");
     expect(cls(head)).toContain("min-w-0");
     const row = cls(screen.getByRole("button", { name: /Refund questions/ }));
     expect(row).toEqual(expect.arrayContaining(["flex-wrap", "justify-start", "h-auto", "lg:h-auto", "whitespace-normal"]));

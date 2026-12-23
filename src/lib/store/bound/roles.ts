@@ -21,6 +21,7 @@ export const {
   namePendingGuest,
   removePendingGuest,
   removePendingHolder,
+  setHolderFrom,
   bindPendingGuests,
   lapsePendingGuests,
   listGuestLinks,

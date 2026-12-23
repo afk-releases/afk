@@ -3,6 +3,7 @@ import type { GuestLink, PendingGuest, PersonGroups, ProviderGroupMapping, RoleG
 import type { Actor, RoleScope } from "../domain/jobs";
 import type { PgDb } from "./connection";
 import { lockTeamIn } from "./team-lock";
+import { HolderMoved, holderKey, type HolderNow } from "../domain/teams";
 
 export interface PersonGroupsRow {
   person_id: string;
@@ -274,9 +275,12 @@ export function makeRoles(db: PgDb) {
     email: string;
     by: Actor | null;
     expiresAt: string;
+    /** As the holder: whom the press saw the team with (`holderKey`), where it said; `HolderMoved` where that no longer stands. */
+    from?: string | null;
   }): Promise<PendingGuest | null> {
     return db.transaction(async () => {
-      if (!(await lockTeamIn(db, args.teamId))) return null;
+      // As the holder, whom the team is with is read held for update, so a press made on an older read is refused (AFK-14974).
+      if (args.asHolder ? !(await heldFrom(args.teamId, args.from)) : !(await lockTeamIn(db, args.teamId))) return null;
       if (args.asHolder) {
         await db.prepare("UPDATE teams SET holder_person_id = NULL WHERE id = ?").run(args.teamId);
         await db.prepare("DELETE FROM pending_guests WHERE team_id = ? AND as_holder").run(args.teamId);
@@ -309,6 +313,43 @@ export function makeRoles(db: PgDb) {
   async function removePendingGuest(id: string): Promise<PendingGuest | null> {
     const r = (await db.prepare("DELETE FROM pending_guests WHERE id = ? RETURNING *").get(id)) as PendingGuestRow | undefined;
     return r ? pendingGuestOf(r) : null;
+  }
+
+  /**
+   * Whom a team is with now (AFK-14974), its row held FOR UPDATE to the end
+   * of the caller's transaction, so two presses on one read take turns: its
+   * holder, or a holder named before sign-in as `pending:<id>`, or null for
+   * nobody; undefined where the team is gone.
+   */
+  async function holderNowIn(teamId: string): Promise<HolderNow | undefined> {
+    const team = (await db.prepare("SELECT t.holder_person_id AS id, p.name FROM teams t LEFT JOIN people p ON p.id = t.holder_person_id WHERE t.id = ? FOR UPDATE OF t").get(teamId)) as { id: string | null; name: string | null } | undefined;
+    if (!team) return undefined;
+    if (team.id) return { id: team.id, name: team.name ?? "Someone" };
+    const pending = (await db.prepare("SELECT id, name FROM pending_guests WHERE team_id = ? AND as_holder").get(teamId)) as { id: string; name: string } | undefined;
+    return pending ? { id: holderKey({ pendingId: pending.id }), name: pending.name } : null;
+  }
+
+  /** Whether the team is there, held for update, with `from` still standing where it is given; `HolderMoved` where it doesn't. */
+  async function heldFrom(teamId: string, from: string | null | undefined): Promise<boolean> {
+    const now = await holderNowIn(teamId);
+    if (now === undefined) return false;
+    if (from !== undefined && (now?.id ?? null) !== from) throw new HolderMoved(now);
+    return true;
+  }
+
+  /**
+   * Name a team's holder, or nobody (AFK-14974): only while `from`, whom the
+   * press saw it with, still stands, where it is given, else `HolderMoved`
+   * naming whom it is with now. A holder named before sign-in is taken back
+   * in the same transaction, and handed back as `removed`. Null where the
+   * team is gone.
+   */
+  async function setHolderFrom(teamId: string, personId: string | null, from: string | null | undefined): Promise<{ removed: PendingGuest | null } | null> {
+    return db.transaction(async () => {
+      if (!(await heldFrom(teamId, from))) return null;
+      await db.prepare("UPDATE teams SET holder_person_id = ? WHERE id = ?").run(personId, teamId);
+      return { removed: await removePendingHolder(teamId) };
+    })();
   }
 
   /** Take back a team's holder named before sign-in, as naming another holder does; what it was, or null. */
@@ -392,6 +433,7 @@ export function makeRoles(db: PgDb) {
     namePendingGuest,
     removePendingGuest,
     removePendingHolder,
+    setHolderFrom,
     bindPendingGuests,
     lapsePendingGuests,
     listGuestLinks,

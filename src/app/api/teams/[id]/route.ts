@@ -11,6 +11,7 @@ import { bodyOf, notesBefore, readTeamPatch, refusedAnswer } from "@/lib/team-in
 import { recordCut, recordPayload, writtenRecord } from "@/lib/teams";
 import { nudgeClock } from "@/lib/clock";
 import { TIDY_CLOCK } from "@/lib/requests/tidy-wake";
+import { clearStalls } from "@/lib/requests/team-press";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,8 @@ export async function PATCH(req: Request, { params }: Params) {
     if (!team) return NOT_FOUND();
     // A date within a day is tidied for now, not at the clock's next quarter hour (AFK-14298).
     if (patch.nextConversationAt) nudgeClock(TIDY_CLOCK);
+    // A first conversation booked takes the never-met line away at once, not at the next daily check (AFK-14974).
+    if (patch.nextConversationAt !== undefined) await clearStalls(id);
     return NextResponse.json(guest.asGuest ? { nextConversationAt: team.nextConversationAt } : { team: await writtenRecord(team, sightFrom(req)) });
   } catch (e) {
     return refusedAnswer(e);

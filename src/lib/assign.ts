@@ -30,6 +30,8 @@ export interface AssignMenu {
   heading: string;
   /** Everyone who can act on it, by name. */
   people: AssignPerson[];
+  /** Whether the reader may name someone not in afk yet, as a team's holder (AFK-14974). */
+  pending?: boolean;
 }
 
 const HEADING: Record<ActOn["kind"], string> = {

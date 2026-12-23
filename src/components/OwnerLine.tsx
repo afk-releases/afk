@@ -124,8 +124,8 @@ export function AssignWork({
 }
 
 /**
- * The press and its menu (AFK-13841), for work and for an approval or an
- * ask alike: "Assign to me" first, then everyone afk says can act on it with
+ * The press and its menu (AFK-13841), for work, for an approval or an
+ * ask, and for a team's holder (AFK-14974) alike: "Assign to me" first, then everyone afk says can act on it with
  * the role that lets them, whoever has it now marked, and *Nobody* last.
  * The menu closes at the pick, and the trigger reads *Assigning…* and locks
  * until afk answers (AFK-4644). A refusal reads beside it, and where someone
@@ -140,20 +140,30 @@ export function AssignPress({
   nobody,
   onChanged,
   look = "button",
+  personKey = "personId",
+  readMenu,
+  notInAfk,
 }: {
   /** Whom it is with now, as the region draws it: what the write holds to (`from`). */
   current: Actor | null;
-  /** The GET that answers the menu (`AssignMenu`). */
+  /** The GET that answers the menu (`AssignMenu`, or what `readMenu` turns into one). */
   menuUrl: string;
   send: Sender;
   /** What else the write carries, as an Inbox item's key. */
   body?: Record<string, unknown>;
-  /** The field afk's answer names whom it is with in. */
-  answer: "owner" | "assigned";
+  /** The field afk's answer names whom it is with in: a team's `holder` too (AFK-14974). */
+  answer: AssignAnswer;
   /** What the last row says. */
   nobody: string;
   onChanged: (now: Actor | null, from: string | null, at: number) => void;
-  look?: "link" | "button";
+  /** A button in a pane's foot, an outline one on a box's head (AFK-14974), or a link in a line. */
+  look?: "link" | "button" | "outline";
+  /** The field the write names the person in: a team's holder route reads `holderId`. */
+  personKey?: string;
+  /** Turns the menu's read into the menu, where its GET answers something else: a team's choices. */
+  readMenu?: (read: never) => AssignMenu;
+  /** *Someone not in afk yet…*, the menu's last row where the read says names may be pending (AFK-14974). */
+  notInAfk?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [assigning, setAssigning] = useState(false);
@@ -165,7 +175,7 @@ export function AssignPress({
     const from = current?.id ?? null;
     const at = Date.now();
     try {
-      const res = await saying("Couldn't assign", send<Partial<Record<"owner" | "assigned", Actor | null>>>({ body: { ...body, personId, from } }));
+      const res = await saying("Couldn't assign", send<Partial<Record<AssignAnswer, Actor | null>>>({ body: { ...body, [personKey]: personId, from } }));
       // A 409 names whom it is with now: drawn, with the refusal beside it.
       if (res.ok || res.status === 409) onChanged(res.data[answer] ?? null, from, at);
     } finally {
@@ -173,17 +183,33 @@ export function AssignPress({
     }
   };
   const trigger =
-    look === "button" ? (
-      <Button variant="secondary" size="sm" disabled={assigning} focusableWhenDisabled />
-    ) : (
+    look === "link" ? (
       <Button variant="link" size="xs" className="px-0 text-primary" disabled={assigning} focusableWhenDisabled />
+    ) : (
+      <Button variant={look === "outline" ? "outline" : "secondary"} size="sm" disabled={assigning} focusableWhenDisabled />
     );
   return (
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger render={trigger}>{assigning ? "Assigning…" : "Assign…"}</DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-64">
-          {open && <AssignItems url={menuUrl} current={current} answer={answer} nobody={nobody} onPick={(id) => void set(id)} />}
+          {open && (
+            <AssignItems
+              url={menuUrl}
+              current={current}
+              answer={answer}
+              nobody={nobody}
+              readMenu={readMenu}
+              onPick={(id) => void set(id)}
+              notInAfk={
+                notInAfk &&
+                (() => {
+                  setOpen(false);
+                  notInAfk();
+                })
+              }
+            />
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <PressRefusal as="span" line={failure} className="min-w-0" />
@@ -197,17 +223,22 @@ function AssignItems({
   current,
   answer,
   nobody,
+  readMenu,
   onPick,
+  notInAfk,
 }: {
   url: string;
   current: Actor | null;
-  answer: "owner" | "assigned";
+  answer: AssignAnswer;
   nobody: string;
+  readMenu?: (read: never) => AssignMenu;
   onPick: (personId: string | null) => void;
+  notInAfk?: () => void;
 }) {
   const you = useYou();
-  const { data, failure } = useDetail<AssignMenu>(url, { pollMs: null });
-  if (!data) return <Loading failure={failure} className="px-2 py-1.5 text-xs" />;
+  const read = useDetail<unknown>(url, { pollMs: null });
+  const data: AssignMenu | null = read.data ? (readMenu ? readMenu(read.data as never) : (read.data as AssignMenu)) : null;
+  if (!data) return <Loading failure={read.failure} className="px-2 py-1.5 text-xs" />;
   const mine = data.people.find((p) => p.id === you?.id);
   return (
     <>
@@ -227,7 +258,7 @@ function AssignItems({
             {p.id === current?.id && (
               <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
                 <Check aria-hidden className="size-3" />
-                {answer === "owner" ? "Owner" : "Assigned"}
+                {MARK[answer]}
               </span>
             )}
           </DropdownMenuItem>
@@ -239,9 +270,21 @@ function AssignItems({
           <DropdownMenuItem onClick={() => onPick(null)}>{nobody}</DropdownMenuItem>
         </>
       )}
+      {notInAfk && data.pending && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={notInAfk}>Someone not in afk yet…</DropdownMenuItem>
+        </>
+      )}
     </>
   );
 }
+
+/** The field afk's answer to an assign names whom it is with in. */
+type AssignAnswer = "owner" | "assigned" | "holder";
+
+/** What the menu says beside whom it is with now. */
+const MARK: Record<AssignAnswer, string> = { owner: "Owner", assigned: "Assigned", holder: "Holds it" };
 
 /** A person's row: their avatar, name, the role that lets them act, and what assigning them would hold. */
 function Person({ person, name }: { person: AssignPerson; name: string }) {

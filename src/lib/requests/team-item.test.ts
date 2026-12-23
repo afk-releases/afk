@@ -254,7 +254,7 @@ describe("the team's Inbox item (AFK-14296)", () => {
     // Off a hub a holder's item reaches the Admins (AFK-8032); its address is the holder's.
     expect(pay).toMatchObject({ key: `team:${b.team.id}`, title: "Payments platform", product: null, subject: "2 open requests", to: { kind: "holder", account: "this relationship" } });
     expect(pay.team!.holder).toEqual({ id: b.jo.id, name: "Jo Bell" });
-    expect(pay.snippet).toBe("2 todos waiting · oldest 0 days · never met");
+    expect(pay.snippet).toBe("2 todos waiting · oldest 0 days · no conversation yet");
     expect(pay.team!.places.sort()).toEqual([b.shop.id, b.site.id].sort());
     expect(pay.team!.news).toBe("a new request");
     const id = items.find((i) => i.team?.id === b.identity.id)!;
@@ -265,7 +265,7 @@ describe("the team's Inbox item (AFK-14296)", () => {
     await answerRequest(b.team.id, { request: b.version.id, words: "Soon.", saidBy: "Dev Patel", at: ago(0), how: "teams", fullness: "part" }, b.jo, tell);
     const again = (await readInbox()).items.find((i) => i.key === pay.key)!;
     expect(again.at).toBe(before);
-    expect(again.snippet).toBe("2 todos waiting · oldest 0 days · last met " + new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
+    expect(again.snippet).toBe("2 todos waiting · oldest 0 days · last conversation " + new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }));
     await checkStalls(new Date(Date.now() + 8 * DAY));
     const stalled = (await readInbox()).items.find((i) => i.key === pay.key)!;
     expect(stalled.at > before).toBe(true);

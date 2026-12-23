@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useDetail } from "@/lib/client-data";
 import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { GuestAsk } from "@/lib/guest-ask";
+import InboxWhyChip from "./InboxWhyChip";
 import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
 import Markdown from "./Markdown";
@@ -42,11 +43,6 @@ function Frame({ back, place, children }: { back?: ReactNode; place: string | nu
   );
 }
 
-/** The chip saying why it is theirs, as their Inbox row says it. */
-function WhyChip({ why }: { why: string }) {
-  return why ? <span className="w-fit rounded-full border border-primary/40 px-2 py-0.5 text-2xs text-primary">{why}</span> : null;
-}
-
 /** An Ask assigned to a Guest: its steps, Done when, Done and Can't do this…, and what it unblocks as plain words. Its ref is plain text: a Guest has no todo page. */
 export function GuestAskPane({ item, onActed, back }: { item: LeanInboxItem; onActed: () => Promise<unknown> | void; back?: ReactNode }) {
   const id = item.key.startsWith("ask:") ? item.key.slice(4) : "";
@@ -74,7 +70,8 @@ export function GuestAskPane({ item, onActed, back }: { item: LeanInboxItem; onA
         <ListChecks aria-hidden className="size-3.5 text-person-teal" />
         <span className="font-mono text-2xs text-muted-foreground">{todo.ref}</span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">Ask</span>
-        {!item.settled && <WhyChip why={item.why ?? ""} />}
+        {/* Why it is theirs, as their Inbox row says it: a Guest's item is always theirs (AFK-14974). */}
+        {!item.settled && item.why && <InboxWhyChip why={item.why} />}
       </div>
       <h2 className="text-[15px] font-medium leading-snug">{todo.title}</h2>
       <p className="text-2xs text-muted-foreground">
@@ -162,7 +159,8 @@ export function GuestQuestionPane({ item, onActed, back }: { item: LeanInboxItem
       <div className="flex flex-wrap items-center gap-2">
         <MessageCircleQuestion aria-hidden className="size-3.5 text-muted-foreground" />
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">Question</span>
-        {!item.settled && <WhyChip why={item.why ?? ""} />}
+        {/* Why it is theirs, as their Inbox row says it: a Guest's item is always theirs (AFK-14974). */}
+        {!item.settled && item.why && <InboxWhyChip why={item.why} />}
       </div>
       {q.header && <p className="text-2xs uppercase tracking-wide text-muted-foreground">{q.header}</p>}
       <h2 className="text-[15px] font-medium leading-snug whitespace-pre-wrap">{q.question}</h2>

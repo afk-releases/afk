@@ -1,7 +1,8 @@
 import { onHub } from "./hub";
-import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, TEAM_CONVERSATIONS_SHOWN, type BriefAsk, type BriefIssue, type BriefRequest, type BriefUnread, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
+import { BRIEF_ANSWERED_DAYS, BRIEF_ANSWERED_MAX, TEAM_CONVERSATIONS_SHOWN, holderKey, type BriefAsk, type BriefIssue, type BriefRequest, type BriefUnread, type BriefWork, type StoredTeamIssue, type StoredTeamPause, type TeamBrief } from "./domain/teams";
 import { tickCount } from "./domain/ask-ticks";
 import type { ConversationHow, RequestEvents } from "./domain/requests";
+import type { Actor } from "./domain/jobs";
 import type { ListedTodo } from "./domain/todos";
 import { guestAt, may, seesProduct, type Sight } from "./sight";
 import { liveReaders, teamFor, wholeTeam } from "./teams";
@@ -72,13 +73,14 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
   const { needsForTodos } = await import("./store/bound/needs");
   const { listProductNames, listedTodosByIds } = await import("./store/bound/products");
   const askIds = naming.map((a) => a.id);
-  const [events, edges, names, trackers, asks, members] = await Promise.all([
+  const [events, edges, names, trackers, asks, members, named] = await Promise.all([
     requestEvents(all.map((r) => r.id)),
     needsForTodos([...all.map((r) => r.id), ...issues.map((i) => i.id), ...askIds]),
     listProductNames(),
     trackersOf(all),
     listedTodosByIds(askIds),
     guestMembers(team),
+    namedHolder(team.id),
   ]);
   const nameOf = new Map(names.map((p) => [p.id, p.name]));
   const lastMet = last.get(team.id) ?? null;
@@ -95,6 +97,7 @@ export async function briefPayload(team: StoredTeam, client: ClientOf, now: Date
     apart: client.productsApart,
     team: wholeTeam(team),
     lastMet: lastMet ? { at: lastMet.at, how: lastMet.how, title: lastMet.title } : null,
+    named,
     stalls: [...lines.keys()].flatMap((key) => {
       const { kind } = stallOf(key);
       if (kind !== "quiet" && kind !== "kickoff") return [];
@@ -126,6 +129,13 @@ const unreadFor = (unread: BriefUnread[], onlyMember: boolean): BriefUnread[] =>
 async function readingOf(rows: { id: string; at: string; how: ConversationHow; title: string | null; readerSessionId: string | null }[]): Promise<BriefUnread[]> {
   const live = await liveReaders(rows.map((r) => r.readerSessionId));
   return rows.map(({ readerSessionId, ...r }) => ({ ...r, read: readerSessionId && live.has(readerSessionId) ? "reading" : "not_read" }));
+}
+
+/** The holder an Admin named before their first sign-in (AFK-14304), by `holderKey`'s id, or null. */
+async function namedHolder(teamId: string): Promise<Actor | null> {
+  const { pendingGuestsOfTeams } = await import("./store/bound/roles");
+  const named = (await pendingGuestsOfTeams([teamId])).find((e) => e.asHolder);
+  return named ? { id: holderKey({ pendingId: named.id }), name: named.name } : null;
 }
 
 /** The team's people who hold Guest at its client, but its holder (AFK-14304): they read its item and record answers typed in afk. */

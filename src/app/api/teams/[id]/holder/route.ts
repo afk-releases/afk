@@ -3,8 +3,10 @@ import { actorFrom } from "@/lib/actor";
 import { notAPersonRefusal } from "@/lib/person-only";
 import { may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
-import { setTeamHolder, teamAt, getTeam } from "@/lib/store/bound/teams";
-import { namePendingGuest, removePendingHolder } from "@/lib/store/bound/roles";
+import { teamAt, getTeam } from "@/lib/store/bound/teams";
+import { namePendingGuest, setHolderFrom } from "@/lib/store/bound/roles";
+import { fromIn } from "@/lib/assign";
+import { HolderMoved, holderKey, type HolderNow } from "@/lib/domain/teams";
 import { bodyOf, readHolder, readPending, refusedAnswer } from "@/lib/team-input";
 import { mayHold, writtenRecord } from "@/lib/teams";
 import { pendingExpiry, pendingRefusal, recordEntry } from "@/lib/guests";
@@ -26,7 +28,12 @@ const NOT_FOUND = () => NextResponse.json({ error: "not found" }, { status: 404 
  * An Admin of the client may also name someone who holds Guest there, or,
  * with `pending`, someone not in afk yet by name and email address, who
  * becomes the holder with Guest at their first sign-in (AFK-14304). Naming
- * anyone takes back a holder named before.
+ * anyone takes back a holder named before. With `from`, whom the press saw
+ * the team with (a person's id, `pending:<id>` for one named before sign-in,
+ * or null for nobody), it is written only while that still stands, and a
+ * change made first answers 409 naming whom it is with now (AFK-14974);
+ * without it, as a caller before AFK-14974 sends, it is written whatever
+ * stands. afk's answer names the team and whom it is with (`holder`).
  */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const refused = notAPersonRefusal(req, "Naming a team's holder");
@@ -37,30 +44,54 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const admin = may(sightFrom(req), "admin", { kind: "client", id: at.clientId });
   try {
     const body = await bodyOf(req);
-    if (body.pending !== undefined) return await namePending(req, id, at.clientId, readPending(body.pending));
+    const said = fromIn(body);
+    if ("error" in said) return NextResponse.json({ error: said.error }, { status: 400 });
+    if (body.pending !== undefined) return await namePending(req, id, at.clientId, readPending(body.pending), said.from);
     const holder = readHolder(body.holderId);
     if (!(await holderAllowed(at.clientId, holder, admin))) {
       return NextResponse.json({ error: "A team's holder is someone with a role at the team's client, or at a product of that client. Only an Admin names a Guest." }, { status: 400 });
     }
-    const team = await setTeamHolder(id, holder);
-    if (!team) return NOT_FOUND();
-    const gone = await removePendingHolder(id);
-    if (gone) await recordEntry(await actorFrom(req), gone, "removed");
-    return NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) });
+    const set = await setHolderFrom(id, holder, said.from);
+    if (!set) return NOT_FOUND();
+    if (set.removed) await recordEntry(await actorFrom(req), set.removed, "removed");
+    return await answer(req, id);
   } catch (e) {
+    if (e instanceof HolderMoved) return await moved(id, e.now);
     return refusedAnswer(e);
   }
 }
 
 /** Name someone not in afk yet as the holder (AFK-14304): an Admin's act, which takes the team's holder away until they sign in. */
-async function namePending(req: Request, teamId: string, clientId: string, who: { name: string; email: string }): Promise<Response> {
+async function namePending(req: Request, teamId: string, clientId: string, who: { name: string; email: string }, from: string | null | undefined): Promise<Response> {
   const actor = await actorFrom(req);
   const refusal = pendingRefusal(await loadRoleWorld(), actor, clientId);
   if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status });
-  const entry = await namePendingGuest({ clientId, teamId, asHolder: true, rowName: null, name: who.name, email: who.email, by: actor, expiresAt: pendingExpiry() });
+  const entry = await namePendingGuest({ clientId, teamId, asHolder: true, rowName: null, name: who.name, email: who.email, by: actor, expiresAt: pendingExpiry(), from });
   // Null where the team was removed since it was read (AFK-14467): nothing named, so nothing for Audit.
   if (!entry) return NOT_FOUND();
   await recordEntry(actor, entry, "named");
+  return answer(req, teamId);
+}
+
+/** afk's answer to a holder named: the team as it now stands, and whom it is with. */
+async function answer(req: Request, teamId: string): Promise<Response> {
   const team = await getTeam(teamId);
-  return team ? NextResponse.json({ team: await writtenRecord(team, sightFrom(req)) }) : NOT_FOUND();
+  if (!team) return NOT_FOUND();
+  const written = await writtenRecord(team, sightFrom(req));
+  return NextResponse.json({ team: written, holder: holderOf(written) });
+}
+
+/** Whom a team is with, as an assign's answer names it: its holder, or the one named before sign-in, by `holderKey`. */
+function holderOf(team: { holder: HolderNow; seats?: { asHolder: boolean; pendingId: string | null; name: string }[] }): HolderNow {
+  if (team.holder) return team.holder;
+  const named = team.seats?.find((s) => s.asHolder);
+  return named?.pendingId ? { id: holderKey({ pendingId: named.pendingId }), name: named.name } : null;
+}
+
+/** A press made on a read that no longer stands (AFK-14974): a 409 naming whom the team is with now, which the press draws. */
+async function moved(teamId: string, now: HolderNow): Promise<Response> {
+  const team = await getTeam(teamId);
+  const name = team?.name ?? "the team";
+  const error = now ? `${now.name} holds ${name} now.` : `Nobody holds ${name} now.`;
+  return NextResponse.json({ error, holder: now }, { status: 409 });
 }

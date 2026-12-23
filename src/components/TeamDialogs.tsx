@@ -7,26 +7,27 @@ import { goingUp } from "@/lib/back";
 import { useReadOnce } from "@/lib/client-data";
 import Loading from "./Loading";
 import PressRefusal from "./PressRefusal";
-import { HolderPicker, NOBODY, NOT_IN_AFK, NotInAfkFields, PeopleRows } from "./TeamParts";
+import { NOT_IN_AFK, NotInAfkFields, PeopleRows } from "./TeamParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { RoleScope } from "@/lib/domain/jobs";
-import type { TeamChoices, TeamPayload, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
+import type { Team, TeamChoices, TeamPayload, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
 import { useWrite, type Sender } from "./useWrite";
 
 /* ---------------------------------------------------------------------------
  * The dialogs a team's record opens (AFK-14294): rename it, its people, its
- * next conversation, who holds it, tie a product to it, and remove it. Each
+ * next conversation, tie a product to it, and remove it; who holds it is the
+ * shared Assign… (`TeamAssign`, AFK-14974). Each
  * draws its press through `useWrite` at the team's client, the holder's
  * presses for its holder too (`addressed`), and hands afk's answer, the team
  * as it now stands, back to the record.
  * ------------------------------------------------------------------------- */
 
 /** The dialogs, by what each changes. */
-export type TeamDialogKind = "rename" | "holder" | "people" | "next" | "tie" | "remove";
+export type TeamDialogKind = "rename" | "people" | "next" | "tie" | "remove";
 
 /** What a dialog is handed: the record's read, where its team is, and what to do with afk's answer. */
 type DialogProps = { data: TeamPayload; at: RoleScope; onClose: () => void; onSaved: (team: TeamRecordView) => void };
@@ -125,23 +126,27 @@ function EditPeople(props: DialogProps) {
   );
 }
 
+/** What Next conversation is handed, which a team's record and a Team in the Inbox both hold (AFK-14974): the team's id, name and date, whether the reader holds it, and what to do with afk's answer. */
+export type NextProps = { team: Pick<Team, "id" | "name" | "nextConversationAt">; at: RoleScope; holds: boolean; onClose: () => void; onSaved: (team: TeamRecordView) => void };
+
 /**
  * The next conversation's date, as a date input reads it in the reader's
- * zone, or blank for none. Set the date sets it; where a date was set and
- * the box is left blank, the press takes it off; and it is locked while the
- * box reads as it opened.
+ * zone, or blank for none, from the record and from a Team in the Inbox
+ * alike (AFK-14974). Set the date sets it; where a date was set and the box
+ * is left blank, the press takes it off; and it is locked while the box
+ * reads as it opened.
  */
-function ChangeNext(props: DialogProps) {
-  const at = props.data.team.nextConversationAt;
-  const was = at ? format(new Date(at), "yyyy-MM-dd'T'HH:mm") : "";
+export function ChangeNext({ team, at, holds, onClose, onSaved }: NextProps) {
+  const was = team.nextConversationAt ? format(new Date(team.nextConversationAt), "yyyy-MM-dd'T'HH:mm") : "";
   const [day, setDay] = useState(was);
-  const { saving, error, save } = usePatch(props);
+  const send = useWrite("PATCH", `/api/teams/${encodeURIComponent(team.id)}`, at, { holds });
+  const { saving, error, save } = useTeamWrite(send, onSaved);
   const [label, word] = nextPress(was, day);
   return (
     <DialogFrame
       title="Next conversation"
       description="When you next meet or talk with them. Leave it blank for none."
-      onClose={props.onClose}
+      onClose={onClose}
       error={error}
       press={<Press busy={saving} word={word} label={label} disabled={day === was} onPress={() => save({ nextConversationAt: day ? new Date(day).toISOString() : null })} />}
     >
@@ -156,39 +161,6 @@ function ChangeNext(props: DialogProps) {
 /** Next conversation's press, and its word while afk answers: it takes the date off where one was set and the box is blank. */
 function nextPress(was: string, day: string): [label: string, word: string] {
   return was && !day ? ["Take the date off", "Taking the date off…"] : ["Set the date", "Setting the date…"];
-}
-
-function ChangeHolder({ data, at, onClose, onSaved }: DialogProps) {
-  const send = useWrite("PUT", `/api/teams/${encodeURIComponent(data.team.id)}/holder`, at);
-  const read = useChoices(data.client.id);
-  const choices = read.data;
-  const was = data.team.holder?.id ?? NOBODY;
-  const [holder, setHolder] = useState(was);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const { saving, error, save } = useTeamWrite(send, onSaved);
-  // To an Admin, the client's Guests too, and someone not in afk yet (AFK-14304).
-  const candidates = choices ? [...choices.candidates, ...(choices.guests ?? [])] : [];
-  const naming = holder === NOT_IN_AFK;
-  const ready = naming ? !!name.trim() && !!email.trim() : holder !== was;
-  return (
-    <DialogFrame
-      title="Who holds it"
-      description={`From those who hold a role at ${data.client.name}, or at a product of ${data.client.name}.${choices?.guests ? " An Admin may also name a Guest, or someone not in afk yet." : ""}`}
-      onClose={onClose}
-      error={error}
-      press={<Press busy={saving} word="Saving…" label="Save" disabled={!ready} onPress={() => save(naming ? { pending: { name: name.trim(), email: email.trim() } } : { holderId: holder === NOBODY ? null : holder })} />}
-    >
-      {choices ? (
-        <>
-          <HolderPicker candidates={candidates} value={holder} onChange={setHolder} pending={!!choices.namesPending} />
-          {naming && <NotInAfkFields name={name} email={email} onName={setName} onEmail={setEmail} />}
-        </>
-      ) : (
-        <Loading failure={read.failure} name="Who may hold it" />
-      )}
-    </DialogFrame>
-  );
 }
 
 /** A Guest seat on one of the team's person rows (AFK-14304), an Admin's: a Guest at the client, or someone not in afk yet. */
@@ -334,8 +306,7 @@ function RemoveTeam({ data, at, onClose }: DialogProps) {
 const DIALOGS: Record<TeamDialogKind, (props: DialogProps) => React.ReactNode> = {
   rename: RenameTeam,
   people: EditPeople,
-  next: ChangeNext,
-  holder: ChangeHolder,
+  next: ({ data, ...props }) => <ChangeNext team={data.team} holds={data.holds} {...props} />,
   tie: TieProduct,
   remove: RemoveTeam,
 };

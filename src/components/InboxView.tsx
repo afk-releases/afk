@@ -11,6 +11,7 @@ import { AheadLine, StoppedLine, StuckActions, StuckBody } from "./InboxStuckPan
 import { ByEyeBody, clockOf } from "./InboxByEyePane";
 import { AlertBody, CredentialBody, LimitBody, ReadyBody, ResetBody } from "./InboxNoticeBodies";
 import { TeamPane } from "./TeamPane";
+import InboxWhyChip from "./InboxWhyChip";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -802,6 +803,16 @@ function fromRefAt(from: { lead: string; trail: string | null; byRef: boolean })
   return from.trail && isRef(refOfPart(from.trail).ref) ? "trail" : null;
 }
 
+/** The phone's back row's content: the way back to the list, then whom the item is from (AFK-986). */
+function BackFrom({ item, back }: { item: LeanInboxItem; back: ReactNode }) {
+  return (
+    <>
+      {back}
+      <span className="min-w-0 shrink-[5] truncate text-[13px] font-semibold"><FromLine item={item} /></span>
+    </>
+  );
+}
+
 /** From as one line, its ref with its icon: the phone's back header and the pane's "from …" chip. */
 function FromLine({ item }: { item: LeanInboxItem }) {
   const from = fromParts(item);
@@ -1132,10 +1143,11 @@ function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
   }
   // A notice's is its own (AFK-7227): the change, the judge's line, the why, and Undo….
   if (item.notice && item.product) return <NoticePane item={item} onActed={onActed} back={back} />;
+  const others = tabOf(item) === "others";
   // A proposed team's is its own (AFK-14771): anyone who steers at its client presses it, from Others' too.
-  if (item.newTeam && item.client) return <NewTeamPane item={item} readOnly={left || !!item.settled} left={left ? LEFT_LINE : null} onActed={onActed} back={back} />;
-  // A team's item is its own pane (AFK-14296), with its own Assign…, which names a new holder.
-  if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} />;
+  if (item.newTeam && item.client) return <NewTeamPane item={item} readOnly={left || !!item.settled} left={left ? LEFT_LINE : null} others={others} onActed={onActed} back={back} />;
+  // A team's item is its own pane (AFK-14296), with the shared Assign…, which names a new holder (AFK-14974); its back row names it, as every item's does.
+  if (item.team) return <TeamPane item={item} readOnly={left || !!item.settled || readOnly} left={left ? LEFT_LINE : null} others={others} onActed={onActed} back={back && <BackFrom item={item} back={back} />} />;
   const Own = ownPaneOf(item);
   if (Own) {
     return <WithAssign item={item} left={left}><Own item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} /></WithAssign>;
@@ -1145,8 +1157,7 @@ function ItemPaneBody({ item, left, readOnly, onActed, back }: PaneBodyProps) {
     <div className="flex min-h-0 flex-1 flex-col">
       {back && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">
-          {back}
-          <span className="min-w-0 shrink-[5] truncate text-[13px] font-semibold"><FromLine item={item} /></span>
+          <BackFrom item={item} back={back} />
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
@@ -1334,7 +1345,7 @@ function SessionItemPane({
         </div>
         <h2 className="line-clamp-2 text-[15px] font-medium leading-snug max-lg:text-sm">{session.title || item.title}</h2>
         <p className="text-2xs text-muted-foreground">{left ? LEFT_LINE : <RefText text={sessionByline(item, you?.id ?? null, readOnly)} />}</p>
-        {item.why && !settled && !left && <WhyChip why={item.why} others={tabOf(item) === "others"} />}
+        {item.why && !settled && !left && <InboxWhyChip why={item.why} others={tabOf(item) === "others"} />}
         {item.stuck && !settled && !left && <StuckRows item={item} stuck={item.stuck} readOnly={readOnly} onActed={onActed} />}
         {/* An approval card's Assign… (AFK-13841): its group's, recorded per card. */}
         <InboxAssign item={item} hidden={left} />
@@ -1614,12 +1625,6 @@ function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Pr
   );
 }
 
-/** Why an open item is in its tab (AFK-1040), as an outlined chip, grey in Others' since it isn't the reader's (AFK-13843): "Waiting on you · you own AFK-12". */
-function WhyChip({ why, others = false }: { why: string; others?: boolean }) {
-  const tone = others ? "border-border text-muted-foreground" : "border-primary/40 text-primary";
-  return <span className={`w-fit rounded-full border px-2 py-0.5 text-2xs ${tone}`}>{why}</span>;
-}
-
 /**
  * A stuck session's rows in its pane's head: how it stopped, what its park
  * left ahead, its presses, or, in a pane its reader only reads (AFK-13843),
@@ -1695,7 +1700,7 @@ function PaneHead({ item }: { item: LeanInboxItem }) {
         {item.ref && <RefChip refId={item.ref} icon={item.kind !== "ask" && item.kind !== "amendment"} />}
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">{chip}</span>
         {item.amendment?.newDecision && <NewDecisionChip />}
-        {item.why && !item.settled && <WhyChip why={item.why} others={tabOf(item) === "others"} />}
+        {item.why && !item.settled && <InboxWhyChip why={item.why} others={tabOf(item) === "others"} />}
       </div>
       <h2 className="text-[15px] font-medium leading-snug"><RefText text={item.question?.question ?? item.title} /></h2>
       <p className="text-2xs text-muted-foreground"><RefText text={byline(item)} /></p>

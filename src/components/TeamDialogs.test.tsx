@@ -102,7 +102,7 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("sends the people, the next conversation, the holder and a tied product each to its own route", async () => {
+  it("sends the people, the next conversation and a tied product each to its own route", async () => {
     answer = { ok: true, status: 200, data: { team } };
     fireEvent.click(within(open("people").dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -119,10 +119,6 @@ describe("a team's record's dialogs (AFK-14294)", () => {
       { url: "/api/teams/t1", method: "PATCH", body: { nextConversationAt: new Date("2027-01-07T10:00").toISOString() } },
       { url: "/api/teams/t1/products", method: "POST", body: { productIds: ["p4"] } },
     ]);
-    cleanup();
-    // The holder's Save waits for another pick than the one it holds.
-    // It stays focusable while it can't be pressed (focusableWhenDisabled).
-    expect(within(open("holder").dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
   });
 
   // AFK-14975: each footer opens with its dismiss and ends with its act, named for its verb; Next conversation takes the date off where the box is cleared.
@@ -165,10 +161,8 @@ describe("a team's record's dialogs (AFK-14294)", () => {
     expect(backFrom(entry())?.label).toBe(team.name);
   });
 
-  it("says why who may hold it or what to tie couldn't be read, and offers no tie where nothing is left to tie", async () => {
+  it("says why what to tie couldn't be read, and offers no tie where nothing is left to tie", async () => {
     readFailure = "afk couldn't be reached.";
-    expect((await within(open("holder").dialog).findByRole("status")).textContent).toMatch(/^Who may hold it couldn't be read\./);
-    cleanup();
     expect((await within(open("tie").dialog).findByRole("status")).textContent).toMatch(/^The unmanaged products couldn't be read\./);
     cleanup();
     readFailure = null;

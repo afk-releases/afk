@@ -10,21 +10,33 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns/format";
+import { momentNearWords } from "@/lib/moment-words";
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import type { BriefRequest, TeamBrief } from "@/lib/domain/teams";
+import type { BriefRequest, TeamBrief, TeamChoices } from "@/lib/domain/teams";
 import type { Sight } from "@/lib/sight";
 import { expectAccessible } from "./test-a11y";
 
-const page: { brief: TeamBrief | null } = { brief: null };
+/** Who may hold the team, as the client's team choices answer an Admin (AFK-14974). */
+const CHOICES: TeamChoices = {
+  candidates: [
+    { id: "jo", name: "Jo Bell", role: "Member at acme-shop" },
+    { id: "sam", name: "Sam Okafor", role: "Admin at Acme Ltd" },
+    { id: "priya", name: "Priya Shah", role: "Member at Acme Ltd" },
+  ],
+  guests: [{ id: "maria", name: "Maria Costa", role: "Guest at Acme Ltd" }],
+  namesPending: true,
+};
+const page: { brief: TeamBrief | null; answer: { ok: boolean; status: number; data: unknown; line?: string } } = { brief: null, answer: { ok: true, status: 200, data: {} } };
 const sent: { url: string; method?: string; body?: unknown }[] = [];
 vi.mock("@/lib/client-data", async (actual) => ({
   // The rest as it is, for the ref pills' previews (AFK-14304).
   ...(await actual<typeof import("@/lib/client-data")>()),
-  useDetail: () => ({ data: page.brief, failure: null, missing: false, refresh: async () => {} }),
+  // The brief, or the client's team choices, which Assign…'s menu reads as it opens (AFK-14974).
+  useDetail: (url: string) => ({ data: url.endsWith("/teams/choices") ? CHOICES : page.brief, failure: null, missing: false, refresh: async () => {} }),
   useReadOnce: () => ({ data: { candidates: [{ id: "sam", name: "Sam Okafor", role: "Admin at Acme Ltd" }] }, missing: false, failure: null }),
   mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
     sent.push({ url, ...opts });
-    return { ok: true, status: 200, data: {} };
+    return page.answer;
   },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/c/acme/inbox", useSearchParams: () => new URLSearchParams() }));
@@ -34,10 +46,12 @@ const { TeamPane } = await import("./TeamPane");
 const { SightProvider } = await import("./SightProvider");
 const { InboxReadOnly, readOnlyLine } = await import("./inbox-read-only");
 const { RefPrefixProvider } = await import("./RefPrefixProvider");
+const { YouProvider } = await import("./you-context");
 
 afterEach(() => {
   cleanup();
   sent.length = 0;
+  page.answer = { ok: true, status: 200, data: {} };
 });
 
 const request = (over: Partial<BriefRequest>): BriefRequest => ({
@@ -137,13 +151,19 @@ const UNREAD: TeamBrief["unread"] = [
 /** Jo, a Member at acme-shop alone, who holds the team. */
 const JO: Sight = { all: null, clients: {}, products: { p1: "member" } };
 
-function Pane({ sight, readOnly = null, item = ITEM }: { sight: Sight; readOnly?: string | null; item?: LeanInboxItem }) {
+/** Sam, an Admin of Acme Ltd. */
+const SAM = { id: "sam", name: "Sam Okafor", signIn: "sam@acme.example", signOut: null };
+const ADMIN: Sight = { all: null, clients: { c1: "admin" }, products: {} };
+
+function Pane({ sight, readOnly = null, item = ITEM, left = null }: { sight: Sight; readOnly?: string | null; item?: LeanInboxItem; left?: string | null }) {
   return (
-    <SightProvider sight={sight}>
-      <InboxReadOnly value={readOnly}>
-        <TeamPane item={item} readOnly={readOnly !== null} onActed={async () => {}} />
-      </InboxReadOnly>
-    </SightProvider>
+    <YouProvider you={SAM}>
+      <SightProvider sight={sight}>
+        <InboxReadOnly value={readOnly}>
+          <TeamPane item={item} readOnly={readOnly !== null} left={left} onActed={async () => {}} />
+        </InboxReadOnly>
+      </SightProvider>
+    </YouProvider>
   );
 }
 
@@ -206,7 +226,7 @@ describe("a team's Inbox item (AFK-14296)", () => {
     page.brief = BRIEF;
     render(<Pane sight={JO} />);
     expect(document.body.textContent).toContain("Dev Patel, tech lead · Hannah Webb, product owner · Runs payments-api");
-    expect(document.body.textContent).toContain("Last met 4 Dec, weekly sync");
+    expect(document.body.textContent).toContain("Last conversation 4 Dec, weekly sync");
     const presses = screen.getAllByRole("button").map((b) => b.textContent);
     expect(presses.slice(0, 3)).toEqual(["Change…", "Mark raised…", "Record an answer…"]);
     // Mark raised… is the primary press while a request is not raised.
@@ -343,14 +363,45 @@ describe("a team's Inbox item (AFK-14296)", () => {
     expect(screen.queryByRole("button", { name: "Record an answer…" })).toBeNull();
   });
 
-  it("offers a kick-off with Set a date… for a team never met, and Assign… to whoever steers at the client", () => {
-    page.brief = { ...BRIEF, lastMet: null, stalls: [{ key: "kickoff", words: "You haven't met Payments platform yet. Book a kick-off?" }], team: { ...BRIEF.team, nextConversationAt: null } };
+  it("offers a first conversation with one Set a date… on its stall line for a team never met, and opens the team page's Next conversation (AFK-14974)", async () => {
+    page.brief = { ...BRIEF, lastMet: null, stalls: [{ key: "kickoff", words: "You haven't met Payments platform yet. Book a first conversation?" }], team: { ...BRIEF.team, nextConversationAt: null } };
     render(<Pane sight={{ all: null, clients: { c1: "member" }, products: {} }} />);
-    expect(document.body.textContent).toContain("You haven't met Payments platform yet. Book a kick-off?");
-    expect(document.body.textContent).toContain("Never met");
-    expect(screen.getAllByRole("button", { name: "Set a date…" })).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
-    expect(screen.getByRole("dialog", { name: "Who holds it" })).toBeTruthy();
+    expect(document.body.textContent).toContain("You haven't met Payments platform yet. Book a first conversation?");
+    expect(document.body.textContent).not.toMatch(/Never met|No next conversation|kick-off/);
+    expect(screen.getAllByRole("button", { name: "Set a date…" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Set a date…" }));
+    const dialog = screen.getByRole("dialog", { name: "Next conversation" });
+    fireEvent.change(within(dialog).getByLabelText("When"), { target: { value: "2026-12-25T10:00" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Set the date" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "PATCH", url: "/api/teams/t1", body: { nextConversationAt: new Date("2026-12-25T10:00").toISOString() } });
+  });
+
+  it("reads the next and last conversation in the UX manager's words, a date or none yet (AFK-14974)", () => {
+    page.brief = { ...BRIEF, lastMet: null, team: { ...BRIEF.team, nextConversationAt: null } };
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain("No next conversation yetSet a date…·No conversation yet");
+    cleanup();
+    page.brief = { ...BRIEF, lastMet: { at: "2026-12-04T10:00:00.000Z", how: "call", title: null } };
+    render(<Pane sight={JO} />);
+    expect(document.body.textContent).toContain(`Next conversation ${momentNearWords("2026-12-18T10:00:00.000Z")}Change…·Last conversation ${format(new Date("2026-12-04T10:00:00.000Z"), "d MMM")}, on a call`);
+  });
+
+  it("draws a request's chips and kind as the request page's Badge, and Answered as a head that folds", () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    const badges = [...document.querySelectorAll('[data-slot="badge"]')].map((b) => [b.textContent, b.className.includes("bg-person-sky/15") ? "sky" : b.className.match(/bg-(secondary|info-soft|success-soft|destructive-soft)/)?.[1]]);
+    expect(badges).toEqual([
+      ["To know", "sky"],
+      ["Raised", "info-soft"],
+      ["To know", "sky"],
+      ["Not raised", "secondary"],
+    ]);
+    const fold = screen.getByRole("button", { name: /Answered · 1/ });
+    expect([fold.getAttribute("aria-expanded"), fold.className.includes("uppercase")]).toEqual(["false", true]);
+    fireEvent.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelectorAll('[data-slot="badge"]')[4]?.textContent).toBe("Answered");
   });
 
   it("lists a linked issue among the open requests, counted, with its No reply line and no press of its own (AFK-14305)", async () => {
@@ -444,5 +495,87 @@ describe("a team's Inbox item after a tidy (AFK-14298)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Answered · 1/ }));
     expect(document.body.textContent).toContain("Answered in a document you can't open · recorded by afk, tidying for the 18 Dec conversation");
     await expectAccessible(document.body, "TeamPane");
+  });
+});
+
+describe("a Team's foot and Assign… (AFK-14974)", () => {
+  it("draws the Inbox's shared foot: the holder's face, the line and the wait from its oldest open request", () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    const foot = screen.getByText("Waiting on you · you hold this relationship; waiting 12 days.").parentElement!;
+    expect(foot.textContent).toBe("JBWaiting on you · you hold this relationship; waiting 12 days.");
+  });
+
+  it("names a holder not signed in yet on the foot, with the faces of the Admins it waits on", () => {
+    page.brief = { ...BRIEF, team: { ...BRIEF.team, holder: null }, named: { id: "pending:e1", name: "Maria Costa" } };
+    const item = { ...ITEM, why: "No holder in afk yet · waiting on Admins of Acme Ltd: you", to: { kind: "admins", who: [{ id: "sam", name: "Sam Okafor" }] } } as unknown as LeanInboxItem;
+    render(<Pane sight={ADMIN} item={item} />);
+    expect(document.body.textContent).toContain("SONo holder in afk yet · waiting on Admins of Acme Ltd: you; waiting 12 days. Maria Costa · Guest · hasn't signed in yet.");
+  });
+
+  it("lists who may hold it with avatar and role, Holds it on Jo, Nobody and Someone not in afk yet…, and writes the pick with what it saw", async () => {
+    page.brief = BRIEF;
+    page.answer = { ok: true, status: 200, data: { holder: { id: "priya", name: "Priya Shah" } } };
+    render(<Pane sight={ADMIN} />);
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    const rows = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+    expect(rows).toEqual(["SOAssign to meAdmin at Acme Ltd", "JBJo BellMember at acme-shopHolds it", "SOSam OkaforAdmin at Acme Ltd", "PSPriya ShahMember at Acme Ltd", "MCMaria CostaGuest at Acme Ltd", "Nobody: back to Acme Ltd's Admins", "Someone not in afk yet…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Priya Shah/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "PUT", url: "/api/teams/t1/holder", body: { holderId: "priya", from: "jo" } });
+    // afk's answer is drawn at once: Priya's face on the foot.
+    await waitFor(() => expect(screen.getByText(/waiting 12 days\./).parentElement!.textContent).toMatch(/^PS/));
+  });
+
+  it("gives the team back to the Admins from the Nobody row", async () => {
+    page.brief = BRIEF;
+    page.answer = { ok: true, status: 200, data: { holder: null } };
+    render(<Pane sight={ADMIN} />);
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Nobody: back to Acme Ltd's Admins" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toEqual({ holderId: null, from: "jo" });
+  });
+
+  it("draws who holds it now beside the refusal where someone changed it first", async () => {
+    page.brief = BRIEF;
+    page.answer = { ok: false, status: 409, data: { error: "Priya Shah holds Payments platform now.", holder: { id: "priya", name: "Priya Shah" } }, line: "Priya Shah holds Payments platform now." };
+    render(<Pane sight={ADMIN} />);
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Sam Okafor/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't assign: Priya Shah holds Payments platform now.");
+    expect(screen.getByText(/waiting 12 days\./).parentElement!.textContent).toMatch(/^PS/);
+  });
+
+  it("names someone not in afk yet by name and email address, its press locked until both are given", async () => {
+    page.brief = BRIEF;
+    page.answer = { ok: true, status: 200, data: { holder: { id: "pending:e1", name: "Nia Ade" } } };
+    render(<Pane sight={ADMIN} />);
+    fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Someone not in afk yet…" }));
+    const dialog = screen.getByRole("dialog", { name: "Someone not in afk yet" });
+    expect(within(dialog).getByText("Who holds Payments platform, by name and email address.")).toBeTruthy();
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel", "Name them"]);
+    expect(within(dialog).getByRole("button", { name: "Name them" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(dialog).getByLabelText("Their name"), { target: { value: "Nia Ade" } });
+    fireEvent.change(within(dialog).getByLabelText("Their email address"), { target: { value: "nia@acme.example" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Name them" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ method: "PUT", url: "/api/teams/t1/holder", body: { pending: { name: "Nia Ade", email: "nia@acme.example" }, from: "jo" } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.textContent).toContain("Nia Ade · Guest · hasn't signed in yet.");
+    await expectAccessible(document.body, "TeamPane: Assign…");
+  });
+
+  it("draws no Assign… for a reader who doesn't steer at the client, and the no-longer-waiting line in place of the presses and foot once left", () => {
+    page.brief = BRIEF;
+    render(<Pane sight={JO} />);
+    expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
+    cleanup();
+    render(<Pane sight={ADMIN} left="This is no longer waiting on you. It moves to History when you open something else." />);
+    expect(document.body.textContent).toContain("This is no longer waiting on you. It moves to History when you open something else.");
+    expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark raised…" })).toBeNull();
+    expect(document.body.textContent).not.toContain("waiting 12 days");
   });
 });

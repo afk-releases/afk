@@ -219,12 +219,12 @@ export async function follow({ request, fullness, reason, by }: { request: Store
 /** Who a press's Audit row and a closing name: the person, or, on a Mac with no person, someone. */
 export const actorOf = (by: Actor | null): RequestActor => (by ? { person: by } : { name: "someone" });
 
-/** A press ends the stall lines it answers, and adds none: only the daily check adds them. */
+/** A press ends the stall lines it answers, and adds none: only the daily check adds them. Setting the next conversation is one (AFK-14974). */
 export async function clearStalls(teamId: string): Promise<void> {
-  const [open, stalls, last] = await Promise.all([openRequestsOfTeam(teamId), teamStalls([teamId]), lastConversations([teamId])]);
+  const [open, stalls, last, team] = await Promise.all([openRequestsOfTeam(teamId), teamStalls([teamId]), lastConversations([teamId]), getTeam(teamId)]);
   const events = await requestEvents(open.map((r) => r.id));
   const checked = open.map((r) => ({ id: r.id, createdAt: r.createdAt, events: events.get(r.id)! }));
   const now = new Date();
-  const keep = (stalls.get(teamId) ?? []).filter((s) => stallHolds(s.key, checked, last.get(teamId)?.at ?? null, now)).map((s) => s.key);
+  const keep = (stalls.get(teamId) ?? []).filter((s) => stallHolds(s.key, checked, last.get(teamId)?.at ?? null, now, team?.nextConversationAt ?? null)).map((s) => s.key);
   await setStalls(teamId, keep, now.toISOString(), { addNone: true });
 }

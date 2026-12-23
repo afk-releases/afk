@@ -375,6 +375,8 @@ export interface TeamBrief {
   client: { id: string; slug: string; name: string };
   team: Team;
   lastMet: { at: string; how: ConversationHow; title: string | null } | null;
+  /** The holder an Admin named before their first sign-in (AFK-14304), by `holderKey`'s id: whom the foot names and Assign… holds to while nobody holds it in afk (AFK-14974). */
+  named?: Actor | null;
   /** The team's own stall lines: no conversation for a while, never met, or a Working agreement it paused (AFK-14305). */
   stalls: { key: string; words: string }[];
   /** Its open requests: in a tidy's order while it holds, then the soonest needed first. */
@@ -422,3 +424,21 @@ export const BRIEF_ANSWERED_DAYS = 30;
  * answered part near 100 KB, read on every nudge while the pane is open.
  */
 export const BRIEF_ANSWERED_MAX = 50;
+
+/** Whom a team is with (AFK-14974): its holder, or a holder named before sign-in under `holderKey`'s id; null for nobody. */
+export type HolderNow = Actor | null;
+
+/** A holder named before sign-in, by the id an assign's `from` names it with: `pending:<entry id>`. */
+export const holderKey = (named: { pendingId: string }): string => `pending:${named.pendingId}`;
+
+/** Whether a holder's id is `holderKey`'s: one named before sign-in, who has no face in afk yet. */
+export const isNamedKey = (id: string): boolean => id.startsWith("pending:");
+
+/** A press on a team's holder made on a read that no longer stands (AFK-14974): whom the team is with now. */
+export class HolderMoved extends Error {
+  readonly now: HolderNow;
+  constructor(now: HolderNow) {
+    super("The team's holder changed since it was read.");
+    this.now = now;
+  }
+}

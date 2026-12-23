@@ -220,7 +220,9 @@ export const SAYS: readonly string[] = [
   "src/components/StillPane.tsx StillPane POST /api/products/[id]/stills/[stillId]/accept",
   "src/components/StillPane.tsx StillPane POST /api/products/[id]/stills/[stillId]/redirect",
   "src/components/Switcher.tsx CreateClient POST /api/clients",
-  "src/components/TeamDialogs.tsx ChangeHolder PUT /api/teams/[id]/holder",
+  "src/components/TeamAssign.tsx NotInAfkDialog send",
+  "src/components/TeamAssign.tsx TeamAssign PUT /api/teams/[id]/holder",
+  "src/components/TeamDialogs.tsx ChangeNext PATCH /api/teams/[id]",
   "src/components/TeamDialogs.tsx GiveSeat POST /api/teams/[id]/guests",
   "src/components/TeamDialogs.tsx RemoveTeam DELETE /api/teams/[id]",
   "src/components/TeamDialogs.tsx TieProduct POST /api/teams/[id]/products",
@@ -228,8 +230,6 @@ export const SAYS: readonly string[] = [
   "src/components/TeamDialogs.tsx useTeamWrite send",
   "src/components/TeamRecord.tsx Notes POST /api/teams/[id]/notes",
   "src/components/TeamRecord.tsx Record DELETE /api/teams/[id]/guests",
-  "src/components/TeamPane.tsx NextDialog PATCH /api/teams/[id]",
-  "src/components/TeamPane.tsx AssignDialog PUT /api/teams/[id]/holder",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/raises",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers",
   "src/components/RequestPresses.tsx useSend send",
@@ -290,14 +290,14 @@ export const UNJUDGED_WORD: Record<string, string> = {
   "src/components/ArtefactPublish.tsx usePublishPress POST /api/docs/[id]/publish":
     "`go` sets `busy` to the press's word before it hands `post` to `published` or `mergedFirst` as a closure, which the reading doesn't follow; PublishDialog draws Publishing…, Replacing… or Reading the page… on the press (AFK-14937).",
   "src/components/TeamDialogs.tsx usePatch PATCH /api/teams/[id]": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
-  "src/components/TeamDialogs.tsx ChangeHolder PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
+  "src/components/TeamDialogs.tsx ChangeNext PATCH /api/teams/[id]": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
+  // A team's Assign… (AFK-14974), at a Team's foot and on its record alike.
+  "src/components/TeamAssign.tsx TeamAssign PUT /api/teams/[id]/holder": "Its sender is handed to AssignPress, which says the act's word and is judged under its own entry.",
   "src/components/TeamDialogs.tsx TieProduct POST /api/teams/[id]/products": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/TeamDialogs.tsx GiveSeat POST /api/teams/[id]/guests": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/TeamRecord.tsx Record DELETE /api/teams/[id]/guests": "Its sender is handed to useTeamWrite, whose `saving` the row's Take the seat back reads as Taking back… (AFK-14304).",
   "src/components/TeamRecord.tsx Notes POST /api/teams/[id]/notes": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   // A team's Inbox item's presses (AFK-14296).
-  "src/components/TeamPane.tsx NextDialog PATCH /api/teams/[id]": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
-  "src/components/TeamPane.tsx AssignDialog PUT /api/teams/[id]/holder": "Its sender is handed to useTeamWrite, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/raises": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
   "src/components/RequestPresses.tsx useRequestPresses POST /api/teams/[id]/answers": "Its sender is handed to useSend in the dialog that presses it, which says the act's word and is judged under its own entry.",
   // A proposed team's presses (AFK-14771).

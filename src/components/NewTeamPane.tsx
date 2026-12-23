@@ -11,6 +11,7 @@ import { newTeamSettled, type InboxSettled, type LeanInboxItem, type NewTeamOf }
 import { TEAM_REASON_MAX, type TeamProposal } from "@/lib/domain/teams";
 import { settledLine } from "@/lib/inbox-format";
 import InboxAssign from "./InboxAssign";
+import InboxWhyChip from "./InboxWhyChip";
 import { AssignWork, useKeptOwner } from "./OwnerLine";
 import { PersonAvatar } from "./PersonAvatar";
 import PressRefusal from "./PressRefusal";
@@ -37,11 +38,14 @@ export default function NewTeamPane({
   item,
   readOnly,
   left = null,
+  others = false,
   onActed,
   back,
 }: {
   item: LeanInboxItem;
   readOnly: boolean;
+  /** In the reader's Others', where its why chip is grey (AFK-14974). */
+  others?: boolean;
   /** Where it stopped waiting on the reader while open on their screen, as a press settles it: the line every such pane says, in place of its presses. */
   left?: string | null;
   onActed: () => Promise<unknown>;
@@ -59,7 +63,7 @@ export default function NewTeamPane({
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         <p className="px-1 text-xs text-muted-foreground">{client.name}</p>
         <article className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 pt-3 pb-4" aria-label={`New team: ${proposal.draft.name}`}>
-          <Head item={item} open={open} />
+          <Head item={item} open={open} others={others} />
           <Facts proposal={proposal} client={client.name} />
           <Source proposal={proposal} />
           {presses && <Presses proposal={proposal} client={client} onActed={onActed} onSettled={setHere} />}
@@ -103,13 +107,13 @@ function Ending({ item, here, left, open, presses }: { item: LeanInboxItem; here
 }
 
 /** The chip, who it waits on while it waits, and the team's name. */
-function Head({ item, open }: { item: LeanInboxItem; open: boolean }) {
+function Head({ item, open, others }: { item: LeanInboxItem; open: boolean; others: boolean }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <UserRoundPlus aria-hidden className="size-3.5 text-person-sky" />
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">New team</span>
-        {open && item.why && <span className="w-fit rounded-full border border-border px-2 py-0.5 text-2xs text-muted-foreground">{item.why}</span>}
+        {open && item.why && <InboxWhyChip why={item.why} others={others} />}
       </div>
       <h2 className="text-[15px] font-medium leading-snug [overflow-wrap:anywhere]">{item.newTeam!.draft.name}</h2>
     </div>

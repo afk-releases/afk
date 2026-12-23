@@ -31,6 +31,10 @@ const DRAWN_BY: Record<string, string> = {
   AttachedDesigns: "DocsView",
   // Where a tidy found an answer (AFK-14298), drawn under Answered in the team's item.
   AnsweredWhere: "TeamPane",
+  // The Inbox's one why chip (AFK-14974), drawn in every item's pane head, a Team's among them.
+  InboxWhyChip: "TeamPane",
+  // A team's Assign… and its Someone not in afk yet dialog (AFK-14974), opened at a Team's foot in TeamPane's tests.
+  TeamAssign: "TeamPane",
   // An Ask's row's line where its person said where they stand (AFK-14300), drawn on every Inbox row.
   AskRowWhy: "InboxView",
   // An open Ask's steps with where its person stands (AFK-14300), drawn by every Ask's pane and page.

@@ -50,16 +50,17 @@ export interface CheckedRequest {
  * The stall lines a team's open requests and conversations call for now,
  * by key: a request not raised past 3 days; a raised request with no answer
  * 7 days after its latest raise; no conversation past 14 days while requests
- * wait; and a kick-off for a team never met. A tracker request is raised by
- * filing, so only its unanswered line can show.
+ * wait; and a first conversation to book for a team never met, while none
+ * is booked ahead (`next`, the team's next conversation). A tracker request
+ * is raised by filing, so only its unanswered line can show.
  */
-export function stallKeys(requests: readonly CheckedRequest[], lastConversationAt: string | null, now: Date): string[] {
+export function stallKeys(requests: readonly CheckedRequest[], lastConversationAt: string | null, now: Date, next: string | null): string[] {
   if (requests.length === 0) return [];
   const lines = requests.flatMap((r) => {
     const kind = requestLine(r, now);
     return kind ? [`${kind}:${r.id}`] : [];
   });
-  const team = teamLine(lastConversationAt, now);
+  const team = teamLine(lastConversationAt, next, now);
   return team ? [...lines, team] : lines;
 }
 
@@ -73,9 +74,14 @@ function requestLine(r: CheckedRequest, now: Date): "not_raised" | "unanswered" 
 /** Whether no answer came at or after a raise. */
 const unansweredSince = (events: RequestEvents, at: string): boolean => !events.answers.some((a) => a.at >= at);
 
-/** A team's own line while requests wait: never met, or no conversation past the figure. */
-function teamLine(lastConversationAt: string | null, now: Date): "kickoff" | "quiet" | null {
-  if (lastConversationAt === null) return "kickoff";
+/**
+ * A team's own line while requests wait: never met with no conversation
+ * booked ahead, or no conversation past the figure. A booked first
+ * conversation makes the never-met line's question untrue until its date
+ * passes with nothing filed (AFK-14974).
+ */
+function teamLine(lastConversationAt: string | null, next: string | null, now: Date): "kickoff" | "quiet" | null {
+  if (lastConversationAt === null) return next !== null && Date.parse(next) > now.getTime() ? null : "kickoff";
   return daysSince(lastConversationAt, now) >= STALL_DAYS.quiet ? "quiet" : null;
 }
 
@@ -84,11 +90,12 @@ function teamLine(lastConversationAt: string | null, now: Date): "kickoff" | "qu
  * reads to take away the lines it ends, and only those. A request's line
  * ends once it is raised (not raised), answered or raised again since (no
  * answer), or no longer open; the team's once it has been met (never met)
- * or met within the figure (no conversation).
+ * or a first conversation is booked ahead (never met), or met within the
+ * figure (no conversation).
  */
-export function stallHolds(key: string, open: readonly CheckedRequest[], lastConversationAt: string | null, now: Date): boolean {
+export function stallHolds(key: string, open: readonly CheckedRequest[], lastConversationAt: string | null, now: Date, next: string | null): boolean {
   const { kind, requestId } = stallOf(key);
-  if (kind === "kickoff" || kind === "quiet") return open.length > 0 && teamLine(lastConversationAt, now) === kind;
+  if (kind === "kickoff" || kind === "quiet") return open.length > 0 && teamLine(lastConversationAt, next, now) === kind;
   const r = open.find((x) => x.id === requestId);
   if (!r) return false;
   return kind === "not_raised" ? raisesOf(r.events) === null : requestLine(r, now) === "unanswered";
@@ -116,9 +123,9 @@ export function requestStallWords(kind: "not_raised" | "unanswered", r: CheckedR
   return raised.count > 1 ? `${ago}, last on ${dayWords(raised.latest.at)}, no answer` : `${ago}, no answer`;
 }
 
-/** A team's own stall line in words: no conversation for N days while requests wait, or never met. */
+/** A team's own stall line in words: no conversation for N days while requests wait, or never met, with a first conversation to book. */
 export function teamStallWords(kind: "quiet" | "kickoff", team: { name: string; lastConversationAt: string | null; waiting: number }, now: Date): string {
-  if (kind === "kickoff" || !team.lastConversationAt) return `You haven't met ${team.name} yet. Book a kick-off?`;
+  if (kind === "kickoff" || !team.lastConversationAt) return `You haven't met ${team.name} yet. Book a first conversation?`;
   const n = team.waiting;
   return `No conversation for ${calendarDays(team.lastConversationAt, now)} days while ${n} ${n === 1 ? "request waits" : "requests wait"}`;
 }

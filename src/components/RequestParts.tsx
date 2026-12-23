@@ -73,27 +73,32 @@ export function mergedIntoWords(into: RequestView["mergedInto"]): string {
   return into?.productName ? `a request on ${into.productName}` : "a request on a product you can't see";
 }
 
-const TONE: Record<Position["tone"], string> = {
+/** Where a request stands as a `Badge` draws it, by tone: its fill and words, here and on a Team's rows (AFK-14974). */
+export const REQUEST_TONE: Record<Position["tone"], string> = {
   muted: "bg-secondary text-muted-foreground",
   info: "bg-info-soft text-info",
   success: "bg-success-soft text-success",
   destructive: "bg-destructive-soft text-destructive",
 };
 
-const TONE_ICON = { muted: CircleDashed, info: CircleDot, success: CircleCheck, destructive: CircleX } as const;
+/** The glyph beside each tone's words: Not raised, Raised, Answered and Closed: they said no. */
+export const REQUEST_TONE_ICON = { muted: CircleDashed, info: CircleDot, success: CircleCheck, destructive: CircleX } as const;
+
+/** A request's kind as a `Badge` draws it, in sky, the colour of a request to a team outside afk. */
+export const REQUEST_KIND_TONE = "bg-person-sky/15 text-person-sky";
 
 /** The pill line's two pills: Request with its kind, and where it stands. */
 export function RequestPills({ todo, view }: { todo: Pick<Todo, "state">; view: RequestView }) {
   const at: Position = requestPosition(todo, view);
-  const Icon = TONE_ICON[at.tone];
+  const Icon = REQUEST_TONE_ICON[at.tone];
   return (
     <>
-      <Badge className="bg-person-sky/15 text-person-sky" title="A request to a team outside afk: no Do picks it up">
+      <Badge className={REQUEST_KIND_TONE} title="A request to a team outside afk: no Do picks it up">
         <MessageCircleQuestion aria-hidden />
         Request · {REQUEST_KIND_WORD[view.kind]}
       </Badge>
       {/* It wraps rather than cutting: a tracker's key in its words is never clipped (AFK-14295). */}
-      <Badge className={cn("h-auto min-h-5 max-w-full whitespace-normal", TONE[at.tone])} title={at.title}>
+      <Badge className={cn("h-auto min-h-5 max-w-full whitespace-normal", REQUEST_TONE[at.tone])} title={at.title}>
         <Icon aria-hidden />
         <span className="min-w-0 wrap-anywhere">{at.word}</span>
       </Badge>

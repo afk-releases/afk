@@ -26,8 +26,9 @@ export default function Card({
       data-section={id ? (section ?? label) : undefined}
       className="scroll-mt-4 rounded-lg border border-border bg-card px-3.5 py-3"
     >
-      <div className="flex min-h-7 items-center gap-2.5">
-        <h2 className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+      {/* A press its head can't share a line with wraps beneath it, whole, as a team's record needs in a phone's column (AFK-14974). */}
+      <div className="flex min-h-7 flex-wrap items-center gap-2.5">
+        <h2 className="min-w-0 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
           {label}
         </h2>
         {action && <span className="ml-auto">{action}</span>}

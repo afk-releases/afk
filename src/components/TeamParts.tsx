@@ -1,12 +1,15 @@
 "use client";
 
+import { useId } from "react";
 import Link from "next/link";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { HolderCandidate, Team, TeamPerson, TeamRecordView } from "@/lib/domain/teams";
 import { NOT_SIGNED_IN } from "@/lib/guest-words";
+import { HOW_WORDS, type ConversationHow } from "@/lib/domain/requests";
 import { format } from "date-fns/format";
 import { momentNearWords } from "@/lib/moment-words";
 
@@ -75,6 +78,9 @@ export function HolderPicker({ candidates, value, onChange, pending = false }: {
   );
 }
 
+/** A link among muted words (AFK-14974): afk's commonest link, underlined at rest, its words brightening on hover. */
+export const WORDS_LINK = "underline underline-offset-2 hover:text-foreground";
+
 /** A link alone on its line, a product's name or a request's title: 44pt below `lg`, 24px from it, by a minimum size, never padding, since a title wraps (AFK-14739). */
 export const TITLE_LINK = "inline-flex min-h-11 min-w-11 items-center hover:underline lg:min-h-6 lg:min-w-6";
 
@@ -100,7 +106,7 @@ export function RunsList({ products, hidden = 0, withAgreement = false }: { prod
             <span className="text-xs text-muted-foreground">
               {p.agreement ? (
                 <>
-                  <Link href={`/docs/${encodeURIComponent(p.agreement.docId)}`} className="text-primary hover:underline">
+                  <Link href={`/docs/${encodeURIComponent(p.agreement.docId)}`} className={WORDS_LINK}>
                     Working agreement
                   </Link>{" "}
                   {p.agreement.acceptedAt ? `accepted ${format(new Date(p.agreement.acceptedAt), "d MMM")}` : "not accepted yet"}
@@ -130,15 +136,23 @@ export function holderWords(team: Pick<TeamRecordView, "holder" | "seats" | "hol
   return team.holderHoldsNoRole ? `${name} · ${HOLDS_NO_ROLE}` : name;
 }
 
+/** A team's last conversation in words (AFK-14974): "Last conversation 4 Dec, weekly sync", by its title or how it was held, or none yet. */
+export function lastConversationWords(last: { at: string; how: ConversationHow; title: string | null } | null): string {
+  return last ? `Last conversation ${format(new Date(last.at), "d MMM")}, ${last.title ?? HOW_WORDS[last.how]}` : "No conversation yet";
+}
+
 /** Beside a holder who no longer holds any role under the team's client (AFK-14780). */
 export const HOLDS_NO_ROLE = "holds no role here";
 
 /** Someone not in afk yet, as an Admin names them (AFK-14304): their name and email address, which binds them once at their first sign-in. */
 export function NotInAfkFields({ name, email, onName, onEmail }: { name: string; email: string; onName: (v: string) => void; onEmail: (v: string) => void }) {
+  const id = useId();
   return (
     <div className="flex flex-col gap-2">
-      <Input aria-label="Their name" placeholder="Name" value={name} onChange={(e) => onName(e.target.value)} />
-      <Input aria-label="Their email address" type="email" placeholder="name@example.com" value={email} onChange={(e) => onEmail(e.target.value)} />
+      <Label htmlFor={`${id}-name`}>Their name</Label>
+      <Input id={`${id}-name`} placeholder="Name" value={name} onChange={(e) => onName(e.target.value)} />
+      <Label htmlFor={`${id}-email`}>Their email address</Label>
+      <Input id={`${id}-email`} type="email" placeholder="name@example.com" value={email} onChange={(e) => onEmail(e.target.value)} />
       <p className="text-xs text-muted-foreground">
         They become a Guest at their first sign-in with this address, verified by your sign-in provider, and see only what is addressed to them. Unused, it lapses after 14 days.
       </p>

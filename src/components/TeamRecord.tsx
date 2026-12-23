@@ -6,18 +6,22 @@ import { format } from "date-fns/format";
 import PageHeader from "./PageHeader";
 import Loading, { ReadFailed } from "./Loading";
 import PressRefusal from "./PressRefusal";
-import { PEOPLE_NOTE, RunsList, holderWords, nextWords } from "./TeamParts";
+import { PEOPLE_NOTE, RunsList, WORDS_LINK, holderWords, lastConversationWords, nextWords } from "./TeamParts";
+import Card from "./SettingsCard";
+import { TeamAssign } from "./TeamAssign";
+import { useKeptOwner } from "./OwnerLine";
+import { PersonAvatar } from "./PersonAvatar";
 import { GiveSeat, TeamDialog, useTeamWrite, type TeamDialogKind } from "./TeamDialogs";
 import { FileConversationDialog, ReadAgain } from "./ConversationDialog";
-import { MessageSquare } from "lucide-react";
+import { MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { GUEST_IN_AFK, NOT_SIGNED_IN } from "@/lib/guest-words";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useDetail, useReadOnce } from "@/lib/client-data";
-import type { RoleScope } from "@/lib/domain/jobs";
-import { HOW_LABEL, HOW_WORDS } from "@/lib/domain/requests";
+import type { Actor, RoleScope } from "@/lib/domain/jobs";
+import { HOW_LABEL } from "@/lib/domain/requests";
 import { HOW_NOUN } from "@/lib/conversation-words";
-import type { Team, TeamConversation, TeamNote, TeamPayload, TeamRecordView, TeamSeat } from "@/lib/domain/teams";
+import { holderKey, type Team, type TeamConversation, type TeamNote, type TeamPayload, type TeamRecordView, type TeamSeat } from "@/lib/domain/teams";
 import { useWrite } from "./useWrite";
 
 /* ---------------------------------------------------------------------------
@@ -41,7 +45,7 @@ export default function TeamRecord({ teamId, clientSlug }: { teamId: string; cli
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader parent={parent} title="Team" />
       <div className="px-4 py-4 lg:px-6">
-        {missing ? <p className="text-sm text-muted-foreground">This team is no longer there.</p> : <Loading failure={failure} name="The team" />}
+        {missing ? <p className="text-sm text-muted-foreground">This team is gone.</p> : <Loading failure={failure} name="The team" />}
       </div>
     </div>
   );
@@ -49,7 +53,7 @@ export default function TeamRecord({ teamId, clientSlug }: { teamId: string; cli
 
 /** Which of the record's dialogs a reader is offered, by what they may do (`TeamPayload`). */
 function offered(data: TeamPayload): Record<TeamDialogKind, boolean> {
-  return { rename: data.edits, people: data.edits, next: data.edits, holder: data.steers, tie: data.admin, remove: data.admin };
+  return { rename: data.edits, people: data.edits, next: data.edits, tie: data.admin, remove: data.admin };
 }
 
 /** The team as it now stands, in the read it was drawn from: afk's answer to a press, drawn at once. */
@@ -77,39 +81,45 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
     setTaking(seat);
     void unseat(seat.pendingId ? { pendingId: seat.pendingId } : { personId: seat.personId });
   };
+  // A box's action is an outline small press, as Settings draws one, Assign… included (AFK-14974).
   const press = (what: TeamDialogKind, label: string) =>
     may[what] && (
-      <Button variant="ghost" size="sm" className="text-primary" onClick={() => setOpen(what)}>
+      <Button variant="outline" size="sm" onClick={() => setOpen(what)}>
+        {label}
+      </Button>
+    );
+  // The header's presses, as `JourneyView` draws its own (AFK-14974).
+  const head = (what: "rename" | "remove", label: string, Icon: typeof Pencil) =>
+    may[what] && (
+      <Button variant="outline" size="sm" className="max-lg:min-h-11" onClick={() => setOpen(what)}>
+        <Icon />
         {label}
       </Button>
     );
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <PageHeader parent={parent} title={team.name} controls={(may.rename || may.remove) && <span className="flex gap-2">{press("rename", "Rename…")}{press("remove", "Remove…")}</span>} />
+      <PageHeader parent={parent} title={team.name} controls={(may.rename || may.remove) && <span className="flex gap-2">{head("rename", "Rename…", Pencil)}{head("remove", "Remove…", Trash2)}</span>} />
       <div className="@container min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6">
         <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-4 @min-[860px]:grid-cols-2">
           <div className="flex flex-col gap-4">
-            <Card head="Who holds it" action={press("holder", "Change…")}>
-              <p className="text-sm">{holderWords(team, data.holds)}</p>
-              <p className="text-xs text-muted-foreground">Raises what we need with them, and records what comes back.</p>
-            </Card>
-            <Card head="Their people" action={press("people", "Edit…")}>
+            <HolderCard data={data} onChanged={refresh} />
+            <Card label="Their people" action={press("people", "Edit…")}>
               <PeopleList team={team} admin={data.admin} onSeat={setSeatFor} onTakeBack={takeBack} taking={untaking ? taking : null} />
               <PressRefusal line={seatError} />
             </Card>
             <Notes team={team} at={at} holds={data.holds} onSaved={(next) => setData((had) => withTeam(had, next))} />
-            <Card head="Runs" action={press("tie", "Tie a product…")}>
+            <Card label="Runs" action={press("tie", "Tie a product…")}>
               <div className="text-sm">
                 <RunsList products={team.products} hidden={team.hiddenProducts} withAgreement />
               </div>
             </Card>
           </div>
           <div className="flex flex-col gap-4">
-            <Card head="Next conversation" action={press("next", "Change…")}>
+            <Card label="Next conversation" action={press("next", "Change…")}>
               <p className="text-sm">{nextWords(team.nextConversationAt)}</p>
             </Card>
             <Card
-              head="Conversations"
+              label="Conversations"
               action={
                 data.edits && (
                   <Button variant="outline" size="sm" onClick={() => setFiling(true)}>
@@ -166,13 +176,10 @@ function Record({ data, parent, setData, refresh }: { data: TeamPayload; parent:
 function Conversations({ data, at, onRead }: { data: TeamPayload; at: RoleScope; onRead: () => Promise<unknown> }) {
   const talks = data.team.conversations ?? [];
   const [open, setOpen] = useState<string | null>(null);
-  if (talks.length === 0) return <p className="text-sm text-muted-foreground">Never met. A conversation shows here once one is filed, an answer is recorded or a request is raised at a meeting or on a call.</p>;
-  const last = talks[0];
+  if (talks.length === 0) return <p className="text-sm text-muted-foreground">No conversation yet. A conversation shows here once one is filed, an answer is recorded or a request is raised at a meeting or on a call.</p>;
   return (
     <>
-      <p className="text-sm">
-        Last heard from {format(new Date(last.at), "d MMM")} {HOW_WORDS[last.how]}
-      </p>
+      <p className="text-sm">{lastConversationWords(talks[0])}</p>
       <ul className="flex flex-col divide-y divide-border">
         {talks.map((c) => {
           const shown = open === c.id;
@@ -231,7 +238,7 @@ function ConversationGave({ c, data, at, onRead }: { c: TeamConversation; data: 
           {c.transcriptDocId && data.readsDocs && (
             <>
               {" · "}
-              <Link className="text-primary underline" href={`/docs/${encodeURIComponent(c.transcriptDocId)}`}>
+              <Link className={WORDS_LINK} href={`/docs/${encodeURIComponent(c.transcriptDocId)}`}>
                 Open the transcript
               </Link>
             </>
@@ -321,17 +328,27 @@ function SeatPress({ seat, row, onSeat, onTakeBack, busy }: { seat: TeamSeat | u
   );
 }
 
-/** A section of the record, under the page's uppercase card head, with its press at the right, or under it where the two can't share a line. */
-function Card({ head, action, children }: { head: string; action?: React.ReactNode; children: React.ReactNode }) {
+/**
+ * The *Who holds it* box (AFK-14974): the holder's face and name, or one
+ * named before sign-in, or nobody yet, and the shared Assign…, the very
+ * press a Team in the Inbox draws at its foot, in a box head's outline look.
+ */
+function HolderCard({ data, onChanged }: { data: TeamPayload; onChanged: () => Promise<unknown> }) {
+  const { team } = data;
+  const pending = team.seats?.find((s) => s.asHolder && s.pendingId);
+  const { shown, keep } = useKeptOwner(team.holder ?? (pending?.pendingId ? { id: holderKey({ pendingId: pending.pendingId }), name: pending.name } : null));
+  const changed = (now: Actor | null, from: string | null, at: number) => {
+    keep(now, from, at);
+    void onChanged();
+  };
   return (
-    <section className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
-      {/* A press its head can't share a line with takes a line of its own, whole. */}
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
-        <h2 className="min-w-0 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{head}</h2>
-        {action || null}
-      </div>
-      {children}
-    </section>
+    <Card label="Who holds it" action={<TeamAssign team={team} client={data.client} current={shown} look="outline" onChanged={changed} />}>
+      <p className="flex min-w-0 items-center gap-1.5 text-sm">
+        {team.holder && <PersonAvatar name={team.holder.name} id={team.holder.id} size="xs" />}
+        <span className="min-w-0">{holderWords(team, data.holds)}</span>
+      </p>
+      <p className="text-xs text-muted-foreground">Raises what we need with them, and records what comes back.</p>
+    </Card>
   );
 }
 
@@ -372,7 +389,7 @@ function Notes({ team, at, holds, onSaved }: { team: TeamRecordView; at: RoleSco
   });
   const notes = useOlderNotes(team);
   return (
-    <Card head="How they work">
+    <Card label="How they work">
       <OlderPress notes={notes} />
       {notes.notes.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing noted yet.</p>

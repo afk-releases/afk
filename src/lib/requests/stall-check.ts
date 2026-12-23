@@ -12,17 +12,19 @@ import { stallKeys } from "./position";
  * nothing new.
  */
 export async function checkStalls(now: Date = new Date()): Promise<number> {
-  const { openRequests, requestEvents, lastConversations, setStalls, teamsWithStalls } = await import("../store/bound/teams");
+  const { openRequests, requestEvents, lastConversations, setStalls, teamsByIds, teamsWithStalls } = await import("../store/bound/teams");
   const open = await openRequests();
   const byTeam = new Map<string, StoredRequest[]>();
   for (const r of open) (byTeam.get(r.request.teamId) ?? byTeam.set(r.request.teamId, []).get(r.request.teamId)!).push(r);
   const teams = [...new Set([...byTeam.keys(), ...(await teamsWithStalls())])];
-  const [events, last] = await Promise.all([requestEvents(open.map((r) => r.id)), lastConversations(teams)]);
+  const [events, last, rows] = await Promise.all([requestEvents(open.map((r) => r.id)), lastConversations(teams), teamsByIds(teams)]);
+  // A first conversation booked ahead holds back the never-met line (AFK-14974).
+  const next = new Map(rows.map((t) => [t.id, t.nextConversationAt]));
   let put = 0;
   for (const teamId of teams) {
     const requests = (byTeam.get(teamId) ?? []).map((r) => ({ id: r.id, createdAt: r.createdAt, events: events.get(r.id)! }));
     try {
-      put += (await setStalls(teamId, stallKeys(requests, last.get(teamId)?.at ?? null, now), now.toISOString())).length;
+      put += (await setStalls(teamId, stallKeys(requests, last.get(teamId)?.at ?? null, now, next.get(teamId) ?? null), now.toISOString())).length;
     } catch (e) {
       log.warn("requests", `the daily check could not set team ${teamId}'s stall lines: ${(e as Error).message}`);
     }

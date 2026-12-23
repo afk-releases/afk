@@ -78,7 +78,7 @@ describe("a team's linked issues on its Inbox item (AFK-14305)", () => {
     const b = await board();
     const item = (await itemOf(b.team.id))!;
     expect(item.subject).toBe("2 open requests");
-    expect(item.snippet).toBe("1 todo waiting · oldest 0 days · never met");
+    expect(item.snippet).toBe("1 todo waiting · oldest 0 days · no conversation yet");
     expect(item.team!.places.sort()).toEqual([b.shop.id, b.payments.id].sort());
     const brief = await briefPayload((await getTeam(b.team.id))!, { id: b.acme.id, slug: "acme", name: "Acme", productsApart: false });
     expect(brief.requests.map((r) => r.id)).toEqual([b.request.id]);

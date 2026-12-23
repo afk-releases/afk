@@ -144,12 +144,12 @@ export function heldWords(requests: number, asks: number): string {
   return said.join(" · ");
 }
 
-/** "3 todos waiting · oldest 12 days · last met 4 Dec", or "· never met". */
+/** "3 todos waiting · oldest 12 days · last conversation 4 Dec", or "· no conversation yet". */
 function snippetOf(waiting: number, oldestAt: string, last: { at: string } | null, now: Date): string {
   const todos = `${waiting} ${waiting === 1 ? "todo" : "todos"} waiting`;
   const age = daysSince(oldestAt, now);
   const oldest = `oldest ${age} ${age === 1 ? "day" : "days"}`;
-  return `${todos} · ${oldest} · ${last ? `last met ${format(new Date(last.at), "d MMM")}` : "never met"}`;
+  return `${todos} · ${oldest} · ${last ? `last conversation ${format(new Date(last.at), "d MMM")}` : "no conversation yet"}`;
 }
 
 /** Which of two lines put at once a push names: a request's over the team's, an unanswered one first. */

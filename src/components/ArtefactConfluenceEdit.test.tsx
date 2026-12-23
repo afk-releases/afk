@@ -168,4 +168,26 @@ describe("Show the edit (AFK-14492)", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Turn it down" }).find((b) => dialog.contains(b))!);
     await waitFor(() => expect(sent).toEqual([{ pageVersion: 5, decision: "turn_down" }]));
   });
+  it("asks nothing more once the dialog closes while afk is checking (AFK-14964)", async () => {
+    parts = [];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asks = 0;
+    vi.stubGlobal("fetch", async () => {
+      asks++;
+      return new Response(JSON.stringify(asks === 1 ? { checking: true } : { edit: {} }), { status: asks === 1 ? 202 : 201 });
+    });
+    try {
+      rowFor("member");
+      fireEvent.click(screen.getByRole("button", { name: "Show the edit" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Take it in" }));
+      await within(dialog).findByRole("button", { name: "Checking for secrets…" });
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await vi.advanceTimersByTimeAsync(6_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(asks).toBe(1);
+  });
 });

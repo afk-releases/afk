@@ -12,7 +12,7 @@ import { useWrite, type Sent } from "./useWrite";
 import { EditDiff } from "./EditDiff";
 import PressRefusal from "./PressRefusal";
 import { publishOf, type ArtefactPublishView } from "./ArtefactPublish";
-import { askedWhileChecking, CHECKING } from "./asked-while-checking";
+import { askedWhileChecking, CHECKING, useClosed } from "./asked-while-checking";
 
 /** An edit made in Confluence as the artefact's Confluence row reads it (AFK-14492). */
 export type ConfluenceEditView = NonNullable<ArtefactPublishView["edit"]>;
@@ -34,17 +34,18 @@ type DecideAnswer = { edit?: unknown; checking?: boolean };
 /** Whose edit and when, as the row and the dialog name it. */
 export const editWords = (e: Pick<ConfluenceEditView, "by" | "at">) => `${e.by ?? "Someone"}'s edit${e.at ? ` of ${momentDayWords(e.at)}` : ""}`;
 
-/** The press, asked again while afk answers that gitleaks is still reading the version a take would write, reading Checking for secrets… from its first such answer. Throws its refusal. */
-async function decided(press: () => Promise<Sent<DecideAnswer>>, stage: (s: string) => void): Promise<void> {
+/** The press, asked again while afk answers that gitleaks is still reading the version a take would write, reading Checking for secrets… from its first such answer, and asking nothing more once `closed`. Throws its refusal. */
+async function decided(press: () => Promise<Sent<DecideAnswer>>, stage: (s: string) => void, closed?: () => boolean): Promise<void> {
   await askedWhileChecking(press, {
     until: Date.now() + WAIT_MS,
     stale: "afk was still checking the merged version for secrets after three minutes. Press Take it in again.",
     onChecking: () => stage(CHECKING),
+    closed,
   });
 }
 
-/** *Take it in* and *Turn it down*, for a person who steers on the product: the press, its stage and its refusal. */
-function useDecide(docId: string, productId: string, pageVersion: number, onDone: () => Promise<unknown>) {
+/** *Take it in* and *Turn it down*, for a person who steers on the product: the press, its stage and its refusal; `closed` where they sit in a dialog. */
+function useDecide(docId: string, productId: string, { pageVersion, onDone, closed }: { pageVersion: number; onDone: () => Promise<unknown>; closed?: () => boolean }) {
   const may = mayWrite(useSight(), "POST", confluenceEditOf(docId), { kind: "product", id: productId });
   const post = useWrite("POST", `/api/docs/${encodeURIComponent(docId)}/confluence-edit`, productId);
   const [busy, setBusy] = useState<string | null>(null);
@@ -54,7 +55,7 @@ function useDecide(docId: string, productId: string, pageVersion: number, onDone
     setError(null);
     setBusy(decision === "take" ? "Taking it in…" : "Turning it down…");
     try {
-      await decided(() => post<DecideAnswer>({ body: { pageVersion, decision } }), setBusy);
+      await decided(() => post<DecideAnswer>({ body: { pageVersion, decision } }), setBusy, closed);
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -100,7 +101,7 @@ const LINK = "px-0 align-baseline lg:h-auto";
 function UndecidedLine({ docId, productId, edit }: { docId: string; productId: string; edit: ConfluenceEditView }) {
   const { refresh } = useDetail<ArtefactPublishView>(publishOf(docId), { pollMs: null });
   const [open, setOpen] = useState(false);
-  const { may, busy, error, decide } = useDecide(docId, productId, edit.pageVersion, refresh);
+  const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: edit.pageVersion, onDone: refresh });
   const press = (key: "take" | "turn_down") => (
     <Button key={key} variant="link" size="xs" className={LINK} disabled={busy !== null} focusableWhenDisabled onClick={() => void decide(key)}>
       {pressWords(busy, key)}
@@ -136,7 +137,7 @@ function UndecidedLine({ docId, productId, edit }: { docId: string; productId: s
  */
 function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string; productId: string; edit: ConfluenceEditView; onClose: () => void; onDone: () => Promise<unknown> }) {
   const { data, failure } = useDetail<EditDiffView>(confluenceEditOf(docId), { pollMs: null });
-  const { may, busy, error, decide } = useDecide(docId, productId, edit.pageVersion, onDone);
+  const { may, busy, error, decide } = useDecide(docId, productId, { pageVersion: edit.pageVersion, onDone, closed: useClosed() });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-3xl">

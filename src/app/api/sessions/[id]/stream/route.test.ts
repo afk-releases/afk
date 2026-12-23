@@ -1,4 +1,8 @@
 import { EventEmitter } from "node:events";
+import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
+import { createGunzip } from "node:zlib";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { appendSessionEvent, createSession, setSessionCliId, setSessionOwner, setSessionStatus } from "@/lib/store/bound/sessions";
 import { setOwnerOfSession } from "@/lib/owners";
@@ -8,6 +12,11 @@ import { PERSON_HEADER } from "@/lib/sign-in";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
 import type { SessionState } from "@/lib/transcript";
 import { GET } from "./route";
+
+const require = createRequire(import.meta.url);
+const compression = require("next/dist/compiled/compression") as () => (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
+const { NodeNextRequest, NodeNextResponse } = require("next/dist/server/base-http/node");
+const { sendResponse } = require("next/dist/server/send-response");
 
 /**
  * What a viewer is handed when it opens the stream (AFK-139): one frame with
@@ -26,6 +35,55 @@ async function seeded(n: number): Promise<string> {
     await appendSessionEvent(session.id, "user_input", { text: `turn ${i}` });
   }
   return session.id;
+}
+
+/**
+ * The stream as a browser that takes gzip gets it (AFK-14905): GET's
+ * response sent through Next's own compression and `sendResponse`, in the
+ * order `router-server.js` runs them, as `route-compression.test.ts` drives
+ * them. Its text is gunzipped as the bytes arrive.
+ */
+function throughNext(id: string): Promise<{ headers: IncomingHttpHeaders; until: (wanted: (text: string) => boolean) => Promise<string>; ended: () => Promise<void>; close: () => void }> {
+  const server = createServer(async (req, res) => {
+    compression()(req, res, () => {});
+    const answer = await GET(new Request(`http://x${req.url}`, { headers: req.headers as Record<string, string> }), { params: Promise.resolve({ id }) });
+    void sendResponse(new NodeNextRequest(req), new NodeNextResponse(res), answer);
+  });
+  return new Promise((resolve, reject) => {
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      const headers = { ...BROWSER.headers, "accept-encoding": "gzip, deflate, br, zstd" };
+      const req = request({ port, host: "127.0.0.1", path: `/api/sessions/${id}/stream?from=0`, headers }, (res) => {
+        const unzip = createGunzip();
+        let text = "";
+        let done = false;
+        unzip.on("data", (chunk: Buffer) => (text += chunk.toString()));
+        const end = new Promise<void>((r) => unzip.on("end", () => r()));
+        void end.then(() => (done = true));
+        res.pipe(unzip);
+        resolve({
+          headers: res.headers,
+          // The text once `wanted` holds of it, failing where nothing more arrives within a second, as a frame held in the gzip would.
+          until: async (wanted) => {
+            const deadline = Date.now() + 1_000;
+            while (!wanted(text)) {
+              if (done || Date.now() > deadline) throw new Error(`nothing more arrived; the text so far ends ${JSON.stringify(text.slice(-80))}`);
+              await new Promise((r) => setTimeout(r, 10));
+            }
+            return text;
+          },
+          ended: () => end,
+          close: () => {
+            req.destroy();
+            server.closeAllConnections();
+            server.close();
+          },
+        });
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  });
 }
 
 /** Every SSE frame the stream sent, as `{ id, event, data }`. */
@@ -352,6 +410,40 @@ describe("what the stream relays after the frame", () => {
       expect(live.viewers()).toBe(0);
     } finally {
       live.release();
+    }
+  });
+  it("goes out gzipped through Next, and a live event written after the state frame arrives with nothing after it (AFK-14905)", async () => {
+    const id = await seeded(3);
+    const live = livePretender(id);
+    const body = await throughNext(id);
+    try {
+      expect(body.headers["content-encoding"]).toBe("gzip");
+      expect(body.headers["vary"]).toContain("Accept-Encoding");
+      const first = await body.until((t) => t.includes("event: attached"));
+      const state = JSON.parse(first.split("data: ")[1].split("\n")[0]) as SessionState;
+      expect(live.viewers()).toBe(1);
+      // Nothing is written after it: the flush after its own chunk is all that sends it.
+      live.emitter.emit("event", { seq: state.seq + 1, sessionId: id, type: "user_input", payload: { text: "live" }, createdAt: "2026-12-23T00:00:00.000Z" } satisfies SessionEvent);
+      const next = await body.until((t) => t.includes('"text":"live"'));
+      expect(next).toContain(`id: ${state.seq + 1}\n`);
+    } finally {
+      body.close();
+      live.release();
+    }
+  });
+});
+
+describe("a compressed stream nothing can resume (AFK-14905)", () => {
+  it("says detached and ends, gzipped", async () => {
+    const id = await seeded(600);
+    const body = await throughNext(id);
+    try {
+      expect(body.headers["content-encoding"]).toBe("gzip");
+      await body.ended();
+      const text = await body.until(() => true);
+      expect(text.split("\n\n").filter((b) => b.includes("event: ")).map((b) => /event: (\w+)/.exec(b)?.[1])).toEqual(["state", "reader", "detached"]);
+    } finally {
+      body.close();
     }
   });
 });

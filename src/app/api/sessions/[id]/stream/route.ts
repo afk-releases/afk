@@ -61,6 +61,14 @@ type Params = { params: Promise<{ id: string }> };
  * The idle page's first input reopens it unmarked, and arriving then is the
  * look that reads a rest landed meanwhile.
  *
+ * The stream goes out gzipped to a reader that takes gzip (AFK-14905), by
+ * Next's own compression, which flushes what it has compressed after each
+ * chunk this writes, so nothing live waits on more output. It is served
+ * without `no-transform`, which that compression honours: a long session's
+ * state frame was 15.6 MB uncompressed, and nothing in front of the board
+ * compresses it. A route can't gzip for itself, since Next drops a
+ * handler's own `Content-Encoding`.
+ *
  * That makes this GET act — a viewer counted holds pushes back, and arriving
  * marks a rest read — and an `EventSource` only speaks GET, so it refuses
  * another site's page itself, as the gate does every POST (AFK-842).
@@ -408,7 +416,8 @@ export async function GET(req: Request, { params }: Params) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
+      // No `no-transform` (AFK-14905): Next's compression gzips the stream, flushing each chunk.
+      "Cache-Control": "no-cache",
       Connection: "keep-alive",
     },
   });

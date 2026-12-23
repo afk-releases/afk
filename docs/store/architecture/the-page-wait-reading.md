@@ -15,7 +15,7 @@ From that delivery the page drops a wait it was hidden through, and its one queu
 
 From that delivery a report carries the engine (`webkit`, `blink`, `gecko`, read from the user agent, every iOS browser as WebKit), the viewport (`phone` or `desktop`, as `viewportClass` reads it) and, for each group of waits, the measure (`open` or `key`) and the transcript's band of rows (`under-500`, `500-2000`, `over-2000`), and no person, session or words. At a commit carrying AFK-14906, what a report may carry, and its caps (16 KB a body, 500 waits a report, 60 s a wait), are in `src/lib/domain/page-waits.ts`.
 
-On an iOS simulator, keys that idb injects through the hardware keyboard carry stamps 1 to 11 s older than their handler, so a simulator's WebKit key figures read in seconds. That is idb's queue, not the page.
+On an iOS simulator, keys that idb injects through the hardware keyboard carry stamps 1 to 11 s older than their handler, so on a copy at a commit carrying AFK-14906 a simulator's WebKit key figures read in seconds: idb's queue, not the page.
 
 ## Where it is kept and read
 

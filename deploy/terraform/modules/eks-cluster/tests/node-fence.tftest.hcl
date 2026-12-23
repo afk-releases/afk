@@ -3,7 +3,8 @@
 # its own, and on none where it's off. What it loads is read from the
 # decoded user data: the unit the kubelet requires, and rules that drop what
 # a pod's veth sends to any of the node's own addresses but the Pod Identity
-# agent. Nothing is planned against AWS: the provider is mocked.
+# agent, and what it forwards to instance metadata or to a kubelet's or
+# kube-proxy's port anywhere (AFK-14910). Nothing is planned against AWS: the provider is mocked.
 
 mock_provider "aws" {
   mock_data "aws_partition" {
@@ -73,5 +74,17 @@ run "on_every_pool" {
   assert {
     condition     = length(regexall("dport [0-9]+ accept", base64decode(aws_launch_template.pool["cell"].user_data))) == 2 && strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "ip daddr 169.254.170.23 tcp dport 80 accept") && strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "ip6 daddr fd00:ec2::23 tcp dport 80 accept")
     error_message = "The Pod Identity agent, on IPv4 and IPv6, is all a pod reaches on its node."
+  }
+  assert {
+    condition     = strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "type filter hook forward priority filter - 10; policy accept;\n    iifname \"eni*\" jump past_pods\n    iifname \"vlan*\" jump past_pods")
+    error_message = "What a pod's veth, eni* or vlan*, forwards off its node goes through the fence too (AFK-14910)."
+  }
+  assert {
+    condition     = strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "ip daddr 169.254.169.254 counter drop") && strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "ip6 daddr fd00:ec2::254 counter drop")
+    error_message = "Instance metadata, on IPv4 and IPv6, is dropped from a pod's first packet, before its policy attaches (AFK-14910)."
+  }
+  assert {
+    condition     = strcontains(base64decode(aws_launch_template.pool["cell"].user_data), "tcp dport { 10250, 10256 } counter drop")
+    error_message = "Every node's kubelet and kube-proxy health ports are dropped from a pod's first packet, at any address (AFK-14910)."
   }
 }

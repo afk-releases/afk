@@ -77,7 +77,7 @@ variable "pools" {
 }
 
 variable "node_fence" {
-  description = "Load the node fence (node-fence/) on every node before its kubelet starts: a pod reaches nothing on its own node but the Pod Identity agent, which the VPC CNI's network policy can't refuse (AFK-5552). Fails closed: a node whose rules don't load never runs its kubelet."
+  description = "Load the node fence (node-fence/) on every node before its kubelet starts: a pod reaches nothing on its own node but the Pod Identity agent, which the VPC CNI's network policy can't refuse (AFK-5552); and from a pod's first packet, before its network policies attach, no pod reaches instance metadata or any node's kubelet or kube-proxy health port (AFK-14910). Fails closed: a node whose rules don't load never runs its kubelet."
   type        = bool
   default     = false
 }

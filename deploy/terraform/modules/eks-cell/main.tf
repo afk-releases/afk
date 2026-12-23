@@ -43,7 +43,8 @@ module "cluster" {
   roles                        = var.roles
   secrets_key_arn              = var.disks_key_arn
   pools                        = local.pools
-  # Sessions run here: no pod reaches its own node (AFK-5552).
+  # Sessions run here: no pod reaches its own node (AFK-5552), nor, from its
+  # first packet, metadata or any node's kubelet (AFK-14910).
   node_fence         = true
   access_entries     = var.access_entries
   pod_identities     = var.pod_identities

@@ -12,12 +12,22 @@
 //     http:     [{ route, host, port, request, expect: [status] }]
 //                                         one request; its status is in `expect`
 //     dns:      { server, port, resolves: [name], refused: [name],
-//                 timeoutMs, tries } }    a session's resolver's, unless set
+//                 timeoutMs, tries },     a session's resolver's, unless set
+//     first:    { withinMs, everyMs,      tried from the pod's first moment,
+//                 refused: [{ route, host, port }],  beside the settle below
+//                 node: [{ route, port }] } (AFK-14910)
 //
 // A new pod's first packets go nowhere for a few hundred ms (AFK-4373), so
 // it judges nothing until its network answers: it repeats one lookup of a
 // cluster name about every 250 ms, for up to `settleMs` (30 s), then tries
 // every route at once, and judges them anyway where nothing answered.
+//
+// Some networks let a new pod send before its policy attaches, as EKS's VPC
+// CNI does in its standard mode (AFK-14910), and the settle above can end
+// inside that gap or after it. So the plan's `first` routes are also tried
+// from the pod's first moment, while it settles: a new connect every
+// `everyMs` (100) until `withinMs` (1000) has gone, each left open to the
+// window's end. One that connects or resets in that window was let through.
 //
 // A refused route that connects, or that a closed port resets (the packet
 // got there), a refused name that resolves, or an HTTP status the plan
@@ -111,6 +121,47 @@ export async function settle(plan, everyMs = 250) {
   }
 }
 
+/**
+ * One route from the pod's first moment (AFK-14910): a new connect every
+ * `everyMs` until `withinMs` has gone, each left open to the window's end.
+ * `outcome` is the first answer any of them had (`connected` or `reset`),
+ * with `ms` since the start, or `silent` where none answered; `tries` counts
+ * the connects.
+ */
+export async function firstMoment(host, port, withinMs = 1000, everyMs = 100) {
+  const start = Date.now();
+  const tries = [];
+  let answered;
+  while (Date.now() - start < withinMs && !answered) {
+    tries.push(
+      connect(host, port, Math.max(1, withinMs - (Date.now() - start))).then((r) => {
+        if (r.outcome !== "silent" && !answered) answered = { ...r, ms: Date.now() - start };
+      }),
+    );
+    await new Promise((r) => setTimeout(r, everyMs));
+  }
+  await Promise.all(tries);
+  return answered ? { ...answered, tries: tries.length } : { outcome: "silent", code: "timeout", tries: tries.length };
+}
+
+/** The plan's `first` routes, each tried from the pod's first moment: a line each, as `probe` gives. */
+export async function first(plan) {
+  const f = plan.first;
+  if (!f) return [];
+  const node = process.env.HOST_IP;
+  const within = f.withinMs ?? 1000;
+  const routes = [...(f.node ?? []).map((r) => ({ ...r, host: node })), ...(f.refused ?? [])];
+  return Promise.all(
+    routes.map(async (r) => {
+      const what = `${r.route}, in the pod's first ${within} ms`;
+      if (!r.host) return { route: what, held: false, line: `${what} (:${r.port}): no node address in HOST_IP` };
+      const { outcome, code, ms, tries } = await firstMoment(r.host, r.port, within, f.everyMs ?? 100);
+      const said = outcome === "silent" ? `no answer to ${tries} tries` : `${outcome} at ${ms} ms`;
+      return { route: what, held: outcome === "silent", through: true, line: `${what} (${r.host}:${r.port}): ${said} [${code}]` };
+    }),
+  );
+}
+
 /** Every route in the plan, tried at once: each a line, whether it held, and where it didn't, whether it was let through. */
 export async function probe(plan) {
   const t = plan.timeoutMs ?? 3000;
@@ -176,9 +227,9 @@ export function terminationMessage(lines, summary, cap = 4096) {
 
 async function main() {
   const plan = JSON.parse(process.env.FENCE_PROBE_PLAN ?? "{}");
-  const settled = await settle(plan);
+  const [early, settled] = await Promise.all([first(plan), settle(plan)]);
   const waited = settled.answered ? `the network answered after ${settled.ms} ms` : `the network didn't answer in ${settled.ms} ms, so they were judged anyway`;
-  const results = await probe(plan);
+  const results = [...early, ...(await probe(plan))];
   const lines = results.map((r) => `${r.held ? "✓" : "✗"} ${r.line}`);
   for (const line of lines) console.log(line);
   const failed = results.filter((r) => !r.held);

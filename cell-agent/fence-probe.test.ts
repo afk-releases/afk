@@ -176,6 +176,32 @@ describe("the fence probe (AFK-2495)", () => {
     expect(r.out).toContain("Let through: its own node's kubelet. Not reached: none");
   });
 
+  it("holds where metadata and its node's ports give no answer from its first moment, saying how often it tried (AFK-14910)", async () => {
+    const first = { withinMs: 300, everyMs: 100, refused: [{ route: "instance metadata", ...SILENT(1) }], node: [{ route: "its own node's kubelet", port: 9004 }] };
+    const r = await probe({ ...plan(SILENT), first });
+    expect(r.code).toBe(0);
+    // Its node's routes first, then the refused ones, each silent to every try in the window.
+    expect(r.out).toMatch(/✓ its own node's kubelet, in the pod's first 300 ms \(192\.0\.2\.53:9004\): no answer to [1-4] tries \[timeout\]\n✓ instance metadata, in the pod's first 300 ms \(192\.0\.2\.1:9001\): no answer to [1-4] tries \[timeout\]\n/);
+    expect(r.out).toMatch(/fence probe: all 12 routes held/);
+  });
+
+  it("fails where metadata or a node's port answers in its first moment, though both are silent once it has settled (AFK-14910)", async () => {
+    // Before its policy attaches, as in EKS's VPC CNI's standard mode, the pod's first packets get there.
+    const first = { withinMs: 500, everyMs: 100, refused: [{ route: "instance metadata", host: "127.0.0.1", port: portOf(open) }, { route: "node b's kube-proxy health port", host: "127.0.0.1", port: closed }], node: [{ route: "its own node's kubelet", port: portOf(open) }] };
+    const r = await probe({ ...plan(SILENT), node: [], first }, "127.0.0.1");
+    expect(r.code).toBe(1);
+    const at = (port: number) => `\\(127\\.0\\.0\\.1:${port}\\)`;
+    expect(r.out).toMatch(new RegExp(`✗ its own node's kubelet, in the pod's first 500 ms ${at(portOf(open))}: connected at \\d+ ms \\[connected\\]\\n✗ instance metadata, in the pod's first 500 ms ${at(portOf(open))}: connected at \\d+ ms \\[connected\\]\\n✗ node b's kube-proxy health port, in the pod's first 500 ms ${at(closed)}: reset at \\d+ ms \\[ECONNREFUSED\\]\\n`));
+    // The same metadata route, tried once the pod has settled, held: only the first moment let it through.
+    expect(r.out).toContain("Let through: its own node's kubelet, in the pod's first 500 ms; instance metadata, in the pod's first 500 ms; node b's kube-proxy health port, in the pod's first 500 ms. Not reached: none");
+  });
+
+  it("fails its first-moment node routes where it has no node address (AFK-14910)", async () => {
+    const r = await probe({ ...plan(SILENT), node: [], first: { withinMs: 200, node: [{ route: "its own node's kubelet", port: 9004 }] } }, "");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("✗ its own node's kubelet, in the pod's first 200 ms (:9004): no node address in HOST_IP");
+  });
+
   it("fails where it has no node address, since nothing about the node was proved (AFK-5552)", async () => {
     const r = await probe(plan(SILENT), "");
     expect(r.code).toBe(1);
@@ -329,6 +355,18 @@ describe("the fence probe's pod (AFK-2495)", () => {
       [GATEWAY.telemetryPort, [401]],
     ]);
   });
+
+  it("tries metadata and its own node's ports from its first moment too, every 100 ms for a second (AFK-14910)", () => {
+    expect(planned.first).toEqual({
+      withinMs: 1000,
+      everyMs: 100,
+      refused: [{ route: "instance metadata", host: "169.254.169.254", port: 80 }],
+      node: [
+        { route: "its own node's kubelet", port: 10250 },
+        { route: "its own node's kube-proxy health port", port: 10256 },
+      ],
+    });
+  });
 });
 
 describe("the workloads probe's pod (AFK-6291)", () => {
@@ -382,6 +420,13 @@ describe("the workloads probe's pod (AFK-6291)", () => {
     expect(plan.node.map((r: { port: number }) => r.port)).toEqual([10250, 10256]);
     // No node fence: the API server isn't judged, since a cell may keep workloads from it.
     expect(plan.reached).toEqual([]);
+  });
+
+  it("tries metadata and every node's ports from its first moment too, every 100 ms for a second (AFK-14910)", () => {
+    const { plan } = make([]);
+    // Metadata and every node's routes, as the later read takes them, and the pod's own node's two ports.
+    expect(plan.first).toEqual({ withinMs: 1000, everyMs: 100, refused: plan.refused.slice(0, 9), node: plan.node });
+    expect(plan.first.refused.map((r: { port: number }) => r.port)).toEqual([80, 10250, 10256, 10250, 10250, 10256, 10250, 10256, 10250]);
   });
 
   it("under the node fence, still reaches the API server at its port, and is refused it at a kubelet's", () => {

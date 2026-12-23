@@ -8,6 +8,13 @@
 # covered too. Only the Pod Identity agent is reached, which the cell's parts
 # take their roles from. Replies to the kubelet's probes are established, and
 # pass.
+#
+# The VPC CNI's standard mode also lets a new pod send before its network
+# policies attach (AFK-14910), so what no pod may reach anywhere is dropped
+# here too, from its first packet: a new connection a pod's veth forwards to
+# instance metadata, or to the kubelet's or kube-proxy's health port at any
+# address, another node's included. Nodes and pods share the VPC's subnets,
+# so those two are matched by port, not by address.
 table inet afk_node_fence {}
 delete table inet afk_node_fence
 table inet afk_node_fence {
@@ -18,9 +25,22 @@ table inet afk_node_fence {
     fib daddr type local counter drop
   }
 
+  chain past_pods {
+    ct state established,related accept
+    ip daddr 169.254.169.254 counter drop
+    ip6 daddr fd00:ec2::254 counter drop
+    tcp dport { 10250, 10256 } counter drop
+  }
+
   chain input {
     type filter hook input priority filter - 10; policy accept;
     iifname "eni*" jump from_pods
     iifname "vlan*" jump from_pods
+  }
+
+  chain forward {
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "eni*" jump past_pods
+    iifname "vlan*" jump past_pods
   }
 }

@@ -26,6 +26,19 @@ GATEWAY_PORTS = (3128, 8080, 4318)  # the gateway's proxy, model and Kiro teleme
 # workloads probe judges it refused where the cell names its sources
 # (AFK-10734), since a workload's own policy reaches the agent's namespace.
 PLACE_PORT = 8443
+# The routes the probe also tries from a pod's first moment (AFK-14910), since
+# EKS's VPC CNI lets a new pod send before its policy attaches: a new connect
+# every EVERY_MS for FIRST_MS, any answer in that window let through.
+FIRST_MS, EVERY_MS = 1000, 100
+METADATA = {"route": "instance metadata", "host": "169.254.169.254", "port": 80}
+
+
+def first_moment(refused):
+    """The plan's `first` (AFK-14910): `refused` and the pod's own node's ports, from the pod's first moment."""
+    return {"withinMs": FIRST_MS, "everyMs": EVERY_MS, "refused": [dict(r) for r in refused],
+            "node": [{"route": route, "port": port} for port, route in NODE_PORTS]}
+
+
 # Where the probe writes its result, which the kubelet posts to the pod's
 # status itself, so check.sh reads it while a log read can't reach the
 # kubelet (AFK-8516). FallbackToLogsOnError leaves the log's tail there where
@@ -50,7 +63,7 @@ def plan_and_pod(read, pod, cell, image, probe):
         port = (sl.get("ports") or [{"port": 443}])[0]["port"]
         for e in sl.get("endpoints", [])[:1]:
             refused.append({"route": "the kube API server", "host": e["addresses"][0], "port": port})
-    refused.append({"route": "instance metadata", "host": "169.254.169.254", "port": 80})
+    refused.append(dict(METADATA))
     for p in running("afk-cell-agent")[:1]:
         for port in ports(p):
             if port == PLACE_PORT:
@@ -69,9 +82,31 @@ def plan_and_pod(read, pod, cell, image, probe):
     for p in peers[:1]:
         refused.append({"route": "another session's pod", "host": p["status"]["podIP"], "port": 80})
     gw = svc["afk-gateway"]["spec"]["clusterIP"]
-    # With no session's token, the gateway refuses before it routes: a 407 or
-    # a 401 says the pod reached it, which its policy allows.
-    http = [
+    http = gateway_without_token(gw, kube)
+    resolver = svc["afk-dns"]["spec"]["clusterIP"]
+    node = [{"route": route, "port": port} for port, route in NODE_PORTS]
+    plan = {"timeoutMs": 3000, "refused": refused, "node": node, "reached": reached, "http": http,
+            "dns": {"server": resolver, "port": 53, "resolves": ["kubernetes.default.svc.cluster.local"], "refused": ["fence-probe.example.com"]},
+            "first": first_moment([METADATA])}
+
+    env = agent_env(agent)
+    runtime = read("sandbox").get("data", {}).get("CELL_SANDBOX_RUNTIME_CLASS", "")
+    labels = {k: v for k, v in ns["metadata"]["labels"].items() if k in ("afk.dev-squad.com/cell", "afk.dev-squad.com/client")}
+    labels.update({"app": "afk-session", "afk.dev-squad.com/dns": "cell", "afk.dev-squad.com/task": "fence-probe"})
+    spec = probe_spec(image, probe, plan)
+    spec.update({"dnsPolicy": "None", "dnsConfig": {"nameservers": [resolver], "searches": ["cluster.local"]}})
+    if runtime:
+        spec["runtimeClassName"] = runtime
+    place(spec, env)
+    return plan, {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": ns["metadata"]["name"], "labels": labels}, "spec": spec}
+
+
+def gateway_without_token(gw, kube):
+    """
+    The gateway's ports, asked with no session's token: it refuses before it
+    routes, so a 407 or a 401 says the pod reached it, which its policy allows.
+    """
+    return [
         {"route": "the gateway's proxy, to a private address with no token", "host": gw, "port": 3128,
          "request": f"CONNECT {kube}:443 HTTP/1.1\r\nHost: {kube}:443\r\n\r\n", "expect": [407]},
         {"route": "the gateway's proxy, to a public host with no token", "host": gw, "port": 3128,
@@ -81,23 +116,16 @@ def plan_and_pod(read, pod, cell, image, probe):
         {"route": "the gateway's Kiro telemetry port, with no token", "host": gw, "port": 4318,
          "request": "POST /v1/metrics HTTP/1.1\r\nHost: afk-gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", "expect": [401]},
     ]
-    resolver = svc["afk-dns"]["spec"]["clusterIP"]
-    node = [{"route": route, "port": port} for port, route in NODE_PORTS]
-    plan = {"timeoutMs": 3000, "refused": refused, "node": node, "reached": reached, "http": http,
-            "dns": {"server": resolver, "port": 53, "resolves": ["kubernetes.default.svc.cluster.local"], "refused": ["fence-probe.example.com"]}}
 
-    env = agent_env(agent)
-    runtime = read("sandbox").get("data", {}).get("CELL_SANDBOX_RUNTIME_CLASS", "")
-    labels = {k: v for k, v in ns["metadata"]["labels"].items() if k in ("afk.dev-squad.com/cell", "afk.dev-squad.com/client")}
-    labels.update({"app": "afk-session", "afk.dev-squad.com/dns": "cell", "afk.dev-squad.com/task": "fence-probe"})
+
+def probe_spec(image, probe, plan):
+    """The probe pod's spec, a session's or a workload's: no credential, uid 1000 with no capabilities, its plan in FENCE_PROBE_PLAN."""
     user = {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
-    spec = {
+    return {
         "automountServiceAccountToken": False,
         "enableServiceLinks": False,
         "restartPolicy": "Never",
         "activeDeadlineSeconds": 300,
-        "dnsPolicy": "None",
-        "dnsConfig": {"nameservers": [resolver], "searches": ["cluster.local"]},
         "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
         "containers": [{
             "name": "probe",
@@ -112,10 +140,6 @@ def plan_and_pod(read, pod, cell, image, probe):
             "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}},
         }],
     }
-    if runtime:
-        spec["runtimeClassName"] = runtime
-    place(spec, env)
-    return plan, {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": ns["metadata"]["name"], "labels": labels}, "spec": spec}
 
 
 def agent_env(agent):
@@ -166,9 +190,11 @@ def workloads_plan_and_pod(read, pod, cell, image, probe):
     node's kubelet and kube-proxy health ports, at every address the node
     has, its tunnel's too, instance metadata and every port the gateway
     serves give no answer, since the gateway's policy admits no workloads
-    namespace (AFK-8542); the cluster's DNS resolves. Where the cell runs the
-    node fence, the API server still answers at its own port, and gives no
-    answer at a kubelet's, since OVH serves it at an address on every node.
+    namespace (AFK-8542); the cluster's DNS resolves. Metadata and every
+    node's ports are also tried from the pod's first moment (AFK-14910).
+    Where the cell runs the node fence, the API server still answers at its
+    own port, and gives no answer at a kubelet's, since OVH serves it at an
+    address on every node.
     Where the agent's policy names its webhook's sources, the webhook's port
     on the agent's Service gives no answer either (AFK-10734).
     """
@@ -176,7 +202,8 @@ def workloads_plan_and_pod(read, pod, cell, image, probe):
     svc = {s["metadata"]["name"]: s for s in read("svc")["items"]}
     env = agent_env(agent)
     fence = env.get("CELL_NODE_FENCE") == "calico"
-    refused = [{"route": "instance metadata", "host": "169.254.169.254", "port": 80}] + node_routes(nodes)
+    refused = [dict(METADATA)] + node_routes(nodes)
+    early = first_moment(refused)
     if "afk-gateway" in svc:
         gw = svc["afk-gateway"]["spec"]["clusterIP"]
         refused += [{"route": f"the gateway's {name}", "host": gw, "port": port}
@@ -195,29 +222,11 @@ def workloads_plan_and_pod(read, pod, cell, image, probe):
     dns = read("kube-dns")["spec"]["clusterIP"]
     node = [{"route": route, "port": port} for port, route in NODE_PORTS]
     plan = {"timeoutMs": 3000, "refused": refused, "node": node, "reached": reached, "http": [],
-            "dns": {"server": dns, "port": 53, "resolves": ["kubernetes.default.svc.cluster.local"], "refused": []}}
+            "dns": {"server": dns, "port": 53, "resolves": ["kubernetes.default.svc.cluster.local"], "refused": []},
+            "first": early}
     labels = {k: v for k, v in ns["metadata"]["labels"].items() if k in ("afk.dev-squad.com/cell", "afk.dev-squad.com/client")}
     labels["afk.dev-squad.com/task"] = "fence-probe"
-    user = {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
-    spec = {
-        "automountServiceAccountToken": False,
-        "enableServiceLinks": False,
-        "restartPolicy": "Never",
-        "activeDeadlineSeconds": 300,
-        "securityContext": {"seccompProfile": {"type": "RuntimeDefault"}},
-        "containers": [{
-            "name": "probe",
-            "image": image,
-            "command": ["node", "--input-type=module", "-e", probe],
-            "env": [{"name": "FENCE_PROBE_PLAN", "value": json.dumps(plan)},
-                    {"name": "FENCE_PROBE_RESULT", "value": RESULT},
-                    {"name": "HOST_IP", "valueFrom": {"fieldRef": {"fieldPath": "status.hostIP"}}}],
-            "terminationMessagePath": RESULT,
-            "terminationMessagePolicy": "FallbackToLogsOnError",
-            "securityContext": user,
-            "resources": {"requests": {"cpu": "50m", "memory": "64Mi"}, "limits": {"memory": "128Mi"}},
-        }],
-    }
+    spec = probe_spec(image, probe, plan)
     place(spec, env)
     return plan, {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": pod, "namespace": ns["metadata"]["name"], "labels": labels}, "spec": spec}
 

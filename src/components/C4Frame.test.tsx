@@ -43,7 +43,7 @@ vi.mock("./Markdown", () => ({
   },
 }));
 
-const { C4Frame, SETTLE_MS, openScale } = await import("./C4Frame");
+const { C4Frame, SETTLE_MS, openScale, openTop } = await import("./C4Frame");
 
 /** Every frame's width, which a test moves. */
 let width = 1100;
@@ -98,6 +98,8 @@ function Framed({
   page,
   extra,
   legend,
+  grouped,
+  opensOn,
 }: {
   onRow?: (alias: string) => void;
   source?: string;
@@ -105,6 +107,8 @@ function Framed({
   page?: boolean;
   extra?: React.ReactNode;
   legend?: React.ReactNode;
+  grouped?: boolean;
+  opensOn?: { part: string } | { boundary: string };
 }) {
   const [view, setView] = useState<FrameView | null>(null);
   const [shapes, setShapes] = useState<number | null>(null);
@@ -128,6 +132,8 @@ function Framed({
       page={page}
       extra={extra}
       legend={legend}
+      grouped={grouped}
+      opensOn={opensOn}
     />
   );
 }
@@ -140,6 +146,78 @@ describe("where a view opens", () => {
     expect(openScale(1100, 400, false)).toBe(1);
     expect(openScale(600, 1904, false)).toBe(0.8);
     expect(openScale(358, 1188, true)).toBe(0.8);
+  });
+});
+
+/** An element whose box the test sets, as jsdom lays nothing out. */
+function placed<T extends Element>(el: T, top: number): T {
+  el.getBoundingClientRect = () => ({ top, left: 0, right: 0, bottom: top, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  return el;
+}
+
+describe("where a grouped view opens (AFK-14988)", () => {
+  const NS = "http://www.w3.org/2000/svg";
+  /** A drawing with the product as a part, `mermaid-g-shop`, and as a boundary labelled Shop, each 400px down. */
+  function drawing(): SVGSVGElement {
+    const svg = placed(document.createElementNS(NS, "svg"), 0);
+    svg.id = "mermaid-g";
+    const part = placed(document.createElementNS(NS, "g"), 400);
+    part.id = "mermaid-g-shop";
+    // A part's box named as the product is, higher up, which is never the boundary.
+    const named = document.createElementNS(NS, "g");
+    const box = placed(document.createElementNS(NS, "rect"), 100);
+    const name = document.createElementNS(NS, "text");
+    name.textContent = "Shop";
+    named.append(box, name);
+    const group = document.createElementNS(NS, "g");
+    const outline = placed(document.createElementNS(NS, "rect"), 400);
+    outline.setAttribute("stroke-dasharray", "7.0,7.0");
+    const text = document.createElementNS(NS, "text");
+    text.textContent = "Shop";
+    group.append(outline, text);
+    svg.append(part, named, group);
+    return svg;
+  }
+
+  it("opens with the product's part or boundary 16px below the frame's top, at the zoom it opens at", () => {
+    const svg = drawing();
+    expect(openTop(svg, { part: "shop" }, 0.8, true)).toBe(16 - 320);
+    expect(openTop(svg, { boundary: "Shop" }, 0.8, true)).toBe(16 - 320);
+  });
+
+  it("opens at the top where the drawing fits the frame's height, the product is near the top already, or nothing names it", () => {
+    const svg = drawing();
+    const tops = () => [
+      openTop(svg, { part: "shop" }, 0.8, false),
+      openTop(svg, { boundary: "Elsewhere" }, 0.8, true),
+      openTop(svg, { part: "nothing" }, 0.8, true),
+      openTop(svg, undefined, 0.8, true),
+      openTop(null, { part: "shop" }, 0.8, true),
+    ];
+    expect(tops()).toEqual([0, 0, 0, 0, 0]);
+    placed(svg.querySelector("g")!, 10);
+    expect(openTop(svg, { part: "shop" }, 0.8, true)).toBe(0);
+  });
+
+  it("draws a grouped source one boundary a row at four shapes, and opens on the part it is given", () => {
+    const box = SVGElement.prototype.getBoundingClientRect;
+    SVGElement.prototype.getBoundingClientRect = function (this: SVGElement) {
+      return { top: this.id === "mermaid-t-web" ? 400 : 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      render(<Framed grouped opensOn={{ part: "web" }} />);
+      expect(charts).toEqual(['C4Container\n  UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")\n']);
+      // 2000 × 800 at 80% is taller than the frame's 600px, so the part 400px down opens 16px below its top.
+      expect(layer().style.transform).toBe("translate(0px, -304px) scale(0.8)");
+      cleanup();
+      // In a frame 700px tall the drawing's 640px fit, so it opens at its top.
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 700 });
+      render(<Framed grouped opensOn={{ part: "web" }} />);
+      expect(layer().style.transform).toBe("translate(0px, 0px) scale(0.8)");
+    } finally {
+      SVGElement.prototype.getBoundingClientRect = box;
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+    }
   });
 });
 

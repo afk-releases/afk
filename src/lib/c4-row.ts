@@ -13,7 +13,14 @@
  * screen's width for each level of boundaries side by side, which squeezes
  * its places narrow, and any count past four drew the large fixture's wider
  * than that.
+ *
+ * A grouped view (AFK-14988), the writer's in `architecture.ts`, stacks its
+ * boundaries one a row at every count, so the parts that call the product
+ * sit above it and never beside it, and takes the count wherever it is
+ * written, a Deployment place's among them.
  */
+
+import { setsOwnLayout } from "./architecture";
 
 /** A framed row of n shapes at 100%: 316n + 24px. */
 const SHAPE_WIDTH = 316;
@@ -36,26 +43,27 @@ export function boundariesInRow(shapes: number): number {
   return Math.max(1, Math.floor(ACROSS / shapes));
 }
 
-const OWN_LAYOUT = /^\s*UpdateLayoutConfig\s*\(/m;
 const DEPLOYMENT = /^\s*C4Deployment\b/m;
 
-/** Whether a frame sets the count on this view: not where the source sets its own layout, nor on a Deployment view. */
-const takesCount = (source: string) => !OWN_LAYOUT.test(source) && !DEPLOYMENT.test(source);
+/** Whether a frame sets the count on this view: a grouped one always, and otherwise not where the source sets its own layout, nor on a Deployment view. */
+const takesCount = (source: string, grouped: boolean) => grouped || (!setsOwnLayout(source) && !DEPLOYMENT.test(source));
 
 /**
  * The source as a frame of that count draws it: with `UpdateLayoutConfig`
  * added at its end, unless the source sets its own or is a Deployment
- * view, which keep theirs. Nothing where the count isn't known yet.
+ * view, which keep theirs. A grouped source draws one boundary a row.
+ * Nothing where the count isn't known yet.
  */
-export function withRow(source: string, shapes: number | null): string | null {
+export function withRow(source: string, shapes: number | null, grouped = false): string | null {
   if (shapes === null) return null;
-  if (!takesCount(source)) return source;
-  return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${shapes}", $c4BoundaryInRow="${boundariesInRow(shapes)}")\n`;
+  if (!takesCount(source, grouped)) return source;
+  const boundaries = grouped ? 1 : boundariesInRow(shapes);
+  return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${shapes}", $c4BoundaryInRow="${boundaries}")\n`;
 }
 
 /** Whether a view drawn at this count wraps its rows at the count alone, past the screen's width: only where it adds its own count, and that is past four. */
-export function wideRows(source: string, shapes: number | null): boolean {
-  return shapes !== null && shapes > LEAST_SHAPES && takesCount(source);
+export function wideRows(source: string, shapes: number | null, grouped = false): boolean {
+  return shapes !== null && shapes > LEAST_SHAPES && takesCount(source, grouped);
 }
 
 /** The count an Architecture's frames share, and the frame in full screen that told it, where one did. */

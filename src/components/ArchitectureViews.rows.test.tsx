@@ -125,3 +125,41 @@ describe("the Architect page's drawing", () => {
     expect(row(drawn.get("Diagram"))).toBe("7");
   });
 });
+
+describe("the parts outside the product, grouped (AFK-14988)", () => {
+  const SHOP = [
+    "## Containers",
+    "```mermaid",
+    "C4Container",
+    '  Person(owner, "Owner", "runs the shop")',
+    '  System_Ext(bank, "Bank", "takes payments")',
+    '  System_Boundary(shop, "Fixture shop") {',
+    '    Container(server, "Server", "Next.js", "the back office")',
+    "  }",
+    '  Rel(owner, server, "sells through")',
+    '  Rel(server, bank, "charges through")',
+    "```",
+  ].join("\n");
+  const DEPLOYMENT = ["## Deployment", "```mermaid", "C4Deployment", '  Deployment_Node(cloud, "Fixture shop", "Kubernetes") {', '    Container(server_d, "Server")', "  }", "```"].join("\n");
+  /** The aliases a chart draws, in its order, and the groups' boundaries among them. */
+  const order = (chart: string | undefined) => [...(chart ?? "").matchAll(/^\s*(\w+)\((\w+)/gm)].filter((m) => !m[1].startsWith("Update") && m[1] !== "Rel").map((m) => m[2]);
+
+  it("draws callers above the product and what it calls beneath, one boundary a row, on the page and in a change's Before and After", () => {
+    render(<ArchitectureDrawing content={`${SHOP}\n\n${DEPLOYMENT}`} productName="Fixture shop" />);
+    expect(order(drawn.get("Diagram"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+    expect(drawn.get("Diagram")).toContain('$c4ShapeInRow="4", $c4BoundaryInRow="1"');
+    cleanup();
+    drawn.clear();
+    render(<ArchitectureChange before={SHOP} after={SHOP.replace('"the back office"', '"the till"')} productName="Fixture shop" />);
+    expect(order(drawn.get("Diagram, before"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+    expect(order(drawn.get("Diagram, after"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+  });
+
+  it("draws a whole Deployment, and a view with nothing named for the product, as written", () => {
+    render(<ArchitectureDrawing content={`${SHOP}\n\n${DEPLOYMENT}`} productName="Another" />);
+    expect(order(drawn.get("Diagram"))).toEqual(["owner", "bank", "shop", "server"]);
+    expect(drawn.get("Diagram")).toContain('$c4BoundaryInRow="2"');
+    fireEvent.click(screen.getByRole("button", { name: /^Deployment/ }));
+    expect(drawn.get("Diagram")).toBe('C4Deployment\n  Deployment_Node(cloud, "Fixture shop", "Kubernetes") {\n    Container(server_d, "Server")\n  }\n');
+  });
+});

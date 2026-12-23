@@ -239,12 +239,47 @@ export interface C4FrameProps {
   extra?: React.ReactNode;
   /** The key to the outlines, in the frame's lower left. */
   legend?: React.ReactNode;
+  /** Whether the source is the writer's grouped one, which draws one boundary a row at every count (AFK-14988). */
+  grouped?: boolean;
+  /** What a view taller than the frame opens on, 16px below the frame's top: the product's own part or its boundary (AFK-14988). */
+  opensOn?: C4Opening;
 }
 
-export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend }: C4FrameProps) {
+/** What a view opens on: a part by alias, or a boundary by its label, since Mermaid gives a boundary no id. */
+export type C4Opening = { part: string } | { boundary: string };
+
+/** How far below the frame's top the product opens. */
+export const OPEN_TOP = 16;
+
+/** The boundary drawn with this label: the dashed outline of the group its label text is drawn in, never a part's box of the same name. */
+function boundaryOf(svg: SVGSVGElement, label: string): Element | null {
+  const outlines = [...svg.querySelectorAll("rect[stroke-dasharray]")];
+  return outlines.find((r) => [...(r.parentElement?.children ?? [])].some((t) => t.tagName === "text" && t.textContent?.trim() === label)) ?? null;
+}
+
+/**
+ * Where a view opens down the frame: with what it opens on 16px below the
+ * frame's top, where the drawing at that zoom is taller than the frame
+ * (`tall`) and that part is found, and at its top otherwise. The layer is
+ * drawn unmoved until the view opens, so the part's offset is the drawing's.
+ */
+export function openTop(svg: SVGSVGElement | null, opensOn: C4Opening | undefined, scale: number, tall: boolean): number {
+  if (!svg || !opensOn) return 0;
+  const el = tall ? openedOn(svg, opensOn) : null;
+  if (!el) return 0;
+  const top = el.getBoundingClientRect().top - svg.getBoundingClientRect().top;
+  return Math.min(0, OPEN_TOP - top * scale);
+}
+
+/** What a view opens on, as drawn. */
+function openedOn(svg: SVGSVGElement, opensOn: C4Opening): Element | null {
+  return "part" in opensOn ? svg.querySelector(`[id="${svg.id}-${opensOn.part}"]`) : boundaryOf(svg, opensOn.boundary);
+}
+
+export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn }: C4FrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const chart = useMemo(() => withRow(source, shapes), [source, shapes]);
+  const chart = useMemo(() => withRow(source, shapes, grouped), [source, shapes, grouped]);
   const [size, setSize] = useDrawnSize(chart);
   const box = useFrameBox(frame);
   const [full, setFull] = useState(false);
@@ -258,8 +293,8 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   const fold = useFold(row, page && !phone);
 
   // Listeners on the drawing and the window read these, never a stale render's.
-  const latest = useRef({ view, onView, size, box, parts, phone });
-  latest.current = { view, onView, size, box, parts, phone };
+  const latest = useRef({ view, onView, size, box, parts, phone, opensOn });
+  latest.current = { view, onView, size, box, parts, phone, opensOn };
   const dragged = useRef(false);
 
   const set = useCallback((v: FrameView) => {
@@ -271,12 +306,12 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
   // A new drawing, of another view or count, has none of the parts' buttons the chosen one was.
   useEffect(() => setChosen(null), [chart]);
 
-  // It opens once both sizes are known, unless a Before or After beside it opened it already.
+  // It opens once both sizes are known, on the product where it is given one, unless a Before or After beside it opened it already.
   useEffect(() => {
     if (view || !size || !box || box.w === 0) return;
     const scale = openScale(box.w, size.w, phone);
     const spare = box.w - size.w * scale;
-    set({ scale, x: phone && spare < 0 ? spare / 2 : 0, y: 0 });
+    set({ scale, x: phone && spare < 0 ? spare / 2 : 0, y: openTop(svgRef.current, latest.current.opensOn, scale, size.h * scale > box.h) });
   }, [view, size, box, phone, set]);
 
   const partOf = useCallback((svg: SVGSVGElement, alias: string) => svg.ownerDocument.getElementById(`${svg.id}-${alias}`), []);
@@ -527,8 +562,8 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
 
   // The drawing's own element is kept across pans, so its buttons and ring survive a render; a new chart draws afresh.
   const drawing = useMemo(
-    () => chart && <MermaidDiagram key={chart} chart={chart} wide={wideRows(source, shapes)} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
-    [chart, source, shapes, onDrawn],
+    () => chart && <MermaidDiagram key={chart} chart={chart} wide={wideRows(source, shapes, grouped)} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
+    [chart, source, shapes, grouped, onDrawn],
   );
   const layer = layerOf(view, size);
   const info = chosen ? parts[chosen] : null;

@@ -56,6 +56,19 @@ describe("the source a frame draws", () => {
   it("is nothing until a count is known", () => {
     expect(withRow(containers, null)).toBeNull();
   });
+
+  it("draws a grouped source one boundary a row at every count, so its callers never sit beside the product (AFK-14988)", () => {
+    expect(withRow(containers, 4, true)).toContain('UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")');
+    expect(withRow(containers, 6, true)).toContain('UpdateLayoutConfig($c4ShapeInRow="6", $c4BoundaryInRow="1")');
+    expect(withRow(containers, null, true)).toBeNull();
+  });
+
+  it("lets a grouped Deployment place take the count, wide past four (AFK-14988)", () => {
+    const place = 'C4Deployment\n  Deployment_Node(site, "A site") {\n  }\n';
+    expect(withRow(place, 6, true)).toContain('UpdateLayoutConfig($c4ShapeInRow="6", $c4BoundaryInRow="1")');
+    expect(wideRows(place, 6, true)).toBe(true);
+    expect(wideRows(place, 4, true)).toBe(false);
+  });
 });
 
 describe("the count an Architecture's frames share", () => {

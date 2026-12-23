@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import Markdown from "./Markdown";
-import { C4Frame, type C4PartInfo, type FrameView } from "./C4Frame";
+import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Frame";
 import {
   C4_LABEL,
   C4_MARK,
   C4_VIEWS,
   compareViews,
+  groupedView,
   markDiagram,
   ownAliases,
   readArchitecture,
   type C4Diagram,
   type C4View,
+  type OwnPart,
   type ViewChange,
 } from "@/lib/architecture";
 import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
@@ -106,6 +108,16 @@ export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, de
     };
   }
   return out;
+}
+
+/** What a grouped view opens on: the product's boundary, or its own part where it is drawn as one (AFK-14988). */
+const openingOf = (own: OwnPart | null): C4Opening | undefined => (own ? (own.boundary ? { boundary: own.label } : { part: own.alias }) : undefined);
+
+/** A view as its frame draws it: grouped around the product where it can be, with the product's own outline, and what it opens on; nothing for no view. */
+function framed(diagram: C4Diagram | undefined, productName: string | undefined, marks: Omit<Parameters<typeof markDiagram>[1], "own"> = {}) {
+  if (!diagram) return { source: "", grouped: false, opensOn: undefined };
+  const { source, own } = groupedView(diagram, productName);
+  return { source: markDiagram(source, { ...marks, own: ownAliases(diagram, productName) }), grouped: own !== null, opensOn: openingOf(own) };
 }
 
 type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
@@ -262,6 +274,7 @@ export function ArchitectureDrawing({
   const [reveal, open] = useReveal();
   const diagram = views.diagrams[shown];
   const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
+  const drawing = useMemo(() => framed(diagram, productName), [diagram, productName]);
   if (!diagram) return <>{put(<p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>)}</>;
   const switcher = <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />;
   const legend = <C4Legend marks={false} productName={productName} />;
@@ -280,7 +293,9 @@ export function ArchitectureDrawing({
   return (
     <div className={keyed.className}>
       <C4Frame
-        source={markDiagram(diagram.source, { own: ownAliases(diagram, productName) })}
+        source={drawing.source}
+        grouped={drawing.grouped}
+        opensOn={drawing.opensOn}
         label={`${C4_LABEL[shown]} view`}
         name="Diagram"
         view={placed[shown] ?? null}
@@ -348,25 +363,23 @@ export function ArchitectureChange({ before, after, productName }: { before: str
   const baseline = before === null;
   const marked =
     change.after &&
-    (baseline
-      ? markDiagram(change.after.source, { own: ownAliases(change.after, productName) })
-      : markDiagram(change.after.source, {
-          added: change.added,
-          changed: change.changed,
-          addedRels: change.addedRels,
-          changedRels: change.changedRels,
-          own: ownAliases(change.after, productName),
-        }));
-  const was = change.before && markDiagram(change.before.source, { own: ownAliases(change.before, productName) });
+    framed(
+      change.after,
+      productName,
+      baseline ? {} : { added: change.added, changed: change.changed, addedRels: change.addedRels, changedRels: change.changedRels },
+    );
+  const was = change.before && framed(change.before, productName);
   const words = baseline ? [] : changeWords(change);
   const shows = change.added.filter((a) => evidence[a]);
   const nameOf = (alias: string) => change.after?.elements.find((e) => e.alias === alias)?.name ?? alias;
   const switcher = <ViewSwitch views={views} shown={change.view} onShow={setView} />;
-  const column = (which: "before" | "after", source: string | null) => (
+  const column = (which: "before" | "after", drawn: ReturnType<typeof framed> | null) => (
     <div className={`${side === which || baseline ? "flex" : "hidden"} min-w-0 flex-1 flex-col gap-1 2xl:flex`}>
-      {source ? (
+      {drawn ? (
         <C4Frame
-          source={source}
+          source={drawn.source}
+          grouped={drawn.grouped}
+          opensOn={drawn.opensOn}
           label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
           name={baseline ? "Diagram" : `Diagram, ${which}`}
           view={placed[change.view] ?? null}

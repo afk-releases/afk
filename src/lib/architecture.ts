@@ -366,6 +366,187 @@ export function ownAliases(diagram: C4Diagram | null | undefined, productName: s
   return diagram.elements.filter((e) => e.type === "System" && e.name.toLowerCase() === productName.toLowerCase()).map((e) => e.alias);
 }
 
+/** Whether a source sets its own layout, which a frame keeps and the writer never groups. */
+export const setsOwnLayout = (source: string) => /^\s*UpdateLayoutConfig\s*\(/m.test(source);
+
+/** The product's own part of a view, which the writer draws its outside parts around: a boundary named for it, or its `System` part. */
+export interface OwnPart {
+  alias: string;
+  /** Its name as drawn, which is how a frame finds a boundary, since Mermaid gives a boundary no id. */
+  label: string;
+  boundary: boolean;
+}
+
+/**
+ * The product's own part on Context or Containers (AFK-14988): the
+ * `System_Boundary` at the drawing's top level whose label is the
+ * product's name, or else its `System` part there, as `ownAliases` finds
+ * it. None on a Deployment view, which a place groups for itself, nor
+ * where the source sets its own layout, which it keeps.
+ */
+export function ownPart(diagram: C4Diagram, productName: string | undefined): OwnPart | null {
+  if (!productName || diagram.view === "deployment") return null;
+  if (setsOwnLayout(diagram.source)) return null;
+  const named = (e: C4Element) => !e.parent && e.name.toLowerCase() === productName.toLowerCase();
+  const boundary = diagram.elements.find((e) => named(e) && e.type === "System_Boundary");
+  const own = boundary ?? diagram.elements.find((e) => named(e) && e.type === "System");
+  return own ? { alias: own.alias, label: own.name, boundary: own === boundary } : null;
+}
+
+/** Which parts and lines the writer draws, each by default all: parts by alias, lines by `from->to`. */
+export interface ViewPick {
+  parts?: ReadonlySet<string>;
+  rels?: ReadonlySet<string>;
+}
+
+/** A style line and the aliases it names: `UpdateElementStyle(a, …)`, `UpdateRelStyle(a, b, …)`. */
+const STYLE_CALL = /^\s*Update\w*Style\s*\(\s*([A-Za-z_][\w-]*)\s*(?:,\s*([A-Za-z_][\w-]*)\s*)?[,)]/;
+
+/** How a line moves the nesting of boundaries and nodes: in at a `{`, out at a `}`. */
+const depthChange = (line: string) => (line.trim().endsWith("{") ? 1 : 0) - (line.trim().startsWith("}") ? 1 : 0);
+
+/** The parts kept, with every boundary or node that holds one. */
+function keptAliases(diagram: C4Diagram, parts: ReadonlySet<string> | undefined): Set<string> {
+  if (!parts) return new Set(diagram.elements.map((e) => e.alias));
+  const parentOf = new Map(diagram.elements.map((e) => [e.alias, e.parent]));
+  const kept = new Set<string>();
+  for (const alias of parts) {
+    for (let up: string | undefined = alias; up !== undefined && !kept.has(up); up = parentOf.get(up)) kept.add(up);
+  }
+  return kept;
+}
+
+/** Whether a line that draws no element stays: a line whose ends both stay and the pick takes, a style line naming nothing left out, and every other line. */
+function keepsLine(raw: string, dropped: (alias: string) => boolean, rels: ReadonlySet<string> | undefined): boolean {
+  const rel = REL_CALL.exec(raw);
+  const named = rel ? [rel[2], rel[3]] : (STYLE_CALL.exec(raw)?.slice(1).filter(Boolean) ?? []);
+  if (named.some(dropped)) return false;
+  return !rel || takes(rels, `${rel[2]}->${rel[3]}`);
+}
+
+/** Whether a pick takes this, where it names any at all. */
+const takes = (picked: ReadonlySet<string> | undefined, key: string) => !picked || picked.has(key);
+
+/** Whether the pick leaves out an alias the drawing has. */
+function droppedBy(diagram: C4Diagram, parts: ReadonlySet<string> | undefined): (alias: string) => boolean {
+  const kept = keptAliases(diagram, parts);
+  const known = new Set(diagram.elements.map((e) => e.alias));
+  return (alias) => known.has(alias) && !kept.has(alias);
+}
+
+/** The source with only the picked parts and lines: an element left out takes whatever it holds with it, and a line or style line naming it goes too. */
+function pickedSource(diagram: C4Diagram, pick: ViewPick): string {
+  const dropped = droppedBy(diagram, pick.parts);
+  const out: string[] = [];
+  let skipping = 0;
+  for (const raw of diagram.source.split("\n")) {
+    if (skipping > 0) {
+      skipping += depthChange(raw);
+      continue;
+    }
+    const el = ELEMENT_CALL.exec(raw);
+    if (el && dropped(el[2])) skipping = Math.max(0, depthChange(raw));
+    else if (el || keepsLine(raw, dropped, pick.rels)) out.push(raw);
+  }
+  return out.join("\n");
+}
+
+/** One element at the drawing's top level, with every line inside it where it opens a `{`, and every alias it draws. */
+interface Block {
+  lines: string[];
+  aliases: Set<string>;
+}
+
+/** A source cut at its top level: each line outside an element as it stands, and each element's block. */
+function piecesOf(source: string): ({ line: string } | { block: Block })[] {
+  const pieces: ({ line: string } | { block: Block })[] = [];
+  let open: Block | null = null;
+  let depth = 0;
+  for (const raw of source.split("\n")) {
+    const el = ELEMENT_CALL.exec(raw);
+    if (open) {
+      open.lines.push(raw);
+      if (el) open.aliases.add(el[2]);
+      depth += depthChange(raw);
+      if (depth <= 0) open = null;
+    } else if (el) {
+      const block = { lines: [raw], aliases: new Set([el[2]]) };
+      pieces.push({ block });
+      depth = depthChange(raw);
+      if (depth > 0) open = block;
+    } else pieces.push({ line: raw });
+  }
+  return pieces;
+}
+
+/** An alias no element of the drawing has, taken so the next one differs. */
+function freeAlias(base: string, taken: Set<string>): string {
+  let alias = base;
+  while (taken.has(alias)) alias = `${alias}_`;
+  taken.add(alias);
+  return alias;
+}
+
+/** Blocks in a boundary with no label, no type and no outline, its style line after it; nothing for no blocks. */
+function hiddenGroup(alias: string, blocks: Block[]): string[] {
+  if (blocks.length === 0) return [];
+  return [`  Boundary(${alias}, "", "") {`, ...blocks.flatMap((b) => b.lines.map((l) => `  ${l}`)), "  }", `  UpdateElementStyle(${alias}, $borderColor="transparent")`];
+}
+
+/**
+ * The source with its outside parts in two groups around the product's
+ * own part (AFK-14988): the parts that call it in a hidden boundary before
+ * it, and those it calls in one after it. A part is a caller where its
+ * lines into the product's own parts are at least as many as those from
+ * them to it. Mermaid lays a boundary's loose shapes out before its child
+ * boundaries, so a product drawn as one part goes in a hidden boundary of
+ * its own, or it would draw above the callers. The groups take the place
+ * of the first element, and every other line stays where it was.
+ */
+function groupedSource(view: C4View, source: string, own: OwnPart): string {
+  const pieces = piecesOf(source);
+  const blocks = pieces.flatMap((p) => ("block" in p ? [p.block] : []));
+  const product = blocks.find((b) => b.aliases.has(own.alias));
+  if (!product) return source;
+  const read = readDiagram(view, source);
+  const count = (from: Set<string>, to: Set<string>) => read.rels.filter((r) => from.has(r.from) && to.has(r.to)).length;
+  const others = blocks.filter((b) => b !== product);
+  const callers = others.filter((b) => count(b.aliases, product.aliases) >= count(product.aliases, b.aliases));
+  const taken = new Set(read.elements.map((e) => e.alias));
+  const groups = [
+    ...hiddenGroup(freeAlias("callers", taken), callers),
+    ...(own.boundary ? product.lines : hiddenGroup(freeAlias("product", taken), [product])),
+    ...hiddenGroup(freeAlias("called", taken), others.filter((b) => !callers.includes(b))),
+  ];
+  let placed = false;
+  const lines = pieces.flatMap((p) => {
+    if ("line" in p) return [p.line];
+    if (placed) return [];
+    placed = true;
+    return groups;
+  });
+  return lines.join("\n");
+}
+
+/**
+ * The one writer of a view's source (AFK-14988, the writer of AFK-14961's
+ * plan): the picked parts and lines, every one by default, grouped around
+ * the product's own part where one is given. Every line that is neither
+ * an element nor a line, the title and the style lines among them, stays
+ * where it was, but for a style line naming a part left out. It writes no
+ * `UpdateLayoutConfig`: a frame adds the layout (`withRow` in `c4-row.ts`).
+ */
+export function writeView(diagram: C4Diagram, own: OwnPart | null, pick: ViewPick = {}): string {
+  const source = pick.parts || pick.rels ? pickedSource(diagram, pick) : diagram.source;
+  return own ? groupedSource(diagram.view, source, own) : source;
+}
+
+/** A view as a frame draws it whole: grouped around the product where it has a part of its own, and as written otherwise. */
+export function groupedView(diagram: C4Diagram, productName: string | undefined): { source: string; own: OwnPart | null } {
+  const own = ownPart(diagram, productName);
+  return { source: own ? writeView(diagram, own) : diagram.source, own };
+}
+
 /**
  * A diagram's source with what a change added outlined green and what it
  * changed peach, by `UpdateElementStyle` and `UpdateRelStyle` lines added at

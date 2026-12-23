@@ -144,7 +144,8 @@ const noBase = (base: number | null) => `afk holds no version ${base === null ? 
  * has ghost *Cancel*, outline *Turn it down* and filled *Take it in*, or
  * *Turn it down* alone, filled, where afk holds no base version to set the
  * edit beside; *Done* alone where the edit is gone, or for a reader who
- * can't decide, with a line saying why.
+ * can't decide, with a line saying why. The decision's presses lock until
+ * the read lands on the edit the row shows (AFK-14986).
  */
 function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string; productId: string; edit: ConfluenceEditView; onClose: () => void; onDone: () => Promise<unknown> }) {
   const { data, failure } = useDetail<EditDiffView>(confluenceEditOf(docId), { pollMs: null });
@@ -161,11 +162,16 @@ function EditDialog({ docId, productId, edit, onClose, onDone }: { docId: string
         {!may && <p className="text-xs text-muted-foreground">{CANT_DECIDE}</p>}
         <PressRefusal line={error} />
         <DialogFooter>
-          <EditPresses acts={may && !shown.gone} unbased={shown.unbased} busy={busy} decide={decide} onClose={onClose} />
+          <EditPresses acts={may && !shown.gone} unbased={shown.unbased} held={!editRead(data, edit)} busy={busy} decide={decide} onClose={onClose} />
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Whether the read has landed on the edit the row shows: not while it is out or has failed, nor on an answer kept from an earlier edit (AFK-14986). */
+function editRead(data: EditDiffView | null, edit: ConfluenceEditView): boolean {
+  return data?.edit?.pageVersion === edit.pageVersion;
 }
 
 /** What the edit's read gives the dialog: the edit, the base it is set beside, and the words drawn where it is gone or has no base. */
@@ -182,20 +188,21 @@ function absentWords(gone: boolean, read: EditDiffView["edit"]): string | null {
   return read && read.parts === null ? noBase(read.base) : null;
 }
 
-/** The footer: the dismiss press, live while a press is out, as ✕ and Escape are, then the decision's presses where there is one to make. */
-function EditPresses({ acts, unbased, busy, decide, onClose }: { acts: boolean; unbased: boolean; busy: string | null; decide: (d: "take" | "turn_down") => Promise<void>; onClose: () => void }) {
+/** The footer: the dismiss press, live while a press is out, as ✕ and Escape are, then the decision's presses where there is one to make, locked while one is out or the edit isn't read (`held`). */
+function EditPresses({ acts, unbased, held, busy, decide, onClose }: { acts: boolean; unbased: boolean; held: boolean; busy: string | null; decide: (d: "take" | "turn_down") => Promise<void>; onClose: () => void }) {
+  const locked = held || busy !== null;
   return (
     <>
       <Button variant="ghost" onClick={onClose}>
         {acts ? "Cancel" : "Done"}
       </Button>
       {acts && (
-        <Button variant={unbased ? "default" : "outline"} onClick={() => void decide("turn_down")} disabled={busy !== null} focusableWhenDisabled>
+        <Button variant={unbased ? "default" : "outline"} onClick={() => void decide("turn_down")} disabled={locked} focusableWhenDisabled>
           {pressWords(busy, "turn_down")}
         </Button>
       )}
       {acts && !unbased && (
-        <Button onClick={() => void decide("take")} disabled={busy !== null} focusableWhenDisabled>
+        <Button onClick={() => void decide("take")} disabled={locked} focusableWhenDisabled>
           {pressWords(busy, "take")}
         </Button>
       )}

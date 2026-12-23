@@ -7,6 +7,8 @@
 // one version against another. Its title stays from first draw, its footer
 // opens with its dismiss press and ends with its act, and it says in words of
 // its own where the edit is gone or afk holds no base version (AFK-14973).
+// Its decision's presses stay locked until the read lands on the edit the row
+// shows (AFK-14986).
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -260,5 +262,59 @@ describe("Show the edit (AFK-14492)", () => {
       vi.useRealTimers();
     }
     expect(asks).toBe(1);
+  });
+});
+
+describe("Show the edit's decision before the edit is read (AFK-14986)", () => {
+  const DECIDE = ["Turn it down", "Take it in"];
+  /** Each decision press, found by its name, locked and still focusable, and sending nothing when pressed. */
+  async function expectLocked(dialog: HTMLElement) {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") sent.push(url);
+      return new Response(JSON.stringify({ edit: {} }), { status: 201 });
+    });
+    for (const name of DECIDE) {
+      const press = within(dialog).getByRole("button", { name });
+      expect(press.getAttribute("aria-disabled")).toBe("true");
+      expect(press.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(press);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toEqual([]);
+    expect(DECIDE.map((name) => within(dialog).getByRole("button", { name }).textContent)).toEqual(DECIDE);
+  }
+
+  it("draws Turn it down and Take it in locked while the edit is still being read, and pressing either sends nothing", async () => {
+    diffRead = null;
+    const dialog = await opened();
+    expect(footerPresses(dialog)).toEqual(["ghost Cancel", "outline Turn it down", "default Take it in"]);
+    await expectLocked(dialog);
+  });
+
+  it("keeps both locked under the failure line once the read has failed", async () => {
+    diffFailure = "afk didn't answer.";
+    const dialog = await opened();
+    const line = within(dialog).getByRole("status");
+    expect(line.textContent).toBe("The edit couldn't be read. afk didn't answer.");
+    for (const name of DECIDE) expect(line.compareDocumentPosition(within(dialog).getByRole("button", { name })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await expectLocked(dialog);
+  });
+
+  it("keeps both locked where the answer shown is an earlier edit's, kept from before, while the read of the row's edit is out", async () => {
+    diffRead = { edit: { ...EDIT, pageVersion: 4, base: 3, parts: [], cut: false } };
+    const dialog = await opened();
+    await expectLocked(dialog);
+  });
+
+  it("frees both once the read lands, and Turn it down alone where afk holds no base version", async () => {
+    parts = [];
+    const read = await opened();
+    for (const name of DECIDE) expect(within(read).getByRole("button", { name }).getAttribute("aria-disabled")).toBe("false");
+    cleanup();
+    diffRead = { edit: { ...EDIT, base: 4, parts: null, cut: false } };
+    const unbased = await opened();
+    expect(within(unbased).getByRole("button", { name: "Turn it down" }).getAttribute("aria-disabled")).toBe("false");
+    expect(within(unbased).queryByRole("button", { name: "Take it in" })).toBeNull();
   });
 });

@@ -41,6 +41,22 @@ interface PageRow {
   page_version: number | null;
 }
 
+/** A published artefact as afk's artefact check reads it (AFK-14943): the version it last published. */
+export interface PublishedArtefact {
+  documentId: string;
+  productId: string;
+  title: string;
+  version: number;
+}
+
+/** A redraft todo afk's artefact check filed (AFK-14943). */
+export interface RedraftTodo {
+  id: string;
+  ref: string;
+  open: boolean;
+  body: string;
+}
+
 const iso = (v: string | Date) => new Date(v).toISOString();
 
 function toPublish(r: PublishRow): ArtefactPublish {
@@ -288,7 +304,52 @@ export function makeArtefactPublishes(db: PgDb) {
     })();
   }
 
-  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit };
+  /**
+   * Every artefact still in the store with the version it last published
+   * (AFK-14943), what afk's artefact check reads each tick: one row an
+   * artefact, its newest `published` press, by `artefact_publishes`' own
+   * order. A handful on any board, since only a person's press publishes.
+   */
+  async function publishedArtefacts(): Promise<PublishedArtefact[]> {
+    const rows = (await db
+      .prepare(
+        `SELECT DISTINCT ON (p.document_id) p.document_id, p.version, d.product_id, d.title
+           FROM artefact_publishes p JOIN documents d ON d.id = p.document_id AND d.artefact = 1
+          WHERE p.state = 'published' AND d.product_id IS NOT NULL
+          ORDER BY p.document_id, p.at DESC, p.seq DESC`,
+      )
+      .all()) as { document_id: string; version: number; product_id: string; title: string }[];
+    return rows.map((r) => ({ documentId: r.document_id, version: r.version, productId: r.product_id, title: r.title }));
+  }
+
+  /**
+   * The redraft todos afk's artefact check filed (AFK-14943), newest first:
+   * every one open, so one whose artefact has gone is found too, and every
+   * one closed on the products named, where the check finds an artefact's
+   * newest by the line naming it. Seeks `idx_todos_artefact_check`, which
+   * holds the check's rows alone.
+   */
+  async function redraftTodos(productIds: string[]): Promise<RedraftTodo[]> {
+    const rows = (await db
+      .prepare(
+        `SELECT id, ref, state, body FROM todos
+          WHERE creator_part = 'artefact_check' AND (state = 'open' OR product_id IN (SELECT value FROM json_array_elements_text(?::json)))
+          ORDER BY created_at DESC, id DESC`,
+      )
+      .all(JSON.stringify(productIds))) as { id: string; ref: string; state: "open" | "closed"; body: string }[];
+    return rows.map((r) => ({ id: r.id, ref: r.ref, open: r.state === "open", body: r.body }));
+  }
+
+  /** Which of `ids` name an artefact still in the store (AFK-14943): an open redraft todo of one deleted since closes. */
+  async function artefactsKept(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = (await db
+      .prepare("SELECT id FROM documents WHERE id IN (SELECT value FROM json_array_elements_text(?::json)) AND artefact = 1")
+      .all(JSON.stringify(ids))) as { id: string }[];
+    return new Set(rows.map((r) => r.id));
+  }
+
+  return { claimPublish, endPublish, artefactPublishes, artefactPageOf, putArtefactPage, confluenceEditOf, decidedEditAt, decideEdit, tookEdit, untakeEdit, publishedArtefacts, redraftTodos, artefactsKept };
 }
 
 export type ArtefactPublishes = ReturnType<typeof makeArtefactPublishes>;

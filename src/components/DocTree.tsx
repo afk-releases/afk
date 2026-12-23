@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
 import type { DocMeta, DocWithWriter } from "@/lib/domain/documents";
 import type { DesignCard } from "@/lib/design-ref";
 import { docTree, folderPaths, type DocFolder } from "@/lib/doc-tree";
@@ -75,7 +75,7 @@ function DocRow({ doc, depth, active, onSelect }: { doc: DocMeta; depth: number;
         className={`${DOC_ROW} ${ROW_PAD}`}
         style={inset(depth)}
       >
-        <DocRowText title={doc.title} description={doc.description} />
+        <DocRowText title={doc.title} description={doc.description} sourcesChanged={!!doc.sourcesChanged} />
         <ChevronRight aria-hidden className="text-muted-foreground lg:hidden" />
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -98,7 +98,14 @@ function ArtefactsSection({ artefacts, selectedDocId, onSelect }: { artefacts: D
   );
 }
 
-function DocRowText({ title, description }: { title: string; description: string }) {
+/**
+ * A row's title over its second line: the description, led on an artefact
+ * whose sources have changed by the *Sources changed* mark (AFK-14943), in
+ * the warning colour with the triangle *Drawn from* uses, so it reads
+ * without colour. It leads the second line rather than following the title,
+ * which a narrow tree column cuts.
+ */
+function DocRowText({ title, description, sourcesChanged = false }: { title: string; description: string; sourcesChanged?: boolean }) {
   const titleRef = useRef<HTMLSpanElement>(null);
   // How many lines the title takes, measured: only a rendered title knows
   // whether it wrapped, and the description fills what it leaves.
@@ -120,10 +127,17 @@ function DocRowText({ title, description }: { title: string; description: string
       <span ref={titleRef} className="line-clamp-2 text-[15px] leading-snug lg:line-clamp-1 lg:text-xs lg:leading-4">
         {title}
       </span>
-      {description && (
+      {(description || sourcesChanged) && (
         <span
           className={`${CLAMP[titleLines >= 2 ? 1 : 2]} text-[13px] leading-snug text-muted-foreground lg:line-clamp-1 lg:text-2xs lg:leading-4`}
         >
+          {sourcesChanged && (
+            <span className="inline-flex items-baseline gap-1 text-warning">
+              <TriangleAlert aria-hidden className="size-3.5 shrink-0 self-center lg:size-3" />
+              Sources changed
+            </span>
+          )}
+          {sourcesChanged && description && " · "}
           {description}
         </span>
       )}

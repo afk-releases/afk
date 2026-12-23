@@ -50,6 +50,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "journey-record", load: async () => (await import("./journey-record")).journeyRecordingsClock },
   { from: "journey-replay-sweep", load: async () => (await import("./journey-replay-sweep")).replaysClock },
   { from: "still-take", load: async () => (await import("./still-take")).stillsClock },
+  { from: "artefact-redrafts", load: async () => (await import("./artefact-redrafts")).artefactCheckClock },
   { from: "amendment-retry-sweep", load: async () => (await import("./amendment-retry-sweep")).amendmentRetryClock },
   { from: "origin-answers-sweep", load: async () => (await import("./origin-answers-sweep")).originAnswersClock },
   { from: "held-delivery", load: async () => (await import("./held-delivery")).heldMessagesClock },

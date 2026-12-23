@@ -3203,6 +3203,8 @@ export const STEP_CODE: Record<number, StepCode> = {
   20261204180103: { outside: async (driver) => await endedRunsIndex(driver) },
   // AFK-14487: an artefact's page in Confluence by the artefact, built without holding writes to wiki_pages.
   20261218184330: { outside: async (driver) => await artefactPagesIndex(driver) },
+  // AFK-14943: the artefact check's redraft todos by its part, built without holding writes to todos.
+  20261223135434: { outside: async (driver) => await artefactRedraftsIndex(driver) },
 };
 
 /**
@@ -3337,6 +3339,22 @@ export async function artefactPagesIndex(driver: Driver): Promise<void> {
   ).rows[0] as { valid: boolean } | undefined;
   if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
   await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON wiki_pages (document_id) WHERE document_id IS NOT NULL`, []);
+}
+
+/**
+ * The redraft todos afk's artefact check filed (AFK-14943), which each of
+ * its ticks reads by its part: a partial index, so the read seeks the
+ * check's few rows rather than walking every todo. Built `CONCURRENTLY`, so
+ * no write to `todos` waits on it, and again from anywhere, as
+ * `artefactPagesIndex` is.
+ */
+export async function artefactRedraftsIndex(driver: Driver): Promise<void> {
+  const index = "idx_todos_artefact_check";
+  const found = (
+    await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)", [quoted(index)])
+  ).rows[0] as { valid: boolean } | undefined;
+  if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
+  await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON todos (created_at, id) WHERE creator_part = 'artefact_check'`, []);
 }
 
 /** How far back `backfillSessionMoves` copies: past the 16 days the averages and a cell's use read. */

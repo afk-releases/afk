@@ -40,7 +40,7 @@ export type TodoCreator = "agent" | "human";
  * that predates this record still reads the row; without the part, a
  * sessionless agent row is one filed before afk recorded who filed.
  */
-export type TodoFilingPart = "lander" | "release_train" | "release_proof" | "journey_recorder" | "still_taker" | "rollback" | "delivery" | "release_gate";
+export type TodoFilingPart = "lander" | "release_train" | "release_proof" | "journey_recorder" | "still_taker" | "rollback" | "delivery" | "release_gate" | "artefact_check";
 
 /** A filing part as a byline names it: "filed by the lander". */
 export const FILING_PART_LABEL: Record<TodoFilingPart, string> = {
@@ -52,6 +52,7 @@ export const FILING_PART_LABEL: Record<TodoFilingPart, string> = {
   rollback: "afk's rollback",
   delivery: "a delivery",
   release_gate: "the release gate",
+  artefact_check: "afk's artefact check",
 };
 
 /**

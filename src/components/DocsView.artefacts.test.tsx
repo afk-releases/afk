@@ -3,6 +3,7 @@
 // AFK-14482. A product's artefacts on its Docs: a section of their own in the
 // tree column, under the tree and above the designs, counted apart in the
 // header, and an open artefact's byline reading Artefact with no writer.
+// AFK-14943: an artefact whose sources changed is marked on its row.
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -147,6 +148,29 @@ describe("an artefact's Drawn from (AFK-14485)", () => {
     expect(byline.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(facts.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(facts.textContent).toContain("Changed since: this version drew on version 1, and it is at version 2 now.");
+  });
+});
+
+describe("an artefact whose sources changed (AFK-14943)", () => {
+  it("leads its row's second line with Sources changed, in the warning colour with a triangle, before the description", async () => {
+    listed = { docs: [meta("d1", "Goals")], artefacts: [{ ...HLD, sourcesChanged: true }, meta("a2", "Data model", { artefact: true, description: "Tables." })] };
+    docsPage();
+    await screen.findByText("Fixture checkout");
+    const [changed, plain] = [...screen.getByRole("region", { name: "Artefacts" }).querySelectorAll("button")];
+    expect(changed.textContent).toBe("High-level design: checkoutSources changed · How a basket becomes an order.");
+    const mark = screen.getByText("Sources changed");
+    expect(mark.className).toContain("text-warning");
+    expect(mark.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.parentElement?.className).toContain("line-clamp");
+    expect(plain.textContent).toBe("Data modelTables.");
+    await expectAccessible(document.body, "DocsView with an artefact whose sources changed");
+  });
+
+  it("shows the mark alone where the artefact has no description", async () => {
+    listed = { docs: [], artefacts: [{ ...HLD, description: "", sourcesChanged: true }] };
+    docsPage();
+    await screen.findByText("Fixture checkout");
+    expect(screen.getByRole("region", { name: "Artefacts" }).querySelector("button")?.textContent).toBe("High-level design: checkoutSources changed");
   });
 });
 

@@ -17,11 +17,14 @@ import { voiceOf } from "./voice";
 
 /**
  * A product's artefacts as a listing's group of their own (AFK-14482), apart
- * from its tree: `{ artefacts }` where it has any, nothing where it has none.
+ * from its tree: `{ artefacts }` where it has any, nothing where it has none,
+ * each marked `behind` where a source has changed since its newest version.
  */
-export async function artefactsGroup(productId: string): Promise<{ artefacts?: (DocMeta & { sources?: SourceView[] })[] }> {
+export async function artefactsGroup(productId: string): Promise<{ artefacts?: (DocMeta & { sources?: SourceView[]; behind?: true })[] }> {
   const artefacts = await listDocsFor({ productId, artefact: true });
-  return artefacts.length > 0 ? { artefacts: await withSources(artefacts) } : {};
+  if (artefacts.length === 0) return {};
+  // `behind` where a source has moved on or gone since (AFK-14943), as the Docs page marks the row.
+  return { artefacts: (await withSources(artefacts)).map((a) => (a.sources?.some((s) => s.behind || s.gone) ? { ...a, behind: true as const } : a)) };
 }
 
 /**

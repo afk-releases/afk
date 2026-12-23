@@ -69,6 +69,17 @@ export interface DocMeta {
    * policies that predate the card 2026-09-23, the day they were accepted.
    */
   acceptedAt: string | null;
+  /**
+   * Set on an artefact in the Docs page's list (AFK-14943) where a source its
+   * newest version names has moved past the version it drew on, or been
+   * deleted since: the row's *Sources changed* mark. Absent everywhere else.
+   */
+  sourcesChanged?: true;
+}
+
+/** Whether any of an artefact version's sources has moved on or gone since it drew on it (AFK-14943): what marks it on the Docs page. */
+export function sourcesChanged(sources: readonly Pick<ArtefactSource, "version" | "now">[]): boolean {
+  return sources.some((s) => s.now === null || s.now > s.version);
 }
 
 /**

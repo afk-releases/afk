@@ -10,7 +10,7 @@ import { docOwnerHref } from "@/lib/doc-href";
 
 type Owner = Exclude<
   {
-    [K in keyof DocMeta]: DocMeta[K] extends string | null ? K : never;
+    [K in keyof DocMeta]-?: DocMeta[K] extends string | null ? K : never;
   }[keyof DocMeta],
   // roleJob rides beside product_id/client_id (AFK-374) rather than being a
   // resolution target of its own — a role-owned doc's href still resolves

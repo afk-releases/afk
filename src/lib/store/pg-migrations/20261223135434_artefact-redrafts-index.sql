@@ -1,0 +1,5 @@
+-- AFK-14943. The redraft todos afk's artefact check filed, found by its part:
+-- an index built outside a transaction (`artefactRedraftsIndex` in
+-- STEP_CODE), so no write to todos waits on it. Partial, so it holds only
+-- the check's few rows, however many todos the board holds.
+-- Expanding: a non-unique index.

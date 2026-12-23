@@ -70,17 +70,17 @@ export type { ApprovePolicy } from "../session-channels";
  * tree grows: list_docs names a folder to go down into it.
  */
 export interface DocLevel {
-  /** An artefact's carries its sources, where it names any (AFK-14485). */
-  documents: { id: string; title: string; description: string; sources?: SourceView[] }[];
+  /** An artefact's carries its sources, where it names any (AFK-14485), and `behind` where one has changed since (AFK-14943). */
+  documents: { id: string; title: string; description: string; sources?: SourceView[]; behind?: true }[];
   folders?: { folder: string; documents: number }[];
 }
 
-export function docLevel(docs: (DocMeta & { sources?: SourceView[] })[], folder = ""): DocLevel {
+export function docLevel(docs: (DocMeta & { sources?: SourceView[]; behind?: true })[], folder = ""): DocLevel {
   const at = normalizeFolder(folder);
   const prefix = at === "" ? "" : `${at}/`;
   const documents = docs
     .filter((d) => d.folder === at)
-    .map((d) => ({ id: d.id, title: d.title, description: d.description, ...(d.sources ? { sources: d.sources } : {}) }));
+    .map((d) => ({ id: d.id, title: d.title, description: d.description, ...(d.sources ? { sources: d.sources } : {}), ...(d.behind ? { behind: d.behind } : {}) }));
   const counts = new Map<string, number>();
   for (const d of docs) {
     if (d.folder === at || !d.folder.startsWith(prefix)) continue;

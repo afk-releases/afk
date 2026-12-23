@@ -1017,3 +1017,22 @@ describe("an artefact's page in Confluence, by the artefact (AFK-14487)", () => 
     expect((await driver.query("SELECT 1 FROM schema_migrations WHERE version = $1", [VERSION])).rows).toHaveLength(1);
   });
 });
+
+describe("the artefact check's redraft todos, by its part (AFK-14943)", () => {
+  const VERSION = 20261223135434;
+  const valid = async (driver: Driver) =>
+    ((await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass('idx_todos_artefact_check')", [])).rows[0] as { valid: boolean } | undefined)?.valid;
+
+  it("finishes after a crash mid-build, rebuilding an index the crash left invalid", async () => {
+    const driver = await pgliteDriver(undefined, { pooled: true });
+    await runPgMigrations(driver);
+    expect(await valid(driver)).toBe(true);
+    await driver.query("DELETE FROM schema_migrations WHERE version = $1", [VERSION]);
+    await driver.query("UPDATE pg_index SET indisvalid = false WHERE indexrelid = to_regclass('idx_todos_artefact_check')", []);
+    expect(await valid(driver)).toBe(false);
+
+    await runPgMigrations(driver);
+    expect(await valid(driver)).toBe(true);
+    expect((await driver.query("SELECT 1 FROM schema_migrations WHERE version = $1", [VERSION])).rows).toHaveLength(1);
+  });
+});

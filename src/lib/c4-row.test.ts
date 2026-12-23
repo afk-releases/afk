@@ -40,10 +40,10 @@ describe("the source a frame draws", () => {
     expect(withRow(own, 7)).toBe(own);
   });
 
-  it("holds a Deployment view to eight a row, its places one beneath another", () => {
+  it("leaves a Deployment view as Mermaid draws it, at the screen's limit", () => {
     const deployment = '%%{init: {}}%%\nC4Deployment\n  Deployment_Node(site, "A site") {\n  }\n';
-    expect(withRow(deployment, 11)).toContain('UpdateLayoutConfig($c4ShapeInRow="8", $c4BoundaryInRow="1")');
-    expect(withRow(deployment, 6)).toContain('UpdateLayoutConfig($c4ShapeInRow="6", $c4BoundaryInRow="1")');
+    expect(withRow(deployment, 7)).toBe(deployment);
+    expect(wideRows(deployment, 7)).toBe(false);
   });
 
   it("wraps its rows at the count alone only past four, and never where the source sets its own", () => {

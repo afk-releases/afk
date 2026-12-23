@@ -9,6 +9,10 @@
  * also wraps a row at `screen.availWidth`, so a view drawn more than four a
  * row is drawn with that limit lifted (`wideRows`), and one drawn four a
  * row keeps it, as on a phone, where it wraps at the screen as it always did.
+ * A Deployment view takes no count and keeps the limit: Mermaid halves the
+ * screen's width for each level of boundaries side by side, which squeezes
+ * its places narrow, and any count past four drew the large fixture's wider
+ * than that.
  */
 
 /** A framed row of n shapes at 100%: 316n + 24px. */
@@ -35,23 +39,23 @@ export function boundariesInRow(shapes: number): number {
 const OWN_LAYOUT = /^\s*UpdateLayoutConfig\s*\(/m;
 const DEPLOYMENT = /^\s*C4Deployment\b/m;
 
+/** Whether a frame sets the count on this view: not where the source sets its own layout, nor on a Deployment view. */
+const takesCount = (source: string) => !OWN_LAYOUT.test(source) && !DEPLOYMENT.test(source);
+
 /**
  * The source as a frame of that count draws it: with `UpdateLayoutConfig`
- * added at its end, unless the source sets its own, which it keeps. A
- * Deployment view takes at most eight a row, so its places, one beneath
- * another past four, are never wider than Mermaid's two of four. Nothing
- * where the count isn't known yet.
+ * added at its end, unless the source sets its own or is a Deployment
+ * view, which keep theirs. Nothing where the count isn't known yet.
  */
 export function withRow(source: string, shapes: number | null): string | null {
   if (shapes === null) return null;
-  if (OWN_LAYOUT.test(source)) return source;
-  const n = DEPLOYMENT.test(source) ? Math.min(shapes, ACROSS) : shapes;
-  return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${n}", $c4BoundaryInRow="${boundariesInRow(n)}")\n`;
+  if (!takesCount(source)) return source;
+  return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${shapes}", $c4BoundaryInRow="${boundariesInRow(shapes)}")\n`;
 }
 
 /** Whether a view drawn at this count wraps its rows at the count alone, past the screen's width: only where it adds its own count, and that is past four. */
 export function wideRows(source: string, shapes: number | null): boolean {
-  return shapes !== null && shapes > LEAST_SHAPES && !OWN_LAYOUT.test(source);
+  return shapes !== null && shapes > LEAST_SHAPES && takesCount(source);
 }
 
 /** The count an Architecture's frames share, and the frame in full screen that told it, where one did. */

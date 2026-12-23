@@ -80,6 +80,29 @@ and the part moves into the upper half; Close, a swipe down or a tap on the
 drawing puts it away. Where it sits is the caller's (`FrameView`), kept per
 view, so a change's Before and After show the same place at the same zoom.
 
+**How many shapes a row** (AFK-14969). From the `hub` delivery that carries
+AFK-14969's change, the frame tells its caller how many shapes a row of its
+width holds: the most *n* whose framed row, 316*n* + 24px at 100%, fits at
+80%, and never fewer than Mermaid's own four (`shapesInRow` in
+`src/lib/c4-row.ts`). It tells this at once, then again only once its width or
+Full screen has kept still for 200 ms, and a frame 0px wide, such as the hidden
+half of the toggle, tells nothing. The caller keeps one count for the
+Architecture (`useFrameViews`), so Before and After draw alike. While one of
+its frames is in Full screen, the count and the view's place are that
+frame's alone (`behindFull`). A new count clears where each view sat, so each
+view redraws and opens afresh at the width of its frame. The frame adds
+`UpdateLayoutConfig($c4ShapeInRow, $c4BoundaryInRow)` to the end of the
+source, with one boundary a row past four shapes (`withRow`). A source that
+sets its own `UpdateLayoutConfig` keeps it, and so does a Deployment view,
+which draws as Mermaid lays it out. Mermaid's C4 layout also wraps every row
+at `screen.availWidth`, so a view drawn more than four a row is drawn `wide`:
+`MermaidDiagram` reads that width as no limit while it draws
+(`withScreenUnbounded`). A view drawn four a row keeps the screen's limit, as
+in the page's column and on a phone. A redraw happens in place: the frame is
+no longer keyed by its view, so Full screen stays across the view switch and a
+new count. A chosen part is put away, and the moved layer stays hidden until
+the new drawing is sized.
+
 **A board on a design's page zooms the same way** from the `hub` delivery that carried AFK-11928's change at 22:58 UTC on 4 Dec 2026 (`BoardZoom.tsx`), through arithmetic shared with C4Frame (`src/lib/frame-view.ts`, which takes each frame's bounds). The frame keeps its place and size, in a 1px `--border` rule tinted toward `--primary` once zoomed. The board zooms from its fitted size to 400% and, zoomed in, always covers its frame. At the desk its heading row ends with −, the percentage and +, then *Fit*, disabled at the fitted size; below `lg` only the percentage and a 44pt *Fit*, once zoomed in. ⌘ or Ctrl with the wheel zooms about the pointer, a drag moves a zoomed board, and a pinch on a board zooms it alone, while one elsewhere zooms the page. afk's clear layer over the sandboxed frame (`BoardLayer`) takes the gestures, and with focus + and − zoom, the arrows move and 0 fits; it is a group named by the board's title, with the focus ring inset. Its `touch-action` is `pan-y` at the fitted size and `none` once zoomed; it cancels a `touchmove` while two touches are down, and WebKit's gesture events, zooming by their `scale` on a Mac's trackpad. A board on the page is a picture: no clicks, hovers or text selection (AFK-11895's plan, Decided 6). From the `hub` delivery that carried AFK-13188's change at 18:33 UTC on 8 Dec 2026, the frame is `inert`, on the page and in full screen, so neither Tab nor a screen reader enters it: the layer is each board's one stop.
 
 Mermaid's C4 also frames a drawing about 200px above its shapes and draws

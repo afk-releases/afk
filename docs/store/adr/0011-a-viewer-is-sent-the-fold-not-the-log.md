@@ -161,6 +161,16 @@ touch on its own thread, so Safari lays out every row and opens more slowly
 until it ships anchoring.*
 Windowing would save that one task, but it would cost browser find, the
 transcript's only search, so AFK-715 left it out.
+*Reversed by AFK-14903 (23 Dec 2026, on Laurence's call that find need only
+reach the rows drawn). From the `hub` delivery that carries AFK-14903's
+change, the transcript draws only the rows near the screen, through virtua's
+`Virtualizer` in its scroller (`TranscriptRows` in `SessionPanel.tsx`), one
+item a timeline row, since one stretch of the agent's work runs to hundreds
+of rows; earlier rows draw from the fold already in the browser as a person
+scrolls up, and the `content-visibility` rule is gone. At the seeded
+10,000-entry exploration the page then held 554 elements against 38,236, and
+opening ran no task over 50 ms in headless Chromium, against 465 ms. The
+fold still arrives whole in the one state frame.*
 
 **The items are not persisted.** Folding on read keeps `session_events` the
 single source of truth, so a change to what an event *means* — and

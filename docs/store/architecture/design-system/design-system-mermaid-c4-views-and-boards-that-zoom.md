@@ -175,6 +175,25 @@ on Context its part, 16px below the frame's top (`opensOn`, `openTop` in
 boundary no id. A view that sets its own `UpdateLayoutConfig`, names nothing
 for the product, or is a whole Deployment draws as written.
 
+**Only what changed** (AFK-14992). From the `hub` delivery that carries
+AFK-14992's change, `ArchitectureChange` (the Inbox's architecture
+Amendment, the product manager's proposal pane and a permission prompt in a
+session's transcript) shows a switch, *Only what changed*, beside the view
+switch, or beside the view's name where the change touches one view, and it
+is on when the change opens. On, Before and After each draw only the parts
+the change adds, removes or changes and both ends of each line it adds,
+removes or changes (`changedParts` in `architecture.ts`), with every line
+between them and whatever boundary or node holds them, through the same
+writer (`pickedView`, which calls `writeView` with the parts), grouped
+around the product where the pick keeps the product's own part and drawn as
+written where it doesn't. The marks are as on the whole view. Beneath the
+frames it reads *The N parts this change touches, and the lines between
+them.*, N counting the picked parts, Before's and After's together, a
+boundary not counted (`touchedCount`). Off, the whole view draws. The
+switch is kept for each view, and each way keeps its own place in the
+frame. A first drawing, and a view whose change touches no part (a title or
+style line alone), don't offer it.
+
 **A board on a design's page zooms the same way** from the `hub` delivery that carried AFK-11928's change at 22:58 UTC on 4 Dec 2026 (`BoardZoom.tsx`), through arithmetic shared with C4Frame (`src/lib/frame-view.ts`, which takes each frame's bounds). The frame keeps its place and size, in a 1px `--border` rule tinted toward `--primary` once zoomed. The board zooms from its fitted size to 400% and, zoomed in, always covers its frame. At the desk its heading row ends with −, the percentage and +, then *Fit*, disabled at the fitted size; below `lg` only the percentage and a 44pt *Fit*, once zoomed in. ⌘ or Ctrl with the wheel zooms about the pointer, a drag moves a zoomed board, and a pinch on a board zooms it alone, while one elsewhere zooms the page. afk's clear layer over the sandboxed frame (`BoardLayer`) takes the gestures, and with focus + and − zoom, the arrows move and 0 fits; it is a group named by the board's title, with the focus ring inset. Its `touch-action` is `pan-y` at the fitted size and `none` once zoomed; it cancels a `touchmove` while two touches are down, and WebKit's gesture events, zooming by their `scale` on a Mac's trackpad. A board on the page is a picture: no clicks, hovers or text selection (AFK-11895's plan, Decided 6). From the `hub` delivery that carried AFK-13188's change at 18:33 UTC on 8 Dec 2026, the frame is `inert`, on the page and in full screen, so neither Tab nor a screen reader enters it: the layer is each board's one stop.
 
 Mermaid's C4 also frames a drawing about 200px above its shapes and draws

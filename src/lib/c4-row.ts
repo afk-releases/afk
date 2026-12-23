@@ -6,7 +6,9 @@
  * measures 316n + 24px at 100% once framed, so a frame holds the most n
  * whose row fits it at 80%, the least a view opens at (`openScale` in
  * `C4Frame.tsx`), and never fewer than Mermaid's own four. Mermaid itself
- * still wraps a row at `screen.availWidth`, whatever the count.
+ * also wraps a row at `screen.availWidth`, so a view drawn more than four a
+ * row is drawn with that limit lifted (`wideRows`), and one drawn four a
+ * row keeps it, as on a phone, where it wraps at the screen as it always did.
  */
 
 /** A framed row of n shapes at 100%: 316n + 24px. */
@@ -45,6 +47,11 @@ export function withRow(source: string, shapes: number | null): string | null {
   if (OWN_LAYOUT.test(source)) return source;
   const n = DEPLOYMENT.test(source) ? Math.min(shapes, ACROSS) : shapes;
   return `${source.replace(/\s+$/, "")}\n  UpdateLayoutConfig($c4ShapeInRow="${n}", $c4BoundaryInRow="${boundariesInRow(n)}")\n`;
+}
+
+/** Whether a view drawn at this count wraps its rows at the count alone, past the screen's width: only where it adds its own count, and that is past four. */
+export function wideRows(source: string, shapes: number | null): boolean {
+  return shapes !== null && shapes > LEAST_SHAPES && !OWN_LAYOUT.test(source);
 }
 
 /** The count an Architecture's frames share, and the frame in full screen that told it, where one did. */

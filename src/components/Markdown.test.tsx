@@ -7,7 +7,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignCard } from "@/lib/design-ref";
-import Markdown, { externalImageHost } from "./Markdown";
+import Markdown, { MermaidDiagram, externalImageHost, withScreenUnbounded } from "./Markdown";
 import { expectAccessible } from "./test-a11y";
 import { expectNewTab } from "./test-link-marks";
 
@@ -392,5 +392,38 @@ describe("Markdown Copy beside a fenced block", () => {
     expect(screen.queryByRole("button", { name: "Copy code" })).toBeNull();
     rerender(<Markdown>{one}</Markdown>);
     expect(screen.getByRole("button", { name: "Copy code" })).toBeTruthy();
+  });
+});
+
+describe("a C4 chart drawn wide (AFK-14969)", () => {
+  it("reads the screen's width as no limit while a wide chart draws, and the screen's own once it ends", async () => {
+    const own = window.screen.availWidth;
+    render(<MermaidDiagram chart={'C4Container\n  Person(b, "B")'} wide />);
+    await vi.waitFor(() => expect(drawing.pending).toHaveLength(1));
+    expect(window.screen.availWidth).toBe(Number.MAX_SAFE_INTEGER);
+    await act(async () => drawing.pending.shift()!.reject(new Error("refused")));
+    expect(window.screen.availWidth).toBe(own);
+  });
+
+  it("keeps the limit lifted until the last of two overlapping wide draws ends, failed or not", async () => {
+    const own = window.screen.availWidth;
+    const ends: (() => void)[] = [];
+    const draw = () => new Promise<void>((resolve) => ends.push(resolve));
+    const first = withScreenUnbounded(draw);
+    const second = withScreenUnbounded(() => draw().then(() => Promise.reject(new Error("refused"))));
+    ends[0]();
+    await first;
+    expect(window.screen.availWidth).toBe(Number.MAX_SAFE_INTEGER);
+    ends[1]();
+    await expect(second).rejects.toThrow("refused");
+    expect(window.screen.availWidth).toBe(own);
+  });
+
+  it("leaves the screen's width alone while a chart not drawn wide draws", async () => {
+    const own = window.screen.availWidth;
+    render(<MermaidDiagram chart={'C4Container\n  Person(b, "B")'} />);
+    await vi.waitFor(() => expect(drawing.pending).toHaveLength(1));
+    expect(window.screen.availWidth).toBe(own);
+    await act(async () => drawing.pending.shift()!.resolve({ svg: "<svg></svg>" }));
   });
 });

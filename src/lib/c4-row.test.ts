@@ -3,7 +3,7 @@
 // and one count shared by an Architecture's frames.
 
 import { describe, expect, it } from "vitest";
-import { boundariesInRow, nextFit, shapesInRow, withRow } from "./c4-row";
+import { boundariesInRow, nextFit, shapesInRow, wideRows, withRow } from "./c4-row";
 
 describe("how many shapes a row of a frame holds", () => {
   it("takes the most whose row of 316n + 24px fits at 80%, as the frames measured on 23 Dec 2026", () => {
@@ -44,6 +44,13 @@ describe("the source a frame draws", () => {
     const deployment = '%%{init: {}}%%\nC4Deployment\n  Deployment_Node(site, "A site") {\n  }\n';
     expect(withRow(deployment, 11)).toContain('UpdateLayoutConfig($c4ShapeInRow="8", $c4BoundaryInRow="1")');
     expect(withRow(deployment, 6)).toContain('UpdateLayoutConfig($c4ShapeInRow="6", $c4BoundaryInRow="1")');
+  });
+
+  it("wraps its rows at the count alone only past four, and never where the source sets its own", () => {
+    expect(wideRows(containers, 5)).toBe(true);
+    expect(wideRows(containers, 4)).toBe(false);
+    expect(wideRows(containers, null)).toBe(false);
+    expect(wideRows(`${containers}  UpdateLayoutConfig($c4ShapeInRow="2")\n`, 7)).toBe(false);
   });
 
   it("is nothing until a count is known", () => {

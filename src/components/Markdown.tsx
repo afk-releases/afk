@@ -525,6 +525,19 @@ function c4Colours(): Record<string, string> {
   return out;
 }
 
+/** How many draws are running with the screen's width lifted: Mermaid's C4 layout wraps a row at `screen.availWidth`, past the count a frame sets (AFK-14969). */
+let unbounded = 0;
+
+/** Draws with `screen.availWidth` read as no limit, and puts the screen's own back once the last such draw ends. */
+export async function withScreenUnbounded<T>(draw: () => Promise<T>): Promise<T> {
+  if (unbounded++ === 0) Object.defineProperty(screen, "availWidth", { configurable: true, get: () => Number.MAX_SAFE_INTEGER });
+  try {
+    return await draw();
+  } finally {
+    if (--unbounded === 0) delete (screen as { availWidth?: number }).availWidth;
+  }
+}
+
 /** A chart rendered to SVG, or its source until it draws and where Mermaid
  * refuses it. The source is exactly the `<code>` StreamingCodeRenderer gives,
  * inside react-markdown's own `<pre>`, so a reply landing goes from source
@@ -533,9 +546,12 @@ export function MermaidDiagram({
   chart,
   className,
   onDrawn,
+  wide = false,
 }: {
   chart: string;
   className?: string;
+  /** A C4 chart whose rows wrap at the count it sets alone, never at the screen's width (AFK-14969). */
+  wide?: boolean;
   /** Called with the drawn SVG each time a chart is drawn, and again once a C4 chart drawn hidden is framed (`frameC4`), so a caller can make its parts act (AFK-2433) and size it by its frame (AFK-3548). */
   onDrawn?: (svg: SVGSVGElement) => void;
 }) {
@@ -551,7 +567,8 @@ export function MermaidDiagram({
       try {
         const mermaid = (await import("mermaid")).default;
         mermaid.initialize(MERMAID_CONFIG);
-        const { svg: rendered } = await mermaid.render(`mermaid-${id}`, chart);
+        const draw = () => mermaid.render(`mermaid-${id}`, chart);
+        const { svg: rendered } = wide ? await withScreenUnbounded(draw) : await draw();
         if (!cancelled) setSvg(rendered);
       } catch {
         // Refused: it shows as its source.
@@ -562,7 +579,7 @@ export function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [chart, id]);
+  }, [chart, id, wide]);
 
   useEffect(() => {
     const el = drawn.current?.querySelector("svg");

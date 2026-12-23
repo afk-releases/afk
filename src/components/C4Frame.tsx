@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { inertBeneath } from "@/components/ui/inert-beneath";
 import { useBelowLg } from "@/hooks/use-below-lg";
 import { NUDGE, STEP, clampScale as clampWithin, clampView, zoomAt as zoomWithin, type FrameView, type ScaleBounds } from "@/lib/frame-view";
-import { shapesInRow, withRow } from "@/lib/c4-row";
+import { shapesInRow, wideRows, withRow } from "@/lib/c4-row";
 
 export type { FrameView };
 
@@ -453,8 +453,8 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
 
   // The drawing's own element is kept across pans, so its buttons and ring survive a render; a new chart draws afresh.
   const drawing = useMemo(
-    () => chart && <MermaidDiagram key={chart} chart={chart} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
-    [chart, onDrawn],
+    () => chart && <MermaidDiagram key={chart} chart={chart} wide={wideRows(source, shapes)} onDrawn={onDrawn} className="block whitespace-pre-wrap p-2 font-mono text-xs" />,
+    [chart, source, shapes, onDrawn],
   );
   const layer = layerOf(view, size);
   const info = chosen ? parts[chosen] : null;

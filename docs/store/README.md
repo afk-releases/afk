@@ -216,6 +216,7 @@ installation, are left out.
 - [The landing-speed reading](architecture/the-landing-speed-reading.md)
 - [The Mac service](architecture/the-mac-service.md)
 - [The Mac service's VM host: builds and tests in throwaway VMs](architecture/the-mac-services-vm-host-builds-and-tests-in-throwaway-vms.md)
+- [The page-wait reading](architecture/the-page-wait-reading.md)
 - [The plugin eval suite](architecture/the-plugin-eval-suite.md)
 - [The Postgres store](architecture/the-postgres-store.md)
 - [The projection](architecture/the-projection.md)

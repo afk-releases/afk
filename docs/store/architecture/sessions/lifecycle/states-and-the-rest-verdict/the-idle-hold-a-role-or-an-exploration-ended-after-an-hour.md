@@ -93,7 +93,10 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   on a cell that sizes no pool and keeps a reserve, or one whose Dos' pool
   is at its most nodes, ending idle sessions on that pool alone, and never
   for a pod on a checks pool of its own that hasn't fallen back to the
-  cell's pool, nor for one the checks quota refused. After a session ended
+  cell's pool, nor for one the checks quota refused. From the `hub`
+  delivery that carries AFK-14879's change, a word the cell sends of a
+  check's pod once that check's run has ended counts for none of this
+  (`podRoomOf` in `check-place/cell.ts`). After a session ended
   for such a pod has left a report, the next waits 15 s more
   (`CHECK_WORD_MS`), since the check's word that its pod was placed comes
   from the agent's poll rather than the report. The transcript reads "… to

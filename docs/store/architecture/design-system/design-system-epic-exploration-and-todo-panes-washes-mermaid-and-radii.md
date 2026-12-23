@@ -259,14 +259,15 @@ hold the Review row first, on every artefact: the version sent, when, and
 until when its link is open, with *Copy link*; a print's version and day; or
 "Not sent for review yet."; and each send draws the version's diagrams again
 in the print colours (`PRINT_MERMAID_CONFIG` in `diagram-png.ts`, ink on
-white, SVG text labels) and sends them as PNGs. From the `hub` delivery that
-carried AFK-14487's change at 10:47 UTC on 22 Dec 2026, an Admin of the product has *Publish to
+white, SVG text labels) and sends them as PNGs. Since 10:47 UTC on 22 Dec 2026
+(AFK-14487), an Admin of the product has *Publish to
 Confluence…* after *Send for review…* (below `lg` a 44px icon named *Publish
-to Confluence*), only while a version sent for review is newer than the one
-published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
+to Confluence*), only while a version sent for review (from the `hub`
+delivery that carries AFK-14935's change, the newest, sent or not) is newer
+than the one published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
 page, the page title and the version in a `dl`, and *Publish* reads
 *Publishing…* or *Checking for secrets…* until afk answers, a refusal in
-afk's words or Confluence's as `role="alert"`. Since 10:47 UTC on 22 Dec 2026 (AFK-14528), the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. Since 10:47 UTC on 22 Dec 2026 (AFK-14487), the facts' *Confluence* row,
+afk's words or Confluence's as `role="alert"`. Since 10:47 UTC on 22 Dec 2026 (AFK-14528), the dialog's Parent page line names the parent by the title afk's server reads in Confluence as the dialog opens, by "Page ⟨id⟩" while that read is on its way, and by "Page ⟨id⟩. afk couldn't read the title: ⟨why⟩" where it fails. The facts' *Confluence* row (AFK-14487),
 after Review on every artefact, reads "Not published yet. It goes under page
 ⟨id⟩, in space ⟨key⟩." (or that no place is set), and after a publish
 "Version n, published on ⟨day⟩ by ⟨person⟩, under page ⟨id⟩, in space ⟨key⟩."

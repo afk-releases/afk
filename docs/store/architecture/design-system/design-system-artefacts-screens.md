@@ -27,7 +27,10 @@ white, SVG text labels) and sends them as PNGs. Since 10:47 UTC on 22 Dec 2026
 (AFK-14487), an Admin of the product has *Publish to
 Confluence…* after *Send for review…* (below `lg` a 44px icon named *Publish
 to Confluence*), only while a version sent for review (from the `hub`
-delivery that carries AFK-14935's change, the newest, sent or not) is newer
+delivery that carries AFK-14935's change, the newest, sent or not, and where
+afk holds no pictures of its diagrams *Publish* reads *Drawing the diagrams…*
+while the browser draws them in the print colours, or says "Diagram n wouldn't
+draw in this browser, so nothing was published." as `role="alert"`) is newer
 than the one published; its dialog (`ArtefactPublish.tsx`) lists the space, the parent
 page, the page title and the version in a `dl`, and *Publish* reads
 *Publishing…* or *Checking for secrets…* until afk answers, a refusal in

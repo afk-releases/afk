@@ -31,7 +31,8 @@ applied them one at a time. Two costs, and both of them visible.
 The wire is the larger one, and it cannot be argued down: `text/event-stream`
 is served `no-transform`, so nothing may compress it. Every viewer of a
 four-hour session pulled 18MB, every time it was opened, over whatever
-connection it was holding.
+connection it was holding. *(From the `hub` delivery that carries
+AFK-14905's change, the stream is served gzipped, below.)*
 
 The render is the one you watch. The transcript rebuilt itself from nothing —
 scrolling, reflowing, images loading — for as long as the events kept coming.
@@ -58,8 +59,18 @@ of what an event means.
   one-element array that the compression middleware's filter rejected. afk
   patched Next to do so until Next 16.4.6 did it itself (AFK-9138), and
   `src/lib/route-compression.test.ts` holds the behaviour. The
-  stream is still `no-transform` and still uncompressed, and one connection is
+  stream stayed `no-transform` and uncompressed, and one connection is
   still right for the seq reason.*
+  *From the `hub` delivery that carries AFK-14905's change, the stream is
+  gzipped for a reader that takes gzip: it answers `Cache-Control: no-cache`
+  without `no-transform`, so Next's own compression takes it, and Next's
+  `pipeToNodeResponse` flushes the compressor after each chunk the route
+  writes, so a live event goes out as it is written. A route can't gzip for
+  itself, since `sendResponse` drops a handler's own `Content-Encoding`. The
+  seeded 10,000-entry exploration's state frame crossed a copy's door in
+  2.59 MB where main's took 9.31 MB (23 Dec 2026). The stream route's test
+  drives the route through Next's compression to hold this. One connection
+  still stands.*
 - **A fold or the events, by how far behind the viewer is** (`FOLD_ABOVE`,
   500). Both doors matter. Arriving at a four-hour session wants the fold; a
   tab returning after ten seconds wants the handful of events it missed, since
@@ -123,7 +134,13 @@ characters it left out. The results of the tools whose rows read them as
 JSON stay whole (`readsWholeResult`), and so does an orphan. The budget then
 counts twice the stored JSON less what the fold cut, so a long session's
 fold is kept and shared, and `read_session` reads a cut result whole from
-the event it came from (`result`). A later viewer gets that fold extended by
+the event it came from (`result`). From the `hub` delivery that carries
+AFK-14905's change, the fold's read (`sessionEventRows`) leaves an SDK user
+message's `tool_use_result` and its pictures' `source.data` in the store,
+cutting them in its statement, and `slimEvent` still reads what it takes,
+so the snapshot is the one a whole read makes. AFK-14150's 75.4 MB read
+12.2 MB that way, and the budget counts twice the text the read takes. A
+later viewer gets that fold extended by
 only the events since its seq, one extension per session at a time. An ended
 session's log is read once; the next open of that 8.4k-event session took 0.02s.
 It is still folded from the top, once, by the same `Transcript`, so nothing

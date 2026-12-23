@@ -29,6 +29,9 @@ const v1 = (path: string) => `/rest/api${path}`;
 /** A path on v2's REST API. */
 const v2 = (path: string) => `/api/v2${path}`;
 
+/** The most a v2 list gives on one page, as Atlassian's v2 reference sets it: the fewest calls a list followed to its end takes. */
+const MOST = 250;
+
 /**
  * The granular scopes a service account's token needs (AFK-14883), each
  * named in Atlassian's v1 and v2 references for the calls this adapter makes.
@@ -99,7 +102,7 @@ async function me(ctx: ConnectionContext): Promise<AtlassianUser> {
 async function spacesOf(ctx: ConnectionContext, keys: string[]): Promise<Map<string, string>> {
   const asked = [...new Set(keys.filter((k) => SPACE_KEY.test(k)).flatMap((k) => [k, k.toUpperCase()]))];
   if (asked.length === 0) return new Map();
-  const r = await atl<List<{ id: string | number; key: string }>>(ctx, API, "GET", v2(`/spaces?keys=${asked.map(encodeURIComponent).join(",")}&limit=250`));
+  const r = await atl<List<{ id: string | number; key: string }>>(ctx, API, "GET", v2(`/spaces?keys=${asked.map(encodeURIComponent).join(",")}&limit=${MOST}`));
   if (r.status !== 200) throw atlError(API, `Reading space ${keys.join(", ")} failed`, r);
   return new Map((r.data.results ?? []).map((s) => [String(s.id), s.key]));
 }
@@ -145,11 +148,28 @@ async function pageIn(ctx: ConnectionContext, id: string, query = ""): Promise<P
   return r.data;
 }
 
-/** The page titled `title` in the space `spaceId`, or none: the title matched whole, as Confluence's filter may not. */
+/**
+ * The page titled `title` in the space `spaceId`, or none: the title matched whole, as Confluence's filter may not, so
+ * the listing is followed page by page until the whole title turns up or the list ends.
+ */
 async function titled(ctx: ConnectionContext, spaceId: string, title: string, what: string): Promise<Page | undefined> {
-  const r = await atl<List<Page>>(ctx, API, "GET", v2(`/pages?space-id=${spaceId}&title=${encodeURIComponent(title)}&status=current&limit=25`));
-  if (r.status !== 200) throw atlError(API, `Finding the page ${title} in ${what} failed`, r);
-  return (r.data.results ?? []).find((p) => p.title === title);
+  const path = v2(`/pages?space-id=${spaceId}&title=${encodeURIComponent(title)}&status=current&limit=${MOST}`);
+  return (await everyPage<Page>(ctx, path, `Finding the page ${title} in ${what} failed`, (p) => p.title === title)).find((p) => p.title === title);
+}
+
+/**
+ * Each page of a v2 list in turn (AFK-14883), following the cursor in `_links.next` to the list's end, or until
+ * `enough` holds for an item: nothing is cut short with nothing said.
+ */
+async function everyPage<T>(ctx: ConnectionContext, first: string, what: string, enough: (item: T) => boolean = () => false): Promise<T[]> {
+  const out: T[] = [];
+  for (let path: string | undefined = first; path; ) {
+    const r: { status: number; data: List<T> } = await atl(ctx, API, "GET", path);
+    if (r.status !== 200) throw atlError(API, what, r);
+    out.push(...(r.data.results ?? []));
+    path = out.some(enough) ? undefined : r.data._links?.next?.replace(/^\/wiki/, "");
+  }
+  return out;
 }
 
 /** The parent a page goes under: a page's id, or a page's title in the space, with the space's id. */
@@ -302,29 +322,16 @@ async function contentById(ctx: ConnectionContext, id: string): Promise<{ page: 
   return null;
 }
 
-/** The most pages of labels a read follows, 250 to a page. */
-const LABEL_PAGES = 4;
-
-/** Every label on a page, following v2's cursor in `_links.next` (AFK-14883). */
-async function labelsOn(ctx: ConnectionContext, kind: string, id: string): Promise<{ name: string; prefix?: string }[]> {
-  const out: { name: string; prefix?: string }[] = [];
-  let path: string | undefined = v2(`/${kind}/${id}/labels?limit=250`);
-  for (let n = 0; path && n < LABEL_PAGES; n++) {
-    const r: { status: number; data: List<{ name: string; prefix?: string }> } = await atl(ctx, API, "GET", path);
-    if (r.status !== 200) throw atlError(API, `Reading the labels on ${id} failed`, r);
-    out.push(...(r.data.results ?? []));
-    path = r.data._links?.next?.replace(/^\/wiki/, "");
-  }
-  return out;
-}
+/** Every label on a page, its whole list followed (AFK-14883). */
+const labelsOn = (ctx: ConnectionContext, kind: string, id: string) => everyPage<{ name: string; prefix?: string }>(ctx, v2(`/${kind}/${id}/labels?limit=${MOST}`), `Reading the labels on ${id} failed`);
 
 /** The titles of the pages above a page, the root first: v2 gives their ids alone, so their titles come in one read. */
 async function ancestorTitles(ctx: ConnectionContext, id: string): Promise<string[]> {
-  const r = await atl<List<{ id: string; type?: string }>>(ctx, API, "GET", v2(`/pages/${id}/ancestors?limit=250`));
+  const r = await atl<List<{ id: string; type?: string }>>(ctx, API, "GET", v2(`/pages/${id}/ancestors?limit=${MOST}`));
   if (r.status !== 200) throw atlError(API, `Reading the pages above ${id} failed`, r);
   const ids = (r.data.results ?? []).filter((a) => (a.type ?? "page") === "page").map((a) => String(a.id));
   if (ids.length === 0) return [];
-  const pages = await atl<List<Page>>(ctx, API, "GET", v2(`/pages?id=${ids.join(",")}&limit=250`));
+  const pages = await atl<List<Page>>(ctx, API, "GET", v2(`/pages?id=${ids.join(",")}&limit=${MOST}`));
   if (pages.status !== 200) throw atlError(API, `Reading the pages above ${id} failed`, pages);
   const titles = new Map((pages.data.results ?? []).map((p) => [String(p.id), p.title]));
   return ids.flatMap((a) => (titles.has(a) ? [titles.get(a)!] : []));
@@ -575,7 +582,7 @@ export const confluenceAdapter: ConnectionAdapter = {
     const key = ctx.place.includes("/") ? siteOf(ctx.place).key : null;
     const [who, spaces] = await Promise.all([
       whoIs(ctx, API, v1("/user/current"), "Asking Confluence who this key belongs to failed"),
-      atl<List<{ key: string }>>(ctx, API, "GET", v2(key ? `/spaces?keys=${[...new Set([key, key.toUpperCase()])].map(encodeURIComponent).join(",")}&limit=250` : "/spaces?limit=1")),
+      atl<List<{ key: string }>>(ctx, API, "GET", v2(key ? `/spaces?keys=${[...new Set([key, key.toUpperCase()])].map(encodeURIComponent).join(",")}&limit=${MOST}` : "/spaces?limit=1")),
     ]);
     checkSpaces(who.name, key, spaces);
     return who;

@@ -264,7 +264,10 @@ function search(q: URLSearchParams): Response {
 function listed<T>(all: T[], path: string, q: URLSearchParams): Response {
   const from = Number(q.get("cursor") ?? 0);
   const limit = Number(q.get("limit") ?? 25);
-  const next = from + limit < all.length ? `/wiki/api/v2${path}?limit=${limit}&cursor=${from + limit}` : undefined;
+  // The next page's link keeps every filter the first asked with, as v2's does.
+  const more = new URLSearchParams(q);
+  more.set("cursor", String(from + limit));
+  const next = from + limit < all.length ? `/wiki/api/v2${path}?${more}` : undefined;
   return json(200, { results: all.slice(from, from + limit), _links: { ...(next ? { next } : {}), base: `https://${SITE}/wiki` } });
 }
 
@@ -790,7 +793,7 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
     expect(urlsSince(before)).toEqual([`${V2}/pages/200`, `${V2}/spaces/20`, `${V2}/spaces?keys=PAY&limit=250`]);
     const then = fake.calls.length;
     expect(await r.page(site, { space: "OPS", title: "Elsewhere" }, ["PAY"])).toEqual({ outside: "OPS", title: "Elsewhere" });
-    expect(urlsSince(then)).toEqual([`${V2}/pages?space-id=20&title=Elsewhere&status=current&limit=25`, `${V2}/spaces?keys=PAY,OPS&limit=250`]);
+    expect(urlsSince(then)).toEqual([`${V2}/pages?space-id=20&title=Elsewhere&status=current&limit=250`, `${V2}/spaces?keys=PAY,OPS&limit=250`]);
     // A space held in other capitals is the same space.
     expect(await r.page(site, { id: "100" }, ["pay"])).toMatchObject({ id: "100", space: "PAY" });
     expect(await r.page(site, { id: "999" }, ["PAY"])).toBeNull();
@@ -835,6 +838,11 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
     const page = (await r.page(site, { id: "100" }, ["PAY"])) as WikiPage;
     expect({ labels: page.labels.length, children: page.children.length, moreChildren: page.moreChildren }).toEqual({ labels: 260, children: 100, moreChildren: true });
     expect(fake.calls.slice(before).map((c) => c.url).filter((u) => u.includes("/labels"))).toEqual([`${V2}/pages/100/labels?limit=250`, `${V2}/pages/100/labels?limit=250&cursor=250`]);
+    // A title's listing is followed past its first page until the whole title turns up.
+    for (let i = 0; i < 251; i++) fake.pages.push({ id: String(2000 + i), title: `Old runbook ${i}`, space: "PAY", parent: "", version: 1, createdBy: SAM as any, storage: "" });
+    fake.pages.push({ id: "2999", title: "Runbook", space: "PAY", parent: "", version: 1, createdBy: SAM as any, storage: "<p>Found</p>" });
+    expect(await r.page(site, { space: "PAY", title: "Runbook" }, ["PAY"])).toMatchObject({ id: "2999", text: "Found" });
+    expect(fake.calls.filter((c) => c.url.includes("title=Runbook&")).map((c) => new URL(c.url).searchParams.get("cursor"))).toEqual([null, "250"]);
     // A part Confluence fails to send fails the read in its words, rather than a page read short.
     fake.broken = "/pages/100?body-format=storage";
     await expect(r.page(site, { id: "100" }, ["PAY"])).rejects.toThrow("Reading page 100 failed: Confluence said 500 Something went wrong");

@@ -114,7 +114,8 @@ async function reach(ctx: ConnectionContext, tool: AtlassianTool): Promise<{ aut
   const c = ctx.credential;
   const token = (c.token ?? c.value ?? (Object.keys(c).length === 1 ? Object.values(c)[0] : "") ?? "").trim();
   if (!token) throw new ConnectionRefused(c.email?.trim() ? "Paste the API token." : "Paste the service account's API token.");
-  const path = tool === "jira" ? "/rest/api/3" : "/wiki/rest/api";
+  // Confluence's adapter names v1 (`/rest/api`) or v2 (`/api/v2`) on each call (AFK-14883).
+  const path = tool === "jira" ? "/rest/api/3" : "/wiki";
   if (c.email?.trim()) {
     return { authorization: `Basic ${Buffer.from(`${c.email.trim()}:${token}`).toString("base64")}`, base: `https://${site}${path}` };
   }
@@ -284,11 +285,16 @@ export async function atlDownload(
   }
 }
 
-/** What Atlassian said in an error's body: Jira's `errorMessages` and `errors`, or Confluence's `message`. */
+/** What Atlassian said in an error's body: Jira's `errorMessages` and `errors`, Confluence v1's `message`, or v2's list of `errors` (AFK-14883). */
 function saidOf(r: { data: unknown }): string {
-  const d = (r.data ?? {}) as { message?: string; errorMessages?: string[]; errors?: Record<string, string> };
+  const d = (r.data ?? {}) as { message?: string; errorMessages?: string[]; errors?: Record<string, string> | { title?: string; detail?: string | null }[] };
   if (typeof d !== "object") return "";
-  return [d.message, ...(d.errorMessages ?? []), ...Object.entries(d.errors ?? {}).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join("; ");
+  return [d.message, ...(d.errorMessages ?? []), ...errorsOf(d.errors)].filter(Boolean).join("; ");
+}
+
+function errorsOf(errors: Record<string, string> | { title?: string; detail?: string | null }[] | undefined): string[] {
+  if (Array.isArray(errors)) return errors.map((e) => [e.title, e.detail].filter(Boolean).join(": "));
+  return Object.entries(errors ?? {}).map(([k, v]) => `${k}: ${v}`);
 }
 
 /** An Atlassian error, said plainly. */

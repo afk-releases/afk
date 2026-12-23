@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Jira's and Confluence's adapters (AFK-2652), against an Atlassian fake:
@@ -29,11 +29,15 @@ const { storageMarkdown } = await import("./confluence-storage");
 const { wikiAddress } = await import("./confluence-url");
 const { checkConnection, adapterFor, confidentialFiler } = await import("./check");
 const { NoConfidentialRoute } = await import("./types");
+type WikiPage = import("./types").WikiPage;
 
 const SITE = "harbour-foods.atlassian.net";
 const CLOUD = "c10ud-0000";
 const JIRA = `https://api.atlassian.com/ex/jira/${CLOUD}/rest/api/3`;
-const WIKI = `https://api.atlassian.com/ex/confluence/${CLOUD}/wiki/rest/api`;
+const WIKI = `https://api.atlassian.com/ex/confluence/${CLOUD}/wiki`;
+/** Confluence's v1 API, kept for the four acts v2 lacks, and its v2 API (AFK-14883). */
+const V1 = `${WIKI}/rest/api`;
+const V2 = `${WIKI}/api/v2`;
 const AFK = { accountId: "afk-1", accountType: "app", displayName: "afk-payments" };
 const SAM = { accountId: "sam-1", accountType: "atlassian", displayName: "Sam Okafor" };
 const PAT = { accountId: "pat-1", accountType: "customer", displayName: "Pat Customer" };
@@ -50,7 +54,11 @@ interface Fake {
   moreTypes: { id: string; name: string }[];
   /** `theirs`: filed under another account, so `reporter = currentUser()` misses it (AFK-12404). */
   issues: { key: string; fields: any; comments: { author: { displayName: string }; body: unknown; created: string }[]; status: any; resolution: any; updated: string; links: any[]; theirs?: boolean; labels?: string[] }[];
-  pages: { id: string; title: string; space: string; parent: string; version: number; createdBy: typeof AFK; storage: string; when?: string; labels?: { name: string; prefix: string }[]; type?: "blogpost" }[];
+  pages: { id: string; title: string; space: string; parent: string; version: number; createdBy: typeof AFK; by?: typeof AFK; storage: string; when?: string; labels?: { name: string; prefix: string }[]; type?: "blogpost" | "folder" }[];
+  /** Whose tokens carry classic scopes alone, which v2 refuses (AFK-2648). */
+  classic: Set<string>;
+  /** A v2 path and query that answers 500, as a read Confluence fails. */
+  broken?: string;
   transitions: any[];
   /** Files attached to pages (AFK-10338), and where each one's download redirects, if anywhere. */
   files: { id: string; page: string; title: string; mediaType: string; size: number; bytes: Buffer; redirect?: string }[];
@@ -90,7 +98,7 @@ async function handle(method: string, url: string, auth: string, body: any): Pro
   }
   const who = fake.users[auth];
   const j = url.startsWith(JIRA) ? url.slice(JIRA.length) : url.startsWith(`https://${SITE}/rest/api/3`) ? url.slice(`https://${SITE}/rest/api/3`.length) : null;
-  const w = url.startsWith(WIKI) ? url.slice(WIKI.length) : url.startsWith(`https://${SITE}/wiki/rest/api`) ? url.slice(`https://${SITE}/wiki/rest/api`.length) : null;
+  const w = url.startsWith(WIKI) ? url.slice(WIKI.length) : url.startsWith(`https://${SITE}/wiki/`) ? url.slice(`https://${SITE}/wiki`.length) : null;
   if (!who) return json(401, { message: "Client must be authenticated to access this resource." });
   if (j !== null) {
     const path = j.split("?")[0];
@@ -165,98 +173,199 @@ async function handle(method: string, url: string, auth: string, body: any): Pro
     }
   }
   if (w !== null) {
-    const [path, query = ""] = w.split("?");
-    const q = new URLSearchParams(query);
-    if (path === "/user/current") return json(200, who);
-    if (path === "/space/PAY") return json(200, { key: "PAY" });
-    if (path.startsWith("/space/")) return json(404, { message: "No space" });
-    // The pages above one and its labels come only where the call expands them, as Confluence sends them (AFK-10335).
-    const expand = (q.get("expand") ?? "").split(",");
-    const above = (p: Fake["pages"][number]): Fake["pages"] => {
-      const up = fake.pages.find((x) => x.id === p.parent);
-      return up ? [...above(up), up] : [];
-    };
-    const view = (p: Fake["pages"][number]) => ({
-      id: p.id,
-      title: p.title,
-      space: { key: p.space },
-      version: { number: p.version, ...(p.when ? { when: p.when } : {}) },
-      history: { createdBy: p.createdBy },
-      body: { storage: { value: p.storage } },
-      ...(expand.includes("ancestors") ? { ancestors: above(p).map((a) => ({ id: a.id, title: a.title })) } : {}),
-      ...(expand.includes("metadata.labels") ? { metadata: { labels: { results: p.labels ?? [], size: (p.labels ?? []).length } } } : {}),
-      _links: { base: `https://${SITE}/wiki`, webui: `/spaces/${p.space}/pages/${p.id}` },
-    });
-    if (path === "/content" && method === "GET") return json(200, { results: fake.pages.filter((p) => p.space === q.get("spaceKey") && p.title === q.get("title")).map(view) });
-    if (path === "/content" && method === "POST") {
-      const p = { id: String(500 + fake.pages.length), title: body.title, space: body.space.key, parent: body.ancestors[0].id, version: 1, createdBy: who, storage: body.body.storage.value };
-      fake.pages.push(p);
-      return json(200, view(p));
-    }
-    // CQL search (AFK-9816), as far as the read port's query goes: the spaces named, the text, and each filter (AFK-10336).
-    if (path === "/search" && method === "GET") {
-      const cql = q.get("cql") ?? "";
-      const quoted = (re: RegExp) => [...cql.matchAll(re)].map((m) => m[1].replace(/\\(.)/g, "$1"));
-      const spaces = [...(/^space in \(([^)]*)\)/.exec(cql)?.[1] ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
-      const text = quoted(/text ~ "((?:[^"\\]|\\.)*)"/g)[0] ?? "";
-      const labels = quoted(/label = "((?:[^"\\]|\\.)*)"/g);
-      const title = quoted(/title = "((?:[^"\\]|\\.)*)"/g)[0];
-      const since = quoted(/lastmodified >= "((?:[^"\\]|\\.)*)"/g)[0];
-      const ancestor = /ancestor = (\d+)/.exec(cql)?.[1];
-      const blogs = cql.includes("type in (page, blogpost)");
-      const beneath = (p: Fake["pages"][number]): boolean => {
-        const parent = fake.pages.find((x) => x.id === p.parent);
-        return p.parent === ancestor || (!!parent && beneath(parent));
-      };
-      const hits = fake.pages.filter(
-        (p) =>
-          spaces.includes(p.space) &&
-          (blogs || p.type !== "blogpost") &&
-          `${p.title} ${p.storage}`.toLowerCase().includes(text.toLowerCase()) &&
-          labels.every((l) => p.labels?.some((x) => x.name === l)) &&
-          (title === undefined || p.title === title) &&
-          (since === undefined || (p.when ?? "") >= since) &&
-          (ancestor === undefined || beneath(p)),
-      );
-      if (cql.endsWith(" ORDER BY lastmodified DESC")) hits.sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
-      return json(200, {
-        results: hits.slice(0, Number(q.get("limit") ?? 25)).map((p) => ({
-          content: { ...view(p), ...(expand.includes("content.version") ? {} : { version: undefined }), type: p.type ?? "page", _links: { webui: `/spaces/${p.space}/pages/${p.id}` } },
-          title: p.title,
-          excerpt: `@@@hl@@@${p.title}@@@endhl@@@ &amp; ${p.storage}`,
-          ...(p.when ? { lastModified: p.when } : {}),
-        })),
-        _links: { base: `https://${SITE}/wiki` },
-      });
-    }
-    const fileView = (f: Fake["files"][number]) => ({ id: f.id, type: "attachment", title: f.title, extensions: { mediaType: f.mediaType, fileSize: f.size }, container: { id: f.page, type: "page" } });
-    const listed = /^\/content\/(\d+)\/child\/attachment$/.exec(path);
-    if (listed) {
-      const on = fake.files.filter((f) => f.page === listed[1] && (!q.get("filename") || f.title === q.get("filename")));
-      const most = Number(q.get("limit") ?? 25);
-      return json(200, { results: on.slice(0, most).map(fileView), _links: on.length > most ? { next: "/more" } : {} });
-    }
-    const download = /^\/content\/(\d+)\/child\/attachment\/([^/]+)\/download$/.exec(path);
-    if (download) {
-      const f = fake.files.find((x) => x.page === download[1] && x.id === download[2]);
-      if (!f) return json(404, { message: "No file" });
-      // Confluence answers with the media host's address, which carries its own token.
-      if (f.redirect !== undefined) return new Response(null, { status: 302, headers: { location: f.redirect } });
-      return new Response(new Uint8Array(f.bytes), { status: 200 });
-    }
-    const file = fake.files.find((f) => path === `/content/${f.id}`);
-    if (file) return json(200, fileView(file));
-    const kids = /^\/content\/(\d+)\/child\/page$/.exec(path);
-    if (kids) return json(200, { results: fake.pages.filter((p) => p.parent === kids[1]).map((p) => ({ id: p.id, title: p.title })), _links: {} });
-    const page = fake.pages.find((p) => path === `/content/${p.id}`);
-    if (!page) return json(404, { message: "No content" });
-    if (method === "PUT") {
-      if (body.version.number !== page.version + 1) return json(409, { message: "Version must be incremented" });
-      Object.assign(page, { title: body.title, version: body.version.number, storage: body.body.storage.value, parent: body.ancestors[0].id });
-    }
-    return json(200, view(page));
+    if (w.startsWith("/api/v2/")) return fake.classic.has(auth) ? json(401, { code: 401, message: "Unauthorized; scope does not match" }) : wikiV2(method, w.slice("/api/v2".length), body, who);
+    if (w.startsWith("/rest/api/")) return wikiV1(method, w.slice("/rest/api".length), who);
   }
   return json(404, { message: `the fake has no ${method} ${url}` });
+}
+
+/** The spaces the fake's site holds, by id, as v2 names a space (AFK-14883). */
+const SPACES = [
+  { id: 10, key: "PAY", name: "Payments" },
+  { id: 20, key: "OPS", name: "Operations" },
+  { id: 30, key: "HR", name: "People" },
+];
+const spaceIdOf = (key: string) => String(SPACES.find((s) => s.key === key)?.id ?? "");
+
+/**
+ * Confluence's v1 API as Atlassian serves it now (AFK-14883): only the four
+ * acts v2 has no equivalent for still answer, and every other path is gone.
+ */
+function wikiV1(method: string, rest: string, who: typeof AFK): Response {
+  const [path, query = ""] = rest.split("?");
+  const kept = method === "GET" ? keptV1(path, new URLSearchParams(query), who) : undefined;
+  if (kept) return kept;
+  gone.push(`${method} ${rest}`);
+  return json(410, { statusCode: 410, message: "com.atlassian.confluence.api.service.exceptions.pagesmodes.GoneException: This deprecated endpoint has been removed." });
+}
+
+/** What the v1 calls still kept answer: who the key is, a CQL search and a file's bytes. */
+function keptV1(path: string, q: URLSearchParams, who: typeof AFK): Response | undefined {
+  if (path === "/user/current") return json(200, who);
+  // CQL search (AFK-9816), as far as the read port's query goes: the spaces named, the text, and each filter (AFK-10336).
+  if (path === "/search") return search(q);
+  const download = /^\/content\/(\d+)\/child\/attachment\/([^/]+)\/download$/.exec(path);
+  return download ? downloaded(download[1], download[2]) : undefined;
+}
+
+function downloaded(page: string, id: string): Response {
+  const f = fake.files.find((x) => x.page === page && x.id === id);
+  if (!f) return json(404, { message: "No file" });
+  // Confluence answers with the media host's address, which carries its own token.
+  if (f.redirect !== undefined) return new Response(null, { status: 302, headers: { location: f.redirect } });
+  return new Response(new Uint8Array(f.bytes), { status: 200 });
+}
+
+function search(q: URLSearchParams): Response {
+  const cql = q.get("cql") ?? "";
+  const expand = (q.get("expand") ?? "").split(",");
+  const quoted = (re: RegExp) => [...cql.matchAll(re)].map((m) => m[1].replace(/\\(.)/g, "$1"));
+  const spaces = [...(/^space in \(([^)]*)\)/.exec(cql)?.[1] ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const text = quoted(/text ~ "((?:[^"\\]|\\.)*)"/g)[0] ?? "";
+  const labels = quoted(/label = "((?:[^"\\]|\\.)*)"/g);
+  const title = quoted(/title = "((?:[^"\\]|\\.)*)"/g)[0];
+  const since = quoted(/lastmodified >= "((?:[^"\\]|\\.)*)"/g)[0];
+  const ancestor = /ancestor = (\d+)/.exec(cql)?.[1];
+  const blogs = cql.includes("type in (page, blogpost)");
+  const beneath = (p: Fake["pages"][number]): boolean => {
+    const parent = fake.pages.find((x) => x.id === p.parent);
+    return p.parent === ancestor || (!!parent && beneath(parent));
+  };
+  const hits = fake.pages.filter(
+    (p) =>
+      spaces.includes(p.space) &&
+      (blogs || p.type !== "blogpost") &&
+      `${p.title} ${p.storage}`.toLowerCase().includes(text.toLowerCase()) &&
+      labels.every((l) => p.labels?.some((x) => x.name === l)) &&
+      (title === undefined || p.title === title) &&
+      (since === undefined || (p.when ?? "") >= since) &&
+      (ancestor === undefined || beneath(p)),
+  );
+  if (cql.endsWith(" ORDER BY lastmodified DESC")) hits.sort((a, b) => (b.when ?? "").localeCompare(a.when ?? ""));
+  return json(200, {
+    results: hits.slice(0, Number(q.get("limit") ?? 25)).map((p) => ({
+      content: {
+        id: p.id,
+        title: p.title,
+        type: p.type ?? "page",
+        space: { key: p.space },
+        ...(expand.includes("content.version") ? { version: { number: p.version, ...(p.when ? { when: p.when } : {}) } } : {}),
+        _links: { webui: `/spaces/${p.space}/pages/${p.id}` },
+      },
+      title: p.title,
+      excerpt: `@@@hl@@@${p.title}@@@endhl@@@ &amp; ${p.storage}`,
+      ...(p.when ? { lastModified: p.when } : {}),
+    })),
+    _links: { base: `https://${SITE}/wiki` },
+  });
+}
+
+/** One page of a v2 list, at most `limit` (25 unless asked), with `_links.next` carrying the cursor where more follow. */
+function listed<T>(all: T[], path: string, q: URLSearchParams): Response {
+  const from = Number(q.get("cursor") ?? 0);
+  const limit = Number(q.get("limit") ?? 25);
+  const next = from + limit < all.length ? `/wiki/api/v2${path}?limit=${limit}&cursor=${from + limit}` : undefined;
+  return json(200, { results: all.slice(from, from + limit), _links: { ...(next ? { next } : {}), base: `https://${SITE}/wiki` } });
+}
+
+/** A page or blog post as v2 sends one: its space by id, who made it by account id, and its body only where asked (AFK-14883). */
+function pageView(p: Fake["pages"][number], body: boolean) {
+  return {
+    id: p.id,
+    status: "current",
+    title: p.title,
+    spaceId: spaceIdOf(p.space),
+    ...(p.parent ? { parentId: p.parent, parentType: "page" } : {}),
+    authorId: p.createdBy.accountId,
+    version: { number: p.version, ...(p.when ? { createdAt: p.when } : {}), authorId: (p.by ?? p.createdBy).accountId },
+    ...(body ? { body: { storage: { representation: "storage", value: p.storage } } } : {}),
+    _links: { webui: `/spaces/${p.space}/pages/${p.id}`, tinyui: `/x/${p.id}` },
+  };
+}
+
+const fileView = (f: Fake["files"][number]) => ({ id: f.id, status: "current", title: f.title, mediaType: f.mediaType, fileSize: f.size, pageId: f.page, downloadLink: `/download/attachments/${f.page}/${f.title}` });
+
+const NOT_FOUND = () => json(404, { errors: [{ status: 404, code: "NOT_FOUND", title: "Not Found", detail: null }] });
+
+/** What v2 answers at a path: a match of the path's pattern, the query, the body and who asks. */
+type V2Route = [method: string, path: RegExp, answer: (m: RegExpExecArray, q: URLSearchParams, body: any, who: typeof AFK) => Response];
+
+/** One page or blog post, as v2 names it by id: a page never at `/blogposts`, nor a blog post at `/pages`. */
+const contentAt = (m: RegExpExecArray) => fake.pages.find((p) => p.id === m[2] && (p.type === "blogpost") === (m[1] === "blogposts"));
+
+/** A part of a page or blog post, listed as v2 lists it, or 404 where there is no such page. */
+const partOf = (list: (p: Fake["pages"][number], q: URLSearchParams) => unknown[]) => (m: RegExpExecArray, q: URLSearchParams) => {
+  const page = contentAt(m);
+  return page ? listed(list(page, q), m[0], q) : NOT_FOUND();
+};
+
+const above = (p: Fake["pages"][number]): Fake["pages"] => {
+  const up = fake.pages.find((x) => x.id === p.parent);
+  return up ? [...above(up), up] : [];
+};
+
+/** Confluence's v2 API, as far as afk's adapter goes (AFK-14883), from Atlassian's v2 OpenAPI document: one route a row. */
+const V2_ROUTES: V2Route[] = [
+  ["GET", /^\/spaces$/, (_m, q) => listed(SPACES.filter((s) => !q.get("keys") || q.get("keys")!.split(",").includes(s.key)), "/spaces", q)],
+  ["GET", /^\/spaces\/(\d+)$/, (m) => {
+    const space = SPACES.find((s) => String(s.id) === m[1]);
+    return space ? json(200, space) : NOT_FOUND();
+  }],
+  ["POST", /^\/users-bulk$/, (_m, _q, body) => json(200, { results: Object.values(fake.users).filter((u) => body.accountIds.includes(u.accountId)) })],
+  ["GET", /^\/pages$/, (_m, q) => listed(pagesListed(q), "/pages", q)],
+  ["POST", /^\/pages$/, (_m, _q, body, who) => made(body, who)],
+  ["GET", /^\/attachments\/([^/]+)$/, (m) => {
+    const f = fake.files.find((x) => x.id === m[1]);
+    return f ? json(200, fileView(f)) : NOT_FOUND();
+  }],
+  ["GET", /^\/(pages|blogposts)\/(\d+)\/labels$/, partOf((p) => p.labels ?? [])],
+  ["GET", /^\/(pages|blogposts)\/(\d+)\/attachments$/, partOf((p, q) => fake.files.filter((f) => f.page === p.id && (!q.get("filename") || f.title === q.get("filename"))).map(fileView))],
+  ["GET", /^\/(pages)\/(\d+)\/direct-children$/, partOf((p) => fake.pages.filter((c) => c.parent === p.id).map((c) => ({ id: c.id, status: "current", title: c.title, type: c.type ?? "page", spaceId: spaceIdOf(c.space) })))],
+  // The pages above one, the root first, by id and type alone, as v2 gives them.
+  ["GET", /^\/(pages)\/(\d+)\/ancestors$/, (m) => json(200, { results: above(contentAt(m)!).map((a) => ({ id: a.id, type: "page" })) })],
+  ["GET", /^\/(pages|blogposts)\/(\d+)$/, (m, q) => {
+    const page = contentAt(m);
+    return page ? json(200, pageView(page, q.get("body-format") === "storage")) : NOT_FOUND();
+  }],
+  ["PUT", /^\/(pages)\/(\d+)$/, (m, _q, body, who) => written(contentAt(m), body, who)],
+];
+
+function wikiV2(method: string, rest: string, body: any, who: typeof AFK): Response {
+  if (rest === fake.broken) return json(500, { errors: [{ status: 500, code: "INTERNAL_SERVER_ERROR", title: "Something went wrong" }] });
+  const [path, query = ""] = rest.split("?");
+  for (const [verb, pattern, answer] of V2_ROUTES) {
+    const m = pattern.exec(path);
+    if (m && verb === method) return answer(m, new URLSearchParams(query), body, who);
+  }
+  return NOT_FOUND();
+}
+
+/** A page v2 makes, in a space named by id. */
+function made(body: any, who: typeof AFK): Response {
+  const key = SPACES.find((s) => String(s.id) === body.spaceId)?.key;
+  if (!key) return json(400, { errors: [{ status: 400, code: "INVALID_REQUEST_PARAMETER", title: "No such space" }] });
+  const p = { id: String(500 + fake.pages.length), title: body.title, space: key, parent: body.parentId, version: 1, createdBy: who, storage: body.body.value };
+  fake.pages.push(p);
+  return json(200, pageView(p, true));
+}
+
+/** A page v2 writes again, only at the version after the one it stands at. */
+function written(page: Fake["pages"][number] | undefined, body: any, who: typeof AFK): Response {
+  if (!page) return NOT_FOUND();
+  if (body.version.number !== page.version + 1) return json(409, { errors: [{ status: 409, code: "CONFLICT", title: "Version must be incremented on update." }] });
+  Object.assign(page, { title: body.title, version: body.version.number, storage: body.body.value, parent: body.parentId, by: who });
+  return json(200, pageView(page, true));
+}
+
+/** The pages a v2 listing asks for: by ids, or by space and exact title, never a blog post. */
+function pagesListed(q: URLSearchParams) {
+  const ids = q.get("id")?.split(",");
+  const title = q.get("title");
+  const spaceId = q.get("space-id");
+  return fake.pages
+    // The title filter matched loosely here, since Atlassian's reference doesn't say it matches whole.
+    .filter((p) => p.type !== "blogpost" && (!ids || ids.includes(p.id)) && (!spaceId || spaceIdOf(p.space) === spaceId) && (title === null || p.title.toLowerCase().includes(title.toLowerCase())))
+    .map((p) => pageView(p, q.get("body-format") === "storage"));
 }
 
 function reset() {
@@ -272,6 +381,7 @@ function reset() {
       { id: "200", title: "Elsewhere", space: "OPS", parent: "", version: 1, createdBy: AFK, storage: "<p>Not here</p>" },
     ],
     files: [],
+    classic: new Set(),
     transitions: [
       { id: "11", name: "Start", to: { name: "In Progress", statusCategory: { key: "indeterminate" } } },
       { id: "21", name: "Done", to: STATUS.done, fields: { resolution: { allowedValues: [{ name: "Done" }, { name: "Won't Do" }, { name: "Duplicate" }] } } },
@@ -288,7 +398,17 @@ function reset() {
   }) as typeof fetch);
 }
 
-beforeEach(reset);
+/** The urls called since the `before`th call, past the cloud id's read, in order of url: calls made together start in no fixed order. */
+const urlsSince = (before: number) => fake.calls.slice(before).map((c) => c.url).filter((u) => !u.endsWith("/_edge/tenant_info")).sort();
+
+/** Each call the fake answered 410 to: a call left on a v1 path Atlassian has removed (AFK-14883). */
+let gone: string[] = [];
+
+beforeEach(() => {
+  gone = [];
+  reset();
+});
+afterEach(() => expect(gone, "calls to v1 paths Atlassian has removed").toEqual([]));
 afterAll(() => setAtlassianFetchForTests(null));
 
 describe("who a key belongs to", () => {
@@ -300,8 +420,26 @@ describe("who a key belongs to", () => {
     expect(fake.calls[1].lang).toBe("en");
     expect(fake.calls[1].signal).toBe(true);
     await expect(jiraAdapter.whoAmI(ctx("jira", `${SITE}/OPS`))).rejects.toThrow("afk-payments can't see project OPS");
+    fake.calls = [];
     expect(await confluenceAdapter.whoAmI(ctx("confluence"))).toEqual({ kind: "service", name: "afk-payments" });
-    await expect(confluenceAdapter.whoAmI(ctx("confluence", `${SITE}/OPS`))).rejects.toThrow("afk-payments can't see space OPS");
+    expect(fake.calls.map((c) => c.url)).toEqual([`${V1}/user/current`, `${V2}/spaces?keys=PAY&limit=250`]);
+    // A key in other capitals goes in capitals too, since v2 matches a key as sent.
+    expect(await confluenceAdapter.whoAmI(ctx("confluence", `${SITE}/pay`))).toEqual({ kind: "service", name: "afk-payments" });
+    expect(fake.calls.at(-1)!.url).toBe(`${V2}/spaces?keys=pay,PAY&limit=250`);
+    await expect(confluenceAdapter.whoAmI(ctx("confluence", `${SITE}/LEGAL`))).rejects.toThrow("afk-payments can't see space LEGAL: its admin adds it to the space.");
+  });
+
+  it("refuses a token v2 turns away, naming the granular scopes afk needs, at a space and at the site alone (AFK-14883)", async () => {
+    fake.classic.add(BEARER);
+    const words =
+      "afk-payments's token can't read Confluence's v2 API: Confluence said 401 Unauthorized; scope does not match. afk needs a token with Confluence's granular scopes: read:content-details:confluence, read:space:confluence, read:page:confluence, write:page:confluence, read:hierarchical-content:confluence, read:content.metadata:confluence, read:attachment:confluence, write:attachment:confluence, read:user:confluence.";
+    await expect(confluenceAdapter.whoAmI(ctx("confluence"))).rejects.toThrow(words);
+    // The connection alone, with no space to read, still makes a v2 call, so the token is refused at Connect rather than at its first publish.
+    fake.calls = [];
+    await expect(confluenceAdapter.whoAmI(ctx("confluence", SITE))).rejects.toThrow(words);
+    expect(fake.calls.map((c) => c.url)).toEqual([`${V1}/user/current`, `${V2}/spaces?limit=1`]);
+    fake.classic.clear();
+    expect(await confluenceAdapter.whoAmI(ctx("confluence", SITE))).toEqual({ kind: "service", name: "afk-payments" });
   });
 
   it("names a person's API token as theirs, sent as Basic to the site, and refuses a customer and a pair the site won't take, in the identity check as a connection runs it", async () => {
@@ -319,7 +457,7 @@ describe("who a key belongs to", () => {
       expect(fake.calls.every((c) => c.auth === basic(SAMS.email, SAMS.token))).toBe(true);
       fake.calls = [];
       expect((await checkConnection(row("confluence"))).identity).toEqual({ kind: "atlassian", name: "Sam Okafor" });
-      expect(fake.calls.map((c) => c.url)).toEqual([`https://${SITE}/wiki/rest/api/user/current`, `https://${SITE}/wiki/rest/api/space/PAY`]);
+      expect(fake.calls.map((c) => c.url)).toEqual([`https://${SITE}/wiki/rest/api/user/current`, `https://${SITE}/wiki/api/v2/spaces?keys=PAY&limit=250`]);
       await expect(checkConnection({ ...row("jira"), place: `${SITE}/OPS` })).rejects.toThrow("Sam Okafor can't see project OPS");
       // A service desk's customer isn't a member of the site.
       for (const tool of ["jira", "confluence"] as const) {
@@ -563,6 +701,9 @@ describe("Confluence's wiki", () => {
     expect(fake.pages[2]).toMatchObject({ version: 2, storage: "<p>v2</p>" });
     expect(await w.readPage(ctx("confluence"), page.id)).toEqual({ title: "Payments API as it stands", body: "v2" });
     expect(await w.readPage(ctx("confluence"), "100")).toEqual({ title: "Notes from afk", body: "Theirs" });
+    // Made and written on v2: the space and the parent by id, the version after the one the page stands at.
+    expect(fake.calls.find((c) => c.method === "POST")).toMatchObject({ url: `${V2}/pages`, body: { spaceId: "10", status: "current", title: "Payments API as it stands", parentId: "100", body: { representation: "storage" } } });
+    expect(fake.calls.find((c) => c.method === "PUT")).toMatchObject({ url: `${V2}/pages/502`, body: { id: "502", status: "current", parentId: "100", version: { number: 2 }, body: { representation: "storage", value: "<p>v2</p>" } } });
   });
 
   it("refuses a page another account made, one outside the space, and a parent that isn't there", async () => {
@@ -599,7 +740,8 @@ describe("through a person's API token (AFK-9813)", () => {
     // The account afk made a page as is the one Confluence checks: a page afk's service account made is not the person's.
     fake.pages.push({ id: "300", title: "afk's", space: "PAY", parent: "100", version: 1, createdBy: AFK, storage: "<p>x</p>" });
     await expect(w.putPage(sam("confluence"), { parent: "100", title: "afk's", body: "y", id: "300" })).rejects.toThrow("Page 300 is not one afk made, so afk didn't change it.");
-    expect(fake.calls.every((c) => c.url.startsWith(`https://${SITE}/wiki/rest/api/`) && c.auth === basic(SAMS.email, SAMS.token))).toBe(true);
+    expect(fake.calls.every((c) => c.url.startsWith(`https://${SITE}/wiki/api/v2/`) || c.url === `https://${SITE}/wiki/rest/api/user/current`)).toBe(true);
+    expect(fake.calls.every((c) => c.auth === basic(SAMS.email, SAMS.token))).toBe(true);
   });
 });
 
@@ -612,7 +754,7 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
     fake.pages.push({ id: "300", title: "Refunds HR", space: "HR", parent: "", version: 1, createdBy: SAM as any, storage: "<p>Refunds</p>" });
     const hits = await r.search(site, ["PAY", "OPS"], 'refunds "now"', 10);
     const call = fake.calls.find((c) => c.url.includes("/search?"))!;
-    expect(call.url.startsWith(`${WIKI}/search?`)).toBe(true);
+    expect(call.url.startsWith(`${V1}/search?`)).toBe(true);
     expect(new URL(call.url).searchParams.get("cql")).toBe('space in ("PAY", "OPS") AND type = page AND text ~ "refunds \\"now\\""');
     expect(hits).toEqual([]);
     const found = await r.search(site, ["PAY", "OPS"], "refunds", 10);
@@ -622,7 +764,11 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
   });
 
   it("reads a page as text with the pages under it, by id or by title, and answers one in another space as outside", async () => {
+    // A title that only holds the one asked for comes first, and is passed over: the title is matched whole.
+    fake.pages.unshift({ id: "98", title: "Refunds archive", space: "PAY", parent: "", version: 1, createdBy: SAM as any, storage: "<p>Old</p>" });
     fake.pages.push({ id: "101", title: "Refunds", space: "PAY", parent: "100", version: 1, createdBy: SAM as any, storage: "<p>Under it</p>" });
+    // A folder under a page is no page to read, so it isn't listed as one.
+    fake.pages.push({ id: "103", title: "Old notes", space: "PAY", parent: "100", version: 1, createdBy: SAM as any, storage: "", type: "folder" });
     expect(await r.page(site, { id: "100" }, ["PAY"])).toEqual({
       id: "100",
       title: "Notes from afk",
@@ -640,11 +786,13 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
     expect((await r.page(site, { space: "PAY", title: "Refunds" }, ["PAY"]))).toMatchObject({ id: "101", text: "Under it", children: [] });
     const before = fake.calls.length;
     expect(await r.page(site, { id: "200" }, ["PAY"])).toEqual({ outside: "OPS", title: "Elsewhere" });
-    // Neither the text of a page outside the spaces nor the pages under it is read.
-    expect(fake.calls.slice(before).map((c) => c.url)).toEqual([`${WIKI}/content/200?expand=space`]);
+    // Neither the text of a page outside the spaces nor the pages under it is read: the page with no body, the spaces held, and the other space's key.
+    expect(urlsSince(before)).toEqual([`${V2}/pages/200`, `${V2}/spaces/20`, `${V2}/spaces?keys=PAY&limit=250`]);
     const then = fake.calls.length;
     expect(await r.page(site, { space: "OPS", title: "Elsewhere" }, ["PAY"])).toEqual({ outside: "OPS", title: "Elsewhere" });
-    expect(fake.calls.slice(then).map((c) => c.url)).toEqual([`${WIKI}/content?type=page&spaceKey=OPS&title=Elsewhere&expand=space&limit=2`]);
+    expect(urlsSince(then)).toEqual([`${V2}/pages?space-id=20&title=Elsewhere&status=current&limit=25`, `${V2}/spaces?keys=PAY,OPS&limit=250`]);
+    // A space held in other capitals is the same space.
+    expect(await r.page(site, { id: "100" }, ["pay"])).toMatchObject({ id: "100", space: "PAY" });
     expect(await r.page(site, { id: "999" }, ["PAY"])).toBeNull();
     await expect(r.page(site, { id: "1 OR 1=1" }, ["PAY"])).rejects.toThrow("is not a Confluence page's id");
   });
@@ -663,17 +811,33 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
     });
     const before = fake.calls.length;
     expect(await r.page(site, { id: "102" }, ["PAY"])).toMatchObject({ version: 12, changedAt: "2026-03-14T08:30:00.000Z", ancestors: ["Notes from afk", "Releases"], labels: ["runbook", "ops"] });
-    // One more expand on the body read: no further call, past the attachments' own listing (AFK-10338).
-    expect(fake.calls.slice(before).map((c) => c.url).filter((u) => u.startsWith(WIKI))).toEqual([
-      `${WIKI}/content/102?expand=space`,
-      `${WIKI}/content/102?expand=body.storage,version,ancestors,metadata.labels`,
-      `${WIKI}/content/102/child/page?limit=100`,
-      `${WIKI}/content/102/child/attachment?limit=100`,
+    // On v2 (AFK-14883): the page and the spaces, then its body, labels, the pages under and above it and its files, and the titles above it in one read.
+    expect(urlsSince(before)).toEqual([
+      `${V2}/pages/102`,
+      `${V2}/pages/102/ancestors?limit=250`,
+      `${V2}/pages/102/attachments?limit=100`,
+      `${V2}/pages/102/direct-children?limit=100`,
+      `${V2}/pages/102/labels?limit=250`,
+      `${V2}/pages/102?body-format=storage`,
+      `${V2}/pages?id=100,101&limit=250`,
+      `${V2}/spaces?keys=PAY&limit=250`,
     ]);
     expect(await r.search(site, ["PAY"], "runbook", 10)).toEqual([expect.objectContaining({ id: "102", changedAt: "2026-03-14T08:30:00.000Z" })]);
     expect(new URL(fake.calls.at(-1)!.url).searchParams.get("expand")).toBe("content.space,content.version");
     // A page whose version says no time has none, rather than a guess.
     expect(await r.page(site, { id: "101" }, ["PAY"])).not.toHaveProperty("changedAt");
+  });
+
+  it("follows v2's cursor for a page's labels, and says there are more pages under it where v2 gives a next (AFK-14883)", async () => {
+    fake.pages[0].labels = Array.from({ length: 260 }, (_, i) => ({ name: `l${i}`, prefix: "global" }));
+    for (let i = 0; i < 101; i++) fake.pages.push({ id: String(1000 + i), title: `Child ${i}`, space: "PAY", parent: "100", version: 1, createdBy: SAM as any, storage: "" });
+    const before = fake.calls.length;
+    const page = (await r.page(site, { id: "100" }, ["PAY"])) as WikiPage;
+    expect({ labels: page.labels.length, children: page.children.length, moreChildren: page.moreChildren }).toEqual({ labels: 260, children: 100, moreChildren: true });
+    expect(fake.calls.slice(before).map((c) => c.url).filter((u) => u.includes("/labels"))).toEqual([`${V2}/pages/100/labels?limit=250`, `${V2}/pages/100/labels?limit=250&cursor=250`]);
+    // A part Confluence fails to send fails the read in its words, rather than a page read short.
+    fake.broken = "/pages/100?body-format=storage";
+    await expect(r.page(site, { id: "100" }, ["PAY"])).rejects.toThrow("Reading page 100 failed: Confluence said 500 Something went wrong");
   });
 
   it("reads a page's storage as markdown, a link by title alone pointing into the page's own space (AFK-10318)", async () => {
@@ -682,7 +846,7 @@ describe("Confluence read for every session of its client (AFK-9816)", () => {
   });
 });
 
-describe("a page named by its url, on v1 (AFK-10334)", () => {
+describe("a page named by its url (AFK-10334)", () => {
   const r = confluenceAdapter.wikiRead!;
   const which = (url: string) => {
     const address = wikiAddress(url);
@@ -693,17 +857,17 @@ describe("a page named by its url, on v1 (AFK-10334)", () => {
   it("looks each form up as an id or a title is, and never requests a short link, as Bearer through api.atlassian.com or Basic to the site", async () => {
     fake.pages.push({ id: "1355412691", title: "Release runbook", space: "PAY", parent: "", version: 1, createdBy: SAM as any, storage: "<p>Ship it</p>" });
     const forms: [string, string][] = [
-      [`https://${SITE}/wiki/spaces/PAY/pages/1355412691/Release+runbook`, "/content/1355412691?expand=space"],
-      [`https://${SITE}/wiki/pages/viewpage.action?pageId=1355412691`, "/content/1355412691?expand=space"],
-      [`https://${SITE}/wiki/x/0-TJU`, "/content/1355412691?expand=space"],
-      [`https://${SITE}/wiki/display/PAY/Release+runbook`, "/content?type=page&spaceKey=PAY&title=Release%20runbook&expand=space&limit=2"],
-      ["confluence:PAY/Release runbook", "/content?type=page&spaceKey=PAY&title=Release%20runbook&expand=space&limit=2"],
-      ["confluence:1355412691", "/content/1355412691?expand=space"],
+      [`https://${SITE}/wiki/spaces/PAY/pages/1355412691/Release+runbook`, "/api/v2/pages/1355412691"],
+      [`https://${SITE}/wiki/pages/viewpage.action?pageId=1355412691`, "/api/v2/pages/1355412691"],
+      [`https://${SITE}/wiki/x/0-TJU`, "/api/v2/pages/1355412691"],
+      [`https://${SITE}/wiki/display/PAY/Release+runbook`, "/api/v2/spaces?keys=PAY&limit=250"],
+      ["confluence:PAY/Release runbook", "/api/v2/spaces?keys=PAY&limit=250"],
+      ["confluence:1355412691", "/api/v2/pages/1355412691"],
     ];
     for (const [form, first] of forms) {
       for (const [credential, base, auth] of [
         [{ value: "afk-token" }, WIKI, BEARER],
-        [SAMS, `https://${SITE}/wiki/rest/api`, basic(SAMS.email, SAMS.token)],
+        [SAMS, `https://${SITE}/wiki`, basic(SAMS.email, SAMS.token)],
       ] as const) {
         const before = fake.calls.length;
         expect(await r.page(ctx("confluence", SITE, credential), which(form), ["PAY"]), form).toMatchObject({ id: "1355412691", title: "Release runbook", text: "Ship it" });
@@ -717,7 +881,7 @@ describe("a page named by its url, on v1 (AFK-10334)", () => {
   it("reads only the space of a page a url names outside the spaces", async () => {
     const before = fake.calls.length;
     expect(await r.page(ctx("confluence", SITE), which(`https://${SITE}/wiki/x/yA`), ["PAY"])).toEqual({ outside: "OPS", title: "Elsewhere" });
-    expect(fake.calls.slice(before).map((c) => c.url).filter((u) => !u.endsWith("/_edge/tenant_info"))).toEqual([`${WIKI}/content/200?expand=space`]);
+    expect(urlsSince(before)).toEqual([`${V2}/pages/200`, `${V2}/spaces/20`, `${V2}/spaces?keys=PAY&limit=250`]);
   });
 });
 
@@ -766,7 +930,8 @@ describe("search_wiki's filters on Confluence (AFK-10336)", () => {
 
   it("reads a page's title and space alone, with nothing of its text, for a search under it", async () => {
     expect(await r.pageSpace(site, "100")).toEqual({ id: "100", title: "Notes from afk", space: "PAY" });
-    expect(fake.calls.at(-1)!.url).toBe(`${WIKI}/content/100?expand=space`);
+    // The page with no body, then its space's key by the id v2 gives.
+    expect(urlsSince(fake.calls.length - 2)).toEqual([`${V2}/pages/100`, `${V2}/spaces/10`]);
     expect(await r.pageSpace(site, "999")).toBeNull();
   });
 });
@@ -784,7 +949,7 @@ describe("a page's attachments, read for every session of its client (AFK-10338)
     expect(page.attachments).toHaveLength(100);
     expect(page.attachments[0]).toEqual({ id: "att7", name: "design.drawio", mediaType: "application/vnd.jgraph.mxfile", size: 5 });
     expect(page.moreAttachments).toBe(true);
-    expect(fake.calls.some((c) => c.url === `${WIKI}/content/100/child/attachment?limit=100`)).toBe(true);
+    expect(fake.calls.some((c) => c.url === `${V2}/pages/100/attachments?limit=100`)).toBe(true);
   });
 
   it("reads a file's metadata and its page's space by id, or by page and name, and answers one in another space as outside, its bytes unread", async () => {
@@ -796,7 +961,7 @@ describe("a page's attachments, read for every session of its client (AFK-10338)
     expect(await r.attachment(site, { id: "att8" }, ["PAY"])).toEqual({ outside: "OPS", page: "Elsewhere", name: "elsewhere.txt" });
     expect(await r.attachment(site, { page: "200", name: "elsewhere.txt" }, ["PAY"])).toEqual({ outside: "OPS", page: "Elsewhere", name: "elsewhere.txt" });
     // Only the file's metadata and its page's space: no listing, no download.
-    expect(fake.calls.slice(before).map((c) => c.url)).toEqual([`${WIKI}/content/att8?expand=container`, `${WIKI}/content/200?expand=space`, `${WIKI}/content/200?expand=space`]);
+    expect(urlsSince(before)).toEqual([`${V2}/attachments/att8`, `${V2}/pages/200`, `${V2}/pages/200`, `${V2}/spaces/20`, `${V2}/spaces/20`, `${V2}/spaces?keys=PAY&limit=250`, `${V2}/spaces?keys=PAY&limit=250`]);
     expect(await r.attachment(site, { id: "att99" }, ["PAY"])).toBeNull();
     expect(await r.attachment(site, { page: "100", name: "gone.txt" }, ["PAY"])).toBeNull();
     await expect(r.attachment(site, { id: "../att7" }, ["PAY"])).rejects.toThrow("is not a Confluence attachment's id");
@@ -809,7 +974,7 @@ describe("a page's attachments, read for every session of its client (AFK-10338)
     fake.calls = [];
     expect(Buffer.from(await r.download(site, file, 50 * MB)).toString()).toBe("<mx/>");
     expect(fake.calls.map((c) => [c.url, c.auth])).toEqual([
-      [`${WIKI}/content/100/child/attachment/att7/download`, BEARER],
+      [`${V1}/content/100/child/attachment/att7/download`, BEARER],
       [`${MEDIA}/file/att7/binary?token=media-token`, ""],
     ]);
     fake.calls = [];
@@ -837,9 +1002,9 @@ describe("a page's attachments, read for every session of its client (AFK-10338)
       fake.files = [drawio({ redirect: to })];
       fake.calls = [];
       await expect(r.download(site, file, 50 * MB)).rejects.toThrow(`Confluence sent afk to ${host} for design.drawio, which isn't Atlassian's, so afk didn't follow.`);
-      expect(fake.calls.map((c) => c.url).filter((u) => !u.endsWith("/_edge/tenant_info"))).toEqual([`${WIKI}/content/100/child/attachment/att7/download`]);
+      expect(fake.calls.map((c) => c.url).filter((u) => !u.endsWith("/_edge/tenant_info"))).toEqual([`${V1}/content/100/child/attachment/att7/download`]);
     }
-    fake.files = [drawio({ redirect: `${WIKI}/content/100/child/attachment/att7/download` })];
+    fake.files = [drawio({ redirect: `${V1}/content/100/child/attachment/att7/download` })];
     await expect(r.download(site, file, 50 * MB)).rejects.toThrow("Confluence redirected design.drawio more than 5 times, so afk stopped following it.");
   });
 

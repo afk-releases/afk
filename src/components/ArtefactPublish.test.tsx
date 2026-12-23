@@ -457,7 +457,7 @@ describe("the parent page by title (AFK-14528)", () => {
     parentRead = { parentUnread: "There is no page 123456 afk's account can see in ARCH." };
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
-    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456. Its title couldn't be read. There is no page 123456 afk's account can see in ARCH.");
+    expect(factsOf(await screen.findByRole("dialog"))[1]).toBe("Parent page: Page 123456. The title couldn't be read. There is no page 123456 afk's account can see in ARCH.");
   });
 
   it("names the parent by id where afk's own read failed, in afk's failure words, never dropping it (AFK-14973)", async () => {
@@ -466,7 +466,7 @@ describe("the parent page by title (AFK-14528)", () => {
     pressFor("admin");
     fireEvent.click(screen.getByRole("button", { name: "Publish to Confluence" }));
     const dialog = await screen.findByRole("dialog");
-    expect(factsOf(dialog)[1]).toBe("Parent page: Page 123456. Its title couldn't be read. afk couldn't be reached.");
+    expect(factsOf(dialog)[1]).toBe("Parent page: Page 123456. The title couldn't be read. afk couldn't be reached.");
     expectFailureLine(dialog.querySelector("dd [role=\"status\"]")!);
   });
 

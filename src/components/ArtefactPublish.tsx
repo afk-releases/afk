@@ -393,7 +393,7 @@ function ParentWords({ place, read, failure }: { place: ArtefactPlace; read: Art
   if (why === null) return <>Page {place.parent}</>;
   return (
     <>
-      Page {place.parent}. <ReadFailed inline failure={why} name="Its title" />
+      Page {place.parent}. <ReadFailed inline failure={why} name="The title" />
     </>
   );
 }

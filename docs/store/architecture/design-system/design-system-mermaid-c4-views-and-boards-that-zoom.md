@@ -77,7 +77,28 @@ shows it exists, and *Its row in the parts*, which unfolds the table and
 highlights the row. Below `lg` it is a sheet over the lower half with the
 same shadow, adding *It talks to*, the lines the view draws from the part,
 and the part moves into the upper half; Close, a swipe down or a tap on the
-drawing puts it away. Where it sits is the caller's (`FrameView`), kept per
+drawing puts it away. From the `hub` delivery that carries AFK-14989's
+change, a desk's chosen part opens in the Parts panel instead (`PartsPanel`
+in `C4Part.tsx`, board *desk-part* of [the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6)),
+and no popover opens. The panel lies over the frame's right edge with a
+popover's shadow, 360px wide or 45% of the frame where that is less
+(`panelWidth`), so the drawing never reflows, in Full screen and on a
+change's drawing as on the page. Its head holds *Find a part*, a labelled
+search field, and Close. With a part chosen it shows *Chosen*, the part's
+name, its kind and where it sits, its description cut to four lines with
+*More*, *What shows it exists*, and *Its lines · N out, M in* with *It calls*
+and *It is called by*, each line as "<part>, <label>, over <technology>"
+(`partsOf` gives each part `calls` and `calledBy`). With none chosen, or
+while words are searched, it lists every part with its kind, filtered by
+name or kind (`findParts`), and choosing one chooses it. A chosen part the
+panel or the frame's edge would hide moves into what is left in sight. The
+toolbar's *Parts* (`aria-pressed`, from `lg`, before Full screen, its icon
+alone once the toolbar folds to its second step) opens it listing every
+part, and closes it. Esc or Close puts it away, and the overview sits left
+of it. The phone's sheet lists both ways of the part's lines too. Either
+links to a row (*Row in the parts*) only where the drawing has a table
+beneath it: a first drawing under review, a change's drawing, the
+Architect page's *First drawing* section once that drawing is answered. Where it sits is the caller's (`FrameView`), kept per
 view, so a change's Before and After show the same place at the same zoom.
 
 **The Architect page's drawing** (AFK-14987). From the `hub` delivery that
@@ -98,7 +119,13 @@ than a CSS size container, which would hold Full screen's `position: fixed`
 to that box. A waiting first drawing's answer bar sits beneath that box, so
 the frame ends above it. The key sits in the frame's lower left. Below `lg`
 the frame is 400px tall, under the view switch. Its parts table sits beneath
-in the column (`beneath`).
+in the column (`beneath`). From the `hub` delivery that carries AFK-14989's
+change, an accepted Architecture's page has no parts table, since the Parts
+panel holds every part: below `lg` its parts lead the column as rows
+(`PartRows`), *Parts · N* with *Find a part*, which puts a search field above
+them, and a row for each part, its name, kind and two lines of its
+description, a tap on which chooses the part in the drawing (`pick`) and
+opens its sheet. A first drawing under review keeps every part in its table.
 
 **How many shapes a row** (AFK-14969). From the `hub` delivery that carries
 AFK-14969's change, the frame tells its caller how many shapes a row of its

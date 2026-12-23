@@ -288,8 +288,7 @@ async function endedAskingItems(
       kind: "stuck",
       ref: record.ref ?? null,
       title: place || record.title,
-      product: record.altitude === "product" ? named(record.attachId) : null,
-      ...clientOf(record, clients),
+      ...placeOf(record, named, clients),
       from: sessionFrom(record, place && place !== "unknown" ? place : ""),
       subject: STUCK_SUBJECT.asking,
       snippet: plainSnippet(lastSaid ?? record.title),
@@ -390,6 +389,15 @@ async function clientsOf(records: Pick<HarnessSession, "altitude">[]): Promise<R
 function clientOf(record: Pick<HarnessSession, "altitude" | "attachId">, clients: ReadonlyMap<string, string>): Pick<InboxItem, "client"> {
   const name = record.altitude === "client" ? clients.get(record.attachId) : undefined;
   return { client: name === undefined ? null : { id: record.attachId, name } };
+}
+
+/** An ended exploration's product or client (AFK-14835): a product's row names its product, a client's its client. */
+function placeOf(
+  record: Pick<HarnessSession, "altitude" | "attachId">,
+  named: (id: string) => { id: string; name: string },
+  clients: ReadonlyMap<string, string>,
+): Pick<InboxItem, "product" | "client"> {
+  return { product: record.altitude === "product" ? named(record.attachId) : null, ...clientOf(record, clients) };
 }
 
 /** Why afk parked a parked Do from its rest, where it did (AFK-2973): what its pane says came before. */

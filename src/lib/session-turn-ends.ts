@@ -866,7 +866,7 @@ export class SessionTurnEnds {
     const record = need.todo || need.parkable || need.idles ? await this.session.identity() : null;
     const todo = need.todo && record?.altitude === "todo" ? await getTodo(record.attachId) : null;
     const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? { idles: idlesOn(record), explores: exploresOn(record) } : {};
-    const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record.altitude === "product" ? record.attachId : null) : undefined;
+    const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record) : undefined;
     return {
       status: this.status,
       rest: this.rest,
@@ -890,15 +890,15 @@ export class SessionTurnEnds {
    * it up, so the idle hold leaves it (AFK-8246): a finding it took and owes a card for
    * (AFK-344), its account's usage window, or the product's open sitting it
    * presents, the one session a sitting's stage follows (AFK-449), read only
-   * on a product (`productId`), since a client has no sitting. A read
+   * at product altitude, since a client has no sitting (AFK-14835). A read
    * that fails holds it, so the hold only ever ends what it has read.
    */
-  private async idleHeld(productId: string | null): Promise<boolean> {
+  private async idleHeld(record: SessionIdentity): Promise<boolean> {
     try {
       if (await holdsTakenFinding(this.id, QUESTIONS_TOOL)) return true;
       if ((await listLimitedSessions()).some((s) => s.id === this.id)) return true;
-      if (productId === null) return false;
-      const deck = await currentDeckForProduct(productId);
+      if (record.altitude !== "product") return false;
+      const deck = await currentDeckForProduct(record.attachId);
       return !!deck && deck.heldAt === null && deck.presentingSessionId === this.id;
     } catch (e) {
       log.warn("session-manager", `could not read what holds session ${this.id} up, so the idle hold keeps it`, e);

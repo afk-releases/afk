@@ -92,8 +92,12 @@ export async function peerReaderOf(name: string): Promise<PeerReader | null> {
   if (within === null) return null;
   const parts = within.split("/");
   if (parts.length === 2 && parts[0] === "client") return await clientReaderOf(parts[1]);
-  const [slug, peer, ref, ...rest] = parts;
-  if ((peer !== "role" && peer !== "explore") || !ref || rest.length > 0) return null;
+  return parts.length === 3 ? await productReaderOf(parts[0], parts[1], parts[2]) : null;
+}
+
+/** The role or exploration a product's `<slug>/<peer>/<ref>` name addresses, or null. */
+async function productReaderOf(slug: string, peer: string, ref: string): Promise<PeerReader | null> {
+  if ((peer !== "role" && peer !== "explore") || !ref) return null;
   const record = await getSessionByRef(ref);
   if (!record || record.altitude !== "product") return null;
   const product = await getProduct(record.attachId);

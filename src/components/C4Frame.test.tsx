@@ -12,21 +12,28 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { expectAccessible } from "./test-a11y";
 import type { FrameView } from "./C4Frame";
 
-/** Each chart the stand-in was handed, in order. */
+/** Each chart the stand-in was handed, in order, and whether it was drawn wide. */
 const charts: string[] = [];
+const wides: boolean[] = [];
+/** How the stand-in draws: how wide a chart is, and how long it takes, 0 drawing at once. */
+const stand = { widthOf: (_chart: string) => 2000, takes: 0 };
 
 // jsdom can't lay Mermaid out, so the stand-in draws a framed C4 drawing 2000 × 800 with one part, as Mermaid ids it.
 vi.mock("./Markdown", () => ({
   default: ({ children }: { children: string }) => <span>{children}</span>,
-  MermaidDiagram: ({ chart, onDrawn }: { chart: string; onDrawn?: (svg: SVGSVGElement) => void }) => {
+  MermaidDiagram: ({ chart, onDrawn, wide }: { chart: string; onDrawn?: (svg: SVGSVGElement) => void; wide?: boolean }) => {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
       charts.push(chart);
-      onDrawn?.(ref.current!.querySelector("svg")!);
-    }, [chart, onDrawn]);
+      wides.push(wide === true);
+      const drawn = () => onDrawn?.(ref.current!.querySelector("svg")!);
+      if (stand.takes === 0) return drawn();
+      const later = setTimeout(drawn, stand.takes);
+      return () => clearTimeout(later);
+    }, [chart, onDrawn, wide]);
     return (
       <div ref={ref} className="mermaid-diagram">
-        <svg id="mermaid-t" aria-roledescription="c4" data-c4-framed="1" viewBox="0 0 2000 800">
+        <svg id="mermaid-t" aria-roledescription="c4" data-c4-framed="1" viewBox={`0 0 ${stand.widthOf(chart)} 800`}>
           <g id="mermaid-t-web">
             <rect x="10" y="10" width="200" height="100" />
           </g>
@@ -52,6 +59,9 @@ beforeAll(() => {
 beforeEach(() => {
   width = 1100;
   charts.length = 0;
+  wides.length = 0;
+  stand.widthOf = () => 2000;
+  stand.takes = 0;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -213,6 +223,8 @@ describe("how many shapes it draws in a row (AFK-14969)", () => {
     act(() => vi.advanceTimersByTime(1));
     expect(told).toEqual(["5", "7"]);
     expect(charts.at(-1)).toContain('$c4ShapeInRow="7"');
+    // Past four a row, Mermaid is told to wrap at the count alone, never the screen.
+    expect(wides).toEqual([true, true]);
     // Back within five's width before it settles: nothing is told, and nothing redrawn.
     width = 1600;
     resized();
@@ -263,5 +275,44 @@ describe("how many shapes it draws in a row (AFK-14969)", () => {
     const own = 'C4Context\n  UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="1")\n';
     render(<Framed source={own} />);
     expect(charts).toEqual([own]);
+  });
+
+  it("opens a redrawn view at its own drawing's width, never the last drawing's while the next one draws", () => {
+    vi.useFakeTimers();
+    stand.widthOf = (chart) => (chart.includes('"7"') ? 2500 : 1000);
+    stand.takes = 50;
+    render(<Framed />);
+    act(() => vi.advanceTimersByTime(50));
+    const zoom = screen.getByRole("status", { name: "Zoom level" });
+    expect(zoom.textContent).toBe("100%");
+    width = 1900;
+    resized();
+    act(() => vi.advanceTimersByTime(SETTLE_MS));
+    // The new drawing is still drawing: nothing is shown where it will sit.
+    expect(layer().className).toContain("invisible");
+    act(() => vi.advanceTimersByTime(50));
+    // 1,900 of 2,500 is 76%, held to 80%; the last drawing's 1,000 would have opened it at 100%.
+    expect(zoom.textContent).toBe("80%");
+    expect(layer().className).not.toContain("invisible");
+  });
+
+  it("hides the drawing while the next view draws where the caller placed it, and puts a chosen part away", () => {
+    vi.useFakeTimers();
+    stand.takes = 50;
+    function Placed({ source }: { source: string }) {
+      const [view, setView] = useState<FrameView | null>({ scale: 1, x: 0, y: 0 });
+      return <C4Frame source={source} label="Containers view" name="Diagram" view={view} onView={setView} parts={PARTS} shapes={4} onShapes={() => {}} />;
+    }
+    const { rerender } = render(<Placed source="C4Container" />);
+    act(() => vi.advanceTimersByTime(50));
+    expect(layer().className).not.toContain("invisible");
+    const part = screen.getByRole("button", { name: "Server" });
+    act(() => part.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(screen.getByRole("dialog", { name: "Server" })).toBeTruthy();
+    rerender(<Placed source="C4Context" />);
+    expect(layer().className).toContain("invisible");
+    expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
+    act(() => vi.advanceTimersByTime(50));
+    expect(layer().className).not.toContain("invisible");
   });
 });

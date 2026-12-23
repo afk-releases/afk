@@ -16,7 +16,7 @@ import {
   type C4View,
   type ViewChange,
 } from "@/lib/architecture";
-import { nextFit, type RowFit } from "@/lib/c4-row";
+import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
 
 /**
  * The architect's views drawn (AFK-2427, boards 1, 3 and 5 of AFK-2399's
@@ -113,11 +113,16 @@ type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
  * Where each view sits in its frame, by view, kept across the view switch
  * and shared by a change's Before and After, and how many shapes each draws
  * in a row, shared the same way (AFK-14969). A new count redraws every
- * view, so each opens afresh at its frame's width.
+ * view, so each opens afresh at its frame's width; while a frame is in full
+ * screen, only it places a view, so a frame beneath never opens the view
+ * at its own width.
  */
 function useFrameViews() {
   const [placed, setPlaced] = useState<Placed>({ shapes: null, fullFrame: null, views: {} });
-  const place = useCallback((view: C4View) => (v: FrameView) => setPlaced((was) => ({ ...was, views: { ...was.views, [view]: v } })), []);
+  const place = useCallback(
+    (view: C4View, frame: string) => (v: FrameView) => setPlaced((was) => (behindFull(was, frame) ? was : { ...was, views: { ...was.views, [view]: v } })),
+    [],
+  );
   const fit = useCallback(
     (frame: string) => (shapes: number, full: boolean) =>
       setPlaced((was) => {
@@ -255,7 +260,7 @@ export function ArchitectureDrawing({
         label={`${C4_LABEL[shown]} view`}
         name="Diagram"
         view={placed[shown] ?? null}
-        onView={place(shown)}
+        onView={place(shown, "drawing")}
         parts={parts}
         onRow={open}
         head={head}
@@ -339,7 +344,7 @@ export function ArchitectureChange({ before, after, productName }: { before: str
           label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
           name={baseline ? "Diagram" : `Diagram, ${which}`}
           view={placed[change.view] ?? null}
-          onView={place(change.view)}
+          onView={place(change.view, which)}
           parts={which === "before" ? beforeParts : afterParts}
           onRow={open}
           head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}

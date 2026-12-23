@@ -3,7 +3,7 @@
 // and one count shared by an Architecture's frames.
 
 import { describe, expect, it } from "vitest";
-import { boundariesInRow, nextFit, shapesInRow, wideRows, withRow } from "./c4-row";
+import { behindFull, boundariesInRow, nextFit, shapesInRow, wideRows, withRow } from "./c4-row";
 
 describe("how many shapes a row of a frame holds", () => {
   it("takes the most whose row of 316n + 24px fits at 80%, as the frames measured on 23 Dec 2026", () => {
@@ -71,5 +71,11 @@ describe("the count an Architecture's frames share", () => {
     expect(full).toEqual({ shapes: 7, fullFrame: "before" });
     expect(nextFit(full, "after", 4, false)).toBe(full);
     expect(nextFit(full, "before", 4, false)).toEqual({ shapes: 4, fullFrame: null });
+  });
+
+  it("names a frame behind another in full screen, and none while no frame is", () => {
+    expect(behindFull({ shapes: 7, fullFrame: "before" }, "after")).toBe(true);
+    expect(behindFull({ shapes: 7, fullFrame: "before" }, "before")).toBe(false);
+    expect(behindFull({ shapes: 4, fullFrame: null }, "after")).toBe(false);
   });
 });

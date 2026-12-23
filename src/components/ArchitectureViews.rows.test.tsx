@@ -5,22 +5,30 @@
 // frame in full screen sets it while it is there, and choosing another
 // view in full screen stays in full screen.
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The charts each frame was last handed, by the frame's name. */
 const drawn = new Map<string, string>();
 
-// jsdom can't lay Mermaid out: the stand-in records the chart its frame hands it, by the frame's name.
+// jsdom can't lay Mermaid out: the stand-in records the chart its frame hands it, by the frame's name, and
+// draws it 300px wide a shape in a row, so where a view opens shows the count it opened at.
 vi.mock("./Markdown", () => ({
   default: ({ children }: { children: string }) => <span>{children}</span>,
-  MermaidDiagram: function Stand({ chart }: { chart: string }) {
+  MermaidDiagram: function Stand({ chart, onDrawn }: { chart: string; onDrawn?: (svg: SVGSVGElement) => void }) {
+    const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
-      const frame = document.querySelector(`[data-chart="${CSS.escape(chart)}"]`)?.closest('[role="region"]');
+      const frame = ref.current!.closest('[role="region"]');
       drawn.set(frame?.getAttribute("aria-label") ?? "", chart);
-    }, [chart]);
-    return <div className="mermaid-diagram" data-chart={chart} />;
+      onDrawn?.(ref.current!.querySelector("svg")!);
+    }, [chart, onDrawn]);
+    const wide = 300 * Number(/\$c4ShapeInRow="(\d+)"/.exec(chart)?.[1] ?? 4);
+    return (
+      <div ref={ref} className="mermaid-diagram">
+        <svg aria-roledescription="c4" data-c4-framed="1" viewBox={`0 0 ${wide} 800`} />
+      </div>
+    );
   },
 }));
 
@@ -83,11 +91,16 @@ describe("a change's Before and After", () => {
   it("draw with one count, the full-screen frame's while it is there, and the page's again once it leaves", () => {
     render(<ArchitectureChange before={CONTAINERS} after={CHANGED} />);
     expect([row(drawn.get("Diagram, before")), row(drawn.get("Diagram, after"))]).toEqual(["4", "4"]);
+    const zoom = () => screen.getAllByRole("status", { name: "Zoom level" }).map((z) => z.textContent);
+    // 1,100 of a drawing 1,200 wide.
+    expect(zoom()).toEqual(["92%", "92%"]);
     const [beforeFull] = screen.getAllByRole("button", { name: "Full screen" });
     fireEvent.click(beforeFull);
     resized();
     act(() => vi.advanceTimersByTime(SETTLE_MS));
     expect([row(drawn.get("Diagram, before")), row(drawn.get("Diagram, after"))]).toEqual(["7", "7"]);
+    // Reopened at the new count: 1,900 of 2,100 in full screen, never the page's 92% kept.
+    expect(zoom()[0]).toBe("90%");
     // The page's frame, told again behind full screen, doesn't narrow the view in it.
     resized();
     act(() => vi.advanceTimersByTime(SETTLE_MS));

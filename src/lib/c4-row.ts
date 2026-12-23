@@ -72,6 +72,11 @@ export interface RowFit {
  */
 export function nextFit(was: RowFit, frame: string, shapes: number, full: boolean): RowFit {
   if (full) return { shapes, fullFrame: frame };
-  if (was.fullFrame !== null && was.fullFrame !== frame) return was;
+  if (behindFull(was, frame)) return was;
   return { shapes, fullFrame: null };
+}
+
+/** Whether another of the Architecture's frames is in full screen, so this one, beneath it, tells and places nothing. */
+export function behindFull(fit: RowFit, frame: string): boolean {
+  return fit.fullFrame !== null && fit.fullFrame !== frame;
 }

@@ -208,11 +208,8 @@ function sized(r: () => number, tool: string, n: number, size: number): Record<s
   return inputOf(r, tool, n, Math.max(1, size - over));
 }
 
-let picture: string | null = null;
-
 /** The one picture the results carry: a PNG of 160 by 160 pixels of noise, about 100 KB in base64. */
 export function seedPicture(): string {
-  if (picture) return picture;
   const side = 160;
   const r = seeded(14901);
   const raw = Buffer.alloc((side * 3 + 1) * side);
@@ -230,8 +227,7 @@ export function seedPicture(): string {
   header.writeUInt32BE(side, 4);
   header.set([8, 2, 0, 0, 0], 8);
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-  picture = png.toString("base64");
-  return picture;
+  return png.toString("base64");
 }
 
 /** A thinking block's signature: the CLI's are about 1,200 characters of base64. */
@@ -255,6 +251,7 @@ const assistant = (id: string, block: Record<string, unknown>) => ({
 export function longExplorationEvents(count: number, person: { id: string; name: string } | null = null): SeedEvent[] {
   const r = seeded(14901);
   const [textSize, resultSize, inputSize] = [textSizes(), resultSizes(), inputSizes()];
+  const picture = seedPicture();
   const out: SeedEvent[] = [];
   let n = 0;
   const system = (subtype: string, extra: Record<string, unknown>) => ({ type: "sdk" as const, payload: { type: "system", subtype, ...extra, session_id: "long-exploration", uuid: `sys_${n++}` } });
@@ -279,7 +276,7 @@ export function longExplorationEvents(count: number, person: { id: string; name:
       const content = pictured
         ? [
             { type: "text", text },
-            { type: "image", source: { type: "base64", media_type: "image/png", data: seedPicture() } },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: picture } },
           ]
         : text;
       events.push({

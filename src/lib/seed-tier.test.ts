@@ -611,7 +611,8 @@ describe("afk's stand-in at afk's size (AFK-1672)", () => {
     const chained = (await store.listProducts()).find((p) => p.name === "Fixture chain")!;
     const sessions = await store.listExplorationSessions();
     const long = sessions.filter((s) => s.title === "A long exploration");
-    expect(long.map((s) => [s.attachId, s.status])).toEqual([[chained.id, "ended"]]);
+    // Ended, but holding a resume handle, so its message box takes typing.
+    expect(long.map((s) => [s.attachId, s.status, s.cliSessionId])).toEqual([[chained.id, "ended", "long-exploration"]]);
     expect(sessions[0].id).toBe(long[0].id);
     const events = await store.listSessionEvents(long[0].id);
     const seeded = events.filter((e) => e.type === "sdk" || e.type === "user_input");

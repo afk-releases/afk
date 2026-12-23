@@ -75,8 +75,14 @@ describe("a long exploration's events (AFK-14901)", () => {
     expect(Buffer.from(picture, "base64").subarray(1, 4).toString("ascii")).toBe("PNG");
     near(picture.length, 100_000, 0.1);
     expect((pictured[0].content as { source: { data: string } }[])[1].source.data).toBe(picture);
-    const bash = events.find((e) => blockOf(e)?.type === "tool_result" && e.payload.tool_use_result);
-    expect((bash!.payload.tool_use_result as { stdout: string }).stdout).toBe(resultText(blockOf(bash!)));
+    const toolOf = new Map(calls.map((c) => [(c as { id?: string }).id, c.name]));
+    const answered = events.filter((e) => blockOf(e)?.type === "tool_result");
+    const withOutput = answered.filter((e) => e.payload.tool_use_result);
+    expect(withOutput.length).toBe(calls.filter((c) => c.name === "Bash").length);
+    for (const e of withOutput) {
+      expect(toolOf.get((blockOf(e) as { tool_use_id?: string }).tool_use_id)).toBe("Bash");
+      expect((e.payload.tool_use_result as { stdout: string }).stdout).toBe(resultText(blockOf(e)));
+    }
   });
 
   it("are written in order, a second apart from the first stamp", async () => {

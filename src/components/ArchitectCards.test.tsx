@@ -205,6 +205,11 @@ describe("the architect's cards", () => {
     view.data = payload({});
     render(<ArchitectWaiting productId="p1" productSlug="fixture" />);
     expect(document.body.textContent).toBe("");
+    cleanup();
+    // Before an Architecture is accepted a change has nothing to amend, so none is counted.
+    view.data = payload({ doc: null, changes: [{ ref: "FIX-7", title: "Containers: a website beside the server", at }] });
+    render(<ArchitectWaiting productId="p1" productSlug="fixture" />);
+    expect(document.body.textContent).toBe("");
   });
 
   it("puts beneath the drawing the role's line, Accepted with History, the check and its interval, in that order (AFK-14987)", () => {

@@ -4,7 +4,7 @@
 // drawing waiting on you, and once accepted, what waits on you and the
 // architecture with its view switch, parts and weekly check.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { format } from "date-fns/format";
 import type { ArchitectPayload } from "@/lib/domain/sessions";
@@ -151,6 +151,54 @@ describe("the architect's cards", () => {
     render(<Drawing />);
     expect(screen.getByRole("button", { name: /^Containers\s*2\s*parts$/ }).getAttribute("aria-pressed")).toBe("true");
     search.value = "";
+  });
+
+  it("opens Deployment at the place ?place= names, and keeps the place chosen in the address (AFK-14990)", async () => {
+    const DEPLOYMENT = [
+      "## Deployment",
+      "```mermaid",
+      "C4Deployment",
+      '  Deployment_Node(cloud, "A cloud region") {',
+      '    Container(server_c, "Server")',
+      "  }",
+      '  Deployment_Node(shop, "The shop") {',
+      '    Container(till, "Till")',
+      "  }",
+      "```",
+    ].join("\n");
+    search.value = "view=deployment&place=shop";
+    window.history.replaceState(null, "", "/p/fixture/architect?view=deployment&place=shop");
+    view.data = payload({ doc: { id: "doc-1", content: `${CONTENT}\n${DEPLOYMENT}`, acceptedAt: at } });
+    render(<Drawing />);
+    const menu = screen.getByRole("combobox", { name: "Place" });
+    expect(menu.textContent).toContain("The shop");
+    const pick = async (name: RegExp) => {
+      await act(async () => {
+        fireEvent.click(menu);
+      });
+      const option = await screen.findByRole("option", { name });
+      // Base UI's select picks an option on the pointer's press and release, not a bare click.
+      await act(async () => {
+        fireEvent.pointerDown(option, { pointerType: "mouse" });
+        fireEvent.mouseDown(option);
+        fireEvent.pointerUp(option, { pointerType: "mouse" });
+        fireEvent.mouseUp(option);
+        fireEvent.click(option);
+      });
+    };
+    await pick(/^All places/);
+    expect(window.location.search).toBe("?view=deployment");
+    await pick(/^A cloud region/);
+    expect(window.location.search).toBe("?view=deployment&place=cloud");
+    cleanup();
+    // A link naming a place the view lacks draws All places, and the address drops it.
+    search.value = "view=deployment&place=gone";
+    window.history.replaceState(null, "", "/p/fixture/architect?view=deployment&place=gone");
+    render(<Drawing />);
+    expect(screen.getByRole("combobox", { name: "Place" }).textContent).toContain("All places");
+    expect(window.location.search).toBe("?view=deployment");
+    search.value = "";
+    window.history.replaceState(null, "", "/");
   });
 
   it("says a first drawing you answered waits on a person, with no answers to give again (AFK-3547)", () => {

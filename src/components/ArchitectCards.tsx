@@ -45,6 +45,19 @@ function useOpenedView(): C4View | undefined {
   return viewParam(useSearchParams()?.get("view")) ?? undefined;
 }
 
+/** The Deployment place the page opened at, from `?place=` (AFK-14990). */
+function useOpenedPlace(): string | null {
+  return useSearchParams()?.get("place") || null;
+}
+
+/** Keeps the place chosen in the address as `?place=`, so a link opens it, and drops it for All places. */
+function keepPlace(place: string | null) {
+  const url = new URL(window.location.href);
+  if (place) url.searchParams.set("place", place);
+  else url.searchParams.delete("place");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 /** The accepted Architecture, where there is one. */
 const acceptedDoc = (data: ArchitectPayload | null) => (data?.doc?.acceptedAt ? data.doc : null);
 
@@ -226,6 +239,7 @@ export function ArchitectPageDrawing({
 }) {
   const { data } = useArchitect(productId);
   const view = useOpenedView();
+  const place = useOpenedPlace();
   const line = <p className="text-xs text-muted-foreground">{intro}</p>;
   const accepted = acceptedDoc(data);
   const first = waitingFirst(data);
@@ -235,6 +249,8 @@ export function ArchitectPageDrawing({
       content={accepted.content}
       productName={productName}
       view={view}
+      place={place}
+      onPlace={keepPlace}
       beneath={(parts) => (
         <Beneath>
           {/* A phone's parts follow the drawing as rows; a desk's are in the Parts panel (AFK-14989). */}
@@ -251,6 +267,8 @@ export function ArchitectPageDrawing({
       content={first.content}
       productName={productName}
       view={view}
+      place={place}
+      onPlace={keepPlace}
       beneath={(parts) => (
         <Beneath>
           {line}

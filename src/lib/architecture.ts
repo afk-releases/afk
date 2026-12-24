@@ -547,6 +547,67 @@ export function groupedView(diagram: C4Diagram, productName: string | undefined)
   return { source: own ? writeView(diagram, own) : diagram.source, own };
 }
 
+/** The C4 calls that draw a deployment node, which holds parts. */
+const NODE_CALL = /^(Deployment_Node|Node)(_[LR])?$/;
+
+/** A place a Deployment view is drawn one at a time by (AFK-14990): a node, by alias, with its name and its count of the parts inside it, nested nodes included. */
+export interface Place {
+  alias: string;
+  name: string;
+  count: number;
+}
+
+/** Every element inside one, at any depth, by alias. */
+function insideOf(diagram: C4Diagram, alias: string): Set<string> {
+  const parentOf = new Map(diagram.elements.map((e) => [e.alias, e.parent]));
+  const within = (a: string) => {
+    for (let up = parentOf.get(a); up !== undefined; up = parentOf.get(up)) if (up === alias) return true;
+    return false;
+  };
+  return new Set(diagram.elements.map((e) => e.alias).filter(within));
+}
+
+/**
+ * A Deployment view's places (AFK-14990): each node at the drawing's top
+ * level, except that one holding only nodes and more than half the view's
+ * parts, a wrapper such as a cloud platform around its accounts, gives its
+ * nodes instead. None on another view.
+ */
+export function placesOf(diagram: C4Diagram): Place[] {
+  if (diagram.view !== "deployment") return [];
+  const counted = (alias: string) => insideOf(diagram, alias).size;
+  const node = (e: C4Element) => NODE_CALL.test(e.type);
+  const place = (e: C4Element): Place => ({ alias: e.alias, name: e.name, count: counted(e.alias) });
+  const total = diagram.elements.filter((e) => !e.type.endsWith("Boundary")).length;
+  return diagram.elements
+    .filter((e) => !e.parent && node(e))
+    .flatMap((e) => {
+      const children = diagram.elements.filter((c) => c.parent === e.alias);
+      const wrapper = children.every(node) && counted(e.alias) * 2 > total;
+      return wrapper ? children.map(place) : [place(e)];
+    });
+}
+
+/**
+ * One place's drawing (AFK-14990): every part in it, every part one of
+ * their lines meets, drawn inside the nodes that hold it, and those lines
+ * only, written by `writeView` grouped around the top-level node holding
+ * the place. Null where the view has no such place.
+ */
+export function placeView(diagram: C4Diagram, alias: string): { source: string; own: OwnPart; place: Place } | null {
+  const place = placesOf(diagram).find((p) => p.alias === alias);
+  if (!place) return null;
+  const inside = insideOf(diagram, alias);
+  const rels = diagram.rels.filter((r) => inside.has(r.from) || inside.has(r.to));
+  const parts = new Set([alias, ...inside, ...rels.flatMap((r) => [r.from, r.to])]);
+  const byAlias = new Map(diagram.elements.map((e) => [e.alias, e]));
+  let holder = byAlias.get(alias)!;
+  while (holder.parent !== undefined) holder = byAlias.get(holder.parent)!;
+  const top = holder.alias;
+  const own: OwnPart = { alias: top, label: holder.name, boundary: true };
+  return { source: writeView(diagram, own, { parts, rels: new Set(rels.map((r) => r.key)) }), own, place };
+}
+
 /**
  * The parts a change touches in its view (AFK-14992, P6 of AFK-14961's
  * plan): those it adds, removes or changes, and both ends of each line it

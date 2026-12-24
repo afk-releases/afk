@@ -11,9 +11,9 @@ const parts = (v: "context" | "containers" | "deployment") => views.diagrams[v]!
 const lines = (v: "context" | "containers" | "deployment") => views.diagrams[v]!.rels.length;
 
 describe("Fixture estate's Architecture", () => {
-  it("draws 15, 30 and 126 parts and 22, 57 and 102 lines", () => {
+  it("draws 15, 30 and 126 parts and 22, 57 and 107 lines", () => {
     expect([parts("context"), parts("containers"), parts("deployment")]).toEqual([15, 30, 126]);
-    expect([lines("context"), lines("containers"), lines("deployment")]).toEqual([22, 57, 102]);
+    expect([lines("context"), lines("containers"), lines("deployment")]).toEqual([22, 57, 107]);
   });
 
   it("puts 18 of Containers' parts inside the estate's boundary", () => {
@@ -33,6 +33,11 @@ describe("Fixture estate's Architecture", () => {
         .map((e) => `${e.alias.replace(/_s\d$/, "")} ${e.name}`);
     expect(held("site_s1")).toHaveLength(18);
     for (const s of sites) expect(held(s.alias)).toEqual(held("site_s1"));
+  });
+
+  it("joins each site to the cloud region by one line, its Event bus to the cloud's", () => {
+    const between = views.diagrams.deployment!.rels.filter((r) => r.to === "bus_c" && r.from.startsWith("bus_s"));
+    expect(between.map((r) => r.from)).toEqual(["bus_s1", "bus_s2", "bus_s3", "bus_s4", "bus_s5"]);
   });
 
   it("gives every part a row, and a few rows a cell of several thousand characters", () => {

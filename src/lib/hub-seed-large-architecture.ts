@@ -4,7 +4,9 @@
  * Architecture is, so each place a C4 view is drawn can be driven at that
  * size. Context draws 15 parts and 22 lines, Containers 30 parts (18 inside
  * the estate's boundary) and 57 lines, and Deployment 126 parts (108 parts
- * in 18 nodes: a cloud region and five near-identical sites) and 102 lines.
+ * in 18 nodes: a cloud region and five near-identical sites) and 107 lines,
+ * five of them from each site to the cloud region, so one place's drawing
+ * reaches into another (AFK-14990).
  * A few rows' *What it is* cells run to several thousand characters. Nothing
  * here is real: what matters is the size and density, not the parts.
  */
@@ -326,6 +328,8 @@ export function largeArchitecture(): string {
   }
   const places = [cloud(), ...SITES.map((name, i) => site(name, i + 1))];
   const siteLines = SITES.flatMap((_, i) => SITE_LINES.map(([from, to, label, techn]) => [`${from}_s${i + 1}`, `${to}_s${i + 1}`, label, techn] as const));
+  // Each site sends its day's work on to the cloud region once its line is back.
+  const sentOn = SITES.map((_, i): Line => [`bus_s${i + 1}`, "bus_c", "Sends the day's work to", "NATS"]);
   return [
     "# Architecture",
     "",
@@ -359,7 +363,7 @@ export function largeArchitecture(): string {
     "C4Deployment",
     "  title Fixture estate: where each part runs",
     ...places.flatMap((p) => p.lines),
-    ...[...CLOUD_LINES, ...siteLines].map(rel),
+    ...[...CLOUD_LINES, ...siteLines, ...sentOn].map(rel),
     "```",
     "",
     ...table(places.flatMap((p) => p.parts)),

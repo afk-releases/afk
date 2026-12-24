@@ -236,8 +236,8 @@ export interface C4FrameProps {
   pick?: { alias: string; n: number } | null;
 }
 
-/** What a view opens on: a part by alias, or a boundary by its label, since Mermaid gives a boundary no id. */
-export type C4Opening = { part: string } | { boundary: string };
+/** What a view opens on: a part by alias, or a boundary or a deployment node by its label, since Mermaid gives neither an id. */
+export type C4Opening = { part: string } | { boundary: string } | { node: string };
 
 /** How far below the frame's top the product opens. */
 export const OPEN_TOP = 16;
@@ -262,9 +262,16 @@ export function openTop(svg: SVGSVGElement | null, opensOn: C4Opening | undefine
   return Math.min(0, OPEN_TOP - top * scale);
 }
 
+/** The deployment node drawn with this label (AFK-14990): Mermaid draws its outline solid, so it is the box of the labelled group no part's group holds, a part's group being the one with an id. */
+function nodeOf(svg: SVGSVGElement, label: string): Element | null {
+  const text = [...svg.querySelectorAll("text")].find((t) => t.textContent?.trim() === label && !t.parentElement?.closest(`[id^="${svg.id}-"]`));
+  return text?.parentElement?.querySelector(":scope > rect") ?? null;
+}
+
 /** What a view opens on, as drawn. */
 function openedOn(svg: SVGSVGElement, opensOn: C4Opening): Element | null {
-  return "part" in opensOn ? svg.querySelector(`[id="${svg.id}-${opensOn.part}"]`) : boundaryOf(svg, opensOn.boundary);
+  if ("part" in opensOn) return svg.querySelector(`[id="${svg.id}-${opensOn.part}"]`);
+  return "node" in opensOn ? nodeOf(svg, opensOn.node) : boundaryOf(svg, opensOn.boundary);
 }
 
 export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn, pick }: C4FrameProps) {

@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./test-a11y";
-import type { C4PartInfo, FrameView } from "./C4Frame";
+import type { C4Opening, C4PartInfo, FrameView } from "./C4Frame";
 
 /** Each chart the stand-in was handed, in order, and whether it was drawn wide. */
 const charts: string[] = [];
@@ -111,7 +111,7 @@ function Framed({
   extra?: React.ReactNode;
   legend?: React.ReactNode;
   grouped?: boolean;
-  opensOn?: { part: string } | { boundary: string };
+  opensOn?: C4Opening;
 }) {
   const [view, setView] = useState<FrameView | null>(null);
   const [shapes, setShapes] = useState<number | null>(null);
@@ -186,6 +186,29 @@ describe("where a grouped view opens (AFK-14988)", () => {
     const svg = drawing();
     expect(openTop(svg, { part: "shop" }, 0.8, true)).toBe(16 - 320);
     expect(openTop(svg, { boundary: "Shop" }, 0.8, true)).toBe(16 - 320);
+  });
+
+  it("opens with a deployment node 16px below the frame's top, never on a part's name of the same words (AFK-14990)", () => {
+    const svg = placed(document.createElementNS(NS, "svg"), 0);
+    svg.id = "mermaid-d";
+    // A part named as the node, higher up: Mermaid draws its name in a group inside the part's own.
+    const part = document.createElementNS(NS, "g");
+    part.id = "mermaid-d-bus";
+    const inner = document.createElementNS(NS, "g");
+    const box = placed(document.createElementNS(NS, "rect"), 100);
+    const name = document.createElementNS(NS, "text");
+    name.textContent = "Harbour Street";
+    inner.append(box, name);
+    part.append(inner);
+    // The node, its outline solid and its group with no id.
+    const node = document.createElementNS(NS, "g");
+    const outline = placed(document.createElementNS(NS, "rect"), 500);
+    const label = document.createElementNS(NS, "text");
+    label.textContent = "Harbour Street";
+    node.append(outline, label);
+    svg.append(part, node);
+    expect(openTop(svg, { node: "Harbour Street" }, 0.8, true)).toBe(16 - 400);
+    expect(openTop(svg, { node: "Old Mill" }, 0.8, true)).toBe(0);
   });
 
   it("opens at the top where the drawing fits the frame's height, the product is near the top already, or nothing names it", () => {

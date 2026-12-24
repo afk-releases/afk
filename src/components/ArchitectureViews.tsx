@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import Markdown from "./Markdown";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Frame";
 import { PartRows } from "./C4Part";
@@ -16,11 +17,16 @@ import {
   markDiagram,
   ownAliases,
   pickedView,
+  placesOf,
+  placeView,
   readArchitecture,
+  readDiagram,
   touchedCount,
+  type ArchitectureViews,
   type C4Diagram,
   type C4View,
   type OwnPart,
+  type Place,
   type ViewChange,
 } from "@/lib/architecture";
 import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
@@ -133,12 +139,57 @@ function framed(diagram: C4Diagram | undefined, productName: string | undefined,
   return { source: markDiagram(source, { ...marks, own: ownOutline }), grouped: own !== null, opensOn: openingOf(own) };
 }
 
-type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
+/** One place of a Deployment view as its frame draws it (AFK-14990): grouped, so it takes the frame's count, and opening on the place's node; null where the view has no such place. */
+function placeFramed(diagram: C4Diagram | undefined, place: string | null) {
+  const drawn = diagram && place ? placeView(diagram, place) : null;
+  return drawn && { source: drawn.source, grouped: true, opensOn: { node: drawn.place.name } };
+}
+
+/** Of a view's parts, those a reduced drawing draws, so the Parts panel and a phone's rows offer no part without a box: one place's (AFK-14990). */
+function drawnOf(parts: Record<string, C4PartInfo>, view: C4View, source: string): Record<string, C4PartInfo> {
+  const drawn = new Set(readDiagram(view, source).elements.map((e) => e.alias));
+  return Object.fromEntries(Object.entries(parts).filter(([alias]) => drawn.has(alias)));
+}
+
+/** What `?place=` holds for All places, which no alias can be. */
+const ALL_PLACES = "*";
+
+/**
+ * Place on Deployment (AFK-14990, board desk-place-menu): a listbox of All
+ * places, with the view's count, then each place with its count of parts.
+ * Below `lg` it spans the width under the views.
+ */
+function PlaceMenu({ places, total, place, onPlace }: { places: Place[]; total: number; place: string | null; onPlace: (alias: string | null) => void }) {
+  const items = { [ALL_PLACES]: "All places", ...Object.fromEntries(places.map((p) => [p.alias, p.name])) };
+  const row = (value: string, name: string, count: number) => (
+    <SelectItem key={value} value={value}>
+      <span className="flex-1 whitespace-nowrap">{name}</span>
+      <span className="font-mono text-2xs text-muted-foreground">{count}</span>
+      <span className="sr-only">{count === 1 ? " part" : " parts"}</span>
+    </SelectItem>
+  );
+  return (
+    <Select items={items} value={place ?? ALL_PLACES} onValueChange={(v) => onPlace(v === ALL_PLACES || typeof v !== "string" ? null : v)}>
+      <SelectTrigger aria-label="Place" className="max-lg:w-full lg:shrink-0">
+        <span className="text-muted-foreground">Place</span>
+        <SelectValue className="font-medium" />
+      </SelectTrigger>
+      {/* As wide as its longest place, so no name wraps, and never narrower than Place. */}
+      <SelectContent align="start" alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width)">
+        {row(ALL_PLACES, "All places", total)}
+        {places.map((p) => row(p.alias, p.name, p.count))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+type Placed = RowFit & { views: Partial<Record<string, FrameView>> };
 
 /**
  * Where each view sits in its frame, by view, kept across the view switch
  * and shared by a change's Before and After, and how many shapes each draws
- * in a row, shared the same way (AFK-14969). A new count redraws every
+ * in a row, shared the same way (AFK-14969). A view is kept by its name, or
+ * by a key naming one of its places, so each place opens afresh (AFK-14990). A new count redraws every
  * view, so each opens afresh at its frame's width; while a frame is in full
  * screen, only it places a view, so a frame beneath never opens the view
  * at its own width.
@@ -146,7 +197,7 @@ type Placed = RowFit & { views: Partial<Record<C4View, FrameView>> };
 function useFrameViews() {
   const [placed, setPlaced] = useState<Placed>({ shapes: null, fullFrame: null, views: {} });
   const place = useCallback(
-    (view: C4View, frame: string) => (v: FrameView) => setPlaced((was) => (behindFull(was, frame) ? was : { ...was, views: { ...was.views, [view]: v } })),
+    (view: string, frame: string) => (v: FrameView) => setPlaced((was) => (behindFull(was, frame) ? was : { ...was, views: { ...was.views, [view]: v } })),
     [],
   );
   const fit = useCallback(
@@ -247,6 +298,31 @@ function ViewParts({ diagram, views, review, reveal }: { diagram: C4Diagram; vie
   return <Parts diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />;
 }
 
+/**
+ * Place on Deployment (AFK-14990), where `onPlace` offers it: the place
+ * chosen, kept across a view switch and told to `onPlace`, the place drawn
+ * while Deployment shows, the key its frame keeps its view under, and the
+ * menu, where the view has more than one place.
+ */
+function usePlace(views: ArchitectureViews, shown: C4View, opened: string | null, onPlace: ((alias: string | null) => void) | undefined) {
+  const deployment = views.diagrams.deployment;
+  const places = useMemo(() => (deployment ? placesOf(deployment) : []), [deployment]);
+  const known = places.some((p) => p.alias === opened);
+  const [place, setPlace] = useState(() => (known ? opened : null));
+  // A link naming a place the view lacks draws All places, so the address stops naming it.
+  useEffect(() => {
+    if (opened && !known) onPlace?.(null);
+  }, [opened, known, onPlace]);
+  const offered = shown === "deployment" && onPlace !== undefined;
+  const onePlace = offered ? place : null;
+  const choose = (alias: string | null) => {
+    setPlace(alias);
+    onPlace?.(alias);
+  };
+  const menu = offered && places.length > 1 ? <PlaceMenu places={places} total={partCount(deployment!)} place={place} onPlace={choose} /> : undefined;
+  return { onePlace, key: onePlace ? `${shown}@${onePlace}` : shown, menu };
+}
+
 /** The view the drawing opens at: the one asked for where it draws it, else Containers, or the first view while a first drawing is reviewed. */
 function firstView(drawn: C4View[], view: C4View | undefined, review: boolean): C4View {
   if (view && drawn.includes(view)) return view;
@@ -268,6 +344,9 @@ export const partCount = (diagram: C4Diagram) => diagram.elements.filter((e) => 
  * beneath it, since its Parts panel holds every part (AFK-14989): on a phone
  * its parts are rows that choose a part in the drawing, and the panel and the
  * sheet link to no row.
+ * Given `onPlace`, Deployment offers Place (AFK-14990): one place drawn at
+ * a time, the choice kept across a view switch and told to `onPlace` for the
+ * page's address.
  */
 export function ArchitectureDrawing({
   content,
@@ -276,6 +355,8 @@ export function ArchitectureDrawing({
   review = false,
   page = false,
   beneath,
+  place: opened = null,
+  onPlace,
 }: {
   content: string;
   productName?: string;
@@ -285,18 +366,24 @@ export function ArchitectureDrawing({
   page?: boolean;
   /** What sits beneath the page's drawing, given the parts' table, or a phone's rows, to place. */
   beneath?: (parts: React.ReactNode) => React.ReactNode;
+  /** The Deployment place it opens at, by alias, where the view has it. */
+  place?: string | null;
+  /** Told each place chosen, null for All places: offers Place on Deployment. */
+  onPlace?: (alias: string | null) => void;
 }) {
   const views = useMemo(() => readArchitecture(content), [content]);
   const drawn = C4_VIEWS.filter((v) => views.diagrams[v]);
   const [shown, setShown] = useState<C4View>(() => firstView(drawn, view, review));
   const counts = useMemo(() => Object.fromEntries(drawn.map((v) => [v, partCount(views.diagrams[v]!)])), [drawn, views]);
   const put = beneath ?? ((x: React.ReactNode) => x);
-  const { placed, place, shapes, fit } = useFrameViews();
+  const { placed, place: keep, shapes, fit } = useFrameViews();
   const [reveal, open] = useReveal();
   const [pick, choose] = useReveal();
   const diagram = views.diagrams[shown];
-  const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
-  const drawing = useMemo(() => framed(diagram, productName), [diagram, productName]);
+  const whole = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
+  const { onePlace, key, menu } = usePlace(views, shown, opened, onPlace);
+  const drawing = useMemo(() => placeFramed(diagram, onePlace) ?? framed(diagram, productName), [diagram, onePlace, productName]);
+  const parts = useMemo(() => (onePlace ? drawnOf(whole, shown, drawing.source) : whole), [whole, onePlace, shown, drawing.source]);
   // Only an accepted page's drawing goes without its table.
   const rows = page && !review;
   if (!diagram) return <>{put(<p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>)}</>;
@@ -322,12 +409,13 @@ export function ArchitectureDrawing({
         opensOn={drawing.opensOn}
         label={`${C4_LABEL[shown]} view`}
         name="Diagram"
-        view={placed[shown] ?? null}
-        onView={place(shown, "drawing")}
+        view={placed[key] ?? null}
+        onView={keep(key, "drawing")}
         parts={parts}
         onRow={rows ? undefined : open}
         pick={pick}
         head={keyed.head}
+        extra={menu}
         legend={keyed.legend}
         page={page}
         shapes={shapes}

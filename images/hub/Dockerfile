@@ -16,6 +16,12 @@
 # as the server's init step, and seed/cell-join-token.mjs, which mints a
 # cell's join token for deploy/cell/install.sh (AFK-811).
 #
+# tini is the container's pid 1 and the server its child (AFK-6670), so an
+# orphan the kernel hands to pid 1, such as a command of an exec relay that
+# died first or a git that detached, is reaped rather than left a zombie.
+# A container that names its own `command:` (the chart's init steps, a
+# Job's) skips the ENTRYPOINT and runs as it did.
+#
 # Built from a landed commit, never a working tree, by deploy/hub/image.sh,
 # which names the commit in AFK_BUILD_VERSION and pushes it to the hub's Zot. AFK-638 moves the build into Dev Squad's cell.
 #
@@ -248,7 +254,7 @@ RUN --mount=type=secret,id=afk-ca \
 ARG AFK_APT_DAY=unknown
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
-  && apt-get install -y --no-install-recommends git ca-certificates openssl openssh-client curl python3 \
+  && apt-get install -y --no-install-recommends git ca-certificates openssl openssh-client curl python3 tini \
   && rm -rf /var/lib/apt/lists/*
 # A Helm target's tools (AFK-1932): the hub evaluates and verifies its own
 # `hub` and `hub-bundle` deliveries here, and applies them in a Job on this
@@ -293,5 +299,7 @@ ARG AFK_BUILD_COMMIT=
 ENV AFK_BUILD_COMMIT=${AFK_BUILD_COMMIT}
 USER node
 EXPOSE 2350 2354
+# tini reaps what the server inherits as pid 1 would (AFK-6670, above).
+ENTRYPOINT ["/usr/bin/tini", "--"]
 # Next's first lines as JSON where the chart asks for JSON logs (AFK-2224).
 CMD ["node", "--import", "./console-json.mjs", "server.js"]

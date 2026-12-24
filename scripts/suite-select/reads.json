@@ -137,6 +137,7 @@
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/builder/registry-mirror.test.ts",
+  "images/hub/init.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
   "images/k3s-upgrade/node.test.ts",
@@ -2253,6 +2254,7 @@
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/builder/registry-mirror.test.ts",
+  "images/hub/init.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
   "images/k3s-upgrade/node.test.ts",
@@ -7466,6 +7468,7 @@
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/server.yaml": [
+   "images/hub/init.test.ts",
    "src/lib/delivery/hub-image-mirror-chart.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
@@ -7721,6 +7724,7 @@
   ],
   "deploy/integration/chart/templates/server.yaml": [
    "deploy/local/up.test.ts",
+   "images/hub/init.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
@@ -8958,6 +8962,9 @@
   "images/hub": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
+  "images/hub/__snapshots__/init.test.ts.snap": [
+   "images/hub/init.test.ts"
+  ],
   "images/hub/__snapshots__/next-keys.test.ts.snap": [
    "images/hub/next-keys.test.ts"
   ],
@@ -8979,6 +8986,7 @@
   ],
   "images/hub/Dockerfile": [
    "cell-agent/buildkit-room.test.ts",
+   "images/hub/init.test.ts",
    "images/runner/kiro-cli.test.ts",
    "scripts/check-fetch.test.ts",
    "scripts/github-stand-in/no-image.test.ts",

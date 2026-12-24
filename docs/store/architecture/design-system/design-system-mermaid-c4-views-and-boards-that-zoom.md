@@ -192,13 +192,17 @@ lines meets, drawn inside the nodes that hold it with nothing else of them,
 and those lines only, grouped around the top-level node holding the place, so
 outside systems sit above or beneath it. The frame draws it `grouped`, so it
 takes the frame's count with one boundary a row, where *All places* draws the
-whole view as written. Mermaid draws a deployment node with a solid outline,
-which `openTop` doesn't look for, so one place opens at the drawing's top.
+whole view as written. A place taller than its frame opens with its node
+16px below the frame's top (`opensOn: { node }`): Mermaid draws a node's
+outline solid and gives it no id, so C4Frame's `nodeOf` finds the box of the
+group labelled with the place's name that sits outside every part's id'd
+group.
 The frame keeps each place's view apart from the whole view's
 (`useFrameViews`, keyed `deployment@<alias>`). The choice holds across a view
 switch and in Full screen, and the page keeps it in the address as
 `?place=<alias>` (`history.replaceState`), so a link opens that place; an
-alias the view has no place for opens *All places*. Only the page offers it
+alias the view has no place for opens *All places* and drops `?place=` from
+the address, adding no history step. Only the page offers it
 (`onPlace`): a card's or a change's drawing of Deployment draws the whole view.
 
 **Only what changed** (AFK-14992). From the `hub` delivery that carries

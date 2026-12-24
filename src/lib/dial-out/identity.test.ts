@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Call = "readFile" | "stat" | "mkdir";
 /** A read a test holds, as a new leader's cold volume would, or fails; and node:fs's sync calls, which a test can make throw. */
@@ -151,6 +151,12 @@ describe("a dial-in machine's tokens (AFK-1095)", () => {
 
 describe("a server's machine keys and refusals, read before it leads (AFK-15076)", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-identity-load-"));
+  // Each case holds only what it loaded: the clock and refreshForgotten read every loaded list.
+  beforeEach(() => {
+    const held = globalThis as { __afkMachineKeys?: unknown; __afkMachineForgotten?: unknown };
+    delete held.__afkMachineKeys;
+    delete held.__afkMachineForgotten;
+  });
   /** A directory of its own for each run of a case, so a retry starts clean. */
   const fresh = (name: string) => mkdtempSync(path.join(dir, `${name}-`));
   /** A key and a refusal already on the volume, as a hub's new leader finds them. */

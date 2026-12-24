@@ -228,7 +228,7 @@ list's are, each with a trailing `ChevronRight`: the title, at 15px, wraps to
 two lines before it is cut, and the description, at 13px muted, takes what is
 left of three lines, measured from the title as rendered (a `ResizeObserver`
 on it), so one line under a two-line title and two under a one-line title. A
-document with no description shows its title alone. From the `hub` delivery that carries AFK-14943's change, an artefact whose sources have changed leads that second line with *Sources changed*, a `TriangleAlert` in `text-warning`, before its description (`sourcesChanged` on `DocRowText` in `DocTree.tsx`), so such a row with no description shows the mark alone. The open document shows
+document with no description shows its title alone. From the `hub` delivery that carried AFK-14943's change at 00:48 UTC on 24 Dec 2026, an artefact whose sources have changed leads that second line with *Sources changed*, a `TriangleAlert` in `text-warning`, before its description (`sourcesChanged` on `DocRowText` in `DocTree.tsx`), so such a row with no description shows the mark alone. The open document shows
 its description in full under its title, before the byline (`DocDescription`
 in `DocByline.tsx`), on the Docs page and in an exploration's document pane.
 

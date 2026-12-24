@@ -141,7 +141,7 @@ todos and epics. afk itself writes the criteria of the fix todos it files: the
 journey recorder's (`journey-fix-todos.ts`, AFK-7101) and the still taker's
 (`still-take.ts`, AFK-5043), and from the `hub` delivery that carried
 AFK-5443's change at 22:24 UTC on 26 Nov 2026 the stills sweep writes them on an older open fix todo of a
-failed still that has none ([Stills](stills-a-todos-screenshot-taken-before-it-lands-and-accepted-in-the-inbox.md)). From the `hub` delivery that carries AFK-14943's change, the artefact check (`artefact-redrafts.ts`) writes them on each redraft todo it files too.
+failed still that has none ([Stills](stills-a-todos-screenshot-taken-before-it-lands-and-accepted-in-the-inbox.md)). From the `hub` delivery that carried AFK-14943's change at 00:48 UTC on 24 Dec 2026, the artefact check (`artefact-redrafts.ts`) writes them on each redraft todo it files too.
 The product manager holds it, gated exactly as `place_epic`
 is (`job === "product_manager"`, and the product's `rolesOn`). Where the
 product manager is off, a product exploration (job `explore`, on no todo)

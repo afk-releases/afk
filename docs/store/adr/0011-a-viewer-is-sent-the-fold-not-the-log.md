@@ -31,8 +31,8 @@ applied them one at a time. Two costs, and both of them visible.
 The wire is the larger one, and it cannot be argued down: `text/event-stream`
 is served `no-transform`, so nothing may compress it. Every viewer of a
 four-hour session pulled 18MB, every time it was opened, over whatever
-connection it was holding. *(From the `hub` delivery that carries
-AFK-14905's change, the stream is served gzipped, below.)*
+connection it was holding. *(From the `hub` delivery that carried
+AFK-14905's change at 00:48 UTC on 24 Dec 2026, the stream is served gzipped, below.)*
 
 The render is the one you watch. The transcript rebuilt itself from nothing —
 scrolling, reflowing, images loading — for as long as the events kept coming.
@@ -61,8 +61,8 @@ of what an event means.
   `src/lib/route-compression.test.ts` holds the behaviour. The
   stream stayed `no-transform` and uncompressed, and one connection is
   still right for the seq reason.*
-  *From the `hub` delivery that carries AFK-14905's change, the stream is
-  gzipped for a reader that takes gzip: it answers `Cache-Control: no-cache`
+  *From the `hub` delivery that carried AFK-14905's change at 00:48 UTC on
+  24 Dec 2026, the stream is gzipped for a reader that takes gzip: it answers `Cache-Control: no-cache`
   without `no-transform`, so Next's own compression takes it, and Next's
   `pipeToNodeResponse` flushes the compressor after each chunk the route
   writes, so a live event goes out as it is written. A route can't gzip for
@@ -134,8 +134,8 @@ characters it left out. The results of the tools whose rows read them as
 JSON stay whole (`readsWholeResult`), and so does an orphan. The budget then
 counts twice the stored JSON less what the fold cut, so a long session's
 fold is kept and shared, and `read_session` reads a cut result whole from
-the event it came from (`result`). From the `hub` delivery that carries
-AFK-14905's change, the fold's read (`sessionEventRows`) leaves an SDK user
+the event it came from (`result`). From the `hub` delivery that carried
+AFK-14905's change at 00:48 UTC on 24 Dec 2026, the fold's read (`sessionEventRows`) leaves an SDK user
 message's `tool_use_result` and its pictures' `source.data` in the store,
 cutting them in its statement, and `slimEvent` still reads what it takes,
 so the snapshot is the one a whole read makes. AFK-14150's 75.4 MB read
@@ -162,8 +162,8 @@ until it ships anchoring.*
 Windowing would save that one task, but it would cost browser find, the
 transcript's only search, so AFK-715 left it out.
 *Reversed by AFK-14903 (23 Dec 2026, on Laurence's call that find need only
-reach the rows drawn). From the `hub` delivery that carries AFK-14903's
-change, the transcript draws only the rows near the screen, through virtua's
+reach the rows drawn). From the `hub` delivery that carried AFK-14903's
+change at 00:48 UTC on 24 Dec 2026, the transcript draws only the rows near the screen, through virtua's
 `Virtualizer` in its scroller (`TranscriptRows`, in `SessionTimelineRows.tsx` at a commit carrying AFK-7847 and in `SessionPanel.tsx` before), one
 item a timeline row, since one stretch of the agent's work runs to hundreds
 of rows; earlier rows draw from the fold already in the browser as a person

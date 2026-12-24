@@ -206,15 +206,15 @@ afk never reads an artefact as what is true of the product.
   them in a *Drawn from* row under the byline (`ArtefactFacts.tsx`), off
   paper; a source in the client's tree, to a reader with no role at the
   client, is marked and never named.
-- **Behind its sources.** From the `hub` delivery that carries AFK-14943's
-  change, the Docs page marks an artefact whose newest version names a
+- **Behind its sources.** From the `hub` delivery that carried AFK-14943's
+  change at 00:48 UTC on 24 Dec 2026, the Docs page marks an artefact whose newest version names a
   source that has moved past the version it drew on, or been deleted since:
   `GET /api/products/<id>/docs` sets `sourcesChanged` on it (one read of
   `artefactSourcesOf`, only where the product holds artefacts), and its row
   leads the second line with *Sources changed*, a triangle in the warning
   colour, before the description, and `list_docs`' `artefacts` group marks
-  it `behind: true`. From the `hub` delivery that carries AFK-14943's change,
-  afk's artefact check (`artefact-redrafts.ts`, a clock every five minutes)
+  it `behind: true`. From the `hub` delivery that carried AFK-14943's change
+  at 00:48 UTC on 24 Dec 2026, afk's artefact check (`artefact-redrafts.ts`, a clock every five minutes)
   files one todo on the product of each published artefact that owes a
   redraft (`publishedArtefacts`), where a source both the published version
   and the newest version name has moved past the newest's version or been
@@ -223,7 +223,7 @@ afk never reads an artefact as what is true of the product.
   source with the version the published version drew on and its version
   now, under a `- **Artefact:** <id>` line that finds it again through the
   partial index `idx_todos_artefact_check`. From the `hub` delivery that
-  carries AFK-14943's change, the check adds a dated line to that todo for
+  carried AFK-14943's change at 00:48 UTC on 24 Dec 2026, the check adds a dated line to that todo for
   a further move, closes it as done once nothing is owed (a newer version,
   published or not, drawn on the current versions) and as won't do where
   the artefact was deleted, and files none for an artefact never published
@@ -253,8 +253,8 @@ afk never reads an artefact as what is true of the product.
   write the next version from it with `edit_doc`, but records no decision:
   *Take it in* and *Turn it down* are a person's presses on the artefact's
   page (`POST /api/docs/<id>/confluence-edit`), and no tool reaches them.
-- **A page someone made by hand.** From the `hub` delivery that carries
-  AFK-14937's change, an artefact's `confluence` may also name `page`: the
+- **A page someone made by hand.** From the `hub` delivery that carried
+  AFK-14937's change at 00:48 UTC on 24 Dec 2026, an artefact's `confluence` may also name `page`: the
   id of an existing page, pasted into Confluence by hand, that the artefact
   takes over, kept beside the space and parent in
   `document_versions.confluence`, digits alone. The write reads only the

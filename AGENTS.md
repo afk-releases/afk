@@ -35,7 +35,8 @@ green, blue — each with a `-foreground` and a `-soft` (15%) variant. No
 Controls are **44pt below `lg`** (Apple's HIG minimum) and desktop-sized above
 it; the primitives already do this, so don't override `h-*` without a reason.
 
-**Exempt: the session transcript.** `SessionChrome.tsx`, `SessionPanel.tsx`, the
+**Exempt: the session transcript.** `SessionChrome.tsx`, `SessionPanel.tsx` with
+its rows (`SessionToolRows.tsx`, `SessionTimelineRows.tsx`), the
 question and permission cards it draws (`QuestionCard.tsx`, `PermissionBody.tsx`)
 and `Attachments.tsx` deliberately emulate the Claude Code VS Code extension, down
 to its 30px timeline gutter, 60px output clip and 24px attachment pill (`.cc-*`
@@ -44,7 +45,7 @@ they draw from the tokens like everything else — **and not the floor**: below
 `lg` a control there is 44pt, as everywhere (Q8, AFK-2089), and keeps its
 desk size from `lg`. Leave the components alone.
 **People's messages are one departure** (AFK-1038, on the user's call):
-they are iMessage-style bubbles (`.bub*`, `PeopleRun` in `SessionPanel.tsx`),
+they are iMessage-style bubbles (`.bub*`, `PeopleRun` in `SessionTimelineRows.tsx`),
 yours on the right in dark mauve (`--bubble-mine`, mauve mixed solid into crust
 at 25%, with light text) and everyone else's on the left on surface0
 (`--bubble-theirs`) with their name in their person colour, because a session

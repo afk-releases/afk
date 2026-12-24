@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { harnessBlock } from "@/lib/guardrails/afk-tool-harness";
 import { storageMarkdown } from "@/lib/connections/confluence-storage";
 import { toolHeaderParts, wikiView } from "@/lib/transcript";
-import { WikiOutput } from "./SessionPanel";
+import { WikiOutput } from "./SessionToolRows";
 
 afterEach(cleanup);
 

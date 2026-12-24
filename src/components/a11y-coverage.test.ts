@@ -85,6 +85,9 @@ const DRAWN_BY: Record<string, string> = {
   RefText: "SessionPanel",
   ReferenceRow: "TodoAlone",
   SearchBox: "TodoBoard",
+  // The transcript's tool rows and timeline rows (AFK-7847), drawn whole in SessionPanel's tests.
+  SessionTimelineRows: "SessionPanel",
+  SessionToolRows: "SessionPanel",
   // A hook, but the divider it returns is drawn wherever it is used.
   Splitter: "SessionPane",
   // The pieces the Teams page and a team's record share (AFK-14294).

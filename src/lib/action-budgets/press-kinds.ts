@@ -208,7 +208,7 @@ export const SAYS: readonly string[] = [
   "src/components/RunsOnLine.tsx RunsOnLine PATCH /api/todos/[id]/account",
   "src/components/Screens.tsx useView POST /api/sessions/[id]/screens/control",
   "src/components/Screens.tsx useView POST /api/sessions/[id]/screens/rotate",
-  "src/components/SessionPanel.tsx OriginAnswerRow POST /api/sessions/[id]/override",
+  "src/components/SessionTimelineRows.tsx OriginAnswerRow POST /api/sessions/[id]/override",
   "src/components/SessionScreen.tsx SessionScreen POST /api/sessions/[id]/end",
   "src/components/SessionsList.tsx PushToggle DELETE /api/push",
   "src/components/SessionsList.tsx PushToggle POST /api/push",

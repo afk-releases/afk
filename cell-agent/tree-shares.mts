@@ -33,6 +33,17 @@ const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** How much of a share's file a reader reads at a time. */
 const READ_BYTES = 1 << 20;
 
+/**
+ * The most of the hub's answer a share holds in memory, waiting for its file
+ * to take it, before it pauses the hub (AFK-15080). It is per share, and a
+ * share runs for each checks namespace, candidate and packing in flight: the
+ * agent's 1Gi memory limit sits on a working set of about 200 MiB
+ * (`agent.memory` in the cell chart's values), so even the 50 landings its
+ * `tmp` is sized for, all filling at once, hold 400 MiB here. A backlog
+ * gathers only while the disk is slower than the hub.
+ */
+export const BACKLOG_BYTES = 8 << 20;
+
 /** A share's files sit in a directory of the agent process's own, named for its pid. */
 const DIR_PREFIX = "afk-tree-shares-";
 
@@ -52,6 +63,11 @@ type Share = {
   waiters: Set<() => void>;
   /** The hub's content-type, once its answer has begun: settled, or refused where the hub never answered. */
   started: Promise<string>;
+  /** When the share asked the hub, and when the hub's answer began, by `performance.now()`. */
+  askedAt: number;
+  answeredAt: number | null;
+  /** How many pods have asked for it. */
+  readers: number;
 };
 
 export class TreeShares {
@@ -61,11 +77,13 @@ export class TreeShares {
   private made: string | null = null;
   private readonly root: string;
   private readonly log: (line: string) => void;
+  private readonly backlog: number;
 
-  /** `root` holds the directory, which is made at the first share. */
-  constructor(root: string, log: (line: string) => void = () => {}) {
+  /** `root` holds the directory, which is made at the first share; `backlog` is {@link BACKLOG_BYTES} but in a test. */
+  constructor(root: string, log: (line: string) => void = () => {}, backlog = BACKLOG_BYTES) {
     this.root = root;
     this.log = log;
+    this.backlog = backlog;
   }
 
   /** Name a running check's tree token, where its hub sent a candidate: until {@link unname}, a pod's ask on it reads a share. */
@@ -91,6 +109,7 @@ export class TreeShares {
     if (!tree) return null;
     const key = `${tree}\0${packing}`;
     const s = this.shares.get(key) ?? this.start(key, tree, token, fetch);
+    s.readers += 1;
     const type = await s.started.catch(() => null);
     return type === null ? null : { type, body: follow(s) };
   }
@@ -99,11 +118,12 @@ export class TreeShares {
   private start(key: string, tree: string, token: string, fetch: (token: string) => Promise<IncomingMessage>): Share {
     const file = path.join(this.dir(), `${randomBytes(8).toString("hex")}.tree`);
     const fd = openSync(file, "w", 0o600);
-    const s: Share = { tree, file, written: 0, done: false, failure: null, up: null, waiters: new Set(), started: null as unknown as Promise<string> };
+    const s: Share = { tree, file, written: 0, done: false, failure: null, up: null, waiters: new Set(), started: null as unknown as Promise<string>, askedAt: performance.now(), answeredAt: null, readers: 0 };
     this.shares.set(key, s);
     this.log(`fetches the tree of ${tree} once for its check pods`);
     s.started = fetch(token).then(
       (up) => {
+        s.answeredAt = performance.now();
         this.fill(key, s, up, fd);
         return typeOf(up);
       },
@@ -116,41 +136,87 @@ export class TreeShares {
     return s;
   }
 
-  /** The hub's answer written into the share's file in order, each chunk before the next is read. */
+  /**
+   * The hub's answer written into the share's file in order (AFK-15080).
+   * Chunks that come while a write is in flight wait, and go in the next
+   * write together, so the hub's answer comes at its own pace rather than one
+   * TLS record per write, and each pod's read wakes once a write rather than
+   * once a chunk. The hub is paused only while `backlog` bytes wait, and its
+   * end waits for every chunk it sent to be written.
+   */
   private fill(key: string, s: Share, up: IncomingMessage, fd: number): void {
     s.up = up;
-    let writing: Promise<void> = Promise.resolve();
-    let closed = false;
-    const shut = (failure: Error | null) => {
-      if (closed) return;
-      closed = true;
-      s.up = null;
-      void writing.then(() => {
-        close(fd, () => {});
-        if (failure || s.failure) return this.drop(key, s, failure ?? s.failure!);
-        s.done = true;
-        wake(s);
-      });
+    let waiting: Buffer[] = [];
+    let waitingBytes = 0;
+    let writing = false;
+    /** How the hub's answer ended: whole (null), or why not; undefined while it comes. */
+    let ended: Error | null | undefined;
+    const finish = () => {
+      close(fd, () => {});
+      if (ended || s.failure) return this.drop(key, s, ended ?? s.failure!);
+      s.done = true;
+      this.tell(s, null);
+      wake(s);
     };
-    up.on("data", (d: Buffer) => {
-      up.pause();
-      writing = writing.then(() => writeAll(fd, d, s)).then(
-        () => void up.resume(),
+    const flush = () => {
+      if (writing) return;
+      if (waitingBytes === 0) return void (ended !== undefined && finish());
+      const d = waiting.length === 1 ? waiting[0] : Buffer.concat(waiting, waitingBytes);
+      waiting = [];
+      waitingBytes = 0;
+      writing = true;
+      writeAll(fd, d, s).then(
+        () => {
+          writing = false;
+          if (ended === undefined && up.isPaused()) up.resume();
+          flush();
+        },
         (e: Error) => {
-          up.destroy();
-          shut(new Error(`the tree could not be written for its pods: ${e.message}`));
+          writing = false;
+          waiting = [];
+          waitingBytes = 0;
+          if (!ended) ended = new Error(`the tree could not be written for its pods: ${e.message}`);
+          // The share's drop lets go of the hub's answer, where it still comes.
+          finish();
         },
       );
+    };
+    const shut = (failure: Error | null) => {
+      if (ended !== undefined) return;
+      ended = failure;
+      s.up = null;
+      flush();
+    };
+    up.on("data", (d: Buffer) => {
+      waiting.push(d);
+      waitingBytes += d.length;
+      if (waitingBytes >= this.backlog) up.pause();
+      flush();
     });
     up.on("end", () => shut(null));
     up.on("error", (e) => shut(e));
     up.on("close", () => shut(up.complete ? null : new Error("the hub's connection closed before the whole tree came")));
   }
 
+  /**
+   * One line as a share's fetch ends, whole or not (AFK-15080): its bytes,
+   * when the hub's answer began and when it ended, from the share's ask, and
+   * how many pods had asked for it by then, so a reading of the pods'
+   * downloads can tell the hub's pace from the pods'.
+   */
+  private tell(s: Share, why: Error | null): void {
+    const at = (t: number) => `${((t - s.askedAt) / 1000).toFixed(2)} s`;
+    const answered = s.answeredAt === null ? "the hub's answer never began" : `the hub's answer began after ${at(s.answeredAt)}`;
+    const pods = `${s.readers} pod${s.readers === 1 ? "" : "s"}`;
+    const end = why ? `stopped after ${at(performance.now())} (${why.message})` : `ended after ${at(performance.now())}`;
+    this.log(`the shared tree of ${s.tree} for ${pods}: ${s.written} bytes; ${answered}, and it ${end}`);
+  }
+
   /** A share leaves the map at once, so the next ask starts afresh; its readers hear why, and its file goes. */
   private drop(key: string, s: Share, why: Error): void {
     if (this.shares.get(key) === s) this.shares.delete(key);
     if (!s.done && !s.failure) {
+      this.tell(s, why);
       s.failure = why;
       s.up?.destroy();
       wake(s);

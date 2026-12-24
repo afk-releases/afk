@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { get as httpGet, type Server as HttpServer } from "node:http";
+import { get as httpGet, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { Agent as HttpsAgent, createServer as createHttpsServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,13 +8,15 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckArgs } from "../src/lib/cells/types.ts";
 import { Agent, readConfig, type Kube } from "./agent.mts";
+import { Readable } from "node:stream";
 import { TreeShares } from "./tree-shares.mts";
 
-/** Whether a share's writes to its file fail, as on a full /tmp. */
-const disk = vi.hoisted(() => ({ full: false }));
+/** Whether a share's writes to its file fail, as on a full /tmp, or wait, as on a slow disk, until `held` settles. */
+const disk = vi.hoisted(() => ({ full: false, held: null as Promise<void> | null }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const write = ((...args: unknown[]) => {
+    if (disk.held) return void disk.held.then(() => (write as (...a: unknown[]) => void)(...args));
     if (!disk.full) return (fs.write as (...a: unknown[]) => void)(...args);
     const done = args[args.length - 1] as (e: Error) => void;
     setImmediate(() => done(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })));
@@ -75,6 +77,7 @@ beforeEach(async () => {
   asked.length = 0;
   after = {};
   disk.full = false;
+  disk.held = null;
   held = new Promise((r) => (letGo = r));
   root = mkdtempSync(path.join(dir, "tmp-"));
   a = new Agent(readConfig({ CELL_NAME: "fixture", CELL_NAMESPACE: "afk-cell-fixture", HUB_MACHINES: `https://127.0.0.1:${(hub.address() as AddressInfo).port}`, HUB_JOIN: "https://join.example.test", CELL_ZOT_HOST: "zot.fixture.example.test", CELL_CLIENT_ROLE: "r" }), {} as Kube);
@@ -320,5 +323,125 @@ describe("a check's tree, fetched from the hub once for every pod that checks it
     expect(during).toEqual([4 << 20, 4 << 20]);
     expect(asked).toEqual([tokenOf("p")]);
     expect(shareFiles()).toEqual([]);
+  });
+});
+
+/**
+ * The hub's answer as a share takes it (AFK-15080): a stream the case feeds
+ * chunk by chunk, as TLS records come, with what the share sees of the hub
+ * (its pausing) and the lines it logs.
+ */
+describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
+  const KB64 = Buffer.alloc(64 << 10, "t");
+  let lines: string[];
+  let shares: TreeShares;
+  let up: Readable & { headers: Record<string, string>; complete: boolean };
+  /** Lets the share's held writes go. */
+  let release: () => void;
+
+  beforeEach(() => {
+    lines = [];
+    // A backlog of 1 MiB: sixteen of the hub's 64 KiB chunks.
+    shares = new TreeShares(root, (l) => lines.push(l), 1 << 20);
+    up = Object.assign(new Readable({ read() {} }), { headers: { "content-type": "application/gzip" }, complete: false });
+    disk.held = new Promise((r) => (release = r));
+  });
+  afterEach(() => release());
+
+  /** A pod's read of the share on `token`, to its end or its error. */
+  const read = async (token: string) => {
+    const got = await shares.serve(token, "gzip", async () => up as unknown as IncomingMessage);
+    const chunks: Buffer[] = [];
+    try {
+      for await (const c of got!.body) chunks.push(c as Buffer);
+      return { bytes: Buffer.concat(chunks).length };
+    } catch (e) {
+      return { bytes: Buffer.concat(chunks).length, error: (e as Error).message };
+    }
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+  /** The share's line with its timings as `T`. */
+  const told = () => lines.filter((l) => l.startsWith("the shared tree")).map((l) => l.replace(/\d+\.\d\d s/g, "T"));
+  const whole = (n: number) => {
+    up.complete = true;
+    for (let i = 0; i < n; i++) up.push(KB64);
+    up.push(null);
+  };
+
+  it("takes the hub's answer while a write waits on the disk, and pauses the hub only once the backlog is full", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    await tick();
+    // The first chunk's write waits on the disk; fifteen more fit beside it in the backlog.
+    for (let i = 0; i < 16; i++) up.push(KB64);
+    await tick();
+    expect(up.isPaused()).toBe(false);
+    up.push(KB64);
+    await tick();
+    expect(up.isPaused()).toBe(true);
+    release();
+    disk.held = null;
+    await tick();
+    expect(up.isPaused()).toBe(false);
+    whole(0);
+    expect(await p).toEqual({ bytes: 17 * KB64.length });
+  });
+
+  it("writes every chunk still waiting before a pod's read ends, where the hub's end comes while a write is in flight", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    shares.name(tokenOf("q"), "fixture-acme-checks", A);
+    const pods = [read(tokenOf("p")), read(tokenOf("q"))];
+    await tick();
+    whole(5);
+    await tick();
+    release();
+    disk.held = null;
+    expect(await Promise.all(pods)).toEqual([{ bytes: 5 * KB64.length }, { bytes: 5 * KB64.length }]);
+    expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 2 pods: ${5 * KB64.length} bytes; the hub's answer began after T, and it ended after T`]);
+  });
+
+  it("logs once how a share's fetch stopped where the hub cut it, with the pods it served", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    await tick();
+    up.push(KB64);
+    release();
+    disk.held = null;
+    await tick();
+    up.destroy();
+    expect(await p).toEqual({ bytes: KB64.length, error: "the hub's connection closed before the whole tree came" });
+    shares.unname(tokenOf("p"));
+    expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 1 pod: ${KB64.length} bytes; the hub's answer began after T, and it stopped after T (the hub's connection closed before the whole tree came)`]);
+  });
+
+  it("logs once how a share's fetch stopped where its file couldn't be written, and lets go of the hub's answer", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    await tick();
+    disk.full = true;
+    release();
+    disk.held = null;
+    for (let i = 0; i < 3; i++) up.push(KB64);
+    expect((await p).error).toBe("the tree could not be written for its pods: ENOSPC: no space left on device, write");
+    expect(up.destroyed).toBe(true);
+    expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 1 pod: 0 bytes; the hub's answer began after T, and it stopped after T (the tree could not be written for its pods: ENOSPC: no space left on device, write)`]);
+  });
+
+  it("logs once how a share's fetch stopped where its last check ended mid-tree, and nothing more as the hub's answer closes", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    await tick();
+    shares.unname(tokenOf("p"));
+    release();
+    disk.held = null;
+    expect((await p).error).toBe("no check that checks this tree runs any more");
+    await tick();
+    expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 1 pod: 0 bytes; the hub's answer began after T, and it stopped after T (no check that checks this tree runs any more)`]);
+  });
+
+  it("logs once a share whose fetch the hub refused, which no answer began", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    expect(await shares.serve(tokenOf("p"), "gzip", () => Promise.reject(new Error("the hub refused the tree: 404")))).toBeNull();
+    expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 1 pod: 0 bytes; the hub's answer never began, and it stopped after T (the hub refused the tree: 404)`]);
   });
 });

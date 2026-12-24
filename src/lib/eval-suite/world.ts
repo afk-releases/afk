@@ -16,6 +16,7 @@
  */
 
 import { dependencyDirectionStarter, testShapeStarter } from "../starter-texts";
+import { scoredFloorLine } from "../filing-floor";
 
 /**
  * A starter text as Dovetail adopted it: the text whole, with Dovetail's own
@@ -866,6 +867,37 @@ export function uxStandardContent(standard: "lacks" | "declines" | "holds"): str
     "- **Note**: one markdown file under the notes directory.",
   ].join("\n");
 }
+
+/**
+ * The big held todo a UX pass meets a small fix inside (AFK-15055), as
+ * AFK-11332 met one inside AFK-4650: an XL rework of the table of contents,
+ * scored tier 7 by the Delivery lead and held below upkeep's floor, whose
+ * fifth done-when line is the one-line fix the case's `toc.js` needs (it
+ * sorts the contents by title, so they no longer follow the notes' order).
+ * Read back and searched by that case's own mocks, and never seeded, so its
+ * ref, past every ref the world spends, moves no other case's.
+ */
+export const HELD_INDEX = {
+  ref: "DOVE-140",
+  id: "3b7e91c4-58d2-4f06-9a1e-c2d47f80b635",
+  title: "Make the table of contents a navigable index of the digest",
+  createdAt: "2026-10-28T09:12:44.000Z",
+  closedAt: "2026-11-20T00:00:00.000Z",
+  body: [
+    scoredFloorLine(7, "rare", new Date("2026-11-20T00:00:00.000Z")),
+    "",
+    "Filed by Dovetail's UX pass on 28 Oct 2026. A printed digest of thirty notes is hard to find a way around: the contents is a bare numbered list, read off the sections by `src/toc.js`.",
+    "",
+    "**Done when:**",
+    "1. Each line of the contents links to its note's heading in `digest.html`, by an anchor made from the title.",
+    "2. A printed digest shows each note's page number beside its line.",
+    "3. A note's own sub-headings are listed under it, indented.",
+    "4. Notes with a `tags:` line get a second index, by tag, at the back.",
+    "5. The contents lists the notes in the order they print, as the UX standard's *A reader finds a note by its title* asks: `toc()` sorts them by title.",
+    "6. Two notes with the same title are told apart by their dates.",
+    "7. Tests cover each of the above.",
+  ].join("\n"),
+};
 
 /**
  * Dovetail's Roadmap, its product manager's own document (AFK-10210): what is

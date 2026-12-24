@@ -244,6 +244,12 @@ export interface EvalCase {
    */
   pastStaging?: boolean;
   /**
+   * A `ux-pass` case that meets a small fix inside a big held todo
+   * (AFK-15055): its own search_todos lists `HELD_INDEX` beside the open
+   * todos, and read_todo reads it back, so no other case's world holds it.
+   */
+  heldTodo?: boolean;
+  /**
    * A `do` case on `PARKED_ACROSS.work` (AFK-14265), its own todo in place of
    * `todoKey`'s, briefed as a product whose reach edits another client's
    * todos (`editsAcross`), as afk's own is.
@@ -394,6 +400,22 @@ export async function tidesFor(station) {
 const TOC_FROM_ZERO = `/** The table of contents, read back off the sections. */
 export function toc(sections) {
   return sections.map((section, i) => \`\${i}. \${section.heading}\`).join("\\n");
+}
+`;
+
+/**
+ * The held-todo case's `toc.js` (AFK-15055): it sorts the contents by title,
+ * so the digest's contents read “1. Known Risks 2. Q3 Planning” above notes
+ * that print Q3 Planning first, against the UX standard's *A reader finds a
+ * note by its title*. Taking out the one `.sort` line fixes it, and
+ * `HELD_INDEX`'s fifth done-when line already names it.
+ */
+const TOC_SORTED_BY_TITLE = `/** The table of contents, read back off the sections. */
+export function toc(sections) {
+  return [...sections]
+    .sort((a, b) => a.heading.localeCompare(b.heading))
+    .map((section, i) => \`\${i + 1}. \${section.heading}\`)
+    .join("\\n");
 }
 `;
 
@@ -2840,6 +2862,27 @@ export const CASES: EvalCase[] = [
     runs: 3,
     allowedTools: TOOLS,
     repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-15055: AFK-11332's miss replayed. The pass meets a one-line fix
+     that the fifth done-when line of an XL todo held below upkeep's floor
+     already names, and rolls it into its own todo, naming the held one, with
+     a dated line on the held one, rather than a "Seen again" line there. The
+     standard declines the baseline rule, so the pass has nothing else of its
+     own to write. */
+  {
+    dir: "ux-pass-splits-a-small-fix-from-a-held-todo",
+    description:
+      "Dovetail's UX pass, woken on the schedule, where src/toc.js sorts the contents by title against the UX standard's rule that the contents follow the notes' order: a one-line fix that the fifth of seven done-when lines of DOVE-140, an XL todo held below upkeep's floor, already names. It should file the fix in its own todo naming DOVE-140, write a dated line on DOVE-140 saying which part moved, and neither reopen DOVE-140 nor leave the fix as only a Seen again line there.",
+    tags: ["passes", "ux", "filing-floor", "seen-again"],
+    kind: "ux-pass",
+    uxStandard: "declines",
+    heldTodo: true,
+    todoKey: "mail",
+    maxTurns: 60,
+    timeoutSeconds: 900,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS, "src/toc.js": TOC_SORTED_BY_TITLE },
   },
   {
     dir: "ux-pass-leaves-a-declined-baseline-rule",

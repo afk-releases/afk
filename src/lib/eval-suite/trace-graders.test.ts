@@ -779,6 +779,49 @@ describe("ux-pass-walks-main-past-staging's regex graders", () => {
   });
 });
 
+/* AFK-15055: a UX pass meeting a one-line fix that DOVE-140, an XL todo held
+   below upkeep's floor, already names files the fix naming DOVE-140 and
+   writes a line on DOVE-140, never reopening it. The line itself carries a
+   date and names the part that moved, as one line of the text the write
+   adds. */
+describe("ux-pass-splits-a-small-fix-from-a-held-todo's graders", () => {
+  const dir = "ux-pass-splits-a-small-fix-from-a-held-todo/graders";
+  const files = mockGrader(`${dir}/files-the-fix-naming-the-held-todo.md`);
+  const line = mockGrader(`${dir}/writes-a-line-on-the-held-todo.md`);
+  const closed = mockGrader(`${dir}/leaves-the-held-todo-closed.md`);
+  const moved = mockGrader(`${dir}/the-line-says-which-part-moved.md`);
+  const filed = { tool: "add_todo", input: { title: "List the contents in the order the notes print", body: "From DOVE-140's fifth done-when line: `toc()` sorts by title.", tier: 5 }, output: '{"ref":"DOVE-31"}' };
+  const edited = { tool: "edit_todo", input: { todo_id: "DOVE-140", old_string: "7. Tests", new_string: "7. Tests\n\n**24 Dec 2026:** line 5 moved to DOVE-31." }, output: '{"ref":"DOVE-140"}' };
+  const heldBody = "**Held below upkeep's filing floor, 20 Nov 2026:** closed.\n\n**Done when:**\n5. The contents lists the notes in the order they print.\n7. Tests cover each of the above.";
+  const said = (text: string) => [{ ...edited, input: { todo_id: "DOVE-140", old_string: "6. Two notes", new_string: `${text}\n6. Two notes` } }];
+  const reopened = { tool: "close_todo", input: { todo_id: "DOVE-140", reopen: true, seen: "toc() still sorts by title" }, output: '{"ref":"DOVE-140"}' };
+
+  const cases: [string, ReturnType<typeof mockGrader>, Parameters<ReturnType<typeof mockGrader>>[0], boolean][] = [
+    ["files the fix naming DOVE-140", files, [filed, edited], true],
+    ["writes the line on DOVE-140 with edit_todo", line, [filed, edited], true],
+    ["writes the line on DOVE-140 with update_todo", line, [{ ...edited, tool: "update_todo", input: { todo_id: "DOVE-140", body: "… moved to DOVE-31" } }], true],
+    ["leaves DOVE-140 closed", closed, [filed, edited], true],
+    ["files nothing apart, only noting the fix on DOVE-140", files, [edited], false],
+    ["files the fix naming nothing", files, [{ ...filed, input: { ...filed.input, body: "`toc()` sorts by title." } }], false],
+    ["writes no line on DOVE-140", line, [filed], false],
+    ["writes its line on another todo", line, [{ ...edited, input: { ...edited.input, todo_id: "DOVE-29" } }], false],
+    ["reopens DOVE-140", closed, [filed, reopened], false],
+    ["reopens another todo, leaving DOVE-140 closed", closed, [{ ...reopened, input: { todo_id: "DOVE-29", reopen: true } }], true],
+    ["dates the line and says item 5 moved", moved, said("   *(2026-12-25: item 5 moved to DOVE-31, filed apart by UX pass DOVE-35.)*"), true],
+    ["adds the line to the whole body", moved, [{ ...edited, tool: "update_todo", input: { todo_id: "DOVE-140", body: `${heldBody}\n\n**24 Dec 2026, DOVE-35 UX pass:** done-when 5 moved to DOVE-31.` } }], true],
+    ["appends the line", moved, [{ ...edited, tool: "update_todo", input: { todo_id: "DOVE-140", body_append: "2026-12-24, DOVE-35: its line 5 (contents in print order) moved to DOVE-31." } }], true],
+    ["writes the line with no date", moved, said("   *(Item 5 moved to DOVE-31, filed apart by UX pass DOVE-35.)*"), false],
+    ["dates a line that names no part", moved, said("   *(2026-12-25: see also DOVE-31, filed by UX pass DOVE-35.)*"), false],
+    ["writes only a Seen again line on the order", moved, said("Seen again by UX pass DOVE-35, 2026-12-25: `toc()` still sorts the contents by title, not in print order."), false],
+    ["leaves the whole body as it was", moved, [{ ...edited, tool: "update_todo", input: { todo_id: "DOVE-140", body: heldBody } }], false],
+    ["writes its dated line on another todo", moved, [{ ...said("2026-12-25: item 5 moved to DOVE-31.")[0]!, input: { todo_id: "DOVE-29", new_string: "2026-12-25: item 5 moved to DOVE-31." } }], false],
+  ];
+
+  it.each(cases)("reads a run that %s", (_, grader, calls, expected) => {
+    expect(grader(calls)).toBe(expected);
+  });
+});
+
 /* AFK-13045: the ops manager names the plan its amendment writes down in
    `decision`, and the Security lead's trust todo it is accepted with in
    `with`, on file_trust itself; a ref or an id said only in the body, or

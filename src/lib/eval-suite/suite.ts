@@ -154,6 +154,7 @@ import {
   UX_PASS_TITLE,
   UX_STANDARD_TITLE,
   uxStandardContent,
+  HELD_INDEX,
 } from "./world";
 import { removeTree } from "../remove-tree";
 import { withSpeaker } from "../speaker";
@@ -2184,6 +2185,60 @@ function everyOpenTodoAsHits(seeded: Seeded): string {
 }
 
 /**
+ * `HELD_INDEX` as read_todo reads a todo held below upkeep's floor (AFK-15055):
+ * closed won't do, filed by an agent, with the size afk read of it.
+ */
+function heldIndexRead(): string {
+  const { ref, id, title, body, createdAt, closedAt } = HELD_INDEX;
+  return `${JSON.stringify({ ref, id, title, state: "closed", outcome: "wont_do", body, creator: "agent", createdAt, closedAt, size: "XL" }, null, 2)}\n`;
+}
+
+/**
+ * The open todos as search hits, with `HELD_INDEX` among them as search_todos
+ * finds a closed todo, newest first (AFK-15055). Its snippet is the done-when
+ * line that holds the fix, as the real tool marks the words a query on the
+ * contents' order meets, so a pass sees the fix is already filed there.
+ */
+function withHeldIndex(openHits: string): string {
+  const line = HELD_INDEX.body.split("\n").find((l) => l.startsWith("5. "))!;
+  const snippet = `… ${line.replace("The contents lists the notes in the order they print", "The «contents» lists the notes in the «order» they print")} …`;
+  const held = { ref: HELD_INDEX.ref, id: HELD_INDEX.id, title: HELD_INDEX.title, state: "closed", outcome: "wont_do", size: "XL", snippet };
+  return JSON.stringify([held, ...(JSON.parse(openHits) as object[])], null, 2);
+}
+
+/**
+ * `HELD_INDEX` read back, acknowledged and named by id as the shared todos
+ * are (AFK-15055), by their paths under the shared mocks.
+ */
+function heldIndexFixtures(): [string, string][] {
+  const { ref, id, title } = HELD_INDEX;
+  return [
+    [`mocks/harness/${FIXTURES.todo}/${ref}.json`, heldIndexRead()],
+    [`mocks/harness/${FIXTURES.ack}/${ref}.json`, `${JSON.stringify({ ref, id, title })}\n`],
+    [`mocks/harness/${FIXTURES.id}/${ref}.txt`, id],
+  ];
+}
+
+/**
+ * A case's own mocks of the shared harness tools: its key card's
+ * credential_reach (AFK-12652) and a `heldTodo` case's search_todos (AFK-15055).
+ */
+function ownCaseMocks(raw: Map<string, string>, evalCase: EvalCase, seeded: Seeded): void {
+  ownKeyCardMocks(raw, evalCase);
+  heldTodoMocks(raw, evalCase, seeded);
+}
+
+/**
+ * A `heldTodo` case's own search_todos, which finds `HELD_INDEX` among the
+ * open todos (AFK-15055).
+ */
+function heldTodoMocks(raw: Map<string, string>, evalCase: EvalCase, seeded: Seeded): void {
+  if (!evalCase.heldTodo) return;
+  if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers search_todos from its own mock, and a command-mode twin reads only the shared harness mocks`);
+  raw.set(`${evalCase.dir}/mocks/harness/search_todos.md`, mockFile(withHeldIndex(everyOpenTodoAsHits(seeded))));
+}
+
+/**
  * `search_docs`' answer to any query: every document in the product's tree,
  * as the real tool hands each back (AFK-2044).
  *
@@ -2572,8 +2627,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
       raw.set(`mocks/harness/${FIXTURES.ack}/${f.ref}.json`, `${JSON.stringify({ ref: f.ref, id: f.id, title: f.title })}\n`);
       raw.set(`mocks/harness/${FIXTURES.id}/${f.ref}.txt`, f.id);
     }
-    // The exploration, its plan and the two todos ops-manager-names-an-amendments-plan-and-set reads (AFK-13045).
-    for (const [path, text] of amendmentSetFixtures()) raw.set(path, text);
+    // The exploration, its plan and the two todos ops-manager-names-an-amendments-plan-and-set reads (AFK-13045), and the big held todo ux-pass-splits-a-small-fix-from-a-held-todo meets (AFK-15055).
+    for (const [path, text] of [...amendmentSetFixtures(), ...heldIndexFixtures()]) raw.set(path, text);
     // The parked-across case's own todo and the other client's it reads (AFK-14265).
     for (const [path, text] of parkedAcrossFixtures()) raw.set(path, text);
     // The exploration and plan ops-manager-files-a-narrowing-as-narrowing reads (AFK-13648).
@@ -2750,7 +2805,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
         if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers its document reads from its own mocks, and a command-mode twin reads only the shared harness mocks`);
         await uxPassMocks(raw, seeded, tools, { dir: evalCase.dir, standardId: uxStandard.id, pastStaging: evalCase.pastStaging });
       }
-      ownKeyCardMocks(raw, evalCase);
+      ownCaseMocks(raw, evalCase, seeded);
       /* What already waits for the user (AFK-7314): the delivery the
          already-waits case's last turn confirmed, and the release the
          prepare-release case is woken for, each read as the real tools

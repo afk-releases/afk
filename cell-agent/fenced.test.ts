@@ -160,6 +160,13 @@ describe("a check's pod behind the gateway (AFK-1457)", () => {
     ]);
   });
 
+  it("sends a lookup again every 200 ms of its two seconds, where a build's pod keeps 3 sends (AFK-15086)", () => {
+    const options = (pod: Record<string, any>) => Object.fromEntries(pod.spec.dnsConfig.options.map((o: { name: string; value?: string }) => [o.name, o.value ?? true]));
+    expect(options(checkPod(cfg, client, check, { net }))).toEqual({ ndots: "5", "single-request": true, timeout: "2", attempts: "10" });
+    expect(options(checkPod(cfg, client, { ...check, hold: true }, { net }))).toMatchObject({ attempts: "10" });
+    expect(options(buildPod(cfg, client, build, { name: "afk-build-abc", secret: "afk-build-abc", platform: "linux/arm64", net }))).toMatchObject({ timeout: "2", attempts: "3" });
+  });
+
   it("is never made open: no token, or no resolver, and the agent refuses it", () => {
     expect(() => checkPod(cfg, client, { ...check, gateway: undefined }, { net })).toThrow(/no gateway token/);
     expect(() => checkPod(cfg, client, check, { net: null })).toThrow(/resolver/);

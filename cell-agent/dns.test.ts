@@ -53,6 +53,8 @@ describe("a session pod's DNS (AFK-1065)", () => {
       expect(pod.spec.dnsConfig.searches).toContain("cluster.local");
       // A and AAAA one at a time, so neither is lost to a conntrack clash (AFK-1558).
       expect(pod.spec.dnsConfig.options).toEqual(expect.arrayContaining([{ name: "single-request" }, { name: "timeout", value: "2" }]));
+      // Three sends in its two seconds, where a check's pod makes ten (AFK-15086).
+      expect(pod.spec.dnsConfig.options).toContainEqual({ name: "attempts", value: "3" });
     }
   });
 

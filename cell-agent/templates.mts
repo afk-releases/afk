@@ -1030,18 +1030,41 @@ export const DNS_LABEL = "afk.dev-squad.com/dns";
  * getaddrinfo lookups failed and 147 took over a second, so git said
  * "Could not resolve host" while `getent hosts`, which asks one at a time,
  * passed. With it, none of 200 failed or was slow. `timeout:2` makes any
- * other lost answer cost two seconds rather than five.
+ * other lost answer cost two seconds rather than five. musl, which the
+ * node image's busybox and every alpine image resolve with, reads
+ * `single-request` not at all: it sends both queries together, and
+ * `timeout` is its whole wait for a lookup, sent again every
+ * `timeout / attempts`. `attempts` is 3 here, and {@link CHECK_DNS_ATTEMPTS}
+ * on a check's pod.
  */
-export function resolverDns(resolver: string): Record<string, any> {
+export function resolverDns(resolver: string, attempts = 3): Record<string, any> {
   return {
     dnsPolicy: "None",
     dnsConfig: {
       nameservers: [resolver],
       searches: ["svc.cluster.local", "cluster.local"],
-      options: [{ name: "ndots", value: "5" }, { name: "single-request" }, { name: "timeout", value: "2" }, { name: "attempts", value: "3" }],
+      options: [{ name: "ndots", value: "5" }, { name: "single-request" }, { name: "timeout", value: "2" }, { name: "attempts", value: String(attempts) }],
     },
   };
 }
+
+/**
+ * How many times a check's pod sends a lookup within its two seconds
+ * (AFK-15086), each pod `checkPod` makes, a landing's check, a held pod
+ * and an eval's alike: session pods, the pods in a Do's own environment,
+ * builds, click op runs and the fenced BuildKit keep 3. A new pod's packets
+ * to a pod on another node go nowhere for a few hundred ms (the fence
+ * probe's settle, AFK-4373), and its `tree` container's first lookup, the
+ * agent's name by busybox's wget, falls in them, so at 3 musl sent it again
+ * after 667 ms, and in an AKS cell every check pod's first fetch took
+ * 0.68 s where a pod fetching 3 s after it was made took 13 to 31 ms. At
+ * 10, musl's most, it sends again every 200 ms within the same two
+ * seconds. glibc caps attempts at 5 and waits the full `timeout` on each,
+ * doubling, so a lost answer still costs a glibc image two seconds, and
+ * only a resolver that never answers keeps one waiting longer, about a
+ * minute a name rather than 14 s, where its check fails either way.
+ */
+export const CHECK_DNS_ATTEMPTS = 10;
 
 // ---------------------------------------------------------------------------
 // Checks' and builds' way out, through the cell's egress gateway (AFK-1457).
@@ -1765,10 +1788,10 @@ export function fencedBuildkitManifests(cfg: Pick<Config, "cell" | "namespace" |
   ];
 }
 
-/** A fenced pod's DNS and hosts: the cell's resolver, and Zot's name at its own address, which the resolver never gives out. */
-export function fencedPodNet(net: FencedNet, zotHost: string, aliases: { ip: string; hostnames: string[] }[] = []): Record<string, any> {
+/** A fenced pod's DNS and hosts: the cell's resolver, sent each lookup `attempts` times (`resolverDns`), and Zot's name at its own address, which the resolver never gives out. */
+export function fencedPodNet(net: FencedNet, zotHost: string, aliases: { ip: string; hostnames: string[] }[] = [], attempts?: number): Record<string, any> {
   const hostAliases = [...aliases, ...(net.zot ? [{ ip: net.zot, hostnames: [zotHost] }] : [])];
-  return { ...resolverDns(net.resolver), ...(hostAliases.length > 0 ? { hostAliases } : {}) };
+  return { ...resolverDns(net.resolver, attempts), ...(hostAliases.length > 0 ? { hostAliases } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -3032,7 +3055,7 @@ function candidateAnnotation(args: CheckArgs): { annotations?: Record<string, st
 /** The pod's network: the fence's resolver where it is fenced, and the services' names on its loopback. */
 function checkPodNet(p: CheckParts): Record<string, any> {
   const aliases = p.names.length > 0 ? [{ ip: "127.0.0.1", hostnames: p.names }] : [];
-  if (p.fenced && p.net) return fencedPodNet(p.net, p.cfg.zotHost, aliases);
+  if (p.fenced && p.net) return fencedPodNet(p.net, p.cfg.zotHost, aliases, CHECK_DNS_ATTEMPTS);
   return aliases.length > 0 ? { hostAliases: aliases } : {};
 }
 

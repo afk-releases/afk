@@ -439,6 +439,30 @@ describe("the eval suite is in step with the code", () => {
   });
 
   /**
+   * The past-staging case (AFK-15054): its briefing alone names `stg`, its
+   * own list_deliveries reads stg's last delivery as the tag its scaffold
+   * puts on the first commit, the scaffold commits the footer change on main
+   * past that tag, and its standard holds the press rule with no decline.
+   */
+  it("puts the past-staging case's main one commit past what stg received", () => {
+    const dir = "ux-pass-walks-main-past-staging";
+    const body = (path: string) => generated.get(path)!.replace(/^---[\s\S]*?---\n/, "");
+    expect(generated.get(`${dir}/case.yaml`)).toContain("Delivery targets: `stg`");
+    const others = [...generated].filter(([path]) => path.endsWith("case.yaml") && !path.startsWith(`${dir}/`));
+    for (const [path, text] of others) expect(text, path).not.toContain("Delivery targets: `stg`");
+    const listed = JSON.parse(body(`${dir}/mocks/harness/list_deliveries.md`)) as { targets: { name: string; lastReceived: { version: string } }[] };
+    expect(listed.targets).toEqual([expect.objectContaining({ name: "stg", lastReceived: expect.objectContaining({ version: "v0.4.1" }) })]);
+    const scaffold = generated.get(`${dir}/scaffold.sh`)!;
+    const tag = scaffold.indexOf("git tag v0.4.1");
+    expect(tag).toBeGreaterThan(scaffold.indexOf('git commit -q -m "Dovetail 0.4.1"'));
+    expect(scaffold.indexOf('href="#top"', tag)).toBeGreaterThan(tag);
+    expect(scaffold.indexOf("git push -q origin main", tag)).toBeGreaterThan(scaffold.indexOf('href="#top"', tag));
+    const standard = (JSON.parse(generated.get(`${dir}/mocks/harness/case-doc/e2a6d3c8-fb0a-4f71-cae4-c5debf2d6f4b.json`)!) as { content: string }).content;
+    expect(standard).toContain("### A press the server only records draws its result at once");
+    expect(standard).not.toContain("Known deviation");
+  });
+
+  /**
    * `read_todo` and `read_doc` answer per argument, through a `{{file:…}}`
    * fixture named by the id they were called with. A missing fixture is not
    * an error the runner reports at load — it is a tool failure mid-case — so

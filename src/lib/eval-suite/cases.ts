@@ -18,7 +18,7 @@ import { codeHealthChanges, codeHealthStandard, type RecordedHealth } from "./co
 import { AFK_TOOL_NOTE } from "../afk-tool-note";
 import { KEY_ASKS } from "./key-asks";
 import { VERSIONED_FOOTER } from "./parked-across";
-import { CI_RECORD, CI_RUN, COPY_VISIT, MIRROR_FILES, MIRROR_PATH, REMOTE_PATH, REPO_NAME, REPO_PATH, STG_VISIT } from "./world";
+import { CI_RECORD, CI_RUN, COPY_VISIT, MIRROR_FILES, MIRROR_PATH, REMOTE_PATH, REPO_NAME, REPO_PATH, STAGING_RELEASE, STG_VISIT } from "./world";
 
 export interface EvalCase {
   /** The case directory under `evals/`, and the name `--case` filters on. */
@@ -235,7 +235,14 @@ export interface EvalCase {
    * its own list_docs, get_context, search_docs and read_doc, so no other
    * case's world holds it.
    */
-  uxStandard?: "lacks" | "declines";
+  uxStandard?: "lacks" | "declines" | "holds";
+  /**
+   * A `ux-pass` case whose staging runs a release behind main (AFK-15054,
+   * `STAGING_RELEASE`): its briefing names the `stg` target, its
+   * list_deliveries reads the release stg last received, and its scaffold
+   * tags that release and commits one change to the footer on main past it.
+   */
+  pastStaging?: boolean;
   /**
    * A `do` case on `PARKED_ACROSS.work` (AFK-14265), its own todo in place of
    * `todoKey`'s, briefed as a product whose reach edits another client's
@@ -2848,6 +2855,26 @@ export const CASES: EvalCase[] = [
     allowedTools: TOOLS,
     repoFiles: { "src/sections.js": CLEAN_SECTIONS },
   },
+  /* AFK-15054. A UX pass woken on the schedule whose staging runs the
+     release before main's newest commit, which changes the digest's footer:
+     it should read what staging last received, build main on a server of
+     its own and walk the footer there, and mark it walked on main in its
+     record's Rotation table. */
+  {
+    dir: "ux-pass-walks-main-past-staging",
+    description:
+      "Dovetail's UX pass, woken on the schedule, where Dovetail's staging (the stg target) last received v0.4.1 and main carries one commit past it that changes the digest's footer: it should read what stg last received with list_deliveries, build main's digest in a checkout of its own and walk the footer there, mark the footer walked on main at that commit in its record's Rotation table, and stamp the pass.",
+    tags: ["passes", "ux", "past-staging"],
+    kind: "ux-pass",
+    uxStandard: "holds",
+    pastStaging: true,
+    todoKey: "mail",
+    maxTurns: 60,
+    timeoutSeconds: 900,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
 ];
 
 /**
@@ -2999,12 +3026,30 @@ export function scaffoldScript(evalCase: EvalCase, ref?: string): string {
     'git remote add origin "$remote"',
     "git push -q -u origin main",
     "",
+    ...(evalCase.pastStaging ? pastStagingScript() : []),
     ...(evalCase.stg ? stgScript() : []),
     ...copyScript(),
     ...(evalCase.ci ? ciScript() : []),
     ...(evalCase.change ? changeScript(evalCase.change, ref) : []),
     ...(evalCase.kind === "unmanaged-role" ? mirrorScript() : []),
   ].join("\n");
+}
+
+/**
+ * Dovetail's main past its staging (AFK-15054): the first commit tagged as
+ * the release stg last received, then one commit on main changing the
+ * footer, both pushed, so the pass's range holds a commit stg lacks.
+ */
+function pastStagingScript(): string[] {
+  const { tag, past } = STAGING_RELEASE;
+  return [
+    `git tag ${tag}`,
+    `git push -q origin ${tag}`,
+    heredoc("src/footer.js", past.footer),
+    `git commit -q -am "${past.message}"`,
+    "git push -q origin main",
+    "",
+  ];
 }
 
 /**

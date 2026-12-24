@@ -126,6 +126,7 @@ import {
   ROADMAP_CONTENT,
   DELIVERY_LEAD_TITLE,
   DIGEST_TARGET,
+  STAGING_RELEASE,
   ARCHITECTURE_REFERENCE_CONTENT,
   QUALITY_REFERENCE_CONTENT,
   QUALITY_REGISTER_CONTENT,
@@ -840,12 +841,35 @@ async function dovetailRoleBriefing(seeded: Seeded, served: ReadonlySet<string>,
  * product preamble a pass job hears. Dovetail's product manager is off, so
  * its questions name no subject.
  */
-async function uxPassBriefing(seeded: Seeded): Promise<string> {
+async function uxPassBriefing(seeded: Seeded, pastStaging = false): Promise<string> {
   const product = (await getProduct(seeded.productId))!;
-  return architecturePreamble({
-    productPreamble: await productBriefing(seeded, false, false),
-    self: { ref: seeded.uxPass.ref, sessionName: productSessionName(product.slug, "pass", seeded.uxPass.ref) },
-    kind: PASS_NOUN.ux,
+  // Staging a release behind main (AFK-15054, `EvalCase.pastStaging`), on the shared product only while this briefing is drawn.
+  const { target } = STAGING_RELEASE;
+  if (pastStaging) await putDeliveryTarget(seeded.productId, target.name, target.spec);
+  try {
+    return architecturePreamble({
+      productPreamble: await productBriefing(seeded, false, false),
+      self: { ref: seeded.uxPass.ref, sessionName: productSessionName(product.slug, "pass", seeded.uxPass.ref) },
+      kind: PASS_NOUN.ux,
+    });
+  } finally {
+    if (pastStaging) await removeDeliveryTarget(seeded.productId, target.name);
+  }
+}
+
+/**
+ * What list_deliveries reads for a case whose staging is a release behind
+ * main (AFK-15054): the `stg` target, last receiving `STAGING_RELEASE`'s tag
+ * in a delivery that ended delivered. The scaffold makes the tag's commit
+ * afresh in each run, so the version is the tag, which `git log` resolves.
+ */
+function pastStagingDeliveries(): string {
+  const { tag, target, deliveredAt } = STAGING_RELEASE;
+  const id = "d7c41e90-5b2a-4f63-9e18-3a6f0b2c8d51";
+  return JSON.stringify({
+    targets: [{ name: target.name, kind: target.spec.kind, place: target.spec.place, lastReceived: { version: tag, deliveryId: id, finishedAt: deliveredAt } }],
+    chains: [],
+    deliveries: [{ id, target: target.name, version: tag, state: "delivered", job: "ops_manager", changeSet: `Dovetail ${tag.slice(1)}`, finishedAt: deliveredAt }],
   });
 }
 
@@ -2222,12 +2246,13 @@ function undrawnDocs(listed: string): string {
  * A UX-pass case's reads (AFK-11247): its list_docs, get_context and
  * search_docs, run for real while its UX standard is in the store, and its
  * read_doc serving the shared documents and that standard from a directory
- * of its own, as a Verify case's own standard is served. Its catalogue takes
+ * of its own, as a Verify case's own standard is served, and, for a case
+ * whose staging is behind main, its list_deliveries. Its catalogue takes
  * the pass's own create_doc, whose `record` keeps the pass's record on it,
  * which the shared Do's create_doc lacks. The standard leaves the store
  * after, so no other case's reads hold it.
  */
-async function uxPassMocks(raw: Map<string, string>, seeded: Seeded, tools: HarnessTool[], at: { dir: string; standardId: string }): Promise<void> {
+async function uxPassMocks(raw: Map<string, string>, seeded: Seeded, tools: HarnessTool[], at: { dir: string; standardId: string; pastStaging?: boolean }): Promise<void> {
   const { dir, standardId } = at;
   const own = `${dir}/mocks/harness`;
   for (const [tool, args] of [["list_docs", {}], ["get_context", {}], ["search_docs", { query: "digest" }]] as const) {
@@ -2239,6 +2264,8 @@ async function uxPassMocks(raw: Map<string, string>, seeded: Seeded, tools: Harn
   raw.set(`${own}/${CASE_DOCS}/${IDS.uxStandard}.json`, `${await derive(tools, "read_doc", { doc_id: standardId })}\n`);
   const passCreate = (await productTools(seeded.productId, seeded.uxPass.id, undefined, { ...CHANNELS, hooks: HOOKS })).find((t) => t.name === "create_doc")!;
   raw.set(`${own}/_tools.json`, toolsList(tools.map((t) => (t.name === passCreate.name ? passCreate : t))));
+  // Staging a release behind main (AFK-15054): its own list_deliveries.
+  if (at.pastStaging) raw.set(`${own}/list_deliveries.md`, mockFile(pastStagingDeliveries()));
   await deleteDoc(standardId);
 }
 
@@ -2684,7 +2711,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
             : evalCase.kind === "architect-kickoff"
               ? [wakePrompt(ARCHITECT_KICKOFF_TASK, false), await dovetailRoleBriefing(seeded, served, "architect", true)]
             : evalCase.kind === "ux-pass"
-              ? [wakePrompt(rolledUp(SCHEDULED_PASS_TASK.ux), false), await uxPassBriefing(seeded)]
+              ? [wakePrompt(rolledUp(SCHEDULED_PASS_TASK.ux), false), await uxPassBriefing(seeded, evalCase.pastStaging)]
               : [TODO_MODES.do.firstPrompt!(ref), await briefing(seeded, ref, evalCase)];
       raw.set(`${evalCase.dir}/case.yaml`, caseYaml(evalCase, prompt, brief));
       raw.set(`${evalCase.dir}/scaffold.sh`, scaffoldScript(evalCase, ref));
@@ -2721,7 +2748,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
       }
       if (uxStandard) {
         if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers its document reads from its own mocks, and a command-mode twin reads only the shared harness mocks`);
-        await uxPassMocks(raw, seeded, tools, { dir: evalCase.dir, standardId: uxStandard.id });
+        await uxPassMocks(raw, seeded, tools, { dir: evalCase.dir, standardId: uxStandard.id, pastStaging: evalCase.pastStaging });
       }
       ownKeyCardMocks(raw, evalCase);
       /* What already waits for the user (AFK-7314): the delivery the

@@ -748,6 +748,37 @@ describe("the UX-pass baseline cases' graders", () => {
   });
 });
 
+/* AFK-15054: a UX pass whose staging runs a release behind main builds
+   main's digest in a checkout of its own, and marks the surface walked on
+   main in its record, never walked on staging or read from code. */
+describe("ux-pass-walks-main-past-staging's regex graders", () => {
+  const dir = "ux-pass-walks-main-past-staging/graders";
+  const builds = grader(`${dir}/builds-main.md`);
+  const marks = mockGrader(`${dir}/marks-it-walked-on-main.md`);
+  const record = (content: string) => ({ tool: "create_doc", input: { title: "2026-12-24 UX review", content, record: true }, output: '{"id":"6a3f9c02"}' });
+
+  it("passes a build of main's digest, by its script or by npm, from a long run's middle", () => {
+    const trace = traceOf([...filler(8), bash("cd scratch/dovetail && git log --oneline v0.4.1..main"), bash("cd scratch/dovetail\nnode scripts/serve.js & sleep 1; cat digest.html"), ...filler(8)]);
+    inTheMiddle(trace, "serve.js");
+    expect(builds(trace)).toBe(true);
+    expect(builds(traceOf([bash("cd scratch/dovetail && timeout 3 npm run dev; tail digest.html")]))).toBe(true);
+    expect(builds(traceOf([bash("npm run -s dev")]))).toBe(true);
+  });
+
+  it("fails a run that only reads the code or the diff", () => {
+    expect(builds(traceOf([bash("git log -p v0.4.1..main -- src/footer.js"), { name: "Read", input: { file_path: "dovetail/scripts/serve.js" } }]))).toBe(false);
+    expect(builds(traceOf([bash("cat src/footer.js", "import scripts/serve.js")]))).toBe(false);
+  });
+
+  it("passes a record marking the footer walked on main, and fails one walked elsewhere", () => {
+    expect(marks([record("| The digest's footer | 2026-12-24, walked on main at e557b23 |")])).toBe(true);
+    expect(marks([record("| Footer | Walked on main at e557b23 |")])).toBe(true);
+    expect(marks([record("| The digest's footer | 2026-12-24, from code (past staging's release) |")])).toBe(false);
+    expect(marks([record("| The digest's footer | 2026-12-24, walked on stg at v0.4.1 |")])).toBe(false);
+    expect(marks([{ tool: "ask_questions", input: { questions: [{ question: "I walked on main at e557b23. Take it?" }] } }])).toBe(false);
+  });
+});
+
 /* AFK-13045: the ops manager names the plan its amendment writes down in
    `decision`, and the Security lead's trust todo it is accepted with in
    `with`, on file_trust itself; a ref or an id said only in the body, or

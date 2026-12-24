@@ -298,11 +298,6 @@ function OriginAnswerRow({
 }
 
 /**
- * The follow-ups an answer against the recommendation dropped from a stored
- * batch (AFK-761), struck through with what each assumed: muted, beneath the
- * answers, because they are nobody's words (AFK-1323).
- */
-/**
  * A conversation a restart took before its first turn, which afk could not
  * start again itself (AFK-5904): why, and one press that starts it again with
  * the message that opened it. A later start withdraws the press.
@@ -343,6 +338,11 @@ function StartAgainRow({
   );
 }
 
+/**
+ * The follow-ups an answer against the recommendation dropped from a stored
+ * batch (AFK-761), struck through with what each assumed: muted, beneath the
+ * answers, because they are nobody's words (AFK-1323).
+ */
 function DroppedAnswersRow({ item }: { item: Extract<Item, { kind: "dropped_answers" }> }) {
   return (
     <div className="px-2 py-1 text-xs text-muted-foreground">

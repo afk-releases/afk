@@ -509,7 +509,7 @@ export const LOST_OUTPUT =
 /**
  * A run's own end, as the cell's place writes it last (AFK-4200), that says
  * the check was killed at its own memory limit (`podEndWords` in
- * `check-place/cell.ts`): a first end, `[afk] lost to the line: its suite was
+ * `check-place/line-lost.ts`): a first end, `[afk] lost to the line: its suite was
  * killed at its memory limit of 5g`, maybe with `, so it runs again with pod
  * …` after, or a second, after `; then ` in `lostTwice`'s note. Anchored at
  * the output's end, so the note a re-run starts with, the first end that

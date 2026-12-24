@@ -8,7 +8,7 @@ import { checkLandingSpeed, dayWindowAt, declaredCheckIn, DOMINATES, dominantOf,
 import type { TellFlag, QueueRise } from "./landing-speed-types";
 import { checksIn, landingsByRepoIn, slowestTenthShare, type CheckFigure, type PlaceFigure } from "./line-speed";
 import { parseTestReport, testsRan } from "./test-report";
-import { podEndWords } from "./check-place/cell";
+import { podEndWords } from "./check-place/line-lost";
 import { countStatements } from "./store/connection";
 import { landingSpeedTask } from "./wakes";
 import { parseChecks, reportRefusal, type Check } from "./checks";

@@ -13,7 +13,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { OTHER_TREE } from "./check-place/cell";
+import { OTHER_TREE } from "./check-place/line-lost";
 import * as storeCells from "./store/bound/cells";
 import * as storeLandings from "./store/bound/landings";
 import { cellWorld, commit, fakeCell, git, push } from "./lander-testing";

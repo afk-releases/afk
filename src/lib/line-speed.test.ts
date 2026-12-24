@@ -11,7 +11,7 @@ import { checksIn, placesIn, laneIn, landedIn, testFilesIn, landersOf, landingCo
 import { computeOverviewMinute, type OverviewMinuteDeps } from "./overview-minute";
 import { AGENT_WEBHOOK_OUTPUT } from "./store/line-speed";
 import { agentWebhookDown } from "./cells/sessions";
-import { lostTwice, podEndWords, ranAgainNote } from "./check-place/cell";
+import { lostTwice, podEndWords, ranAgainNote } from "./check-place/line-lost";
 import type { CheckPodEnd } from "./cells/types";
 
 // Each test builds a store of its own, whose DDL takes a while under load.

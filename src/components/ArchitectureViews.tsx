@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import Markdown from "./Markdown";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Frame";
@@ -14,6 +16,7 @@ import {
   changedParts,
   compareViews,
   groupedView,
+  linesView,
   markDiagram,
   ownAliases,
   pickedView,
@@ -30,6 +33,7 @@ import {
   type ViewChange,
 } from "@/lib/architecture";
 import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
+import { possessive } from "@/lib/hold-words";
 
 /**
  * The architect's views drawn (AFK-2427, boards 1, 3 and 5 of AFK-2399's
@@ -133,22 +137,120 @@ const openingOf = (own: OwnPart | null): C4Opening | undefined => (own ? (own.bo
  * With `parts`, only those parts and the lines between them, grouped and opened on the product only where the pick keeps it (AFK-14992).
  */
 function framed(diagram: C4Diagram | undefined, productName: string | undefined, marks: Omit<Parameters<typeof markDiagram>[1], "own"> = {}, parts?: ReadonlySet<string>) {
-  if (!diagram) return { source: "", grouped: false, opensOn: undefined };
+  if (!diagram) return { source: "", grouped: false, opensOn: undefined, kept: null };
   const { source, own, kept } = parts ? pickedView(diagram, productName, parts) : { ...groupedView(diagram, productName), kept: null };
   const ownOutline = ownAliases(diagram, productName).filter((a) => !kept || kept.has(a));
-  return { source: markDiagram(source, { ...marks, own: ownOutline }), grouped: own !== null, opensOn: openingOf(own) };
+  return { source: markDiagram(source, { ...marks, own: ownOutline }), grouped: own !== null, opensOn: openingOf(own), kept };
 }
 
-/** One place of a Deployment view as its frame draws it (AFK-14990): grouped, so it takes the frame's count, and opening on the place's node; null where the view has no such place. */
+/**
+ * One part's lines as its frame draws them (AFK-14991): grouped where the
+ * writer groups them, opening on the part, with the product's own outline
+ * where it is drawn, and every alias drawn; null for no part.
+ */
+function linesFramed(diagram: C4Diagram | undefined, productName: string | undefined, alias: string | null) {
+  const drawn = diagram && alias ? linesView(diagram, productName, alias) : null;
+  if (!drawn || !alias) return null;
+  const own = ownAliases(diagram, productName).filter((a) => drawn.kept.has(a));
+  const opensOn: C4Opening = { part: alias };
+  return { source: markDiagram(drawn.source, { own }), grouped: drawn.own !== null, opensOn, kept: drawn.kept };
+}
+
+/** One place of a Deployment view as its frame draws it (AFK-14990): grouped, so it takes the frame's count, opening on the place's node, and every alias drawn; null where the view has no such place. */
 function placeFramed(diagram: C4Diagram | undefined, place: string | null) {
   const drawn = diagram && place ? placeView(diagram, place) : null;
-  return drawn && { source: drawn.source, grouped: true, opensOn: { node: drawn.place.name } };
+  if (!drawn) return null;
+  const kept = new Set(readDiagram("deployment", drawn.source).elements.map((e) => e.alias));
+  return { source: drawn.source, grouped: true, opensOn: { node: drawn.place.name }, kept };
 }
 
-/** Of a view's parts, those a reduced drawing draws, so the Parts panel and a phone's rows offer no part without a box: one place's (AFK-14990). */
-function drawnOf(parts: Record<string, C4PartInfo>, view: C4View, source: string): Record<string, C4PartInfo> {
-  const drawn = new Set(readDiagram(view, source).elements.map((e) => e.alias));
-  return Object.fromEntries(Object.entries(parts).filter(([alias]) => drawn.has(alias)));
+/**
+ * Of a view's parts, those a reduced drawing draws, so the Parts panel and a phone's rows offer no part without a box: one place's (AFK-14990),
+ * one part's lines, and what a change touches (AFK-14991).
+ */
+function keptOf(parts: Record<string, C4PartInfo>, kept: ReadonlySet<string> | null): Record<string, C4PartInfo> {
+  return kept ? Object.fromEntries(Object.entries(parts).filter(([alias]) => kept.has(alias))) : parts;
+}
+
+/**
+ * The chip *Only <part>'s lines* (AFK-14991, board desk-only-lines), after
+ * the views or Place, its × named *Show every line*. Below `lg` it sits above
+ * the frame with them.
+ */
+function OnlyChip({ name, onEnd }: { name: string; onEnd: () => void }) {
+  return (
+    <Badge className="h-auto max-w-full shrink-0 gap-0.5 bg-primary-soft py-0 pr-0.5 text-sm font-normal text-primary">
+      <span className="truncate">Only {possessive(name)} lines</span>
+      <Button variant="ghost" size="icon-xs" aria-label="Show every line" onClick={onEnd} className="hover:bg-primary/20 hover:text-primary">
+        <X aria-hidden />
+      </Button>
+    </Badge>
+  );
+}
+
+/**
+ * *Only its lines* on the page's drawing (AFK-14991): the part drawn with
+ * its lines alone, while one is, their drawing, the chip naming the part,
+ * `show` and `drop`. The chip's × brings every line back and chooses the part
+ * again through `choose`, leaving the frame where it is.
+ */
+function useOnlyLines(diagram: C4Diagram | undefined, productName: string | undefined, whole: Record<string, C4PartInfo>, choose: (alias: string, quiet: boolean) => void) {
+  const [only, setOnly] = useState<string | null>(null);
+  const lines = useMemo(() => linesFramed(diagram, productName, only), [diagram, productName, only]);
+  const drawn = lines ? only : null;
+  const drop = useCallback(() => setOnly(null), []);
+  const end = () => {
+    drop();
+    if (drawn) choose(drawn, true);
+  };
+  const chip = drawn ? <OnlyChip name={whole[drawn]?.name ?? drawn} onEnd={end} /> : undefined;
+  // One part's lines open afresh on the part, and the whole view comes back where it was.
+  const keyed = (key: string) => (drawn ? `${key}~${drawn}` : key);
+  return { drawn, lines, chip, show: setOnly, drop, keyed };
+}
+
+/** What the page's frame draws: one part's lines where they are drawn, else one place where one is chosen, else the view whole. */
+function drawingOf(lines: ReturnType<typeof linesFramed>, diagram: C4Diagram | undefined, place: string | null, productName: string | undefined) {
+  return lines ?? placeFramed(diagram, place) ?? framed(diagram, productName);
+}
+
+/** The switch and the key: on the page the key sits in the frame, elsewhere beside the switch. */
+function headOf(page: boolean, switcher: React.ReactNode, legend: React.ReactNode) {
+  if (page) return { head: switcher, legend, className: "flex flex-col" };
+  return {
+    head: (
+      <>
+        {switcher}
+        {legend}
+      </>
+    ),
+    legend: undefined,
+    className: "flex flex-col gap-3",
+  };
+}
+
+/** `onPlace` as Place tells it, dropping *Only its lines* first (AFK-14991): none where Place isn't offered. */
+function useDroppingOnPlace(onPlace: ((alias: string | null) => void) | undefined, drop: () => void) {
+  return useMemo(
+    () =>
+      onPlace &&
+      ((alias: string | null) => {
+        drop();
+        onPlace(alias);
+      }),
+    [onPlace, drop],
+  );
+}
+
+/** What follows the views in the toolbar: Place, then the chip, each where it shows; nothing where neither does. */
+function afterViews(menu: React.ReactNode, chip: React.ReactNode): React.ReactNode {
+  if (!menu && !chip) return undefined;
+  return (
+    <>
+      {menu}
+      {chip}
+    </>
+  );
 }
 
 /** What `?place=` holds for All places, which no alias can be. */
@@ -212,12 +314,12 @@ function useFrameViews() {
   return { placed: placed.views, place, shapes: placed.shapes, fit };
 }
 
-/** A row to open in the parts, or a part to choose from its row: the alias, and a count so the same one opens again. */
-type Reveal = { alias: string; n: number };
+/** A row to open in the parts, or a part to choose from its row: the alias, a count so the same one opens again, and `quiet` where the frame stays where it is. */
+type Reveal = { alias: string; n: number; quiet?: boolean };
 
 function useReveal() {
   const [reveal, setReveal] = useState<Reveal | null>(null);
-  const open = useCallback((alias: string) => setReveal((r) => ({ alias, n: (r?.n ?? 0) + 1 })), []);
+  const open = useCallback((alias: string, quiet = false) => setReveal((r) => ({ alias, n: (r?.n ?? 0) + 1, ...(quiet && { quiet }) })), []);
   return [reveal, open] as const;
 }
 
@@ -347,6 +449,10 @@ export const partCount = (diagram: C4Diagram) => diagram.elements.filter((e) => 
  * Given `onPlace`, Deployment offers Place (AFK-14990): one place drawn at
  * a time, the choice kept across a view switch and told to `onPlace` for the
  * page's address.
+ * As the page's drawing, its Parts panel and sheet offer *Only its lines*
+ * (AFK-14991): the view drawn with the part and the parts its lines meet,
+ * a chip naming it in the toolbar, whose × brings every line back with the
+ * part chosen. A view switch or another place drops it; full screen keeps it.
  */
 export function ArchitectureDrawing({
   content,
@@ -381,25 +487,21 @@ export function ArchitectureDrawing({
   const [pick, choose] = useReveal();
   const diagram = views.diagrams[shown];
   const whole = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
-  const { onePlace, key, menu } = usePlace(views, shown, opened, onPlace);
-  const drawing = useMemo(() => placeFramed(diagram, onePlace) ?? framed(diagram, productName), [diagram, onePlace, productName]);
-  const parts = useMemo(() => (onePlace ? drawnOf(whole, shown, drawing.source) : whole), [whole, onePlace, shown, drawing.source]);
+  const only = useOnlyLines(diagram, productName, whole, choose);
+  const show = (v: C4View) => {
+    setShown(v);
+    only.drop();
+  };
+  const { onePlace, key: placeKey, menu } = usePlace(views, shown, opened, useDroppingOnPlace(onPlace, only.drop));
+  const { lines } = only;
+  const drawing = useMemo(() => drawingOf(lines, diagram, onePlace, productName), [lines, diagram, onePlace, productName]);
+  const parts = useMemo(() => keptOf(whole, drawing.kept), [whole, drawing]);
+  const key = only.keyed(placeKey);
   // Only an accepted page's drawing goes without its table.
   const rows = page && !review;
   if (!diagram) return <>{put(<p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>)}</>;
-  const switcher = <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />;
-  const legend = <C4Legend marks={false} productName={productName} />;
-  // On the page the key sits in the frame; elsewhere beside the switch.
-  const keyed = page ? { head: switcher, legend, className: "flex flex-col" } : {
-        head: (
-          <>
-            {switcher}
-            {legend}
-          </>
-        ),
-        legend: undefined,
-        className: "flex flex-col gap-3",
-      };
+  const switcher = <ViewSwitch views={drawn} shown={shown} onShow={show} counts={counts} />;
+  const keyed = headOf(page, switcher, <C4Legend marks={false} productName={productName} />);
   const table = rows ? <PartRows key={`rows-${shown}`} parts={parts} onChoose={choose} /> : <ViewParts key={`parts-${shown}`} diagram={diagram} views={views} review={review} reveal={reveal} />;
   return (
     <div className={keyed.className}>
@@ -414,8 +516,10 @@ export function ArchitectureDrawing({
         parts={parts}
         onRow={rows ? undefined : open}
         pick={pick}
+        onOnly={page ? only.show : undefined}
+        ringed={only.drawn}
         head={keyed.head}
-        extra={menu}
+        extra={afterViews(menu, only.chip)}
         legend={keyed.legend}
         page={page}
         shapes={shapes}
@@ -598,7 +702,7 @@ export function ArchitectureChange({ before, after, productName }: { before: str
           key={narrow.way}
           view={placed[change.view] ?? null}
           onView={place(change.view, which)}
-          parts={which === "before" ? beforeParts : afterParts}
+          parts={keptOf(which === "before" ? beforeParts : afterParts, drawn.kept)}
           onRow={open}
           head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}
           fullHead={switcher}

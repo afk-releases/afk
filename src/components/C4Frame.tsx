@@ -22,7 +22,8 @@ export type { C4PartInfo };
  * + and − zoom it. A chosen part is outlined in mauve and its row opens:
  * on a desk in the Parts panel over the frame's right edge, which *Parts*
  * also opens as a list of every part (AFK-14989), and on a phone in a sheet
- * over the lower half.
+ * over the lower half. Where the caller offers it, both offer *Only its
+ * lines* for the part (AFK-14991).
  * Where it is, `FrameView`, is the caller's, so a change's Before and After
  * share one. So is how many shapes it draws in a row (AFK-14969): it tells
  * the caller what its width holds, and draws with the count it is given,
@@ -232,8 +233,12 @@ export interface C4FrameProps {
   grouped?: boolean;
   /** What a view taller than the frame opens on, 16px below the frame's top: the product's own part or its boundary (AFK-14988). */
   opensOn?: C4Opening;
-  /** A part chosen from outside the frame, as a row beneath it on a phone: each new `n` chooses it again. */
-  pick?: { alias: string; n: number } | null;
+  /** A part chosen from outside the frame, as a row beneath it on a phone: each new `n` chooses it again, bringing the frame into sight unless `quiet`. */
+  pick?: { alias: string; n: number; quiet?: boolean } | null;
+  /** Offers *Only its lines* for the chosen part, which puts the panel or sheet away and tells this (AFK-14991). */
+  onOnly?: (alias: string) => void;
+  /** A part that wears the chosen ring while no part is chosen, with no panel: the part *Only its lines* draws (AFK-14991). */
+  ringed?: string | null;
 }
 
 /** What a view opens on: a part by alias, or a boundary or a deployment node by its label, since Mermaid gives neither an id. */
@@ -274,7 +279,7 @@ function openedOn(svg: SVGSVGElement, opensOn: C4Opening): Element | null {
   return "node" in opensOn ? nodeOf(svg, opensOn.node) : boundaryOf(svg, opensOn.boundary);
 }
 
-export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn, pick }: C4FrameProps) {
+export function C4Frame({ source, label, name, view, onView, parts, onRow, head, fullHead, shapes, onShapes, page = false, extra, legend, grouped = false, opensOn, pick, onOnly, ringed }: C4FrameProps) {
   const frame = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const chart = useMemo(() => withRow(source, shapes, grouped), [source, shapes, grouped]);
@@ -423,12 +428,8 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
     [label, partOf, choose, reveal, setSize],
   );
 
-  // The chosen part wears the ring.
-  useLayoutEffect(() => {
-    const svg = svgRef.current;
-    svg?.querySelectorAll(".c4-chosen").forEach((el) => el.classList.remove("c4-chosen"));
-    if (svg && chosen) partOf(svg, chosen)?.classList.add("c4-chosen");
-  }, [chosen, size, partOf]);
+  // The chosen part wears the ring, or with none chosen the part it is given to ring.
+  useRing(svgRef, chosen ?? ringed, size);
 
   // The panel or sheet goes away, and focus goes back to the part it showed, or to the drawing.
   const close = useCallback(() => {
@@ -565,15 +566,17 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
     };
   }, [full]);
 
-  // Where the drawing has a table beneath, a chosen part's row there; none where it has none.
-  const toRow =
-    onRow &&
-    ((alias: string) => {
-      setChosen(null);
-      setListed(false);
-      setFull(false);
-      onRow(alias);
-    });
+  const putAway = () => {
+    setChosen(null);
+    setListed(false);
+  };
+  // Where the drawing has a table beneath, a chosen part's row there, out of Full screen; none where it has none.
+  const toRow = awayThen(() => {
+    putAway();
+    setFull(false);
+  }, onRow);
+  // *Only its lines* puts the panel or sheet away, since the drawing it asks for opens on the part.
+  const toOnly = awayThen(putAway, onOnly);
 
   // The drawing's own element is kept across pans, so its buttons and ring survive a render; a new chart draws afresh.
   const drawing = useMemo(
@@ -635,10 +638,30 @@ export function C4Frame({ source, label, name, view, onView, parts, onRow, head,
         {!full && <PhoneTools onFull={() => setFull(true)} onZoom={zoomBy} onFitWhole={fitWhole} />}
         {legend && <div className="absolute bottom-2 left-2 max-w-[calc(100%-4rem)] rounded-md border border-border bg-background/90 px-2 py-1">{legend}</div>}
         {overview && view && size && <Overview src={overview} view={view} size={size} box={box} inset={inset} />}
-        {inset > 0 && <PartsPanel parts={parts} chosen={chosen} width={inset} onChoose={choose} onClose={close} onRow={toRow} />}
-        {info && phone && <PartSheet alias={chosen!} info={info} onClose={close} onRow={toRow} />}
+        {inset > 0 && <PartsPanel parts={parts} chosen={chosen} width={inset} onChoose={choose} onClose={close} onRow={toRow} onOnly={toOnly} />}
+        {info && phone && <PartSheet alias={chosen!} info={info} onClose={close} onRow={toRow} onOnly={toOnly} />}
       </div>
     </div>
+  );
+}
+
+/** The ring on one part of the drawing, and on none for none, put on again each time the drawing is drawn (`drawnAt`). */
+function useRing(svgRef: React.RefObject<SVGSVGElement | null>, alias: string | null | undefined, drawnAt: unknown) {
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    svg?.querySelectorAll(".c4-chosen").forEach((el) => el.classList.remove("c4-chosen"));
+    if (svg && alias) svg.ownerDocument.getElementById(`${svg.id}-${alias}`)?.classList.add("c4-chosen");
+  }, [svgRef, alias, drawnAt]);
+}
+
+/** A handler for a part that first puts the panel or sheet `away`, then tells `then`; none where there is no `then`. */
+function awayThen(away: () => void, then: ((alias: string) => void) | undefined) {
+  return (
+    then &&
+    ((alias: string) => {
+      away();
+      then(alias);
+    })
   );
 }
 
@@ -652,11 +675,11 @@ function inRow(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest("[data-c4-row]");
 }
 
-/** Chooses each part picked from outside the frame, each new pick once, bringing the frame into sight first. */
-function usePick(pick: { alias: string; n: number } | null | undefined, frame: React.RefObject<HTMLDivElement | null>, choose: (alias: string) => void) {
+/** Chooses each part picked from outside the frame, each new pick once, bringing the frame into sight first unless the pick is `quiet`. */
+function usePick(pick: C4FrameProps["pick"], frame: React.RefObject<HTMLDivElement | null>, choose: (alias: string) => void) {
   useEffect(() => {
     if (!pick) return;
-    frame.current?.scrollIntoView({ block: "start" });
+    if (!pick.quiet) frame.current?.scrollIntoView({ block: "start" });
     choose(pick.alias);
   }, [pick, frame, choose]);
 }
@@ -862,7 +885,7 @@ function Overview({ src, view, size, box, inset }: { src: string; view: FrameVie
 }
 
 /** On a phone, a sheet over the lower half; Close, a swipe down or a tap on the drawing puts it away. */
-function PartSheet({ alias, info, onClose, onRow }: { alias: string; info: C4PartInfo; onClose: () => void; onRow?: (alias: string) => void }) {
+function PartSheet({ alias, info, onClose, onRow, onOnly }: { alias: string; info: C4PartInfo; onClose: () => void; onRow?: (alias: string) => void; onOnly?: (alias: string) => void }) {
   const [drop, setDrop] = useState(0);
   const from = useRef<number | null>(null);
   return (
@@ -901,7 +924,7 @@ function PartSheet({ alias, info, onClose, onRow }: { alias: string; info: C4Par
           </Button>
         </div>
       </div>
-      <PartBody info={info} onRow={onRow && info.row !== false ? () => onRow(alias) : undefined} />
+      <PartBody info={info} onRow={onRow && info.row !== false ? () => onRow(alias) : undefined} onOnly={onOnly && (() => onOnly(alias))} />
     </div>
   );
 }

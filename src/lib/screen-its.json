@@ -32,7 +32,7 @@
   "src/components/AppsAndIntegrationsCard.tsx": {"its":1},
   "src/components/ask-reasons.ts": {"its":2},
   "src/components/BudgetsDialog.tsx": {"its":1},
-  "src/components/C4Part.tsx": {"its":1,"reason":"AFK-14989: the Parts panel's heading Its lines · N out, M in, word for word as the copy AFK-14961's plan settles under Decided and its design's board desk-part draws"},
+  "src/components/C4Part.tsx": {"its":2,"reason":"AFK-14989: the Parts panel's heading Its lines · N out, M in, and AFK-14991: its button Only its lines, each word for word as the copy AFK-14961's plan settles under Decided and its design's boards desk-part and desk-only-lines draw"},
   "src/components/CellsCard.tsx": {"its":7},
   "src/components/ClickOpPlatformsCard.tsx": {"its":2,"reason":"AFK-11817: the two ledes word for word as row C2 of AFK-11782's plan settles them (the hosts its pages need; judges it against its Security standard), where its names the platform and the proposing product plainest"},
   "src/components/ClientConnectionsCard.tsx": {"its":2},

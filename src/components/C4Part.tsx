@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Focus, Search, X } from "lucide-react";
 import Markdown from "./Markdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,8 +82,11 @@ function LineList({ title, icon, lines }: { title: string; icon: React.ReactNode
   );
 }
 
-/** What a chosen part's row says, in the panel and the phone's sheet: its kind and place, its description, what shows it exists and its lines both ways. */
-export function PartBody({ info, onRow }: { info: C4PartInfo; onRow?: () => void }) {
+/**
+ * What a chosen part's row says, in the panel and the phone's sheet: its kind and place, its description, what shows it exists and its lines both ways.
+ * Given `onOnly`, *Only its lines* follows them (AFK-14991).
+ */
+export function PartBody({ info, onRow, onOnly }: { info: C4PartInfo; onRow?: () => void; onOnly?: () => void }) {
   return (
     <>
       <p className="text-xs text-muted-foreground">
@@ -102,6 +105,12 @@ export function PartBody({ info, onRow }: { info: C4PartInfo; onRow?: () => void
         <LineList title="It calls" icon={<ArrowRight aria-hidden />} lines={info.calls} />
         <LineList title="It is called by" icon={<ArrowLeft aria-hidden />} lines={info.calledBy} />
       </div>
+      {onOnly && (
+        <Button variant="outline" size="sm" className="self-start" onClick={onOnly}>
+          <Focus aria-hidden />
+          Only its lines
+        </Button>
+      )}
       {onRow && (
         <button type="button" onClick={onRow} className="min-h-11 self-start text-sm text-primary hover:underline lg:min-h-0">
           Row in the parts
@@ -141,6 +150,7 @@ export function PartsPanel({
   onChoose,
   onClose,
   onRow,
+  onOnly,
 }: {
   parts: Record<string, C4PartInfo>;
   chosen: string | null;
@@ -149,6 +159,8 @@ export function PartsPanel({
   onClose: () => void;
   /** Opens a part's row in the table beneath, where the drawing has one. */
   onRow?: (alias: string) => void;
+  /** Draws only a part's lines, where the drawing offers it (AFK-14991). */
+  onOnly?: (alias: string) => void;
 }) {
   const [words, setWords] = useState("");
   const find = useRef<HTMLInputElement>(null);
@@ -185,7 +197,7 @@ export function PartsPanel({
               <p className={LABEL}>Chosen</p>
               <h2 className="text-base font-semibold">{info.name}</h2>
             </div>
-            <PartBody info={info} onRow={onRow && info.row !== false ? () => onRow(chosen!) : undefined} />
+            <PartBody info={info} onRow={onRow && info.row !== false ? () => onRow(chosen!) : undefined} onOnly={onOnly && (() => onOnly(chosen!))} />
           </div>
         ) : (
           <PartList found={findParts(parts, words)} onChoose={choose} />

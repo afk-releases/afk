@@ -600,12 +600,44 @@ export function placeView(diagram: C4Diagram, alias: string): { source: string; 
   const inside = insideOf(diagram, alias);
   const rels = diagram.rels.filter((r) => inside.has(r.from) || inside.has(r.to));
   const parts = new Set([alias, ...inside, ...rels.flatMap((r) => [r.from, r.to])]);
+  const own = topOf(diagram, alias);
+  return { source: writeView(diagram, own, { parts, rels: new Set(rels.map((r) => r.key)) }), own, place };
+}
+
+/**
+ * One part's lines drawn alone (AFK-14991, P4 of AFK-14961's plan): the
+ * part, every part one of its lines meets, each inside the boundaries and
+ * nodes that hold it, and those lines only, written by `writeView`. It is
+ * grouped around the product's own part where the drawing keeps it, and
+ * otherwise around the top-level element holding the part, as one place is
+ * around its node; not where the source sets its own layout. `kept` is every
+ * alias it draws. Null where the view has no such part.
+ */
+export function linesView(diagram: C4Diagram, productName: string | undefined, alias: string): { source: string; own: OwnPart | null; kept: Set<string> } | null {
+  if (!diagram.elements.some((e) => e.alias === alias)) return null;
+  const rels = diagram.rels.filter((r) => r.from === alias || r.to === alias);
+  const parts = new Set([alias, ...rels.flatMap((r) => [r.from, r.to])]);
+  const kept = keptAliases(diagram, parts);
+  const own = linesOwn(diagram, productName, kept, alias);
+  return { source: writeView(diagram, own, { parts, rels: new Set(rels.map((r) => r.key)) }), own, kept };
+}
+
+/** What one part's lines are grouped around: the product's own part where they keep it, else the top-level element holding the part; nothing where the source sets its own layout. */
+function linesOwn(diagram: C4Diagram, productName: string | undefined, kept: ReadonlySet<string>, alias: string): OwnPart | null {
+  if (setsOwnLayout(diagram.source)) return null;
+  const found = ownPart(diagram, productName);
+  return found && kept.has(found.alias) ? found : topOf(diagram, alias);
+}
+
+/** A C4 call that holds what is drawn inside it: a boundary or a deployment node. */
+const HOLDER_CALL = /Boundary$|^(Deployment_Node|Node)(_[LR])?$/;
+
+/** The element at the drawing's top level that holds a part, or the part itself where it is there, as the part the writer groups around. */
+function topOf(diagram: C4Diagram, alias: string): OwnPart {
   const byAlias = new Map(diagram.elements.map((e) => [e.alias, e]));
   let holder = byAlias.get(alias)!;
-  while (holder.parent !== undefined) holder = byAlias.get(holder.parent)!;
-  const top = holder.alias;
-  const own: OwnPart = { alias: top, label: holder.name, boundary: true };
-  return { source: writeView(diagram, own, { parts, rels: new Set(rels.map((r) => r.key)) }), own, place };
+  while (holder.parent !== undefined && byAlias.has(holder.parent)) holder = byAlias.get(holder.parent)!;
+  return { alias: holder.alias, label: holder.name, boundary: holder.alias !== alias || HOLDER_CALL.test(holder.type) };
 }
 
 /**

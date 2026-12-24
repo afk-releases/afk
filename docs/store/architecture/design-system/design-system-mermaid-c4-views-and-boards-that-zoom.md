@@ -161,7 +161,11 @@ where its lines into the product's own parts are at least as many as the lines
 from them to it, so a part with no line to the product sits above. The product's
 own part is the `System_Boundary` at the drawing's top level whose label is
 the product's name, or else its `System` part there (`ownPart` in
-`src/lib/architecture.ts`). One writer writes the source (`writeView`), for a
+`src/lib/architecture.ts`). From the `hub` delivery that carries AFK-15034's
+change, where no part at any depth is labelled with the product's name, it is
+the only `System_Boundary` at the top level on Containers, or the only `System`
+there on Context (a `System_Ext` never counts), which the grey outline then
+draws apart too (`ownAliases`); a view with two or more takes none. One writer writes the source (`writeView`), for a
 pick of parts and lines, all of them by default. It puts each group in a
 `Boundary(<alias>, "", "")` with an alias no part has, followed by an
 `UpdateElementStyle(<alias>, $borderColor="transparent")`, so the groups draw
@@ -174,8 +178,8 @@ boundary a row at every count, so the callers never sit beside the product
 (`withRow`). A view taller than its frame opens with the product's boundary, or
 on Context its part, 16px below the frame's top (`opensOn`, `openTop` in
 `C4Frame.tsx`). It finds a boundary by its label, since Mermaid gives a
-boundary no id. A view that sets its own `UpdateLayoutConfig`, names nothing
-for the product, or is a whole Deployment draws as written.
+boundary no id. A view that sets its own `UpdateLayoutConfig`, has no own
+part, or is a whole Deployment draws as written.
 
 **One place on Deployment** (AFK-14990). From the `hub` delivery that carries
 AFK-14990's change, the Architect page's Deployment view shows *Place* in its

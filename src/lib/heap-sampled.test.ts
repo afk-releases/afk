@@ -57,6 +57,34 @@ describe("the sampled heap, by the afk file that made it (AFK-14333)", () => {
     expect(sampledKeeps(byOwner, 2)).toEqual({ [`${SAMPLED}total bytes`]: 60, [`${SAMPLED}src/lib/a.ts bytes`]: 30, [`${SAMPLED}src/lib/b.ts bytes`]: 20 });
   });
 
+  it("writes again each owner an earlier read named, though it fell out of the largest, at 0 where it holds nothing (AFK-15042)", () => {
+    const named = new Set<string>();
+    sampledKeeps([{ owner: "src/lib/a.ts", bytes: 30 }, { owner: "src/lib/b.ts", bytes: 20 }, { owner: "src/lib/c.ts", bytes: 10 }], 2, named);
+    expect(sampledKeeps([{ owner: "src/lib/c.ts", bytes: 40 }, { owner: "src/lib/a.ts", bytes: 30 }, { owner: "src/lib/b.ts", bytes: 5 }], 2, named)).toEqual({
+      [`${SAMPLED}total bytes`]: 75,
+      [`${SAMPLED}src/lib/a.ts bytes`]: 30,
+      [`${SAMPLED}src/lib/b.ts bytes`]: 5,
+      [`${SAMPLED}src/lib/c.ts bytes`]: 40,
+    });
+    expect(sampledKeeps([{ owner: "src/lib/c.ts", bytes: 40 }], 2, named)).toEqual({
+      [`${SAMPLED}total bytes`]: 40,
+      [`${SAMPLED}src/lib/a.ts bytes`]: 0,
+      [`${SAMPLED}src/lib/b.ts bytes`]: 0,
+      [`${SAMPLED}src/lib/c.ts bytes`]: 40,
+    });
+  });
+
+  it("keeps an owner the read before named, once what it held has gone (AFK-15042)", async () => {
+    startHeapSampling();
+    let held: unknown[] | null = holdMany();
+    await readHeapSampled(0);
+    expect(heapSampledKeeps()[`${SAMPLED}src/lib/heap-sampled.test.ts bytes`]).toBeGreaterThan(20 * MiB);
+    held = null;
+    await readHeapSampled(readEveryMs({}));
+    expect(heapSampledKeeps()[`${SAMPLED}src/lib/heap-sampled.test.ts bytes`]).toBeLessThan(MiB);
+    expect(held).toBeNull();
+  });
+
   it("names this file for what it holds, read beside a CPU profile's session that starts and stops", async () => {
     startHeapSampling();
     // The stall and promote profiles start and stop V8's CPU profiler on sessions of their own.

@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import { log } from "../log";
 import {
+  CACHE_MS,
   cancelledLine,
   countStatements,
   jsonWithoutNul,
@@ -391,6 +392,51 @@ describe("the store's read cache", () => {
     expect(await after).toBe("two");
     await before;
     expect(reads.n).toBe(2);
+  });
+
+  it("lets a read go once CACHE_MS has passed, though its key never comes back (AFK-15042)", async () => {
+    const db = open();
+    await db.ready;
+    const now = vi.spyOn(Date, "now");
+    try {
+      let t = Date.parse("2026-12-24T10:00:00Z");
+      now.mockImplementation(() => t);
+      // A minute's key, as `pools:weeks:<since>` takes, read once a minute for an hour.
+      for (let m = 0; m < 60; m++) {
+        await db.cached(["settings"], `pools:weeks:${m}`, async () => ({ rows: [m] }));
+        await db.cached(["settings"], "hot", async () => ({ rows: [] }));
+        t += 60_000;
+      }
+      // The hot key, set again each minute, never stands in front of the minutes past.
+      expect(db.cachedHeld()).toBe(2);
+      t += CACHE_MS;
+      await db.cached(["settings"], "after", async () => 1);
+      expect(db.cachedHeld()).toBe(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("sets a key read again at the back, so a fresh one never holds the expired behind it (AFK-15042)", async () => {
+    const db = open();
+    await db.ready;
+    await db.prepare("INSERT INTO settings (key, value) VALUES ('k', 'one')").run();
+    const now = vi.spyOn(Date, "now");
+    try {
+      let t = Date.parse("2026-12-24T10:00:00Z");
+      now.mockImplementation(() => t);
+      await db.cached(["settings"], "hot", async () => 1);
+      await db.cached(["clients"], "gone", async () => 2);
+      t += CACHE_MS - 100;
+      // A write makes the hot key's next read a miss, which sets it again while "gone" stands behind it.
+      await db.prepare("UPDATE settings SET value = 'two' WHERE key = 'k'").run();
+      await db.cached(["settings"], "hot", async () => 3);
+      t += 200;
+      await db.cached(["clients"], "new", async () => 4);
+      expect(db.cachedHeld()).toBe(2);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("hands each caller its own copy", async () => {

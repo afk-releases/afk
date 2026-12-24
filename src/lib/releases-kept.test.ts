@@ -12,7 +12,7 @@ const nudged = vi.hoisted(() => vi.fn());
 vi.mock("./live", async (original) => ({ ...(await original<typeof import("./live")>()), nudge: nudged }));
 
 const db = { ...(await import("./store/bound/docs")), ...(await import("./store/bound/products")), ...(await import("./store/bound/todo-writes")) };
-const { keep, keptReads, keptSettled, keptUnread, KEPT_FAILED_MS, refreshKept, forgetKept, standing } = await import("./releases-kept");
+const { keep, keptKeys, keptReads, keptSettled, keptUnread, KEPT_FAILED_MS, KEPT_IDLE_MS, refreshKept, forgetKept, standing } = await import("./releases-kept");
 const { withRequestNote } = await import("./request-note");
 
 beforeEach(() => {
@@ -47,6 +47,19 @@ describe("a kept reading", () => {
     expect(n).toBe(1);
     // Past its time to live, a read that answers inside the wait is served fresh.
     expect(await keep({ key: "k", ttlMs: 0, read })).toMatchObject({ value: 2, refreshing: false });
+  });
+
+  it("lets a reading go once no look has asked for it in KEPT_IDLE_MS, and keeps one asked for (AFK-15042)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    const read = async () => "a version's judgement";
+    await keep({ key: "idle:old", ttlMs: 60_000, read });
+    await keep({ key: "idle:asked", ttlMs: 60_000, read });
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS / 2));
+    await keep({ key: "idle:asked", ttlMs: 60_000, read });
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS));
+    await keep({ key: "idle:new", ttlMs: 60_000, read });
+    expect(keptKeys("idle:")).toEqual(["idle:asked", "idle:new"]);
   });
 
   it("stands as long as its own reading says, where it says (AFK-2109)", async () => {

@@ -71,10 +71,15 @@ export function readEveryMs(env: Env = process.env): number {
  */
 export const MAX_HEAP_MB = 2_048;
 /**
- * How many files a reading names. A count that chooses among readings, so no
- * limit (Verification standard 2.47): 20 covers every keep that grew in
- * AFK-13572's three failing leads (12), with room for producers no keep
- * names, and adds 20 short keys to a row of about 200.
+ * How many files a reading names by size. A count that chooses among
+ * readings, so no limit (Verification standard 2.47): 20 covers every keep
+ * that grew in AFK-13572's three failing leads (12), with room for producers
+ * no keep names, and adds 20 short keys to a row of about 200. Each read also
+ * writes every owner an earlier read named, at 0 where it holds nothing now
+ * (AFK-15042), so an owner's rise counts from when it was first named, not
+ * from when it reached the 20. What bounds those is the owners there are,
+ * afk's files and the packages and Node modules they call: a hub leader's
+ * lead of 23 hours named 30 across its six reads (AFK-14340).
  */
 export const NAMED = 20;
 /** The key every sampled figure starts with, which the row's keeps cap and the alert's largest keeps leave out. */
@@ -94,11 +99,13 @@ interface State {
   readAt: number | null;
   /** What the last read wrote, by key. */
   read: Record<string, number>;
+  /** Every owner a read has named since the sampler started, which each read writes again. */
+  named: Set<string>;
   reading: boolean;
 }
 
 const g = globalThis as unknown as { __afkHeapSampled?: State };
-const state = (): State => (g.__afkHeapSampled ??= { session: null, readAt: null, read: {}, reading: false });
+const state = (): State => (g.__afkHeapSampled ??= { session: null, readAt: null, read: {}, named: new Set(), reading: false });
 
 /** Starts the sampler, once per process, unless the installation turned it off; a failure is logged, and leaves the readings without it. */
 export function startHeapSampling(env: Env = process.env): void {
@@ -155,10 +162,16 @@ export function bytesByOwner(head: SampledNode, name: Namer = nameFrame): { owne
   return [...sums.entries()].map(([owner, bytes]) => ({ owner, bytes })).sort((a, b) => b.bytes - a.bytes || a.owner.localeCompare(b.owner));
 }
 
-/** The keys a reading writes: the largest `most` owners, and the total. */
-export function sampledKeeps(byOwner: { owner: string; bytes: number }[], most: number = NAMED): Record<string, number> {
+/**
+ * The keys a reading writes: the largest `most` owners, each owner in
+ * `named` (those earlier reads wrote), at 0 where the profile has none of
+ * it now, and the total. `named` takes each owner this read writes.
+ */
+export function sampledKeeps(byOwner: { owner: string; bytes: number }[], most: number = NAMED, named: Set<string> = new Set()): Record<string, number> {
   const out: Record<string, number> = { [`${SAMPLED}total bytes`]: byOwner.reduce((n, o) => n + o.bytes, 0) };
-  for (const o of byOwner.slice(0, most)) out[`${SAMPLED}${o.owner} bytes`] = o.bytes;
+  for (const o of byOwner.slice(0, most)) named.add(o.owner);
+  const bytes = new Map(byOwner.map((o) => [o.owner, o.bytes]));
+  for (const owner of named) out[`${SAMPLED}${owner} bytes`] = bytes.get(owner) ?? 0;
   return out;
 }
 
@@ -228,7 +241,7 @@ export async function readHeapSampled(now: number = Date.now(), opts: { name?: N
     const named = await namedAhead({ nodes, startTime: 0, endTime: 0, samples: [], timeDeltas: [] }, opts.name);
     const t = performance.now();
     const byOwner = bytesByOwner(taken.head, named.name);
-    s.read = sampledKeeps(byOwner);
+    s.read = sampledKeeps(byOwner, NAMED, s.named);
     const mb = (b: number) => `${Math.round(b / 2 ** 20)}MB`;
     log.info(
       "heap-sampled",
@@ -256,5 +269,5 @@ export function stopHeapSampling(): void {
   } catch {
     // Already stopped.
   }
-  g.__afkHeapSampled = { session: null, readAt: null, read: {}, reading: false };
+  g.__afkHeapSampled = { session: null, readAt: null, read: {}, named: new Set(), reading: false };
 }

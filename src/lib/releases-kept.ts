@@ -147,6 +147,8 @@ interface Entry {
   reads: number;
   /** Why the read on its way began (AFK-13204), so a look that joins it says why there was nothing to serve. */
   flightWhy: KeptWhy;
+  /** When a look last asked for it, which keeps the map in that order: the idle go from its front (`KEPT_IDLE_MS`). */
+  looked: number;
 }
 
 /**
@@ -171,6 +173,17 @@ export const KEPT_WAIT_MS = 300;
 export const KEPT_MAX_MS = 15 * 60_000;
 const MAX_ENTRIES = 500;
 /**
+ * How long a reading no look has asked for is kept (AFK-15042): an hour,
+ * past every reading's time to live and twice it, the longest a failure
+ * serves its good one, so a look after it would read it afresh anyway. An
+ * entry's `spec` holds the context of the look that made it, that look's
+ * deliveries and chains among it, so a version's readings that no look
+ * asks for once a newer version came held a look's world each until
+ * `MAX_ENTRIES` more came: deliveries.ts held 36 MiB of a hub leader's heap
+ * by its tenth hour, 40 MiB by its 22nd (AFK-14340).
+ */
+export const KEPT_IDLE_MS = 4 * KEPT_MAX_MS;
+/**
  * How many let-go keys are remembered (AFK-13204), keys alone, so a look
  * can tell a reading evicted or replaced from one never read: four times
  * `MAX_ENTRIES`, enough for the map to turn over four times between two
@@ -194,6 +207,14 @@ const slots = () => (g.__afkReleasesKeptSlotsV1 ??= new Map());
 const gone = () => (g.__afkReleasesKeptGoneV1 ??= new Map());
 /** The keys let go, oldest first, and how (AFK-13204): bounded by `MAX_LET_GO`, and read only for a key with no entry. */
 const letGo = () => (g.__afkReleasesKeptLetGoV1 ??= new Map());
+
+/** Drops the readings no look has asked for in `KEPT_IDLE_MS` from the front of the map, kept in the order looks asked, each read as `evicted` by a look that comes back. */
+function dropIdle(m: Map<string, Entry>, now: number): void {
+  for (const [k, x] of m) {
+    if (now - x.looked < KEPT_IDLE_MS) break;
+    forget(k, "evicted");
+  }
+}
 
 function forget(key: string, how: "evicted" | "replaced"): void {
   entries().delete(key);
@@ -459,10 +480,13 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
       failed: null,
       reads: 0,
       flightWhy: "never-read",
+      looked: 0,
     };
     if (m.size >= MAX_ENTRIES) forget(m.keys().next().value!, "evicted");
   } else m.delete(spec.key);
   m.set(spec.key, e);
+  e.looked = Date.now();
+  dropIdle(m, e.looked);
   e.spec = spec as KeepSpec<unknown>;
   const served = (k: Kept<T> | null) => {
     // A reading made of this one holds it as served, and stays refreshing while this one is.

@@ -100,6 +100,23 @@ describe("Releases by version, read", () => {
 
   });
 
+  it("keeps one walk of each repo's main, the newest, however often main moves (AFK-15042)", async () => {
+    const { product, land, deliver } = await aProduct();
+    const walks = () => [...((globalThis as { __afkVersionsGit?: Map<string, unknown> }).__afkVersionsGit?.keys() ?? [])].filter((k) => k.startsWith("fp:") && k.includes(product.slug));
+    const first = await land("aws/main.tf", "The first bucket", null);
+    await deliver("stg", first, "delivered", "first to stg");
+    for (let i = 0; i < 3; i++) {
+      const todo = await db.createTodo(product.id, `Docs, take ${i}`, BY_HUMAN);
+      const sha = await land("README.md", `Docs, take ${i}`, todo.ref);
+      await deliver("stg", sha, "delivered", `take ${i} to stg`);
+      forgetKept();
+      const read = (await readVersions(product.id))!;
+      // The newest version carries its landing, which only a walk of main as it stands now finds.
+      expect(read.groups[0].versions[0]).toMatchObject({ sha, carries: 1 });
+    }
+    expect(walks()).toHaveLength(1);
+  });
+
   it("says a product whose targets declare no place has no versions", async () => {
     const p = await db.createProduct(`versions ${Math.random().toString(36).slice(2)}`);
     expect(await readVersions(p.id)).toMatchObject({ placed: false, groups: [] });

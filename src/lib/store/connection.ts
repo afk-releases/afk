@@ -55,6 +55,14 @@ interface Context {
 /** How long a cached read may stand, at most, whatever is written. */
 export const CACHE_MS = 2_000;
 
+/** Drops the reads past `CACHE_MS` from the front of a map kept oldest first, stopping at the first that stands. */
+function dropExpired(cache: Map<string, { at: number }>, now: number): void {
+  for (const [k, e] of cache) {
+    if (now - e.at < CACHE_MS) break;
+    cache.delete(k);
+  }
+}
+
 /**
  * What a DELETE on a table reaches through its foreign keys: the tables
  * whose rows ON DELETE CASCADE deletes, or SET NULL or SET DEFAULT updates,
@@ -294,6 +302,8 @@ export interface PgDb {
    * transaction it always reads.
    */
   cached<T>(tables: string[], key: string, read: () => Promise<T>): Promise<T>;
+  /** How many reads `cached` holds now, for a test. */
+  cachedHeld(): number;
   /** Whether this call runs inside one of this store's transactions, whose reads no keep outside it may take. */
   inTransaction(): boolean;
   /** Resolves once the schema is migrated; read after an open that failed, it opens again. */
@@ -890,13 +900,20 @@ export function openPgDb(connect: () => Promise<Driver>, options: OpenOptions): 
       pending.set(key, entry);
       try {
         const got = await follow(note, value);
+        // Set again at the back, so the map runs oldest first and the
+        // expired go from its front, a few at a time (AFK-15042): a key that
+        // never comes back, such as a minute's `pools:weeks:<since>`, held
+        // its rows until 5,000 more had come.
+        cache.delete(key);
         cache.set(key, { at: now, tables, seen, all, value: got });
+        dropExpired(cache, Date.now());
         if (cache.size > 5_000) cache.delete(cache.keys().next().value!);
         return structuredClone(got);
       } finally {
         if (pending.get(key) === entry) pending.delete(key);
       }
     },
+    cachedHeld: () => cache.size,
     get ready() {
       return ready();
     },

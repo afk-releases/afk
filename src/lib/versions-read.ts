@@ -86,7 +86,13 @@ export function versionsSince(now: Date): string {
   return new Date(day.getTime() - VERSIONS_DAYS * 24 * 3_600_000).toISOString();
 }
 
-/** Answers of git keyed by commits, which never change (a main's walk by its day too): kept for good, a bounded number. */
+/**
+ * Answers of git keyed by commits, which never change, kept for good, a
+ * bounded number; and each repo's newest walk of main (`fp:<git>`), which
+ * the next walk replaces (AFK-15042), since every sha in a walk is a slice
+ * that holds git's whole output, and a walk kept for each commit main
+ * stood at held one more output each time main moved.
+ */
 const g = globalThis as unknown as { __afkVersionsGit?: Map<string, unknown> };
 const gitKept = () => (g.__afkVersionsGit ??= new Map());
 const GIT_KEPT_MAX = 5000;
@@ -130,7 +136,8 @@ interface Gathered {
 /**
  * Each repo's main walked by its first parents, newest first, back to the
  * commits made before `since` (AFK-8984), the day the oldest version's
- * landings are read from: kept by the commit main is at and that day.
+ * landings are read from: one walk kept a repo, until main or that day
+ * moves (AFK-15042).
  */
 async function firstParents(git: string, repo: string, since: string): Promise<string[]> {
   const main = await mainRefOf(git);
@@ -139,12 +146,16 @@ async function firstParents(git: string, repo: string, since: string): Promise<s
   const at = head.ok ? head.stdout.trim() : "";
   if (!at) return [];
   const day = since.slice(0, 10);
-  return byCommits(`fp:${git}:${at}:${day}`, async () => {
-    // A day before it too, so a commit a rebase dated just before its landing is walked.
-    const r = await run(tool("git"), ["log", "--first-parent", "--format=%H", `--since=${new Date(Date.parse(day) - 24 * 3_600_000).toISOString()}`, at], { cwd: git });
-    if (!r.ok) throw new Error(`walking ${repo}'s main failed: ${r.out.slice(-300)}`);
-    return r.stdout.split("\n").filter(Boolean);
-  });
+  const kept = gitKept();
+  const slot = `fp:${git}`;
+  const had = kept.get(slot) as { at: string; day: string; walk: string[] } | undefined;
+  if (had?.at === at && had.day === day) return had.walk;
+  // A day before it too, so a commit a rebase dated just before its landing is walked.
+  const r = await run(tool("git"), ["log", "--first-parent", "--format=%H", `--since=${new Date(Date.parse(day) - 24 * 3_600_000).toISOString()}`, at], { cwd: git });
+  if (!r.ok) throw new Error(`walking ${repo}'s main failed: ${r.out.slice(-300)}`);
+  const walk = r.stdout.split("\n").filter(Boolean);
+  kept.set(slot, { at, day, walk });
+  return walk;
 }
 
 /**

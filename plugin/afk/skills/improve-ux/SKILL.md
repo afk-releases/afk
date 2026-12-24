@@ -37,7 +37,8 @@ into it, word for word.
 Walk the product's actual surfaces as its user would see them (a browser, a
 build, a store listing), alongside the code that renders them. **Woken on the schedule**, walk the
 environment this product's sessions act on, as the Ops policy or run document
-gives it.
+gives it, and what main carries past its release by
+[PAST-RELEASE.md](./PAST-RELEASE.md).
 
 Then look for the passes before yours. Each stores a **record of what it
 walked and judged** on the pass itself, never in the product tree, so
@@ -46,7 +47,7 @@ the reasoning behind a standing decline, and for a candidate still marked
 *asked in the Inbox* (older records say *asked at the sitting*), which is a
 card still pending: don't raise it again.
 
-**Woken on the schedule**, walk it yourself, with no `Agent` tool: what the
+**Woken on the schedule**, walk it yourself: what the
 commits since your briefing's *UX pass: last at `<time>`* change (`git -C
 <repo> log --since=<time>`; *never run* means everything), and the quarter
 of the **Rotation** table longest unwalked, so every surface is walked at
@@ -57,7 +58,7 @@ first builds it with every surface unwalked. Hold each surface to its
 **siblings** too: a control, layout or pattern they share that it lacks or
 does another way.
 
-Then look for friction against both standards:
+Then look for friction against both:
 
 - Where does a surface diverge from the design system with no recorded reason?
 - Where does one surface do something another surface, or the design system,
@@ -101,7 +102,7 @@ each one *asked in the Inbox* in the record, then stamp (step 6) and end the tur
 End on one line saying what you decided and what is pending, never a
 question: it would buzz the user's phone. Nothing to raise is a complete pass.
 
-The answers revive you as a message. Land each by step 3 and change its line
+Answers revive you as a message. Land each by step 3 and change its line
 in the record to what became of it:
 
 - **Take** → `add_todo`, with a body stating whether the change is an
@@ -184,8 +185,8 @@ statement, never in prose: move any there (`proseGrew`) into a rule.
 
 ### 6. Stamp the pass
 
-When the pass is complete (review record written, todos landed, and the UX
-standard corrected where it needed correcting), call `record_ux_pass`. Woken
+When the pass is complete (review record written, todos landed, the UX
+standard corrected where needed), call `record_ux_pass`. Woken
 on the schedule, complete means every candidate landed or asked, not answered, and the
 stamp is that turn's last act, whatever the pass found: it ends this session.
 Skipped, the schedule reads this pass as never run.

@@ -1392,5 +1392,34 @@ describe("the context budget", () => {
       expect(text()).toContain("The table, a row per surface with the date it was last walked, comes forward from the newest record; the first builds it with every surface unwalked.");
       expect(text()).toContain("Woken on the schedule, it carries the **Rotation** table, each surface walked dated today.");
     });
+
+    /* AFK-15054: the pass of 20 Dec 2026 read the screens past staging's
+       release from code alone, which never set two siblings side by side.
+       A scheduled pass now walks them on main, on a server of its own. */
+    const pastRelease = () => skillDocs().find(({ path }) => path.endsWith("improve-ux/PAST-RELEASE.md"))?.text.replace(/\s+/g, " ") ?? "";
+
+    it("sends a scheduled pass to PAST-RELEASE.md for what main carries past its environment's release", () => {
+      expect(text()).toContain("and what main carries past its release by [PAST-RELEASE.md](./PAST-RELEASE.md).");
+    });
+
+    it("walks what main carries past the release on a server of its own serving main, beside the siblings", () => {
+      expect(pastRelease()).toContain("`list_deliveries` names what each delivery target last received.");
+      expect(pastRelease()).toContain("`git log <version>..main` lists the commits in your range it lacks.");
+      expect(pastRelease()).toContain("serve main on a server of your own in your pod");
+      expect(pastRelease()).toContain("each surface beside the sibling screens that draw the same parts.");
+    });
+
+    it("walks an environment that follows main, or has no delivered target, as it stands", () => {
+      expect(pastRelease()).toContain("Where it names no delivered target for the environment, or the environment follows main, walk the environment as it stands");
+    });
+
+    it("stops the server, deletes its home, and reads from code only where the pod can't build, saying why", () => {
+      expect(pastRelease()).toContain("stop that server and delete its home and its clone.");
+      expect(pastRelease()).toContain("Only where your pod can't build the product, read such a surface from code, and say in the record why.");
+    });
+
+    it("marks such a surface walked on main at its commit in the Rotation table", () => {
+      expect(pastRelease()).toContain("The record's **Rotation** table marks each such surface *walked on main at ⟨commit⟩*, never *from code*.");
+    });
   });
 });

@@ -73,7 +73,8 @@ const g = globalThis as unknown as { __afkIssuerFileKey?: KeyObject };
  * where this instance issues nothing or OpenBao holds the key.
  */
 export async function loadIssuerFileKey(): Promise<void> {
-  if (g.__afkIssuerFileKey || !issuerUrl() || holdsAfkOwn()) return;
+  if (g.__afkIssuerFileKey) return;
+  if (!issuerUrl() || holdsAfkOwn()) return;
   const file = keyFile();
   let pem = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch(noneWhereMissing);
   if (pem === null) {

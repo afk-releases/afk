@@ -364,14 +364,11 @@ async function takeOver(): Promise<void> {
   } catch (e) {
     log.error("boot", "the session factories were not wired", e);
   }
-  try {
-    // The cells' and Macs' refusals again (AFK-15076): a standby's were read
-    // at its boot, and a forget its leader wrote since must hold here at once.
-    const { refreshForgotten } = await import("./lib/dial-out/identity");
-    await refreshForgotten();
-  } catch (e) {
-    log.error("boot", "the machines' refusals were not read again", e);
-  }
+  // The cells' and Macs' refusals again (AFK-15076): a standby's were read
+  // at its boot, and a forget its leader wrote since must hold here at once.
+  await import("./lib/dial-out/identity")
+    .then(({ refreshForgotten }) => refreshForgotten())
+    .catch((e) => log.error("boot", "the machines' refusals were not read again", e));
   try {
     // Before anything can revive (AFK-3342): a store restored from
     // another board holds every revive until its transcripts are carried.

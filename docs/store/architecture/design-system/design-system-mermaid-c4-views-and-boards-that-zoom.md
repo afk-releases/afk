@@ -203,9 +203,37 @@ switch and in Full screen, and the page keeps it in the address as
 `?place=<alias>` (`history.replaceState`), so a link opens that place; an
 alias the view has no place for opens *All places* and drops `?place=` from
 the address, adding no history step. While one place is drawn, the Parts
-panel and a phone's rows offer only the parts it draws (`drawnOf`), so no
+panel and a phone's rows offer only the parts it draws (`drawnOf`; from the
+`hub` delivery that carries AFK-14991's change, `keptOf` over the aliases
+every drawing the page's frame takes carries as `kept`), so no
 part chosen there lacks a box. Only the page offers it
 (`onPlace`): a card's or a change's drawing of Deployment draws the whole view.
+
+**Only its lines** (AFK-14991). From the `hub` delivery that carries
+AFK-14991's change, the Parts panel and a phone's sheet offer *Only its
+lines* for the chosen part on the Architect page's drawing, a first drawing
+under review's included, and in its Full screen
+([the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6), boards
+*desk-only-lines* and *desk-1024*). A card's drawing and a change's don't
+offer it (`onOnly` on `C4Frame`). The writer draws the chosen part, every part
+one of its lines meets, each inside the boundaries and nodes that hold it, and
+those lines only (`linesView` in `architecture.ts`). It groups them around the
+product's own part where the drawing keeps it, else around the top-level
+element holding the chosen part (`topOf`, as one place is grouped around its
+node), and not where the source sets its own layout. So on Deployment each
+part sits in the box of the place that holds it, whatever *Place* shows.
+Pressing it puts the panel or sheet away, and the frame draws it `grouped`, at
+the frame's count, under a view of its own (keyed `<view>~<alias>`, or
+`deployment@<place>~<alias>`), opening on the part 16px below the frame's top
+(`opensOn: { part }`). The part wears the chosen ring with no panel open
+(`ringed`). The toolbar shows a chip after the views, or after *Place*:
+*Only <part>'s lines*, the possessive from `possessive` in `hold-words.ts`
+(`OnlyChip`). Below `lg` it sits above the frame with the views, and as the
+toolbar folds it takes the second row with *Place*. Its ×, *Show every line*,
+brings back the view where it was, with the part chosen and its panel open,
+leaving the page's scroll as it was (`pick.quiet`). A view switch, or another
+place chosen, drops it (`useOnlyLines`); Full screen keeps it. While it draws,
+the Parts panel and a phone's rows list only the parts drawn.
 
 **Only what changed** (AFK-14992). From the `hub` delivery that carries
 AFK-14992's change, `ArchitectureChange` (the Inbox's architecture
@@ -224,7 +252,10 @@ them.*, N counting the picked parts, Before's and After's together, a
 boundary not counted (`touchedCount`). Off, the whole view draws. The
 switch is kept for each view, and each way keeps its own place in the
 frame. A first drawing, and a view whose change touches no part (a title or
-style line alone), don't offer it.
+style line alone), don't offer it. From the `hub` delivery that carries
+AFK-14991's change, while it is on, the Parts panel of Before and of After
+each lists only the parts that frame draws (`keptOf` over `pickedView`'s
+`kept`), where it listed every part of the view before.
 
 **A board on a design's page zooms the same way** from the `hub` delivery that carried AFK-11928's change at 22:58 UTC on 4 Dec 2026 (`BoardZoom.tsx`), through arithmetic shared with C4Frame (`src/lib/frame-view.ts`, which takes each frame's bounds). The frame keeps its place and size, in a 1px `--border` rule tinted toward `--primary` once zoomed. The board zooms from its fitted size to 400% and, zoomed in, always covers its frame. At the desk its heading row ends with −, the percentage and +, then *Fit*, disabled at the fitted size; below `lg` only the percentage and a 44pt *Fit*, once zoomed in. ⌘ or Ctrl with the wheel zooms about the pointer, a drag moves a zoomed board, and a pinch on a board zooms it alone, while one elsewhere zooms the page. afk's clear layer over the sandboxed frame (`BoardLayer`) takes the gestures, and with focus + and − zoom, the arrows move and 0 fits; it is a group named by the board's title, with the focus ring inset. Its `touch-action` is `pan-y` at the fitted size and `none` once zoomed; it cancels a `touchmove` while two touches are down, and WebKit's gesture events, zooming by their `scale` on a Mac's trackpad. A board on the page is a picture: no clicks, hovers or text selection (AFK-11895's plan, Decided 6). From the `hub` delivery that carried AFK-13188's change at 18:33 UTC on 8 Dec 2026, the frame is `inert`, on the page and in full screen, so neither Tab nor a screen reader enters it: the layer is each board's one stop.
 

@@ -17,6 +17,8 @@ const sent: { url: string; method?: string; body?: unknown }[] = [];
 /** What the record's dialogs' choices read answers, as one opens. */
 let choices: TeamChoices | null = null;
 const asked: string[] = [];
+/** While set, every write waits on it, so a press's word and lock can be read while it is out. */
+let held: PromiseWithResolvers<void> | null = null;
 /** What each page of older notes answers, by its URL (`?before=`); a URL with none reads as still waiting. */
 const older = new Map<string, TeamPayload>();
 vi.mock("@/lib/client-data", async (actual) => ({
@@ -35,6 +37,7 @@ vi.mock("@/lib/client-data", async (actual) => ({
   },
   mutate: async (url: string, opts: { method?: string; body?: unknown } = {}) => {
     sent.push({ url, ...opts });
+    if (held) await held.promise;
     return { ok: true, status: 200, data: { team: page.payload!.team } };
   },
 }));
@@ -327,6 +330,57 @@ describe("a team's page in line with the Inbox (AFK-14974)", () => {
   });
 
 
+});
+
+// AFK-15002: a press on each row of Their people is a link, as Correct it… on a Team's Answered rows, and Show older the outline small press Releases and Deployments draw.
+describe("the team page's row presses and Show older (AFK-15002)", () => {
+  const cls = (el: Element) => el.className.split(/\s+/);
+  /** The link look with its 44pt floor below `lg`, and none of ghost's hover fill. */
+  const rowLink = (b: HTMLElement) => {
+    expect(cls(b)).toEqual(expect.arrayContaining(["underline-offset-4", "h-auto", "min-h-11", "lg:min-h-0", "ml-auto"]));
+    expect(cls(b)).not.toContain("hover:bg-muted");
+  };
+  const seated = (): TeamPayload =>
+    record({
+      edits: true,
+      steers: true,
+      admin: true,
+      team: { ...payments, seats: [{ name: "Dev Patel", rowName: "Dev Patel", personId: "dev", pendingId: null, asHolder: false }] },
+    });
+
+  it("draws Give a Guest seat… as a link that opens its dialog", async () => {
+    page.payload = seated();
+    choices = { candidates: [], guests: [] };
+    show(ADMIN);
+    const give = screen.getByRole("button", { name: "Give a Guest seat…" });
+    rowLink(give);
+    fireEvent.click(give);
+    expect((await screen.findByRole("dialog")).textContent).toContain("A Guest seat for Hannah Webb");
+  });
+
+  it("draws Take the seat back as a link that sends the take-back, reading Taking back… and locked while it is out", async () => {
+    page.payload = seated();
+    show(ADMIN);
+    const back = screen.getByRole("button", { name: "Take the seat back" });
+    rowLink(back);
+    held = Promise.withResolvers<void>();
+    fireEvent.click(back);
+    const taking = await screen.findByRole("button", { name: "Taking back…" });
+    expect(taking.getAttribute("aria-disabled")).toBe("true");
+    expect(sent).toEqual([{ url: "/api/teams/t1/guests", method: "DELETE", body: { personId: "dev" } }]);
+    held.resolve();
+    held = null;
+    await expectAccessible(document.body, "TeamRecord: its row presses");
+  });
+
+  it("draws Show older as an outline small press", () => {
+    page.payload = record({ team: { ...payments, notes: [note1], notesOlder: 3 } });
+    show(VIEWER);
+    const older = cls(screen.getByRole("button", { name: "Show older (3)" }));
+    expect(older).toEqual(expect.arrayContaining(["border-border", "lg:h-7"]));
+    expect(older).not.toContain("bg-primary");
+    expect(older).not.toContain("text-primary");
+  });
 });
 
 // AFK-14739: jsdom lays nothing out, so the classes that keep the record in a phone's column are held here.

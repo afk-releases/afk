@@ -316,14 +316,17 @@ function seatWords(seat: TeamSeat): string {
   return seat.pendingId ? `Guest, ${NOT_SIGNED_IN}` : GUEST_IN_AFK;
 }
 
+/** The look of a press repeated on each row of a list: a link, as Correct it… on a Team's Answered rows, 44pt below `lg` (AFK-15002). */
+const ROW_PRESS = "ml-auto h-auto min-h-11 w-fit px-0 text-xs lg:min-h-0";
+
 /** An Admin's press on a person row: Give a Guest seat…, or Take the seat back where one stands. */
 function SeatPress({ seat, row, onSeat, onTakeBack, busy }: { seat: TeamSeat | undefined; row: string; onSeat: (row: string) => void; onTakeBack: (seat: TeamSeat) => void; busy: boolean }) {
   return seat ? (
-    <Button variant="ghost" size="sm" className="ml-auto text-primary" onClick={() => onTakeBack(seat)} disabled={busy} focusableWhenDisabled>
+    <Button variant="link" size="sm" className={ROW_PRESS} onClick={() => onTakeBack(seat)} disabled={busy} focusableWhenDisabled>
       {busy ? "Taking back…" : "Take the seat back"}
     </Button>
   ) : (
-    <Button variant="ghost" size="sm" className="ml-auto text-primary" onClick={() => onSeat(row)}>
+    <Button variant="link" size="sm" className={ROW_PRESS} onClick={() => onSeat(row)}>
       Give a Guest seat…
     </Button>
   );
@@ -414,12 +417,12 @@ function Notes({ team, at, holds, onSaved }: { team: TeamRecordView; at: RoleSco
   );
 }
 
-/** Show older, with how many it would show, its word while the page is read, and why it couldn't be. */
+/** Show older, an outline small press as on Releases and Deployments (AFK-15002), with how many it would show, its word while the page is read, and why it couldn't be. */
 function OlderPress({ notes }: { notes: ReturnType<typeof useOlderNotes> }) {
   if (notes.older === 0) return null;
   return (
     <>
-      <Button variant="ghost" size="sm" className="self-start text-primary" onClick={notes.more} disabled={notes.waiting} focusableWhenDisabled>
+      <Button variant="outline" size="sm" className="self-start" onClick={notes.more} disabled={notes.waiting} focusableWhenDisabled>
         {notes.waiting ? "Reading older notes…" : `Show older (${notes.older})`}
       </Button>
       {notes.failure && <ReadFailed failure={notes.failure} name="Older notes" then="afk tries again." />}

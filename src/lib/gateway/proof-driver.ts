@@ -147,7 +147,7 @@ export async function leaseProofDriver(
   const github = steps ? await leaseFixtureWriter(product, sessionId, place, leasedAt, now) : (await endFixtureWriter(product, sessionId), undefined);
   const expiresAt = new Date(lapsesAt(leasedAt) * 1000).toISOString();
   log.info("gateway", `session ${sessionId}${ref ? ` (${ref})` : ""} leased a proof's ${steps ? "steps" : "driver"} for ${place.target} (${place.host}) until ${expiresAt}`);
-  const waitingOn = await awaitLeaseCarried(product, sessionId, Date.now(), waitMs);
+  const waitingOn = await awaitLeaseCarried(product, sessionId, Date.now(), { waitMs, what: "proof lease" });
   return { target: place.target, kind: steps ? "steps" : "reads", host: place.host, url: `https://${place.host}/`, expiresAt, ...(waitingOn ? { waitingOn } : {}), ...(github ? { github } : {}) };
 }
 
@@ -169,16 +169,17 @@ export function leaseRoute(product: Pick<Product, "id" | "clientId">, sessionId:
 
 /**
  * Wait until the gateway of the cell serving the product's client carries
- * the session's lease, written before `since` (AFK-7658). Null once it does,
- * or where no cell's agent says what its replicas serve; otherwise what it
- * still waited on after `waitMs`.
+ * the session's lease, written before `since` (AFK-7658): a proof's lease or
+ * a staging cluster's (AFK-12326), `wait.what` naming which in the log. Null
+ * once it does, or where no cell's agent says what its replicas serve;
+ * otherwise what it still waited on after `wait.waitMs`.
  */
-async function awaitLeaseCarried(product: Pick<Product, "id" | "clientId">, sessionId: string, since: number, waitMs: number): Promise<string[] | null> {
+export async function awaitLeaseCarried(product: Pick<Product, "id" | "clientId">, sessionId: string, since: number, wait: { waitMs: number; what: string }): Promise<string[] | null> {
   const cellId = (await getClient(product.clientId))?.cellId;
   if (!cellId) return null;
   const cellName = (await getCell(cellId))?.name ?? "its cell";
   const need = leaseRoute(product, sessionId);
-  await awaitGatewayRoute(cellId, cellName, need, since, undefined, waitMs, undefined, `session ${sessionId}'s proof lease`, "the lease is answered anyway");
+  await awaitGatewayRoute(cellId, cellName, need, since, undefined, wait.waitMs, undefined, `session ${sessionId}'s ${wait.what}`, "the lease is answered anyway");
   const state = gatewayCarries(cellId, need, since);
   return state && !state.carried ? state.waitingOn : null;
 }

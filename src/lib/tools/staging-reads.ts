@@ -17,7 +17,7 @@ import { mintReplayCopySeal } from "../gateway/environment-token";
 import { STANDARD_COPY_TITLE, UNSEALED_TODO_CHARS } from "../gateway/environment-driver";
 import { stagingDriversOf } from "../gateway/staging-driver";
 import { POD_CA } from "../cells/pod-boot";
-import { endStagingClusterLease, leaseStagingCluster, STAGING_READER, stagingClustersOf } from "../gateway/staging-cluster";
+import { endStagingClusterLease, leaseStagingCluster, STAGING_READER, stagingClusterCarried, stagingClustersOf } from "../gateway/staging-cluster";
 import { putSessionFile, withdrawSessionFile } from "../session-files";
 import { defTool, type HarnessTool } from "../harness-tool";
 
@@ -196,7 +196,7 @@ export function stagingClusterTools(opts: { productId: string; sessionId: string
   return [
     defTool(
       "staging_cluster",
-      "Lease a read of afk's staging cluster for this session (AFK-7223), as its read-only identity, afk-stg-reader: get, list and watch on pods, pods/log, events, nodes, namespaces and the workload kinds that show state, never Secrets, ConfigMaps, exec, attach, port-forward or a proxy. Only afk's ops manager or a Do on afk's own product may call it. The hub mints a two-hour token, and your cell's gateway puts it in on the cluster's API host for your session alone, so you hold no credential: you get a kubeconfig of mode 600 with the API's address and no token. Name the file and the context on every command, `kubectl --kubeconfig <file> --context <context> get pods -A`; `kubectl auth can-i` works too. The gateway lets through only reads and can-i's self-reviews. It lapses two hours after you lease it, or when your session ends or rests, whichever comes first: call again to renew it. Never use a value you read there, such as a token in a pod's spec, as a credential. Returns the cluster's target and context, the kubeconfig's path and when it lapses. `target` names a staging target where afk's chains have more than one; `end: true` ends your lease now and takes the file back.",
+      "Lease a read of afk's staging cluster for this session (AFK-7223), as its read-only identity, afk-stg-reader: get, list and watch on pods, pods/log, events, nodes, namespaces and the workload kinds that show state, never Secrets, ConfigMaps, exec, attach, port-forward or a proxy. Only afk's ops manager or a Do on afk's own product may call it. The hub mints a two-hour token, and your cell's gateway puts it in on the cluster's API host for your session alone, so you hold no credential: you get a kubeconfig of mode 600 with the API's address and no token. Name the file and the context on every command, `kubectl --kubeconfig <file> --context <context> get pods -A`; `kubectl auth can-i` works too. The gateway lets through only reads and can-i's self-reviews. It lapses two hours after you lease it, or when your session ends or rests, whichever comes first: call again to renew it. It answers once every replica of your cell's gateway carries the lease, which can take a minute or two, so your first kubectl after it gets through; where it gives up after five minutes, `waitingOn` names what the gateway still waits on, and kubectl may meet `Forbidden` until it lands. Never use a value you read there, such as a token in a pod's spec, as a credential. Returns the cluster's target and context, the kubeconfig's path and when it lapses. `target` names a staging target where afk's chains have more than one; `end: true` ends your lease now and takes the file back.",
       {
         target: z.string().min(1).max(80).optional().describe("The staging cluster-base target whose cluster to read, where afk's targets name more than one (stg-hub-bundle)"),
         end: z.boolean().optional().describe("End your lease now"),
@@ -215,17 +215,28 @@ export function stagingClusterTools(opts: { productId: string; sessionId: string
           for (const c of await stagingClustersOf(product)) await withdrawSessionFile(opts.sessionId, stagingKubeconfigName(c.context)).catch(() => false);
           return JSON.stringify({ ended });
         }
-        const lease = await leaseStagingCluster(product, opts.sessionId, target);
-        const put = await putSessionFile(opts.sessionId, stagingKubeconfigName(lease.context), stagingKubeconfig(lease.context, lease.server));
-        if ("refused" in put) {
-          // A refused empty write leaves the lease to lapse; the missing kubeconfig is what this call says.
-          await endStagingClusterLease(product, opts.sessionId).catch(() => false);
-          throw new Error(`no kubeconfig for ${lease.context}: ${put.refused}`);
-        }
-        return JSON.stringify({ target: lease.target, context: lease.context, kubeconfig: put.path, expiresAt: lease.expiresAt });
+        return JSON.stringify(await leaseWithKubeconfig(product, opts.sessionId, target));
       },
     ),
   ];
+}
+
+/**
+ * Lease `sessionId` a read of `product`'s staging cluster and hand it the
+ * kubeconfig, answered once the cell's gateway carries the lease (AFK-12326),
+ * waited on only once the kubeconfig is written, so a refused one is
+ * answered at once.
+ */
+async function leaseWithKubeconfig(product: NonNullable<Awaited<ReturnType<typeof getProduct>>>, sessionId: string, target: string | undefined) {
+  const lease = await leaseStagingCluster(product, sessionId, target);
+  const put = await putSessionFile(sessionId, stagingKubeconfigName(lease.context), stagingKubeconfig(lease.context, lease.server));
+  if ("refused" in put) {
+    // A refused empty write leaves the lease to lapse; the missing kubeconfig is what this call says.
+    await endStagingClusterLease(product, sessionId).catch(() => false);
+    throw new Error(`no kubeconfig for ${lease.context}: ${put.refused}`);
+  }
+  const waitingOn = await stagingClusterCarried(product, sessionId, Date.now());
+  return { target: lease.target, context: lease.context, kubeconfig: put.path, expiresAt: lease.expiresAt, ...(waitingOn ? { waitingOn } : {}) };
 }
 
 /** The file a session's kubeconfig for a staging cluster is kept under. */

@@ -10910,6 +10910,7 @@
           "Name the file and the context on every command, `kubectl --kubeconfig <file> --context <context> get pods -A`; `kubectl auth can-i` works too. ",
           "The gateway lets through only reads and can-i's self-reviews. ",
           "It lapses two hours after you lease it, or when your session ends or rests, whichever comes first: call again to renew it. ",
+          "It answers once every replica of your cell's gateway carries the lease, which can take a minute or two, so your first kubectl after it gets through; where it gives up after five minutes, `waitingOn` names what the gateway still waits on, and kubectl may meet `Forbidden` until it lands. ",
           "Never use a value you read there, such as a token in a pod's spec, as a credential. ",
           "Returns the cluster's target and context, the kubeconfig's path and when it lapses. ",
           "`target` names a staging target where afk's chains have more than one; `end: true` ends your lease now and takes the file back."

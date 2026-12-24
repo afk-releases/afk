@@ -21,6 +21,9 @@ vi.mock("../session-files", async (real) => ({
   },
 }));
 
+import { renderGateway } from "../../../cell-agent/gateway.mts";
+import { GATEWAY_WAIT_MS } from "../cells/ask";
+import { ordersDigest, ordersReported, ordersSent } from "../cells/gateway-applied";
 import { addCell } from "../store/bound/cells";
 import { createClient, updateClient } from "../store/bound/clients";
 import { putDeliveryTarget } from "../store/bound/deliveries";
@@ -240,5 +243,96 @@ describe("a staging cluster's read-only identity (AFK-7223)", () => {
     expect(() => parseMinter(minterKubeconfig("api.example.test").replace("https://", "http://"), "ref")).toThrow(/isn't https/);
     expect(() => parseMinter(minterKubeconfig("api.example.test").replace(/ {6}token: .*/, ""), "ref")).toThrow(/isn't a kubeconfig/);
     expect(() => parseMinter("not: [yaml", "ref")).toThrow(/isn't a kubeconfig/);
+  });
+});
+
+describe("a staging cluster's lease answered once the gateway carries it (AFK-12326)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+
+  /** Steps the faked clock `stepMs` at a time until `done()`, at most `mostMs` of it. */
+  async function stepUntil(done: () => boolean, stepMs: number, mostMs: number) {
+    for (let ms = 0; !done() && ms < mostMs; ms += stepMs) await vi.advanceTimersByTimeAsync(stepMs);
+  }
+
+  /**
+   * The cell's agent, as its hub hears it: each poll's orders sent, and what
+   * every Ready replica serves of them, rendered from the credentials the
+   * slowest replica holds, so a replica without the lease's file serves none of it.
+   */
+  function agentOf(cellId: string, host: string, holds: (key: string) => boolean) {
+    return async () => {
+      const o = await gatewayOrders(cellId);
+      ordersSent(cellId, o);
+      const { short } = renderGateway(o, new Set([host]), new Set(o.credentials.map((c) => c.key).filter(holds)));
+      ordersReported(cellId, { applied: ordersDigest(o), served: { digest: ordersDigest(o), pending: short.filter((p) => p.credential) } });
+    };
+  }
+
+  async function doTool(product: { id: string }) {
+    const todo = await createTodo(product.id, "Reads staging", BY_HUMAN);
+    const row = await createSession("todo", todo.id, "Do", "do");
+    const tool = stagingClusterTools({ productId: product.id, sessionId: row.id }).find((t) => t.name === "staging_cluster") as TextTool;
+    return { session: row.id, tool };
+  }
+
+  it("answers staging_cluster only once every replica holds the lease's token, so the first kubectl after it gets through", async () => {
+    const { cell, client, product, host } = await afkWithStagingCluster();
+    const { session, tool } = await doTool(product);
+    const key = stagingClusterCredentialKey(client.id, product.id, session);
+    fakeClock();
+    // Every other credential held; the lease's own not yet, as on a replica whose Secret hasn't synced.
+    let synced = false;
+    const report = agentOf(cell.id, host, (k) => synced || k !== key);
+    await report();
+    await vi.advanceTimersByTimeAsync(1);
+    let answered = false;
+    const run = Promise.resolve(tool.run({} as never)).then((a: string) => ((answered = true), JSON.parse(a)));
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(300);
+      await report();
+    }
+    // The orders carry the lease, but a replica without its token is waited on.
+    expect(answered).toBe(false);
+    synced = true;
+    await report();
+    await stepUntil(() => answered, 100, 1_000);
+    const answer = await run;
+    expect(answer).toMatchObject({ target: "stg-hub-bundle", kubeconfig: "/afk-secrets/files/afk-stg.kubeconfig" });
+    expect(answer.waitingOn).toBeUndefined();
+  });
+
+  it("says what the gateway still waits on where it gives up", async () => {
+    const { cell, client, product, host } = await afkWithStagingCluster();
+    const { session, tool } = await doTool(product);
+    const key = stagingClusterCredentialKey(client.id, product.id, session);
+    fakeClock();
+    const report = agentOf(cell.id, host, (k) => k !== key);
+    await report();
+    await vi.advanceTimersByTimeAsync(1);
+    let answered = false;
+    const run = Promise.resolve(tool.run({} as never)).then((a: string) => ((answered = true), JSON.parse(a)));
+    const timer = setInterval(() => void report(), 30_000);
+    await stepUntil(() => answered, 5_000, GATEWAY_WAIT_MS + 60_000);
+    const answer = await run.finally(() => clearInterval(timer));
+    expect(answer.waitingOn).toContain(`credential ${key}`);
+    expect(answer.kubeconfig).toBe("/afk-secrets/files/afk-stg.kubeconfig");
+  });
+
+  it("answers a refused kubeconfig at once, before any wait on the gateway (AFK-9290)", async () => {
+    const { cell, client, product, host } = await afkWithStagingCluster();
+    const { session, tool } = await doTool(product);
+    const key = stagingClusterCredentialKey(client.id, product.id, session);
+    // A gateway that never carries the lease: a wait on it would hold the call five minutes.
+    await agentOf(cell.id, host, (k) => k !== key)();
+    refusedFile.why = "the session has no files yet";
+    try {
+      await expect(tool.run({} as never)).rejects.toThrow("no kubeconfig for afk-stg: the session has no files yet");
+    } finally {
+      refusedFile.why = null;
+    }
   });
 });

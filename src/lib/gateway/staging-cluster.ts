@@ -5,6 +5,8 @@ import { listDeliveryTargets } from "../store/bound/deliveries";
 import { isPlatformProduct } from "../history/reach";
 import { deliverySecretRef, readDeliverySecret } from "../delivery/secrets";
 import { onHub } from "../hub";
+import { GATEWAY_WAIT_MS } from "../cells/ask";
+import { awaitLeaseCarried } from "./proof-driver";
 import { gatewayRevocations } from "./revocations";
 import { gatewayWritable, writeForClient } from "./writer";
 import { clearWritten, holdingSlots, recordWritten, stagingClusterCredentialKey, stagingClusterCredentialRemote, writtenCredentials, type Written } from "./written";
@@ -35,7 +37,9 @@ import { STAGING_READER, tokenRequest, type Minter } from "./staging-mint";
  *   and port-forward are refused at the gateway as well as by the role.
  * - **The session holds a kubeconfig with no token**, as a mode-600 file in
  *   its pod, which `staging_cluster` hands it: the API's address, the
- *   gateway's CA and a placeholder the gateway overwrites.
+ *   gateway's CA and a placeholder the gateway overwrites. It answers once
+ *   every replica of the cell's gateway carries the lease (AFK-12326), as a
+ *   proof's lease does, so the first kubectl after it gets through.
  * - **It lapses** two hours after it was leased, or once the session's pod
  *   leaves Running, as a proof's driver does (`proof-driver.ts`). The egress
  *   sweep forgets what has lapsed.
@@ -148,6 +152,16 @@ export async function leaseStagingCluster(product: Pick<Product, "id" | "clientI
   const expiresAt = new Date((leasedAt + STAGING_CLUSTER_TTL_S) * 1000).toISOString();
   log.info("gateway", `session ${sessionId} leased a read of ${cluster.context} (${cluster.target}) until ${expiresAt}`);
   return { target: cluster.target, context: cluster.context, server: minter.server, expiresAt };
+}
+
+/**
+ * Wait until every replica of the gateway of the cell serving `product`'s
+ * client carries `sessionId`'s lease, written before `since` (AFK-12326).
+ * Null once it does, or where no cell's agent says what its replicas serve;
+ * otherwise what it still waited on after `waitMs`.
+ */
+export function stagingClusterCarried(product: Pick<Product, "id" | "clientId">, sessionId: string, since: number, waitMs = GATEWAY_WAIT_MS): Promise<string[] | null> {
+  return awaitLeaseCarried(product, sessionId, since, { waitMs, what: "staging cluster lease" });
 }
 
 /** End `sessionId`'s lease on `product` now, its token written empty; whether there was one. A refused write keeps the lease, which stands until it lapses, and throws. */

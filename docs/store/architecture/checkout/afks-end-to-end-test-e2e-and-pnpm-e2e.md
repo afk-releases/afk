@@ -25,7 +25,8 @@ afk has one Playwright end-to-end test, under `e2e/` (AFK-1848): afk's first jou
 - `e2e/seed.mts` creates:
   - one scripted account, made the pool at every level (`setPool({ kind: "all" })`), with a fake token file in the server's own home;
   - client *Journeys client* (`JRC`);
-  - product *Journeys* (`JRN`).
+  - product *Journeys* (`JRN`);
+  - under that client, the fixtures each still or spec reads, each from a seed module of its own under `e2e/` (`seedCutStreams`, `seedPrintDoc`, `seedPublishHeld`, `seedArtefactReview`, `seedTeamItem` and the rest, in `e2e/seed.mts`'s order), some of them a product of their own.
 
   It also writes `vercel-stub.json` into the server's home, the stand-in Vercel's team `acme` with project `acme-web`, which `e2e/vercel-connect.spec.ts` connects (AFK-6275). It writes their ids to `$E2E_HOME/seed.json`, and each journey's script, keyed by the prompt that runs it, to `$AFK_HOME/scripted/scripts.json` (`SCRIPTED_SCRIPTS` in `account-token.ts`).
 - `e2e/stories.ts` holds what each journey's sessions do apart from what the person types: the prompt, the question, the answer, the todo's title, the question whether to file it with its yes, and the script. The script asks both questions before `add_todo`, since an exploration files only once the person says to (AFK-3687). It is linear, as `runner/scripted-cli.mts` cannot branch, so a "Not yet" would file too; the test always answers "File it".

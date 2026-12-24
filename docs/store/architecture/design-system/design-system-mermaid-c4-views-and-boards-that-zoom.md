@@ -134,7 +134,7 @@ width holds: the most *n* whose framed row, 316*n* + 24px at 100%, fits at
 `src/lib/c4-row.ts`). It tells this at once, then again only once its width or
 Full screen has kept still for 200 ms, and a frame 0px wide, such as the hidden
 half of the toggle, tells nothing. The caller keeps one count for the
-Architecture (`useFrameViews`), so Before and After draw alike. While one of
+Architecture (`useFrameViews`; from the `hub` delivery that carries AFK-14992's change, a change's drawing keeps one for each way of *Only what changed*), so Before and After draw alike. While one of
 its frames is in Full screen, the count and the view's place are that
 frame's alone (`behindFull`). A new count clears where each view sat, so each
 view redraws and opens afresh at the width of its frame. The frame adds

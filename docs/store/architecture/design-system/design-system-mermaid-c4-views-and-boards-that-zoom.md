@@ -202,7 +202,9 @@ The frame keeps each place's view apart from the whole view's
 switch and in Full screen, and the page keeps it in the address as
 `?place=<alias>` (`history.replaceState`), so a link opens that place; an
 alias the view has no place for opens *All places* and drops `?place=` from
-the address, adding no history step. Only the page offers it
+the address, adding no history step. While one place is drawn, the Parts
+panel and a phone's rows offer only the parts it draws (`drawnOf`), so no
+part chosen there lacks a box. Only the page offers it
 (`onPlace`): a card's or a change's drawing of Deployment draws the whole view.
 
 **Only what changed** (AFK-14992). From the `hub` delivery that carries

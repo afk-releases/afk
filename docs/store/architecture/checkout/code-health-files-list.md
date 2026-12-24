@@ -12,7 +12,7 @@ Tech lead AFK-11099 took it on 27 Nov 2026, adopting the section (AFK-10368).
 - **Which files.** The reading lists findings a file at a time, the most first, and stops at 2,000 lines, so its rows were the 147 files with seven or more findings each, 1,835 findings in all. `deploy/local/replay.py`, new at AFK-2629's landing (afk a5a75ac8f, 27 Nov 2026), read seven findings at afk main 5997ce5 that day and joined as row 146; its commit body says why each stands (rule 7.5). The other 3,583 findings sit in files with six or fewer each. They are counted here, not listed, and each such file is *when touched*: `read_code_health` with `path` lists any file's findings.
 - **Landings.** The distinct pairs of todo and session (the `Afk-Todo` and `Afk-Session` trailers) among the commits on main that changed the file from 08:00 UTC on 30 Oct to 27 Nov 2026. The docs export's commits carry no trailers and are left out.
 - **Homes.** The six files whose findings times landings rank highest each have a todo at tier 5, filed with the adoption. The rest are *when touched*.
-- **Rows read again once their todo landed.** Row 4, `src/lib/wakes.ts`: 16 functions at afk main 43b7306 on 29 Nov 2026, after AFK-11128 landed (afk 3e04f46), so it is *when touched* since; its rank holds. Row 3, `cell-agent/templates.mts`: 47 functions at afk main 4895d34 that day, after AFK-11127 landed (afk d4bd28c), so it is *when touched* since; its rank holds. `src/lib/proposed-deliveries.ts`: 23 functions at afk main fabc5de that day, after AFK-11129 landed there, so it is *when touched* since, and 23 times 40 moves it from row 5 to row 6. `src/lib/store/sessions.ts`: 13 functions at afk main 4895d34 that day, after AFK-11131 landed (afk f8ccef3), so it is *when touched* since, and 13 times 58 moves it from row 6 to row 14, between `src/lib/tools/ops-manager.ts` and `src/lib/check-place/cell.ts` (tech lead AFK-12068). Row 2, `src/lib/lander.ts`: 42 functions at afk main e715e9f that day, after AFK-11126 landed (afk 0c90015), so it is *when touched* since; its rank holds. Row 1, `cell-agent/agent.mts`: 123 functions at afk main 3edf3cf that day, after AFK-11125 landed (afk 2688ede), so it is *when touched* since; its rank holds (tech lead AFK-12215). `src/lib/delivery/deliver.ts`, which no todo homed: 12 functions at afk main d98e653 on 15 Dec 2026, after AFK-8753 split `confirmMarked` (afk 65e1b23 to 509ebd7), so 12 times 48 moves it from row 9 to row 19, between `src/lib/release-train.ts` and `src/lib/environments/full-copies.ts` (tech lead AFK-14178). `src/lib/tools/docs.ts`, row 21 and AFK-14555's home: 12 functions and no average complexity finding at afk main 6ab388e on 20 Dec 2026, after AFK-14555 moved parts into `docs-artefacts.ts`, `docs-owners.ts`, `docs-warnings.ts` and `docs-signed.ts` (afk cb86b97), so it is *when touched* since, and 12 times 24 moves it from row 21 to row 34, between `src/lib/delivery/gate.ts` and `src/components/AccountDialog.tsx`. The four new files read six findings or fewer each (`docs-owners.ts` five functions and an average complexity of 6.0, which the move commit explains under rule 7.5), so none joins (tech lead AFK-14569).
+- **Rows read again once their todo landed.** Row 4, `src/lib/wakes.ts`: 16 functions at afk main 43b7306 on 29 Nov 2026, after AFK-11128 landed (afk 3e04f46), so it is *when touched* since; its rank holds. Row 3, `cell-agent/templates.mts`: 47 functions at afk main 4895d34 that day, after AFK-11127 landed (afk d4bd28c), so it is *when touched* since; its rank holds. `src/lib/proposed-deliveries.ts`: 23 functions at afk main fabc5de that day, after AFK-11129 landed there, so it is *when touched* since, and 23 times 40 moves it from row 5 to row 6. `src/lib/store/sessions.ts`: 13 functions at afk main 4895d34 that day, after AFK-11131 landed (afk f8ccef3), so it is *when touched* since, and 13 times 58 moves it from row 6 to row 14, between `src/lib/tools/ops-manager.ts` and `src/lib/check-place/cell.ts` (tech lead AFK-12068). Row 2, `src/lib/lander.ts`: 42 functions at afk main e715e9f that day, after AFK-11126 landed (afk 0c90015), so it is *when touched* since; its rank holds. Row 1, `cell-agent/agent.mts`: 123 functions at afk main 3edf3cf that day, after AFK-11125 landed (afk 2688ede), so it is *when touched* since; its rank holds (tech lead AFK-12215). `src/lib/delivery/deliver.ts`, which no todo homed: 12 functions at afk main d98e653 on 15 Dec 2026, after AFK-8753 split `confirmMarked` (afk 65e1b23 to 509ebd7), so 12 times 48 moves it from row 9 to row 19, between `src/lib/release-train.ts` and `src/lib/environments/full-copies.ts` (tech lead AFK-14178). `src/lib/tools/docs.ts`, row 21 and AFK-14555's home: 12 functions and no average complexity finding at afk main 6ab388e on 20 Dec 2026, after AFK-14555 moved parts into `docs-artefacts.ts`, `docs-owners.ts`, `docs-warnings.ts` and `docs-signed.ts` (afk cb86b97), so it is *when touched* since, and 12 times 24 moves it from row 21 to row 34, between `src/lib/delivery/gate.ts` and `src/components/AccountDialog.tsx`. The four new files read six findings or fewer each (`docs-owners.ts` five functions and an average complexity of 6.0, which the move commit explains under rule 7.5), so none joins (tech lead AFK-14569). `src/lib/check-place/cell.ts`, row 15 and *when touched*: 11 functions at afk main 2e374f5 on 24 Dec 2026, after AFK-15005 split `runPodCheck` and `runPodInCell` into named parts and moved two topics into `line-lost.ts` and `pod-ends.ts` (afk a9e9dab), so 11 times 47 moves it from row 15 to row 20, between `src/lib/environments/full-copies.ts` and `src/lib/a11y-check.ts`; neither new file reads a finding. `src/components/SessionPanel.tsx`, row 24 and *when touched*: 7 functions at the same commit, after AFK-7847 moved its tool rows into `SessionToolRows.tsx` and its timeline rows into `SessionTimelineRows.tsx` (afk 2e374f5), so 7 times 28 moves it from row 24 to row 47, between `src/lib/guardrails/hold.ts` and `src/lib/journey-steps.ts`. The two new files read six findings and four, so neither joins (tech lead AFK-15020).
 - **Rows read again at the `hub` delivery that carried the fix of AFK-11802's done-when 5 at 20:00 UTC on 30 Nov 2026** (afk c1f921f). `read_code_health` runs the hub's own `code_health.py` (`readingTree` in `src/lib/code-health/tree.ts`), and until that delivery lizard's TSX tokenizer let a function there run past its end and swallow those after it ([The code-health reading](../the-code-health-reading.md)). Over main's 568 TSX files at afk dfd46c7, the fixed script read 486 functions past a limit where the hub's then read 464. Read again at afk main 047215d after the delivery: `src/components/InboxView.tsx` reads 21 functions where row 16 had 13, so 22 findings times 50 landings moves it to row 5; `src/components/Screens.tsx` reads 15 where it had 13, so 15 times 8 moves it from row 79 to row 71; and `src/components/PermissionBody.tsx` reads 7 functions and an average complexity of 7.3, so it joins as row 56, 8 times its 21 landings from 30 Oct to 27 Nov 2026. `CellsCard.tsx`, `MacsCard.tsx`, `PlanView.tsx`, `ProductOverview.tsx`, `ActivityView.test.tsx` and `ScopedScreen.test.tsx` stay under seven, and `MacsLead`, `AgeLine` and `TranscriptReviewCard` read no finding. Each new finding is *when touched*, since rule 7.4 leaves code a change doesn't touch alone (AFK-11802's terms; tech lead AFK-12475, from AFK-11802's loose end; read again by tech lead AFK-12507). The 149 rows' findings then summed to 1,813, and 1,807 once `deliver.ts` read 12 on 15 Dec 2026, beside the 1,835 the reading above took.
 
 ## How a home's done-when is read
@@ -42,39 +42,39 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 12 | `src/lib/ready-sweep.ts` | 14 functions | 56 | *when touched* |
 | 13 | `src/lib/tools/ops-manager.ts` | 12 functions | 63 | *when touched* |
 | 14 | `src/lib/store/sessions.ts` | 13 functions | 58 | *when touched* |
-| 15 | `src/lib/check-place/cell.ts` | 16 functions | 47 | *when touched* |
-| 16 | `cell-agent/gateway.mts` | 22 functions | 30 | *when touched* |
-| 17 | `src/lib/agent-prose.corpus.ts` | 8 functions; average complexity 4.0 (limit 3.9) | 72 | *when touched* |
-| 18 | `src/lib/release-train.ts` | 15 functions | 42 | *when touched* |
-| 19 | `src/lib/delivery/deliver.ts` | 12 functions, read at afk d98e653 after AFK-8753's split | 48 | *when touched* |
-| 20 | `src/lib/environments/full-copies.ts` | 28 functions | 20 | *when touched* |
+| 15 | `cell-agent/gateway.mts` | 22 functions | 30 | *when touched* |
+| 16 | `src/lib/agent-prose.corpus.ts` | 8 functions; average complexity 4.0 (limit 3.9) | 72 | *when touched* |
+| 17 | `src/lib/release-train.ts` | 15 functions | 42 | *when touched* |
+| 18 | `src/lib/delivery/deliver.ts` | 12 functions, read at afk d98e653 after AFK-8753's split | 48 | *when touched* |
+| 19 | `src/lib/environments/full-copies.ts` | 28 functions | 20 | *when touched* |
+| 20 | `src/lib/check-place/cell.ts` | 11 functions, read at afk 2e374f5 after AFK-15005's split | 47 | *when touched* |
 | 21 | `src/lib/a11y-check.ts` | 14 functions | 35 | *when touched* |
 | 22 | `src/lib/gateway/orders.ts` | 13 functions; average complexity 4.0 (limit 3.9) | 34 | *when touched* |
 | 23 | `src/lib/session-asking.ts` | 21 functions | 22 | *when touched* |
-| 24 | `src/components/SessionPanel.tsx` | 16 functions | 28 | *when touched* |
-| 25 | `src/lib/delivery/helm.ts` | 14 functions | 29 | *when touched* |
-| 26 | `src/lib/checks.ts` | 14 functions; average complexity 5.1 (limit 3.9) | 26 | *when touched* |
-| 27 | `src/lib/session-runner.ts` | 9 functions, read at a commit carrying AFK-14707, which added `opening` (complexity 10) and left the file's average under its limit | 43 | *when touched* |
-| 28 | `src/lib/cells/checks.ts` | 13 functions; average complexity 4.1 (limit 3.9) | 27 | *when touched* |
-| 29 | `src/lib/session-revives.ts` | 18 functions; average complexity 4.2 (limit 3.9) | 18 | *when touched* |
-| 30 | `src/lib/kiro-engine.ts` | 15 functions | 22 | *when touched* |
-| 31 | `src/lib/tools/land.ts` | 6 functions; average complexity 4.2 (limit 3.9) | 46 | *when touched* |
-| 32 | `src/lib/journey-replay.ts` | 9 functions | 34 | *when touched* |
-| 33 | `src/lib/delivery/gate.ts` | 15 functions | 20 | *when touched* |
-| 34 | `src/lib/tools/docs.ts` | 12 functions, read at afk 6ab388e after AFK-14555's split | 24 | *when touched* |
-| 35 | `src/components/AccountDialog.tsx` | 11 functions; average complexity 4.5 (limit 3.9) | 22 | *when touched* |
-| 36 | `src/lib/runner-link.ts` | 10 functions | 26 | *when touched* |
-| 37 | `src/lib/vuln-monitor-sweep.ts` | 11 functions | 23 | *when touched* |
-| 38 | `src/lib/git-of-record.ts` | 14 functions | 18 | *when touched* |
-| 39 | `src/lib/cells/release.ts` | 7 functions | 34 | *when touched* |
-| 40 | `src/lib/sign-in.ts` | 12 functions; average complexity 6.1 (limit 3.9) | 18 | *when touched* |
-| 41 | `src/components/ReleaseControl.tsx` | 7 functions; average complexity 4.6 (limit 3.9) | 29 | *when touched* |
-| 42 | `src/lib/tools/product-manager.ts` | 14 functions; average complexity 4.2 (limit 3.9) | 15 | *when touched* |
-| 43 | `src/lib/public-guard.ts` | 14 functions | 15 | *when touched* |
-| 44 | `src/lib/landing-speed.ts` | 10 functions | 21 | *when touched* |
-| 45 | `src/lib/tools/delivery.ts` | 7 functions | 29 | *when touched* |
-| 46 | `src/lib/live-session.ts` | 10 functions | 20 | *when touched* |
-| 47 | `src/lib/guardrails/hold.ts` | 11 functions | 18 | *when touched* |
+| 24 | `src/lib/delivery/helm.ts` | 14 functions | 29 | *when touched* |
+| 25 | `src/lib/checks.ts` | 14 functions; average complexity 5.1 (limit 3.9) | 26 | *when touched* |
+| 26 | `src/lib/session-runner.ts` | 9 functions, read at a commit carrying AFK-14707, which added `opening` (complexity 10) and left the file's average under its limit | 43 | *when touched* |
+| 27 | `src/lib/cells/checks.ts` | 13 functions; average complexity 4.1 (limit 3.9) | 27 | *when touched* |
+| 28 | `src/lib/session-revives.ts` | 18 functions; average complexity 4.2 (limit 3.9) | 18 | *when touched* |
+| 29 | `src/lib/kiro-engine.ts` | 15 functions | 22 | *when touched* |
+| 30 | `src/lib/tools/land.ts` | 6 functions; average complexity 4.2 (limit 3.9) | 46 | *when touched* |
+| 31 | `src/lib/journey-replay.ts` | 9 functions | 34 | *when touched* |
+| 32 | `src/lib/delivery/gate.ts` | 15 functions | 20 | *when touched* |
+| 33 | `src/lib/tools/docs.ts` | 12 functions, read at afk 6ab388e after AFK-14555's split | 24 | *when touched* |
+| 34 | `src/components/AccountDialog.tsx` | 11 functions; average complexity 4.5 (limit 3.9) | 22 | *when touched* |
+| 35 | `src/lib/runner-link.ts` | 10 functions | 26 | *when touched* |
+| 36 | `src/lib/vuln-monitor-sweep.ts` | 11 functions | 23 | *when touched* |
+| 37 | `src/lib/git-of-record.ts` | 14 functions | 18 | *when touched* |
+| 38 | `src/lib/cells/release.ts` | 7 functions | 34 | *when touched* |
+| 39 | `src/lib/sign-in.ts` | 12 functions; average complexity 6.1 (limit 3.9) | 18 | *when touched* |
+| 40 | `src/components/ReleaseControl.tsx` | 7 functions; average complexity 4.6 (limit 3.9) | 29 | *when touched* |
+| 41 | `src/lib/tools/product-manager.ts` | 14 functions; average complexity 4.2 (limit 3.9) | 15 | *when touched* |
+| 42 | `src/lib/public-guard.ts` | 14 functions | 15 | *when touched* |
+| 43 | `src/lib/landing-speed.ts` | 10 functions | 21 | *when touched* |
+| 44 | `src/lib/tools/delivery.ts` | 7 functions | 29 | *when touched* |
+| 45 | `src/lib/live-session.ts` | 10 functions | 20 | *when touched* |
+| 46 | `src/lib/guardrails/hold.ts` | 11 functions | 18 | *when touched* |
+| 47 | `src/components/SessionPanel.tsx` | 7 functions, read at afk 2e374f5 after AFK-7847 moved its rows out | 28 | *when touched* |
 | 48 | `src/lib/journey-steps.ts` | 9 functions; average complexity 6.7 (limit 3.9) | 19 | *when touched* |
 | 49 | `src/components/RoleTab.tsx` | 9 functions | 21 | *when touched* |
 | 50 | `src/lib/environments/full-copies.test.ts` | 10 functions; 16 assertion blocks (limit 3) | 17 | *when touched* |

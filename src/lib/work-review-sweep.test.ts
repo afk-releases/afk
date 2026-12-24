@@ -14,7 +14,7 @@ import type { WorkGroup } from "./store/reviews";
 /**
  * The review sweep (AFK-289, re-keyed on the session by AFK-305 and AFK-1319), against a
  * scripted world: waking a session is a list this suite writes, so nothing
- * here spawns a CLI. What the session is *told* is `preambles.test.ts`'s and
+ * here spawns a CLI. What the session is *told* is `preambles-exploration.test.ts`'s and
  * who hears it is `session-manager-*.test.ts`'s; this is about when it is told.
  */
 function world(wakes = true) {

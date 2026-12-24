@@ -1381,7 +1381,7 @@ describe("Proof session's answer and message", () => {
 });
 
 /* AFK-289, AFK-305, AFK-1319: the review's wake, at the manager. What the origin is
-   told is `preambles.test.ts`'s and when it is told is the sweep's; this is
+   told is `preambles-exploration.test.ts`'s and when it is told is the sweep's; this is
    who hears it, and what happens when there is nobody to hear. */
 describe("waking the session whose filed work has finished", () => {
   const live = (globalThis as unknown as { __harnessLiveSessions: Map<string, LiveSession> })

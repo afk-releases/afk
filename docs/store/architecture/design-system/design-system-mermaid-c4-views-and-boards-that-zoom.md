@@ -161,8 +161,8 @@ where its lines into the product's own parts are at least as many as the lines
 from them to it, so a part with no line to the product sits above. The product's
 own part is the `System_Boundary` at the drawing's top level whose label is
 the product's name, or else its `System` part there (`ownPart` in
-`src/lib/architecture.ts`). From the `hub` delivery that carries AFK-15034's
-change, where no part at any depth is labelled with the product's name, it is
+`src/lib/architecture.ts`). From the `hub` delivery that carried AFK-15034's
+change at 10:03 UTC on 24 Dec 2026, where no part at any depth is labelled with the product's name, it is
 the only `System_Boundary` at the top level on Containers, or the only `System`
 there on Context (a `System_Ext` never counts), which the grey outline then
 draws apart too (`ownAliases`); a view with two or more takes none. One writer writes the source (`writeView`), for a
@@ -210,13 +210,13 @@ switch and in Full screen, and the page keeps it in the address as
 alias the view has no place for opens *All places* and drops `?place=` from
 the address, adding no history step. While one place is drawn, the Parts
 panel and a phone's rows offer only the parts it draws (`drawnOf`; from the
-`hub` delivery that carries AFK-14991's change, `keptOf` over the aliases
+`hub` delivery that carried AFK-14991's change at 10:03 UTC on 24 Dec 2026, `keptOf` over the aliases
 every drawing the page's frame takes carries as `kept`), so no
 part chosen there lacks a box. Only the page offers it
 (`onPlace`): a card's or a change's drawing of Deployment draws the whole view.
 
-**Only its lines** (AFK-14991). From the `hub` delivery that carries
-AFK-14991's change, the Parts panel and a phone's sheet offer *Only its
+**Only its lines** (AFK-14991). From the `hub` delivery that carried
+AFK-14991's change at 10:03 UTC on 24 Dec 2026, the Parts panel and a phone's sheet offer *Only its
 lines* for the chosen part on the Architect page's drawing, a first drawing
 under review's included, and in its Full screen
 ([the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6), boards
@@ -258,8 +258,8 @@ them.*, N counting the picked parts, Before's and After's together, a
 boundary not counted (`touchedCount`). Off, the whole view draws. The
 switch is kept for each view, and each way keeps its own place in the
 frame. A first drawing, and a view whose change touches no part (a title or
-style line alone), don't offer it. From the `hub` delivery that carries
-AFK-14991's change, while it is on, the Parts panel of Before and of After
+style line alone), don't offer it. From the `hub` delivery that carried
+AFK-14991's change at 10:03 UTC on 24 Dec 2026, while it is on, the Parts panel of Before and of After
 each lists only the parts that frame draws (`keptOf` over `pickedView`'s
 `kept`), where it listed every part of the view before.
 

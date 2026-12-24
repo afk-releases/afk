@@ -39,7 +39,7 @@ const SHOP = readDiagram(
 describe("one part's lines", () => {
   it("draw Fixture estate's Order service, the eight parts its lines meet and those lines, grouped around the product", () => {
     const drawn = linesView(estate.diagrams.containers!, "Fixture estate", "orders")!;
-    expect(drawn.own).toEqual({ alias: "estate", label: "Fixture estate", boundary: true });
+    expect(drawn.own).toEqual({ alias: "estate", label: "Fixture estate platform", boundary: true });
     expect(order(drawn.source)).toEqual(["estate", "gateway", "orders", "menus", "pricing", "payouts", "ordersdb", "bus", "called", "couriers", "loyalty"]);
     expect(lines(drawn.source)).toEqual([
       "gateway->orders",

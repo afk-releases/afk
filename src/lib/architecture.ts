@@ -360,16 +360,39 @@ export const C4_MARK = { added: "#a6e3a1", changed: "#fab387" } as const;
 /** The outline of the product's own system on its context view: surface2, as its containers are. */
 export const C4_OWN = "#585b70";
 
-/** The aliases of the product's own system in a diagram: a `System` named as the product is. */
+/** Whether an element's label is the product's name, ignoring case. */
+const namedFor = (e: C4Element, productName: string) => e.name.toLowerCase() === productName.toLowerCase();
+
+/**
+ * The part a view takes as the product's own where no part at any depth is
+ * named for it (AFK-15034): on Containers the only `System_Boundary` at the
+ * drawing's top level, on Context the only `System` there (a `System_Ext`
+ * never counts). None where there are several, or on another view.
+ */
+function soleOwn(diagram: C4Diagram, productName: string): C4Element | undefined {
+  if (diagram.elements.some((e) => namedFor(e, productName))) return undefined;
+  const type = diagram.view === "containers" ? "System_Boundary" : diagram.view === "context" ? "System" : null;
+  const top = diagram.elements.filter((e) => !e.parent && e.type === type);
+  return top.length === 1 ? top[0] : undefined;
+}
+
+/**
+ * The aliases of the product's own system in a diagram: every `System` named
+ * as the product is, or else, on Context, the only `System` at its top level
+ * (AFK-15034).
+ */
 export function ownAliases(diagram: C4Diagram | null | undefined, productName: string | undefined): string[] {
   if (!diagram || !productName) return [];
-  return diagram.elements.filter((e) => e.type === "System" && e.name.toLowerCase() === productName.toLowerCase()).map((e) => e.alias);
+  const named = diagram.elements.filter((e) => e.type === "System" && namedFor(e, productName)).map((e) => e.alias);
+  if (named.length > 0 || diagram.view !== "context") return named;
+  const sole = soleOwn(diagram, productName);
+  return sole ? [sole.alias] : [];
 }
 
 /** Whether a source sets its own layout, which a frame keeps and the writer never groups. */
 export const setsOwnLayout = (source: string) => /^\s*UpdateLayoutConfig\s*\(/m.test(source);
 
-/** The product's own part of a view, which the writer draws its outside parts around: a boundary named for it, or its `System` part. */
+/** The product's own part of a view, which the writer draws its outside parts around: a boundary named for it, or its `System` part, or else the view's only one (AFK-15034). */
 export interface OwnPart {
   alias: string;
   /** Its name as drawn, which is how a frame finds a boundary, since Mermaid gives a boundary no id. */
@@ -381,16 +404,18 @@ export interface OwnPart {
  * The product's own part on Context or Containers (AFK-14988): the
  * `System_Boundary` at the drawing's top level whose label is the
  * product's name, or else its `System` part there, as `ownAliases` finds
- * it. None on a Deployment view, which a place groups for itself, nor
- * where the source sets its own layout, which it keeps.
+ * it. Where no part at any depth is named for the product, the only
+ * `System_Boundary` at the top level on Containers, or the only `System`
+ * there on Context (AFK-15034). None on a Deployment view, which a place
+ * groups for itself, nor where the source sets its own layout, which it keeps.
  */
 export function ownPart(diagram: C4Diagram, productName: string | undefined): OwnPart | null {
   if (!productName || diagram.view === "deployment") return null;
   if (setsOwnLayout(diagram.source)) return null;
-  const named = (e: C4Element) => !e.parent && e.name.toLowerCase() === productName.toLowerCase();
+  const named = (e: C4Element) => !e.parent && namedFor(e, productName);
   const boundary = diagram.elements.find((e) => named(e) && e.type === "System_Boundary");
-  const own = boundary ?? diagram.elements.find((e) => named(e) && e.type === "System");
-  return own ? { alias: own.alias, label: own.name, boundary: own === boundary } : null;
+  const own = boundary ?? diagram.elements.find((e) => named(e) && e.type === "System") ?? soleOwn(diagram, productName);
+  return own ? { alias: own.alias, label: own.name, boundary: own.type === "System_Boundary" } : null;
 }
 
 /** Which parts and lines the writer draws, each by default all: parts by alias, lines by `from->to`. */

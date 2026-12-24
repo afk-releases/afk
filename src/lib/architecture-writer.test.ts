@@ -3,7 +3,7 @@
 // beneath, the title and style lines kept, and no layout written.
 
 import { describe, expect, it } from "vitest";
-import { changedParts, compareViews, groupedView, ownPart, pickedView, readArchitecture, readDiagram, touchedCount, writeView } from "./architecture";
+import { changedParts, compareViews, groupedView, ownAliases, ownPart, pickedView, readArchitecture, readDiagram, touchedCount, writeView } from "./architecture";
 
 const CONTAINERS = [
   "C4Container",
@@ -123,6 +123,64 @@ describe("the writer's groups", () => {
   });
 });
 
+/** Containers with a second boundary beside the shop's, so neither is the only one. */
+const TWO_BOUNDARIES = CONTAINERS.replace(
+  '  System_Ext(courier, "Courier", "Carries orders")',
+  '  System_Boundary(bank, "Bank") {\n    Container(ledger, "Ledger", "Go", "Accounts")\n  }\n  System_Ext(courier, "Courier", "Carries orders")',
+);
+
+describe("the product's own part where the system is labelled differently from the product (AFK-15034)", () => {
+  it("takes Containers' only top-level System_Boundary, grouping the view around it and opening on it", () => {
+    const diagram = readDiagram("containers", CONTAINERS);
+    expect(ownPart(diagram, "Till")).toEqual({ alias: "shop", label: "Shop", boundary: true });
+    expect(groupedView(diagram, "Till")).toEqual(groupedView(diagram, "Shop"));
+    // A boundary is never outlined as a System is, on main or here.
+    expect(ownAliases(diagram, "Till")).toEqual([]);
+  });
+
+  it("takes Context's only top-level System, however many System_Ext beside it, and outlines it", () => {
+    const more = CONTEXT.replace('  System_Ext(stripe, "Stripe", "Card payments")', '  System_Ext(stripe, "Stripe", "Card payments")\n  System_Ext(courier, "Courier", "Carries orders")');
+    const diagram = readDiagram("context", more);
+    expect(ownPart(diagram, "Till")).toEqual({ alias: "shop", label: "Shop", boundary: false });
+    expect(ownAliases(diagram, "Till")).toEqual(["shop"]);
+    expect(groupedView(diagram, "Till")).toEqual(groupedView(diagram, "Shop"));
+  });
+
+  it("takes none where two boundaries or two systems are named for something else", () => {
+    const twoSystems = CONTEXT.replace('  System(shop, "Shop", "The till")', '  System(shop, "Shop", "The till")\n  System(bank, "Bank", "Accounts")');
+    for (const [view, source] of [
+      ["containers", TWO_BOUNDARIES],
+      ["context", twoSystems],
+    ] as const) {
+      const diagram = readDiagram(view, source);
+      expect(ownPart(diagram, "Till")).toBeNull();
+      expect(ownAliases(diagram, "Till")).toEqual([]);
+      expect(groupedView(diagram, "Till")).toEqual({ source, own: null });
+    }
+  });
+
+  it("counts only the top level, so a System inside another boundary leaves the top one the only one", () => {
+    const inner = CONTEXT.replace('  System(shop, "Shop", "The till")', '  System(shop, "Shop", "The till")\n  Enterprise_Boundary(co, "Co") {\n    System(bank, "Bank", "Accounts")\n  }');
+    expect(ownPart(readDiagram("context", inner), "Till")).toEqual({ alias: "shop", label: "Shop", boundary: false });
+  });
+
+  it("takes none where a part deeper down is named for the product, as on main", () => {
+    // Main finds no own part here, since the named System isn't at the top level, but outlines it.
+    const nested = CONTEXT.replace('  System(shop, "Shop", "The till")', '  Enterprise_Boundary(co, "Co") {\n    System(shop, "Shop", "The till")\n  }\n  System(bank, "Bank", "Accounts")');
+    const diagram = readDiagram("context", nested);
+    expect(ownPart(diagram, "Shop")).toBeNull();
+    expect(groupedView(diagram, "Shop")).toEqual({ source: nested, own: null });
+    expect(ownAliases(diagram, "Shop")).toEqual(["shop"]);
+  });
+
+  it("draws a pick inside the boundary it takes", () => {
+    const { source, own } = pickedView(readDiagram("containers", CONTAINERS), "Till", new Set(["web", "stripe"]));
+    expect(own).toEqual({ alias: "shop", label: "Shop", boundary: true });
+    expect(source).toContain('  System_Boundary(shop, "Shop") {\n    Container(web, "Web app", "Next.js", "The till")\n  }');
+    expect(source).toContain('Boundary(called, "", "")');
+  });
+});
+
 describe("what the writer leaves as it is", () => {
   it("groups no view that sets its own layout, has no part named for the product, or is a Deployment", () => {
     const layout = `${CONTAINERS}\n  UpdateLayoutConfig($c4ShapeInRow="2")`;
@@ -130,7 +188,7 @@ describe("what the writer leaves as it is", () => {
     const deployment = 'C4Deployment\n  System(shop, "Shop")\n  Deployment_Node(cloud, "Shop", "Kubernetes") {\n    Container(web_d, "Web app")\n  }';
     for (const [view, source, name] of [
       ["containers", layout, "Shop"],
-      ["containers", CONTAINERS, "Another"],
+      ["containers", TWO_BOUNDARIES, "Another"],
       ["containers", CONTAINERS, undefined],
       ["deployment", deployment, "Shop"],
     ] as const) {

@@ -58,7 +58,7 @@ const OUTSIDE = [
 const CONTEXT_PARTS: Part[] = [
   ...PEOPLE,
   person("drivers", "Supplier drivers", "Deliver stock to the back door"),
-  { alias: "estate", call: "System", name: "Fixture estate", what: "Orders, kitchens, stock and rotas for five restaurants", evidence: "`image:estate/gateway/Dockerfile`" },
+  { alias: "estate", call: "System", name: "Fixture estate platform", what: "Orders, kitchens, stock and rotas for five restaurants", evidence: "`image:estate/gateway/Dockerfile`" },
   ...OUTSIDE,
   outside("maps", "Map tiles", "Draws the delivery areas", "maps"),
 ];
@@ -350,7 +350,7 @@ export function largeArchitecture(): string {
     "C4Container",
     "  title Fixture estate: what it runs and stores",
     ...[...PEOPLE, ...OUTSIDE].map((p) => draw(p, "  ")),
-    '  System_Boundary(estate, "Fixture estate") {',
+    '  System_Boundary(estate, "Fixture estate platform") {',
     ...OWN.map((p) => draw(p, "    ")),
     "  }",
     ...CONTAINER_LINES.map(rel),

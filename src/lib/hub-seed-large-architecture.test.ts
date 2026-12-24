@@ -3,7 +3,7 @@
 // the long cells a few rows carry, read as afk reads any Architecture.
 
 import { describe, expect, it } from "vitest";
-import { readArchitecture } from "./architecture";
+import { groupedView, ownAliases, readArchitecture } from "./architecture";
 import { largeArchitecture } from "./hub-seed-large-architecture";
 
 const views = readArchitecture(largeArchitecture());
@@ -38,6 +38,14 @@ describe("Fixture estate's Architecture", () => {
   it("joins each site to the cloud region by one line, its Event bus to the cloud's", () => {
     const between = views.diagrams.deployment!.rels.filter((r) => r.to === "bus_c" && r.from.startsWith("bus_s"));
     expect(between.map((r) => r.from)).toEqual(["bus_s1", "bus_s2", "bus_s3", "bus_s4", "bus_s5"]);
+  });
+
+  it("labels its system differently from the product, and still groups Containers and Context around it (AFK-15034)", () => {
+    const containers = groupedView(views.diagrams.containers!, "Fixture estate");
+    expect(containers.own).toEqual({ alias: "estate", label: "Fixture estate platform", boundary: true });
+    const context = groupedView(views.diagrams.context!, "Fixture estate");
+    expect(context.own).toEqual({ alias: "estate", label: "Fixture estate platform", boundary: false });
+    expect(ownAliases(views.diagrams.context!, "Fixture estate")).toEqual(["estate"]);
   });
 
   it("gives every part a row, and a few rows a cell of several thousand characters", () => {

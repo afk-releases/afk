@@ -188,9 +188,16 @@ describe("the parts outside the product, grouped (AFK-14988)", () => {
     expect(drawn.get("Diagram, after")).toContain('$c4BoundaryInRow="2"');
   });
 
-  it("draws a whole Deployment, and a view with nothing named for the product, as written", () => {
+  it("groups Containers around its only boundary where it is labelled differently from the product (AFK-15034)", () => {
     render(<ArchitectureDrawing content={`${SHOP}\n\n${DEPLOYMENT}`} productName="Another" />);
-    expect(order(drawn.get("Diagram"))).toEqual(["owner", "bank", "shop", "server"]);
+    expect(order(drawn.get("Diagram"))).toEqual(["callers", "owner", "shop", "server", "called", "bank"]);
+    expect(drawn.get("Diagram")).toContain('$c4BoundaryInRow="1"');
+  });
+
+  it("draws a whole Deployment, and a view with two boundaries, neither named for the product, as written", () => {
+    const two = SHOP.replace('  System_Ext(bank, "Bank", "takes payments")', '  System_Boundary(bank, "Bank") {\n    Container(ledger, "Ledger", "Go", "accounts")\n  }');
+    render(<ArchitectureDrawing content={`${two}\n\n${DEPLOYMENT}`} productName="Another" />);
+    expect(order(drawn.get("Diagram"))).toEqual(["owner", "bank", "ledger", "shop", "server"]);
     expect(drawn.get("Diagram")).toContain('$c4BoundaryInRow="2"');
     fireEvent.click(screen.getByRole("button", { name: /^Deployment/ }));
     expect(drawn.get("Diagram")).toBe('C4Deployment\n  Deployment_Node(cloud, "Fixture shop", "Kubernetes") {\n    Container(server_d, "Server")\n  }\n');

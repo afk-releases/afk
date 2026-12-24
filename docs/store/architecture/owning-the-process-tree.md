@@ -183,12 +183,16 @@ outlives the report that its call was killed:
   them, then SIGKILLs its group, itself in it.
 
 Where the relay died first, its commands are orphans when the group kill
-reaches them, and the kernel hands them to pid 1. In the hub's image that is
-the server itself (`CMD ["node", …, "server.js"]`, no init), and node waits
-only on children it spawned, so each stays a zombie: one pid and no memory
-until the container restarts. That is at most one zombie for each call in
-flight at a relay's death, plus whatever each had started. A Do's pod, where
-pid 1 is `sh`, reaps them.
+reaches them, and the kernel hands them to pid 1, as it does a git that
+detaches (`git gc --auto`). From the `hub` delivery that carries AFK-6670's
+change, pid 1 in the hub's image is tini (`ENTRYPOINT ["/usr/bin/tini",
+"--"]` in `images/hub/Dockerfile`), with the server as its child, and tini
+reaps each orphan as it exits. Before it, pid 1 was the server itself, and
+node waits only on children it spawned, so each orphan stayed a zombie until
+the container restarted. A container on the hub's image that names its own
+`command:` (the charts' init steps, a Job) skips the entrypoint, so
+`images/hub/init.test.ts` holds both charts' server containers to none. A
+Do's pod, where pid 1 is `sh`, reaps them.
 
 ## A booted simulator: swept by idleness, not lineage (or owned by its set)
 

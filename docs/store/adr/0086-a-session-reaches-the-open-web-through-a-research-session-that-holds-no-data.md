@@ -53,7 +53,7 @@ A session that holds a client's data shouldn't also reach the open web, or the d
 10. **The parent's transcript shows it nested under the call.**
     - The row reads **Research** with the question.
     - Opened, it says "Research output · from the open web, untrusted", or that the request was refused before it left and why.
-    - Then it shows the answer, its sources as links, and each fetch with its kind, target and whether it worked: ✓ fetched, ✗ failed or ? no outcome recorded, in words for a screen reader (`researchView`, `ResearchOutput` in `SessionPanel.tsx`).
+    - Then it shows the answer, its sources as links, and each fetch with its kind, target and whether it worked: ✓ fetched, ✗ failed or ? no outcome recorded, in words for a screen reader (`researchView`, `ResearchOutput` in `SessionToolRows.tsx` at a commit carrying AFK-7847, `SessionPanel.tsx` before).
     - The research model's own reasoning stays in its record *(AFK-870)*.
 11. **Web search stays in the parent too.** It runs at the provider, so it needs no egress. Its results are as untrusted as research's.
 

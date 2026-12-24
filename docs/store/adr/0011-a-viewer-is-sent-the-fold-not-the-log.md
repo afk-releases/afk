@@ -164,7 +164,7 @@ transcript's only search, so AFK-715 left it out.
 *Reversed by AFK-14903 (23 Dec 2026, on Laurence's call that find need only
 reach the rows drawn). From the `hub` delivery that carries AFK-14903's
 change, the transcript draws only the rows near the screen, through virtua's
-`Virtualizer` in its scroller (`TranscriptRows` in `SessionPanel.tsx`), one
+`Virtualizer` in its scroller (`TranscriptRows`, in `SessionTimelineRows.tsx` at a commit carrying AFK-7847 and in `SessionPanel.tsx` before), one
 item a timeline row, since one stretch of the agent's work runs to hundreds
 of rows; earlier rows draw from the fold already in the browser as a person
 scrolls up, and the `content-visibility` rule is gone. At the seeded

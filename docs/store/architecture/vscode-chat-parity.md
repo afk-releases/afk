@@ -475,7 +475,7 @@ session unless noted.
 
 ### Done
 
-**Visual (`SessionPanel.tsx`, `cc-*` classes in `globals.css`):**
+**Visual (`SessionPanel.tsx` and, at a commit carrying AFK-7847, `Session{Tool,Timeline}Rows.tsx`; `cc-*` in `globals.css`):**
 - Timeline transcript: 30px gutter, 7px status dots (success `#74c991`,
   failure `#c74e39`, warning `#e1c08d`, blinking while pending), 1px
   connector lines clipped at group edges

@@ -4,7 +4,9 @@
 
 ## What is exempt
 
-`SessionChrome.tsx` and `SessionPanel.tsx` emulate the Claude Code VS Code
+`SessionChrome.tsx` and `SessionPanel.tsx`, with the rows it draws
+(`SessionToolRows.tsx` and `SessionTimelineRows.tsx` at a commit carrying
+AFK-7847), emulate the Claude Code VS Code
 extension deliberately — its 30px timeline gutter, its 60px tool-output clip
 (`.cc-*` in `globals.css`). They keep their own components. Leave those alone.
 
@@ -43,7 +45,8 @@ Security standard, the Balance standard, the Quality register) and a session's
 Edit card show every line of both sides, wrapped, inside the card's own
 scroller. A session's Write card scrolls (`max-h-72`) instead of clipping. A
 clipped line on a card is one accepted unread. The transcript's Edit rows in
-`SessionPanel.tsx` keep the 60px clip.
+`SessionToolRows.tsx` (at a commit carrying AFK-7847; `SessionPanel.tsx`
+before) keep the 60px clip.
 
 **Copy beside a fenced block** (AFK-10864, on the user's call in AFK-10789,
 27 Nov 2026). From the `hub` delivery that carried AFK-10864's change at 16:58 UTC on 27 Nov 2026,
@@ -58,7 +61,8 @@ draws none, and nor does afk's prompt while its clamp hides some of it
 
 **People's messages left it too** (AFK-1038, on the user's call, 15 Oct 2026).
 A session has more than one person in it, so people's messages are
-iMessage-style bubbles (`PeopleRun` in `SessionPanel.tsx`, `.bub*` in
+iMessage-style bubbles (`PeopleRun` in `SessionTimelineRows.tsx` at a
+commit carrying AFK-7847, `SessionPanel.tsx` before; `.bub*` in
 `globals.css`, runs and stamps in `bubbles.ts`), not the extension's bordered
 box. Yours sit on the right on `--bubble-mine` (`#403652`) with `--foreground`
 ink (7.8:1); everyone else's on the left on `--bubble-theirs` (surface0,
@@ -90,7 +94,7 @@ card, written in `SessionManager.answerQuestion`) and `sitting_answered`
 (stored cards and sittings), which share one shape. An origin's or a role's
 answer is never a bubble: an agent never looks like a person speaking.
 
-**afk's own prompt is no bubble either** (AFK-7380). A prompt afk writes into a session, a Do's opening line or a wake's prompt to a Verify, a pass or a role, folds to a `prompt` row, which `PromptRow` in `SessionPanel.tsx` draws at the head of the turn it starts, outside the timeline. It takes the extension's own prompt box, the one every prompt had before people's bubbles (`rounded-[6px] border border-border bg-secondary`), left-aligned, with *afk's prompt* and its time above it in italic muted `text-xs`. Inside, the prompt renders through `Markdown`, muted, clamped at six lines, with *Show all* and *Show less* (44pt below `lg`) wherever the clamp hides some of it, and the clamp opens while a link in it has keyboard focus. While clamped, it lays out only the prompt's first 3,000 characters (`PROMPT_CLAMPED_CHARS`), since a wake's prompt runs to tens of thousands, so the rest, and any link in it, is on the page only after *Show all*.
+**afk's own prompt is no bubble either** (AFK-7380). A prompt afk writes into a session, a Do's opening line or a wake's prompt to a Verify, a pass or a role, folds to a `prompt` row, which `PromptRow` in `SessionTimelineRows.tsx` (at a commit carrying AFK-7847; `SessionPanel.tsx` before) draws at the head of the turn it starts, outside the timeline. It takes the extension's own prompt box, the one every prompt had before people's bubbles (`rounded-[6px] border border-border bg-secondary`), left-aligned, with *afk's prompt* and its time above it in italic muted `text-xs`. Inside, the prompt renders through `Markdown`, muted, clamped at six lines, with *Show all* and *Show less* (44pt below `lg`) wherever the clamp hides some of it, and the clamp opens while a link in it has keyboard focus. While clamped, it lays out only the prompt's first 3,000 characters (`PROMPT_CLAMPED_CHARS`), since a wake's prompt runs to tens of thousands, so the rest, and any link in it, is on the page only after *Show all*.
 
 **The exemption is about components and layout, not colour.** They took the
 TODO-79 token rename, and TODO-91 took the last five hardcoded values with it:

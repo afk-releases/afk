@@ -176,7 +176,8 @@ export class TreeShares {
         () => {
           writing = 0;
           flush();
-          if (ended === undefined && up.isPaused() && held() < this.backlog) up.resume();
+          // A resume of an answer that isn't paused does nothing.
+          if (ended === undefined && held() < this.backlog) up.resume();
         },
         (e: Error) => {
           writing = 0;

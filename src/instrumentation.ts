@@ -312,8 +312,10 @@ async function startMetricsFillOnce(): Promise<void> {
  * What this server reads once from the home before it leads or serves, so
  * no clock, route or spawn reads it on a hub's shared volume with the thread
  * held: openbao.json (AFK-14248), which the OpenBao watch reads again each
- * tick, and the gateway's signing key (AFK-14253). A read that fails is
- * logged, and its sync fallback reads it at first use.
+ * tick, the gateway's signing key (AFK-14253), and the cells' and Macs'
+ * token keys with their refusals, the design links' key and a files board's
+ * issuer key (AFK-15076). A read that fails is logged, and its sync fallback
+ * reads it at first use.
  */
 async function loadBeforeLeading(): Promise<void> {
   try {
@@ -327,6 +329,24 @@ async function loadBeforeLeading(): Promise<void> {
     await loadGatewayKey();
   } catch (e) {
     log.error("boot", "the gateway's signing key could not be read at boot", e);
+  }
+  try {
+    const [{ loadCellTokens }, { loadMacTokens }] = await Promise.all([import("./lib/cells/tokens"), import("./lib/mac-service/tokens")]);
+    await Promise.all([loadCellTokens(), loadMacTokens()]);
+  } catch (e) {
+    log.error("boot", "the cells' and Macs' token keys could not be read at boot", e);
+  }
+  try {
+    const { loadDesignKey } = await import("./lib/design-links");
+    await loadDesignKey();
+  } catch (e) {
+    log.error("boot", "the design links' key could not be read at boot", e);
+  }
+  try {
+    const { loadIssuerFileKey } = await import("./lib/account-issuer");
+    await loadIssuerFileKey();
+  } catch (e) {
+    log.error("boot", "afk's issuer key could not be read at boot", e);
   }
 }
 
@@ -343,6 +363,14 @@ async function takeOver(): Promise<void> {
     await import("./lib/session-wire");
   } catch (e) {
     log.error("boot", "the session factories were not wired", e);
+  }
+  try {
+    // The cells' and Macs' refusals again (AFK-15076): a standby's were read
+    // at its boot, and a forget its leader wrote since must hold here at once.
+    const { refreshForgotten } = await import("./lib/dial-out/identity");
+    await refreshForgotten();
+  } catch (e) {
+    log.error("boot", "the machines' refusals were not read again", e);
   }
   try {
     // Before anything can revive (AFK-3342): a store restored from

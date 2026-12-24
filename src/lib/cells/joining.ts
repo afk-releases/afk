@@ -28,7 +28,7 @@ export async function cellInPool(token: string): Promise<string | null> {
 export async function forgetIdentity(cellId: string): Promise<boolean> {
   const cell = await getCell(cellId);
   if (!cell || !stillJoined(cell)) return false;
-  forgetCellToken(cellId);
+  await forgetCellToken(cellId);
   const forgot = await forgetCell(cellId);
   forgetHeldCells();
   return forgot;

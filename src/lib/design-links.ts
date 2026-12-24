@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DESIGN_LINKS_KEY } from "./repo-path.ts";
 
@@ -36,7 +37,8 @@ const g = globalThis as unknown as { __afkDesignKey?: Buffer };
 
 /**
  * The key, made on first use under this afk's own home, so the integration
- * tier's links are never the real board's.
+ * tier's links are never the real board's: the one {@link loadDesignKey}
+ * kept, or, in a process that never loaded it, read or made here.
  */
 function key(): Buffer {
   if (g.__afkDesignKey) return g.__afkDesignKey;
@@ -52,6 +54,35 @@ function key(): Buffer {
   }
   g.__afkDesignKey = Buffer.from(readFileSync(/*turbopackIgnore: true*/ file, "utf8").trim(), "base64url");
   return g.__afkDesignKey;
+}
+
+/**
+ * Read the key, made where missing, through `node:fs/promises` and keep it:
+ * a server does before it leads, since a hub's home is the replicas' shared
+ * volume, whose first calls at a new leader can wait seconds (AFK-15076).
+ */
+export async function loadDesignKey(): Promise<void> {
+  if (g.__afkDesignKey) return;
+  const file = DESIGN_LINKS_KEY;
+  let text = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch(noneWhereMissing);
+  if (text === null) {
+    await mkdir(path.dirname(file), { recursive: true });
+    // Another process made it first: read theirs.
+    await writeFile(file, randomBytes(32).toString("base64url"), { mode: 0o600, flag: "wx" }).catch(keptWhereThere);
+    text = await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  }
+  g.__afkDesignKey ??= Buffer.from(text.trim(), "base64url");
+}
+
+/** null for a file not there, and any other failure thrown on. */
+function noneWhereMissing(e: NodeJS.ErrnoException): null {
+  if (e.code === "ENOENT") return null;
+  throw e;
+}
+
+/** Nothing for a file another writer made first (`wx`), and any other failure thrown on. */
+function keptWhereThere(e: NodeJS.ErrnoException): void {
+  if (e.code !== "EEXIST") throw e;
 }
 
 /**

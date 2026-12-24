@@ -49,6 +49,11 @@ export function cellOfToken(token: string): string | null {
 }
 
 /** Refuse a cell's token beside the key, whatever store this hub runs on. */
-export function forgetCellToken(cellId: string): void {
-  cells.forget(cellId);
+export function forgetCellToken(cellId: string): Promise<void> {
+  return cells.forget(cellId);
+}
+
+/** Read the key and its refusals off the thread: a server does, before it leads (AFK-15076). */
+export function loadCellTokens(): Promise<void> {
+  return cells.load();
 }

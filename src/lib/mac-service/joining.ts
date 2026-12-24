@@ -32,7 +32,7 @@ export async function macInPool(token: string): Promise<string | null> {
 export async function forgetIdentity(macId: string): Promise<boolean> {
   const mac = await getMac(macId);
   if (!mac || !stillJoined(mac)) return false;
-  forgetMacToken(macId);
+  await forgetMacToken(macId);
   return forgetMac(macId);
 }
 

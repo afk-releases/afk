@@ -57,8 +57,13 @@ export function macOfToken(token: string): string | null {
 }
 
 /** Refuse a Mac's token beside the key, whatever store this board runs on. */
-export function forgetMacToken(macId: string): void {
-  macs.forget(macId);
+export function forgetMacToken(macId: string): Promise<void> {
+  return macs.forget(macId);
+}
+
+/** Read the key and its refusals off the thread: a server does, before it leads (AFK-15076). */
+export function loadMacTokens(): Promise<void> {
+  return macs.load();
 }
 
 /** The Mac a request's bearer names, or null. */

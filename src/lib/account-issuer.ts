@@ -1,5 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, randomUUID, sign } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afkOwnSecret, holdsAfkOwn, writeAfkOwn } from "./openbao";
 import { afkHome } from "./repo-path";
@@ -60,23 +61,63 @@ export async function ensureIssuerKey(): Promise<void> {
     await writeAfkOwn(OWN_PATH, { pem: newPem() });
     return;
   }
-  signingKey();
+  await loadIssuerFileKey();
 }
 
-/** The private key tokens are signed with. Throws where OpenBao holds none yet. */
+const g = globalThis as unknown as { __afkIssuerFileKey?: KeyObject };
+
+/**
+ * A files board's key, made where missing, read through `node:fs/promises`
+ * and kept for {@link signingKey}: at boot and before a mint, since the home
+ * may be a shared volume whose first calls wait seconds (AFK-15076). Nothing
+ * where this instance issues nothing or OpenBao holds the key.
+ */
+export async function loadIssuerFileKey(): Promise<void> {
+  if (g.__afkIssuerFileKey || !issuerUrl() || holdsAfkOwn()) return;
+  const file = keyFile();
+  let pem = await readFile(/*turbopackIgnore: true*/ file, "utf8").catch(noneWhereMissing);
+  if (pem === null) {
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    const made = await writeFile(file, newPem(), { flag: "wx", mode: 0o600 }).then(
+      () => true,
+      (e: NodeJS.ErrnoException) => {
+        // Another process made it first: read theirs.
+        if (e.code !== "EEXIST") throw e;
+        return false;
+      },
+    );
+    if (made) await chmod(file, 0o600);
+    pem = await readFile(/*turbopackIgnore: true*/ file, "utf8");
+  }
+  g.__afkIssuerFileKey ??= createPrivateKey(pem);
+}
+
+/** null for a file not there, and any other failure thrown on. */
+function noneWhereMissing(e: NodeJS.ErrnoException): null {
+  if (e.code === "ENOENT") return null;
+  throw e;
+}
+
+/**
+ * The private key tokens are signed with: OpenBao's, or the file key
+ * {@link loadIssuerFileKey} kept, or, in a process that never loaded it,
+ * read or made here. Throws where OpenBao holds none yet.
+ */
 function signingKey(): KeyObject {
   if (holdsAfkOwn()) {
     const pem = afkOwnSecret(OWN_REF)?.pem;
     if (!pem) throw new Error("afk's issuer has no signing key in OpenBao yet (afk/issuer/signing)");
     return createPrivateKey(pem);
   }
+  if (g.__afkIssuerFileKey) return g.__afkIssuerFileKey;
   const file = keyFile();
   if (!existsSync(/*turbopackIgnore: true*/ file)) {
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, newPem(), { flag: "wx", mode: 0o600 });
     chmodSync(file, 0o600);
   }
-  return createPrivateKey(readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
+  g.__afkIssuerFileKey = createPrivateKey(readFileSync(/*turbopackIgnore: true*/ file, "utf8"));
+  return g.__afkIssuerFileKey;
 }
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");

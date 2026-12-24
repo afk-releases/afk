@@ -746,6 +746,8 @@
   "src/lib/check-place/cell-late-word.test.ts",
   "src/lib/check-place/cell-line-lost.test.ts",
   "src/lib/check-place/cell-needs.test.ts",
+  "src/lib/check-place/cell-pod-asks.test.ts",
+  "src/lib/check-place/cell-pod-ends.test.ts",
   "src/lib/check-place/cell-pod-note.test.ts",
   "src/lib/check-place/cell-pod.test.ts",
   "src/lib/check-place/cell-readings.test.ts",
@@ -2945,6 +2947,8 @@
   "src/lib/check-place/cell-late-word.test.ts",
   "src/lib/check-place/cell-line-lost.test.ts",
   "src/lib/check-place/cell-needs.test.ts",
+  "src/lib/check-place/cell-pod-asks.test.ts",
+  "src/lib/check-place/cell-pod-ends.test.ts",
   "src/lib/check-place/cell-pod-note.test.ts",
   "src/lib/check-place/cell-pod.test.ts",
   "src/lib/check-place/cell-readings.test.ts",
@@ -14798,6 +14802,12 @@
   "src/lib/check-place/__snapshots__/cell-needs.test.ts.snap": [
    "src/lib/check-place/cell-needs.test.ts"
   ],
+  "src/lib/check-place/__snapshots__/cell-pod-asks.test.ts.snap": [
+   "src/lib/check-place/cell-pod-asks.test.ts"
+  ],
+  "src/lib/check-place/__snapshots__/cell-pod-ends.test.ts.snap": [
+   "src/lib/check-place/cell-pod-ends.test.ts"
+  ],
   "src/lib/check-place/__snapshots__/cell-pod-note.test.ts.snap": [
    "src/lib/check-place/cell-pod-note.test.ts"
   ],
@@ -16718,6 +16728,7 @@
    "src/lib/check-place/cell-held.test.ts",
    "src/lib/check-place/cell-line-lost.test.ts",
    "src/lib/check-place/cell-needs.test.ts",
+   "src/lib/check-place/cell-pod-ends.test.ts",
    "src/lib/check-place/cell-pod-note.test.ts",
    "src/lib/check-place/cell-readings.test.ts",
    "src/lib/check-place/cell-record-needs.test.ts",
@@ -18331,6 +18342,7 @@
   "src/lib/check-place/cell-late-word.test.ts": [],
   "src/lib/check-place/cell-line-lost.test.ts": [],
   "src/lib/check-place/cell-needs.test.ts": [],
+  "src/lib/check-place/cell-pod-asks.test.ts": [],
   "src/lib/check-place/cell-pod-note.test.ts": [],
   "src/lib/check-place/cell-pod.test.ts": [],
   "src/lib/check-place/cell-readings.test.ts": [],

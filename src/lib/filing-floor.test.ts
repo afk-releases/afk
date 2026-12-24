@@ -10,9 +10,10 @@ import { type Product } from "@/lib/domain/products";
 import { type HarnessSession } from "@/lib/domain/sessions";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import { productTools } from "@/lib/harness-mcp";
-import { FILING_FLOOR_CLOSER, heldAtFilingFloor } from "./filing-floor";
+import { FILING_FLOOR_CLOSER, filingFloorLine, heldAtFilingFloor, scoredFloorLine } from "./filing-floor";
 import { draftedTodo, fileDraft } from "./loose-end-drafts";
-import { FILING_FLOOR_RULE, FOUND_WORK_FILING_RULE, LOOSE_ENDS_RULE } from "./preambles";
+import { FILING_FLOOR_RULE, FOUND_WORK_FILING_RULE, LOOSE_ENDS_RULE, SMALL_FIX_APART } from "./preambles";
+import { ROLL_UP_RULE } from "./wakes";
 import { UPKEEP_EXPIRY_CLOSER } from "./upkeep-weigh";
 import type { HarnessTool, TextTool } from "./harness-tool";
 
@@ -243,5 +244,32 @@ describe("every finder is told the filing floor", () => {
     expect(FILING_FLOOR_RULE).toMatch(/tier 6 or 7/);
     expect(FILING_FLOOR_RULE).toMatch(/`reopen: true`/);
     expect(FOUND_WORK_FILING_RULE).toMatch(/filing floor, `close_todo` with `reopen: true`/);
+  });
+});
+
+/**
+ * A small fix inside a big filed todo goes apart (AFK-15055): every finder
+ * hears it beside the "Seen again" line, which stays for every other
+ * finding, and a finding wake rolls the fix into its one todo.
+ */
+describe("every finder is told to file a small fix apart from the big todo holding it", () => {
+  it("in the loose-ends rule every product session hears, beside the Seen again line", () => {
+    expect(LOOSE_ENDS_RULE).toContain(FILING_FLOOR_RULE);
+    expect(FILING_FLOOR_RULE).toContain(`A finding already filed gets a dated "Seen again by …" line, or, if closed below upkeep's filing floor, \`close_todo\` with \`reopen: true\`. ${SMALL_FIX_APART}`);
+    expect(SMALL_FIX_APART).toMatch(/^A small fix inside a big filed todo is filed apart, naming that todo, and that todo, open or closed, gets a dated line \(`edit_todo`\) saying which part moved\./);
+  });
+
+  it("says what small and big mean, by the big todo's size or, unread, its done-when", () => {
+    expect(SMALL_FIX_APART).toMatch(/Small: it lands alone, is at most one of the todo's done-when lines and a few dozen lines changed\./);
+    expect(SMALL_FIX_APART).toMatch(/Big: the todo's `size` \(`read_todo`\) reads L or XL, or, unread, it has five or more done-when lines\.$/);
+  });
+
+  it("in the rule an origin files by, and a finding wake's roll-up, which rolls the fix in", () => {
+    expect(FOUND_WORK_FILING_RULE).toMatch(/not a second todo, or, if closed below upkeep's filing floor, `close_todo` with `reopen: true`, unless it is a small fix inside a big todo, filed apart as your briefing says;/);
+    expect(ROLL_UP_RULE).toContain('A finding already filed gets a dated "Seen again by …" line on its own todo (`edit_todo`) instead, and is not rolled in. A small fix inside a big filed todo, as your briefing measures them, is rolled in instead, naming that todo, and that todo, open or closed, gets a dated line (`edit_todo`) saying which part moved.');
+  });
+
+  it("in the line a held finding opens with", () => {
+    for (const line of [filingFloorLine(6), scoredFloorLine(7, "rare")]) expect(line).toMatch(/a fix much smaller than it that lands on its own is filed apart instead, naming it\.$/);
   });
 });

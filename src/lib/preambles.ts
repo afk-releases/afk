@@ -98,6 +98,19 @@ export const PRODUCT_BOUNDARY_RULE =
   "A product is self-contained: it never needs afk to build, run or test itself. afk adds only from outside, through the repo's `.afk/` declarations and the standard output of the product's own tools, such as a test report or a trace, and the afk kit is preloaded, never imported. A dev script may notice afk where it still works without it. Code that needs `~/.afk`, a session's token or afk's API to do its job crosses the line, except in afk's own repos, where the line runs between those repos and a running afk.";
 
 /**
+ * A small fix inside a big filed todo is filed apart (AFK-15055). AFK-11332
+ * met a one-line fix that AFK-4650, an XL todo held below upkeep's floor,
+ * already named, and wrote it there as a "Seen again" line, so it waited
+ * four weeks inside a todo nobody would start. So every finder hears, in
+ * `FILING_FLOOR_RULE`, that such a fix goes on a todo of its own, and the
+ * test it applies: the big todo's size reading where afk has read one, else
+ * its count of done-when lines. `ROLL_UP_RULE` in `wakes.ts` rolls the fix
+ * into a wake's one todo instead, and `FOUND_WORK_FILING_RULE` points here.
+ */
+export const SMALL_FIX_APART =
+  "A small fix inside a big filed todo is filed apart, naming that todo, and that todo, open or closed, gets a dated line (`edit_todo`) saying which part moved. Small: it lands alone, is at most one of the todo's done-when lines and a few dozen lines changed. Big: the todo's `size` (`read_todo`) reads L or XL, or, unread, it has five or more done-when lines.";
+
+/**
  * Upkeep's filing floor (AFK-4686), told to every finder: Dos, roles on a
  * wake or answering a session, and explorations all hear `LOOSE_ENDS_RULE`,
  * and an origin `FOUND_WORK_FILING_RULE`. The finder judges the tier;
@@ -105,7 +118,9 @@ export const PRODUCT_BOUNDARY_RULE =
  * and `close_todo`'s reopen puts one met again into upkeep.
  */
 export const FILING_FLOOR_RULE =
-  "Give found work `add_todo`'s `tier`, from the Balance standard: tier 6 or 7 is filed closed until seen again, never left as prose. A finding already filed gets a dated \"Seen again by …\" line, or, if closed below upkeep's filing floor, `close_todo` with `reopen: true`. ";
+  "Give found work `add_todo`'s `tier`, from the Balance standard: tier 6 or 7 is filed closed until seen again, never left as prose. A finding already filed gets a dated \"Seen again by …\" line, or, if closed below upkeep's filing floor, `close_todo` with `reopen: true`. " +
+  SMALL_FIX_APART +
+  " ";
 
 /**
  * Where unfinished intent may live, as a guardrail with no positive phrasing
@@ -1363,7 +1378,7 @@ export const FINDERS_TODO_RULE =
  * them is what filing can commit beyond the backlog.
  */
 export const FOUND_WORK_FILING_RULE =
-  "Found work is yours to file: `add_todo` it within this product, with no card, and say what you filed in your closing words — filing starts nothing until it is in an item the user placed on Plan, or in upkeep's order. It goes to upkeep, unless you are an exploration or the product manager and the epic would be undelivered without it. The body records how the thing was seen (once or repeatedly, observed or inferred) and who it hits; one already filed gets a dated \"Seen again by …\" line (`edit_todo`), not a second todo, or, if closed below upkeep's filing floor, `close_todo` with `reopen: true`; give a finding its `tier`, and tier 6 or 7 is filed closed. Still the user's, as a question: filing that commits spend, work on another product, anything contractual, and a new epic, which you never make unasked.";
+  "Found work is yours to file: `add_todo` it within this product, with no card, and say what you filed in your closing words — filing starts nothing until it is in an item the user placed on Plan, or in upkeep's order. It goes to upkeep, unless you are an exploration or the product manager and the epic would be undelivered without it. The body records how the thing was seen (once or repeatedly, observed or inferred) and who it hits; one already filed gets a dated \"Seen again by …\" line (`edit_todo`), not a second todo, or, if closed below upkeep's filing floor, `close_todo` with `reopen: true`, unless it is a small fix inside a big todo, filed apart as your briefing says; give a finding its `tier`, and tier 6 or 7 is filed closed. Still the user's, as a question: filing that commits spend, work on another product, anything contractual, and a new epic, which you never make unasked.";
 
 /**
  * The half of the origin rule only a todo session hears (AFK-249). A Do

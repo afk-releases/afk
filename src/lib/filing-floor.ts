@@ -57,12 +57,12 @@ export function heldAtFilingFloor(
 
 /** The line a held finding's body opens with. */
 export function filingFloorLine(tier: number, now = new Date()): string {
-  return `**Held below upkeep's filing floor, ${formatDay(dayKey(now))}:** its finder judged it tier ${tier} under the Balance standard, so it was filed closed as won't do until it is seen again. A finder that meets it again reopens it with \`close_todo\` (\`reopen: true\`), which puts it in upkeep with a "Seen again" line.`;
+  return `**Held below upkeep's filing floor, ${formatDay(dayKey(now))}:** its finder judged it tier ${tier} under the Balance standard, so it was filed closed as won't do until it is seen again. A finder that meets it again reopens it with \`close_todo\` (\`reopen: true\`), which puts it in upkeep with a "Seen again" line; a fix much smaller than it that lands on its own is filed apart instead, naming it.`;
 }
 
 /** The line a todo held on the Delivery lead's score opens with (AFK-7258). */
 export function scoredFloorLine(tier: number, likelihood: UpkeepLikelihood, now = new Date()): string {
-  return `**Held below upkeep's filing floor, ${formatDay(dayKey(now))}:** the Delivery lead scored it tier ${tier}, likelihood ${likelihood} under the Balance standard, so it was closed as won't do until it is seen again. A finder that meets it again reopens it with \`close_todo\` (\`reopen: true\`), which puts it in upkeep with a "Seen again" line.`;
+  return `**Held below upkeep's filing floor, ${formatDay(dayKey(now))}:** the Delivery lead scored it tier ${tier}, likelihood ${likelihood} under the Balance standard, so it was closed as won't do until it is seen again. A finder that meets it again reopens it with \`close_todo\` (\`reopen: true\`), which puts it in upkeep with a "Seen again" line; a fix much smaller than it that lands on its own is filed apart instead, naming it.`;
 }
 
 /** A held finding's body: the floor's line first, then the finder's words. */

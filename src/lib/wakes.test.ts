@@ -8,6 +8,13 @@ import type { TodoWait } from "./domain/todos";
 import { TODO_WAIT_KINDS, type TodoWaitKind, type WaitOf } from "./wait-kinds";
 import { platformText } from "./platform-text";
 
+/** The roll-up rule as it read before AFK-15055 rolled a small fix in rather than onto the big todo holding it. */
+function beforeSmallFix(): string {
+  const sentence = "A small fix inside a big filed todo, as your briefing measures them, is rolled in instead, naming that todo, and that todo, open or closed, gets a dated line (`edit_todo`) saying which part moved. ";
+  expect(wakes.ROLL_UP_RULE).toContain(sentence);
+  return wakes.ROLL_UP_RULE.replace(sentence, "");
+}
+
 /**
  * Registration by construction (AFK-1100): every fixed wake task `wakes.ts`
  * exports is one `isPlatformPrompt` knows, because `defineWake` is the only
@@ -188,7 +195,7 @@ describe("the wakes that send a reader to one delivery's whole record (AFK-10532
      AFK-11294 reworded: the literal keeps it word for word. */
   it("still recognises the breach wake as it read before", () => {
     const task = wakes.TARGETS_BREACH_WAKE_TASK.split("\n\n")[0].replace("Call list_deliveries for that target, then again naming its latest delivery as `delivery`: that delivery's `targets` lines show", "Call list_deliveries for that target: the `targets` lines on the latest delivery show");
-    const rule = wakes.ROLL_UP_RULE.replace("its title names the work the findings ask for, opening with its verb,", "its title says what was found, in words,");
+    const rule = beforeSmallFix().replace("its title names the work the findings ask for, opening with its verb,", "its title says what was found, in words,");
     const before = `${task}\n\n${rule}`;
     expect(before).not.toBe(wakes.TARGETS_BREACH_WAKE_TASK);
     expect(isPlatformPrompt(before)).toBe(true);
@@ -519,19 +526,19 @@ describe("a finding wake's roll-up rule", () => {
   });
 
   /* AFK-11294: an attended finding wake started under a roll-up rule since
-     reworded is still the platform's words, for the rule AFK-11260 replaced
-     and the one AFK-9452 replaced; a typed prompt ending with one isn't. */
+     reworded is still the platform's words, for the rule AFK-15055 replaced,
+     the one AFK-11260 replaced and the one AFK-9452 replaced; a typed prompt
+     ending with one isn't. */
   it("still knows a finding wake started under an outgoing rule", () => {
     const task = wakes.PREPARE_RELEASE_WAKE_TASK.slice(0, -wakes.ROLL_UP_RULE.length);
+    const titled = "its title names the work the findings ask for, opening with its verb, and its body names the wake, its date and the refs it read, and holds";
     const outgoing = [
+      titled,
       "its title says what was found, in words, and its body names the wake, its date and the refs it read, and holds",
       "its title names the wake and what it found, and its body holds",
     ];
     for (const words of outgoing) {
-      const rule = wakes.ROLL_UP_RULE.replace(
-        "its title names the work the findings ask for, opening with its verb, and its body names the wake, its date and the refs it read, and holds",
-        words,
-      );
+      const rule = beforeSmallFix().replace(titled, words);
       expect(rule).not.toBe(wakes.ROLL_UP_RULE);
       expect(isPlatformPrompt(`${task}${rule}`)).toBe(true);
       expect(isPlatformPrompt(`Please look at this.\n\n${rule}`)).toBe(false);

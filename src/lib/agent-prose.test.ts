@@ -1058,33 +1058,33 @@ describe("the context budget", () => {
   const CEILING: Record<string, number> = {
     docs: 110,
     client: 1837,
-    explore: 4390,
+    explore: 4450,
     // An exploration on a product whose product manager is off (AFK-10210).
-    "explore-off": 4847,
+    "explore-off": 4907,
     "architecture-pass": 3350,
     "ux-pass": 3350,
     // A UX pass on afk, which walks staging's board (AFK-10329).
-    "ux-pass-afk": 3407,
-    do: 6097,
+    "ux-pass-afk": 3467,
+    do: 6157,
     // A Do with the Click ops switch on (AFK-10228).
-    "do-click-ops": 6357,
+    "do-click-ops": 6427,
     // A Do on afk, served staging_steps and told its routes (AFK-13477).
-    "do-afk": 6657,
+    "do-afk": 6717,
     // A Verify of each kind is a seat of its own (AFK-8470).
     verify: 687,
     "plan-verify": 640,
     "range-verify": 707,
-    pm: 4437,
-    ux: 3882,
+    pm: 4497,
+    ux: 3942,
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
-    "ux-off": 3817,
-    tech: 5402,
-    ops: 7087,
+    "ux-off": 3877,
+    tech: 5462,
+    ops: 7147,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
-    "ops-click-ops": 7762,
-    security: 4857,
-    delivery: 4762,
-    architect: 4847,
+    "ops-click-ops": 7822,
+    security: 4917,
+    delivery: 4822,
+    architect: 4907,
     // A filed conversation's reader (AFK-14297), its briefing and first message.
     conversation: 380,
     // The same job tidying a team's requests before a conversation (AFK-14298), its briefing and first message.

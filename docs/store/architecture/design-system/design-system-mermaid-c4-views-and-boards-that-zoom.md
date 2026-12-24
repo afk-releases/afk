@@ -45,7 +45,7 @@ it, 44pt below `lg`. The view switch (*Context*, *Containers*, *Deployment*) is 
 `--info`, *Outside <product>* in `--c4-outside`, the change's *Added* and
 *Changed*) draws each outline as a short stroke, never a box, so it doesn't
 read as a checkbox. Beneath every drawing is its view's parts table (from the `hub` delivery
-that carries AFK-14989's change, every drawing but an accepted
+that carried AFK-14989's change at 05:54 UTC on 24 Dec 2026, every drawing but an accepted
 Architecture's page), the drawing's text alternative: a change shows the After's, folded to three rows
 with *All N parts*.
 
@@ -78,8 +78,8 @@ shows it exists, and *Its row in the parts*, which unfolds the table and
 highlights the row. Below `lg` it is a sheet over the lower half with the
 same shadow, adding *It talks to*, the lines the view draws from the part,
 and the part moves into the upper half; Close, a swipe down or a tap on the
-drawing puts it away. From the `hub` delivery that carries AFK-14989's
-change, a desk's chosen part opens in the Parts panel instead (`PartsPanel`
+drawing puts it away. From the `hub` delivery that carried AFK-14989's
+change at 05:54 UTC on 24 Dec 2026, a desk's chosen part opens in the Parts panel instead (`PartsPanel`
 in `C4Part.tsx`, board *desk-part* of [the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6)),
 and no popover opens. The panel lies over the frame's right edge with a
 popover's shadow, 360px wide or 45% of the frame where that is less
@@ -120,8 +120,8 @@ than a CSS size container, which would hold Full screen's `position: fixed`
 to that box. A waiting first drawing's answer bar sits beneath that box, so
 the frame ends above it. The key sits in the frame's lower left. Below `lg`
 the frame is 400px tall, under the view switch. Its parts table sits beneath
-in the column (`beneath`). From the `hub` delivery that carries AFK-14989's
-change, an accepted Architecture's page has no parts table, since the Parts
+in the column (`beneath`). From the `hub` delivery that carried AFK-14989's
+change at 05:54 UTC on 24 Dec 2026, an accepted Architecture's page has no parts table, since the Parts
 panel holds every part: below `lg` its parts lead the column as rows
 (`PartRows`), *Parts · N* with *Find a part*, which puts a search field above
 them, and a row for each part, its name, kind and two lines of its
@@ -135,15 +135,15 @@ width holds: the most *n* whose framed row, 316*n* + 24px at 100%, fits at
 `src/lib/c4-row.ts`). It tells this at once, then again only once its width or
 Full screen has kept still for 200 ms, and a frame 0px wide, such as the hidden
 half of the toggle, tells nothing. The caller keeps one count for the
-Architecture (`useFrameViews`; from the `hub` delivery that carries AFK-14992's change, a change's drawing keeps one for each way of *Only what changed*), so Before and After draw alike. While one of
+Architecture (`useFrameViews`; from the `hub` delivery that carried AFK-14992's change at 05:54 UTC on 24 Dec 2026, a change's drawing keeps one for each way of *Only what changed*), so Before and After draw alike. While one of
 its frames is in Full screen, the count and the view's place are that
 frame's alone (`behindFull`). A new count clears where each view sat, so each
 view redraws and opens afresh at the width of its frame. The frame adds
 `UpdateLayoutConfig($c4ShapeInRow, $c4BoundaryInRow)` to the end of the
 source, with one boundary a row past four shapes (`withRow`). A source that
 sets its own `UpdateLayoutConfig` keeps it, and so does a whole Deployment view,
-which draws as Mermaid lays it out (from the `hub` delivery that carries
-AFK-14990's change, one place is drawn `grouped` at the frame's count). Mermaid's C4 layout also wraps every row
+which draws as Mermaid lays it out (from the `hub` delivery that carried
+AFK-14990's change at 05:54 UTC on 24 Dec 2026, one place is drawn `grouped` at the frame's count). Mermaid's C4 layout also wraps every row
 at `screen.availWidth`, so a view drawn more than four a row is drawn `wide`:
 `MermaidDiagram` reads that width as no limit while it draws
 (`withScreenUnbounded`). A view drawn four a row keeps the screen's limit, as
@@ -181,8 +181,8 @@ on Context its part, 16px below the frame's top (`opensOn`, `openTop` in
 boundary no id. A view that sets its own `UpdateLayoutConfig`, has no own
 part, or is a whole Deployment draws as written.
 
-**One place on Deployment** (AFK-14990). From the `hub` delivery that carries
-AFK-14990's change, the Architect page's Deployment view shows *Place* in its
+**One place on Deployment** (AFK-14990). From the `hub` delivery that carried
+AFK-14990's change at 05:54 UTC on 24 Dec 2026, the Architect page's Deployment view shows *Place* in its
 toolbar after the views ([the design](design:43297b4a-e612-4db2-a849-892b23af57d1@6),
 boards *desk-deployment* and *desk-place-menu*), where the view has more than
 one place. It is a listbox (`PlaceMenu` in `ArchitectureViews.tsx`, on the
@@ -241,8 +241,8 @@ leaving the page's scroll as it was (`pick.quiet`). A view switch, or another
 place chosen, drops it (`useOnlyLines`); Full screen keeps it. While it draws,
 the Parts panel and a phone's rows list only the parts drawn.
 
-**Only what changed** (AFK-14992). From the `hub` delivery that carries
-AFK-14992's change, `ArchitectureChange` (the Inbox's architecture
+**Only what changed** (AFK-14992). From the `hub` delivery that carried
+AFK-14992's change at 05:54 UTC on 24 Dec 2026, `ArchitectureChange` (the Inbox's architecture
 Amendment, the product manager's proposal pane and a permission prompt in a
 session's transcript) shows a switch, *Only what changed*, beside the view
 switch, or beside the view's name where the change touches one view, and it

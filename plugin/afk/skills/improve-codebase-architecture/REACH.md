@@ -20,7 +20,17 @@ read, say why in its place; never leave it out.
 - **Propagation cost**: the average share of all modules a change to one
   module reaches through imports.
 - **Suite reach**: the share of the suite's time, in test files that reach a
-  changed module through imports, for the median landing since the last pass.
+  changed module through imports, for the median landing since the last
+  pass, read twice: over every landing, and over only the landings that
+  change a module the graph counts (on afk, under `src/` and not a test).
+  The second is the one compared between passes. A product's landings fall
+  into those that reach most of the suite and those that change only
+  scripts, deploy files or tests and reach almost none of it, so the median
+  over every landing follows how many of each a window happened to hold:
+  afk's moved from 48% to 1.8% between two passes when half a window's
+  landings touched nothing under `src/` (AFK-7850). Record both medians,
+  each with its 9-in-10 figure and the shares of its landings over half the
+  suite and under a twentieth of it.
 - **Loading**: the share of the suite's time spent loading modules.
 
 The first three count imports that run, at load or lazily (an `import()`),
@@ -57,6 +67,11 @@ from the root of your clone of each repo:
 ```
 node <skill dir>/reach.mjs --scan src,test --tests times.json --git . --since <commit>
 ```
+
+Its `suiteReach` gives the figures over every landing, and its
+`suiteReach.modules` the same over the landings that change a module; where
+`modules.landings` is 0, no landing changed one, so say so in the place of
+the figure compared.
 
 Loading is the same tool's `loading` for each test check, where the runner
 prints how long it spent loading; where it reads null, write "not reported

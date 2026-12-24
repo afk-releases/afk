@@ -13,6 +13,7 @@ import { readGraph, structureFigures } from "./import-structure";
  */
 
 type Edges = Map<string, string[]>;
+type Spread = { landings: number; median: number | null; p90: number | null; overHalf: number | null; underTwentieth: number | null };
 const scriptPath = path.resolve(__dirname, "..", "..", "plugin", "afk", "skills", "improve-codebase-architecture", "reach.mjs");
 const reach = (await import(/* @vite-ignore */ scriptPath)) as {
   TEST_PATH: RegExp;
@@ -27,7 +28,7 @@ const reach = (await import(/* @vite-ignore */ scriptPath)) as {
     modules: number;
     cycles: Record<string, { largest: number; share: number; groups: number }>;
     propagation: Record<string, number>;
-    suiteReach?: { landings: number; median: number | null; p90: number | null; suiteMs: number; timedNotInGraph: number };
+    suiteReach?: Spread & { modules: Spread; suiteMs: number; timedNotInGraph: number };
   };
 };
 
@@ -80,8 +81,25 @@ describe("reach.mjs, the pass's Change reach figures (AFK-3337)", () => {
     const times = reach.timesOf({ files: [{ path: "orders.test.ts", medianMs: 60 }, { path: "store.test.ts", medianMs: 30 }, { path: "view.test.ts", medianMs: 10 }, { path: "gone.test.ts", medianMs: 0 }] });
     const landings = [["store.ts"], ["view.ts"], ["view.test.ts", "README.md"], ["orders.ts", "view.ts"], ["README.md"]];
     const f = reach.figures({ graph, times, landings });
-    // 0.9, 0.1, 0.1, 0.7, 0: median 0.1, 9 in 10 at 0.9.
-    expect(f.suiteReach).toEqual({ landings: 5, median: 0.1, p90: 0.9, suiteMs: 100, timedNotInGraph: 1 });
+    // 0.9, 0.1, 0.1, 0.7, 0: median 0.1, 9 in 10 at 0.9, two past half and one under a twentieth.
+    // The test-only and README-only landings change no module: 0.9, 0.1 and 0.7 have median 0.7 (AFK-7850).
+    expect(f.suiteReach).toEqual({
+      landings: 5, median: 0.1, p90: 0.9, overHalf: 0.4, underTwentieth: 0.2,
+      modules: { landings: 3, median: 0.7, p90: 0.9, overHalf: 0.667, underTwentieth: 0 },
+      suiteMs: 100, timedNotInGraph: 1,
+    });
+  });
+
+  it("reads null for the module landings' figures where no landing changes a module (AFK-7850)", () => {
+    // odd.ts is timed, so a test though its name isn't; notes.md is outside the graph.
+    const graph = { "a.ts": [], "odd.ts": ["a.ts"], "a.test.ts": ["a.ts"] };
+    const times = new Map([["a.test.ts", 40], ["odd.ts", 60]]);
+    const f = reach.figures({ graph, times, landings: [["a.test.ts"], ["odd.ts", "notes.md"]] });
+    expect(f.suiteReach).toEqual({
+      landings: 2, median: 0.4, p90: 0.6, overHalf: 0.5, underTwentieth: 0,
+      modules: { landings: 0, median: null, p90: null, overHalf: null, underTwentieth: null },
+      suiteMs: 100, timedNotInGraph: 0,
+    });
   });
 
   it("takes a prefix off every path, so a graph's, times' and landings' paths match", () => {
@@ -187,7 +205,8 @@ describe("reach.mjs, the pass's Change reach figures (AFK-3337)", () => {
     writeFileSync(timesFile, JSON.stringify({ "store.test.ts": 75, "view.test.ts": 25 }));
     const out = JSON.parse(execFileSync(process.execPath, [scriptPath, "--graph", graphFile, "--tests", timesFile, "--git", repo, "--since", since], { cwd: root, encoding: "utf8" }));
     // Landing s1 changed both (1.0), s2 view.ts alone (0.25).
-    expect(out.suiteReach).toEqual({ landings: 2, median: 0.25, p90: 1, suiteMs: 100, timedNotInGraph: 0 });
+    const spread = { landings: 2, median: 0.25, p90: 1, overHalf: 0.5, underTwentieth: 0 };
+    expect(out.suiteReach).toEqual({ ...spread, modules: spread, suiteMs: 100, timedNotInGraph: 0 });
     expect(out.modules).toBe(2);
   });
 });

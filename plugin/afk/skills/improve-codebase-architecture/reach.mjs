@@ -40,9 +40,13 @@
 //   and Rusnak);
 // - `suiteReach`, with times and landings: per landing, the share of the
 //   suite's time in test files that reach a changed module through imports
-//   (run reading), or that it changed; the median and the 9-in-10 figure
-//   over the landings; and the timed files the graph doesn't name, which
-//   count in the suite's time and reach nothing.
+//   (run reading), or that it changed; over the landings, the median, the
+//   9-in-10 figure, and the shares of landings past half the suite's time
+//   (`overHalf`) and under a twentieth of it (`underTwentieth`); the same
+//   four under `modules`, over only the landings that change a module
+//   counted in `modules` (AFK-7850), null where none does; and the timed
+//   files the graph doesn't name, which count in the suite's time and reach
+//   nothing.
 import { constants as bufferConstants } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -331,11 +335,25 @@ const quantile = (xs, q) => {
   return s[Math.min(s.length - 1, Math.ceil(q * s.length) - 1)];
 };
 
+/** The median, the 9-in-10 figure, and the shares past half and under a twentieth, of landings' shares: null over none. */
+function spread(shares) {
+  const share = (keep) => (shares.length ? round(shares.filter(keep).length / shares.length) : null);
+  return {
+    landings: shares.length,
+    median: shares.length ? round(quantile(shares, 0.5)) : null,
+    p90: shares.length ? round(quantile(shares, 0.9)) : null,
+    overHalf: share((s) => s > 0.5),
+    underTwentieth: share((s) => s < 0.05),
+  };
+}
+
 /**
  * Per landing, the share of the suite's time in test files that reach one
- * of its changed paths through `edges`, or that it changed itself.
+ * of its changed paths through `edges`, or that it changed itself; spread
+ * over every landing, and under `modules` over those that change one of
+ * `modules`, the modules the figures count.
  */
-export function suiteReach(edges, times, landings) {
+export function suiteReach(edges, times, landings, modules = new Set()) {
   const total = [...times.values()].reduce((a, b) => a + b, 0);
   const reaches = new Map([...times.keys()].map((t) => [t, edges.has(t) ? reach(edges, t) : new Set([t])]));
   const shares = landings.map((changed) => {
@@ -345,9 +363,8 @@ export function suiteReach(edges, times, landings) {
     return ms / total;
   });
   return {
-    landings: shares.length,
-    median: shares.length ? round(quantile(shares, 0.5)) : null,
-    p90: shares.length ? round(quantile(shares, 0.9)) : null,
+    ...spread(shares),
+    modules: spread(shares.filter((_, i) => landings[i].some((c) => modules.has(c)))),
     suiteMs: total,
     timedNotInGraph: [...times.keys()].filter((t) => !edges.has(t)).length,
   };
@@ -416,7 +433,10 @@ export function figures({ graph, times = null, landings = null, strip = "" }) {
     out.propagation[reading] = round(propagationCost(mods));
   }
   const name = (p) => (strip && p.startsWith(strip) ? p.slice(strip.length) : p);
-  if (times && landings) out.suiteReach = suiteReach(readings.run ?? readings.all, times, landings.map((l) => l.map(name)));
+  if (times && landings) {
+    const edges = readings.run ?? readings.all;
+    out.suiteReach = suiteReach(edges, times, landings.map((l) => l.map(name)), new Set(withoutTests(edges, isTest).keys()));
+  }
   return out;
 }
 

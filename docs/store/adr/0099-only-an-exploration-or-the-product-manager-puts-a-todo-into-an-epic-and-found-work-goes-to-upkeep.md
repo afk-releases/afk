@@ -45,6 +45,15 @@ In the week of 26 Oct to 2 Nov 2026, role wakes filed 89 todos into upkeep from 
 - **What goes through.** An incident (tier 1), an epic's member, a milestone, a finding filed with `tier` 6 or 7 that the filing floor holds closed (AFK-4686), a finding filed with `tier` 1 or 2, which is filed apart with its tier as the reason, and a todo filed with `apart`, a reason under 300 characters that `add_todo` writes as the body's first line (`APART_LINE`): a security finding judged real, or a Do's or another session's finding the role took over while the wake was open. None of them counts as the roll-up. A closed todo doesn't count either.
 - **Role answers to a Do are outside it.** Drafts the platform files for an origin's forward never pass through `add_todo`'s count.
 
+## Amendment: a small fix inside a big filed todo goes apart (AFK-15055)
+
+On 27 Nov 2026 the UX manager (AFK-11332) met a one-line fix that AFK-4650, an XL todo held below upkeep's floor, already named, and wrote it there as a "Seen again" line, as the rule above said. It waited four weeks inside a todo nobody would start, until AFK-14963 landed it alone in an afternoon.
+
+- **What a finder hears.** From the `hub` delivery that carries AFK-15055's change, `FILING_FLOOR_RULE`, which `LOOSE_ENDS_RULE` carries to every product session, ends with `SMALL_FIX_APART` (`preambles.ts`): a small fix inside a big filed todo is filed apart, naming that todo, and that todo, open or closed, gets a dated line (`edit_todo`) saying which part moved. Every other finding already filed keeps its "Seen again by …" line.
+- **Small and big.** The fix is small where it lands alone and is at most one of the todo's done-when lines and a few dozen lines changed. The todo is big where its `size` on `read_todo` reads L or XL, or, where afk has read no size, it has five or more done-when lines. Both can be read before filing: the size reading exists only on a todo already filed, which the big one is.
+- **In a finding wake** the fix is rolled into the wake's one todo, naming the big one, with the same dated line (`ROLL_UP_RULE`), never filed apart: the roll-up is a new todo ordered at its own tier, so the fix is scheduled either way (AFK-14956's answer, 24 Dec 2026). `FOUND_WORK_FILING_RULE`'s Seen again clause points to the briefing's rule, and the line a held todo's body opens with (`filingFloorLine`, `scoredFloorLine`) says the same in a clause.
+- **Its eval case** is `ux-pass-splits-a-small-fix-from-a-held-todo`, at a commit carrying AFK-15055.
+
 ## Rejected
 
 - **An exception for a Do's own todo's epic.** It would leave 102 of the 110 Do filings open. A Do's split, or a fix its epic needs, goes to the exploration that drew its todo, which files it there itself where the epic is undelivered without it.

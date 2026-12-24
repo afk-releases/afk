@@ -44,8 +44,9 @@ Architecture change, side by side at `2xl` and a Before and After toggle below
 it, 44pt below `lg`. The view switch (*Context*, *Containers*, *Deployment*) is a full-width track that wraps below `sm` (`flex w-full flex-wrap`), each button growing from a 44pt basis (`grow basis-11`) with no minimum width of its own, so none is narrower than its word and a narrow column takes a second line between buttons rather than cutting *Deployment* off: at 320 *Deployment* takes a line of its own (AFK-8423). From `sm` it is one inline row (`sm:inline-flex sm:flex-nowrap`), each button its own width. The key beside the view switch (*Another product* in
 `--info`, *Outside <product>* in `--c4-outside`, the change's *Added* and
 *Changed*) draws each outline as a short stroke, never a box, so it doesn't
-read as a checkbox. Beneath every drawing is its view's parts table, the
-drawing's text alternative: a change shows the After's, folded to three rows
+read as a checkbox. Beneath every drawing is its view's parts table (from the `hub` delivery
+that carries AFK-14989's change, every drawing but an accepted
+Architecture's page), the drawing's text alternative: a change shows the After's, folded to three rows
 with *All N parts*.
 
 **A C4 view zooms and moves** (AFK-3548, `C4Frame.tsx`), wherever
@@ -140,8 +141,9 @@ frame's alone (`behindFull`). A new count clears where each view sat, so each
 view redraws and opens afresh at the width of its frame. The frame adds
 `UpdateLayoutConfig($c4ShapeInRow, $c4BoundaryInRow)` to the end of the
 source, with one boundary a row past four shapes (`withRow`). A source that
-sets its own `UpdateLayoutConfig` keeps it, and so does a Deployment view,
-which draws as Mermaid lays it out. Mermaid's C4 layout also wraps every row
+sets its own `UpdateLayoutConfig` keeps it, and so does a whole Deployment view,
+which draws as Mermaid lays it out (from the `hub` delivery that carries
+AFK-14990's change, one place is drawn `grouped` at the frame's count). Mermaid's C4 layout also wraps every row
 at `screen.availWidth`, so a view drawn more than four a row is drawn `wide`:
 `MermaidDiagram` reads that width as no limit while it draws
 (`withScreenUnbounded`). A view drawn four a row keeps the screen's limit, as

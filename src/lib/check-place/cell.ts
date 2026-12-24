@@ -10,12 +10,12 @@ import { holdKept, podNames, stopPods, takeAdoptable, takeEnded, takeKept, type 
 import type { Product } from "../domain/products";
 import { CHECK_ARCHES, inLanes, shardsOf, type Check, type CheckArch, type ChecksFile, type ImageBuild } from "../checks";
 import { withNeeds } from "../landing-checks";
-import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerCheckTree, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withArchives, withdrawTree, type CheckAnswer } from "../cells/checks";
+import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerCheckTree, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withArchives, withdrawTree, type CellOutcomeState, type CheckAnswer } from "../cells/checks";
 import { carriedCheck, fromCarry } from "../check-readings";
 import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
 import { checkKeep, checkReuse, checkWarm, noteStaged, settleKeeps } from "../cells/keeps";
-import { memberTimes, podCheck, podLive, podMembersOf, podPreamble, podResults } from "../cells/pod-checks";
+import { memberTimes, podCheck, podLive, podMembersOf, podPreamble, podResults, type PodMemberResult } from "../cells/pod-checks";
 import { expectRecording, recordingOutcome } from "../cells/recording";
 import { agentWebhookDown, cellImages, checksWaitingIn, checkWaitsForRoom, podSaidRoom, waitsForRoomIn } from "../cells/sessions";
 import type { RecordingResult, StillResult } from "../journey-blob";
@@ -238,7 +238,7 @@ async function runChecksInCell(ctx: CheckContext, file: ChecksFile, checks: Chec
        const members = membersOf.get(check);
        if (members) {
         try {
-          return await runPodInCell(ctx, file, checks, check, members, signal, client, cellId, group, where);
+          return await runPodInCell({ ctx, file, checks, unit: check, members, signal, client, cellId, group, where });
         } finally {
           ctx.train?.pod(podKey(check), "ended");
         }
@@ -325,104 +325,198 @@ type PodUnitOutcome = CheckOutcome & { members: CheckOutcome[] };
  * once, on new rows, as a check does (AFK-4200). A takeover's pod is never
  * joined: its rows end lost, and the pod runs again.
  */
-async function runPodInCell(
-  ctx: CheckContext,
-  file: ChecksFile,
-  checks: Check[],
-  unit: Check,
-  members: Check[],
-  signal: AbortSignal,
-  client: Awaited<ReturnType<typeof getClient>>,
-  cellId: string | null,
-  group: string,
-  where?: CellPlace,
-): Promise<PodUnitOutcome> {
-  const pod = unit.pod!;
-  const place = runPlace(unit, "cell");
-  for (const m of members) {
-    const left = takeAdoptable(ctx.landingId, m.name, undefined);
+async function runPodInCell(p: PodInCell): Promise<PodUnitOutcome> {
+  const pod = p.unit.pod!;
+  for (const m of p.members) {
+    const left = takeAdoptable(p.ctx.landingId, m.name, undefined);
     if (!left) continue;
     stopPods(left.cellId, left.clientId, left.id, left.startedAt);
     await finishCheckRun(left.id, "interrupted", `[afk] afk restarted while this check ran in pod ${pod}, which runs again whole, so its pod was stopped`);
   }
-  const once = async (before?: NonNullable<CheckOutcome["lineLost"]>): Promise<{ outcomes: CheckOutcome[]; lost: NonNullable<CheckOutcome["lineLost"]> | null }> => {
-    const rows = await Promise.all(members.map((m) => startCheckRun({ productId: ctx.product.id, repoName: ctx.repo.name, landingId: ctx.landingId, name: m.name, trigger: runKind(ctx), sha: ctx.sha, place, shard: null, needs: m.needs })));
-    const live = rows.map((r) => progressOf(r.id));
-    for (let i = 1; i < rows.length; i++) await waitCheckRun(rows[i].id, `[afk] waits for ${members[i - 1].name}, before it in pod ${pod}`);
-    const clocks = new Map<number, Promise<unknown>>();
-    const startClock = (i: number, at: string) => {
-      if (i > 0 && !clocks.has(i)) clocks.set(i, restartCheckRunClock(rows[i].id, at).catch(() => {}));
-    };
-    const progress = (text: string) => {
-      const now = podLive(text);
-      if (!now || !live[now.index]) return live[0].progress(text);
-      if (now.startedAt) startClock(now.index, now.startedAt);
-      live[now.index].progress(now.output);
-    };
-    let times: CheckTimes | undefined;
-    let o: CheckOutcome;
-    try {
-      o = await runOneInCell(ctx, file, checks, unit, { id: rows[0].id, admitted: (at) => restartCheckRunClock(rows[0].id, at) }, progress, signal, client, cellId, group, where, undefined, { times: (t) => (times = t) });
-    } catch (e) {
-      o = { name: unit.name, state: "error", output: (e as Error).message };
-    }
-    const bundle = o.report && "text" in o.report ? o.report.text : null;
-    const results = podResults(members.length, bundle, o.output);
-    const outcomes: CheckOutcome[] = [];
-    for (const [i, m] of members.entries()) {
-      const r = results.get(i);
-      const after = i === 0 ? null : `[afk] ran in pod ${pod}, after ${members[i - 1].name}`;
-      let outcome: CheckOutcome;
-      if (!r) {
-        // The pod ended before this check did: its end is the pod's.
-        const state = o.state === "passed" ? "error" : o.state;
-        const why =
-          o.state === "passed" ? `[afk] pod ${pod} passed but said nothing of ${m.name}`
-          : i === 0 ? o.output
-          : o.state === "stopped" ? `${after}\n${stoppedNote(String(signal.reason))}`
-          : `${after}\n[afk] pod ${pod} ended before ${m.name} did (${o.state.replace("_", " ")}): its output is on ${members[0].name}'s row`;
-        outcome = { name: m.name, state, output: why, ...(o.room ? { room: true } : {}), ...(o.network && i === 0 ? { network: o.network } : {}) };
-      } else {
-        const notes = [
-          i === 0 ? podPreamble(o.output, pod, m.name) : after,
-          r.output.trimEnd(),
-          r.state === "skipped" ? `[afk] skipped: ${members[r.skippedFor!]?.name ?? "a check before it"} didn't pass, before it in pod ${pod}` : null,
-          r.state === "stopped" ? stoppedNote(`a check before it in pod ${pod} didn't pass`) : null,
-          r.state === "timed_out" ? `[afk] timed out after ${Math.round(m.timeoutMs / 1000)}s, its own timeout in pod ${pod}` : null,
-        ];
-        // A member that declares readings carried them back with its report, in one file (AFK-10240).
-        const carried = m.readings ? fromCarry(r.report !== null ? { text: r.report } : { missing: `pod ${pod} carried nothing of ${m.name} back` }, { readings: m.readings, report: m.report }) : null;
-        const report = carried ? (carried.report ?? undefined) : m.report ? (r.report !== null ? { text: r.report } : { missing: `pod ${pod} carried no report at ${m.report} back` }) : undefined;
-        outcome = { name: m.name, state: r.state, output: notes.filter(Boolean).join("\n"), ...(report && r.state !== "stopped" ? { report } : {}), ...(carried && r.state !== "stopped" ? { readings: carried.readings } : {}) };
-      }
-      if (before) outcome = { ...outcome, output: `${ranAgainNote(before)}\n${outcome.output}` };
-      outcome = { ...outcome, output: tail(outcome.output), runId: rows[i].id };
-      if (r?.startedAt) startClock(i, r.startedAt);
-      await clocks.get(i);
-      await live[i].end(outcome.output);
-      if (times) await recordCheckRunSteps(rows[i].id, memberTimes(times, r ?? { startedAt: null, endedAt: null }), i === 0 ? beforeCommandMs(times) : null);
-      outcomes.push(outcome);
-    }
-    // Lost to the line before any of its checks failed, the pod runs again whole on new rows, so every row of this run ends lost;
-    // where one had failed first, that failure is the landing's, and only the checks the pod never ended are lost.
-    const lost = o.lineLost && outcomes.every((out, i) => !results.has(i) || out.state === "passed") ? o.lineLost : null;
-    for (const [i, out] of outcomes.entries()) {
-      const r = results.get(i);
-      const end = o.lineLost && (lost || !r) ? { ...out, state: "interrupted" as const, output: tail(`${out.output}\n[afk] lost to the line: ${o.lineLost.why}${r ? `, so it runs again with pod ${pod}` : ""}`) } : out;
-      outcomes[i] = end;
-      await finishCheckRun(rows[i].id, end.state, end.output, null, r?.endedAt ?? null);
-      await keepReadings(rows[i].id, members[i].readings, end);
-    }
-    return { outcomes, lost };
-  };
-  let run = await once();
-  if (run.lost && !run.lost.last && !signal.aborted) {
-    const first = run.lost;
-    run = await once(first);
-    if (run.lost) run = { ...run, outcomes: run.outcomes.map((o) => (o.state === "interrupted" ? lostTwice({ ...o, lineLost: run.lost! }, first) : o)) };
-  }
+  let run = await runPodOnce(p);
+  if (runsAgain(run.lost, p.signal)) run = await runPodAgain(p, run.lost!);
   const lead = run.outcomes.find((o) => o.state !== "passed") ?? run.outcomes[run.outcomes.length - 1];
   return { ...lead, members: run.outcomes };
+}
+
+/** A pod's checks, the pod itself, and where it runs (AFK-5293): what `runPodInCell` and each of its runs are given. */
+interface PodInCell {
+  ctx: CheckContext;
+  file: ChecksFile;
+  checks: Check[];
+  unit: Check;
+  members: Check[];
+  signal: AbortSignal;
+  client: Awaited<ReturnType<typeof getClient>>;
+  cellId: string | null;
+  group: string;
+  where?: CellPlace;
+}
+
+/** One run of a pod's checks: each check's end, and the line's loss where the pod runs again. */
+type PodRun = { outcomes: CheckOutcome[]; lost: NonNullable<CheckOutcome["lineLost"]> | null };
+
+/** A pod lost to the line runs again once, unless that loss was its last or its run has stopped. */
+function runsAgain(lost: PodRun["lost"], signal: AbortSignal): boolean {
+  if (!lost || lost.last) return false;
+  return !signal.aborted;
+}
+
+/** The pod's second run, after the line lost its first: a check lost again ends lost twice. */
+async function runPodAgain(p: PodInCell, first: NonNullable<PodRun["lost"]>): Promise<PodRun> {
+  const run = await runPodOnce(p, first);
+  if (!run.lost) return run;
+  const lost = run.lost;
+  return { ...run, outcomes: run.outcomes.map((o) => (o.state === "interrupted" ? lostTwice({ ...o, lineLost: lost }, first) : o)) };
+}
+
+/** A pod's run on rows of its own, `before` the line's loss of the run before it, and each of its checks' ends. */
+async function runPodOnce(p: PodInCell, before?: NonNullable<CheckOutcome["lineLost"]>): Promise<PodRun> {
+  const rows = await startPodRows(p);
+  const live = rows.map((r) => progressOf(r.id));
+  const clocks = podClocks(rows);
+  let times: CheckTimes | undefined;
+  const o = await runPodUnit(p, rows[0].id, podProgress(live, clocks), (t) => (times = t));
+  const results = podResults(p.members.length, podBundle(o), o.output);
+  const outcomes: CheckOutcome[] = [];
+  for (const i of p.members.keys()) outcomes.push(await endPodMember(p, { i, o, r: results.get(i), before, row: rows[i].id, live: live[i], clocks, times }));
+  return await endPodRows(p, rows, { o, results, outcomes });
+}
+
+/** Every check's row of a pod, made at once, each but the first waiting for the one before it. */
+async function startPodRows(p: PodInCell): Promise<{ id: string }[]> {
+  const place = runPlace(p.unit, "cell");
+  const rows = await Promise.all(p.members.map((m) => startCheckRun({ productId: p.ctx.product.id, repoName: p.ctx.repo.name, landingId: p.ctx.landingId, name: m.name, trigger: runKind(p.ctx), sha: p.ctx.sha, place, shard: null, needs: m.needs })));
+  for (let i = 1; i < rows.length; i++) await waitCheckRun(rows[i].id, `[afk] waits for ${p.members[i - 1].name}, before it in pod ${p.unit.pod}`);
+  return rows;
+}
+
+/** Each of a pod's rows but its first starts its clock once, as the pod's output shows its check start. */
+function podClocks(rows: { id: string }[]) {
+  const clocks = new Map<number, Promise<unknown>>();
+  return {
+    start(i: number, at: string): void {
+      if (i > 0 && !clocks.has(i)) clocks.set(i, restartCheckRunClock(rows[i].id, at).catch(() => {}));
+    },
+    get: (i: number) => clocks.get(i),
+  };
+}
+
+/** The pod's output, each part on the row of the check it shows running, and the rest on its first check's. */
+function podProgress(live: ReturnType<typeof progressOf>[], clocks: ReturnType<typeof podClocks>): CheckProgress {
+  return (text: string) => {
+    const now = podLive(text);
+    if (!now || !live[now.index]) return live[0].progress(text);
+    if (now.startedAt) clocks.start(now.index, now.startedAt);
+    live[now.index].progress(now.output);
+  };
+}
+
+/** The pod run as one check (`podCheck`) on its first check's row, or the error that ended it. */
+async function runPodUnit(p: PodInCell, rowId: string, progress: CheckProgress, times: (t: CheckTimes) => void): Promise<CheckOutcome> {
+  try {
+    return await runOneInCell(p.ctx, p.file, p.checks, p.unit, { id: rowId, admitted: (at) => restartCheckRunClock(rowId, at) }, progress, p.signal, p.client, p.cellId, p.group, p.where, undefined, { times });
+  } catch (e) {
+    return { name: p.unit.name, state: "error", output: (e as Error).message };
+  }
+}
+
+/** The bundle its checks' ends come back in: the pod's report. */
+const podBundle = (o: CheckOutcome): string | null => (o.report && "text" in o.report ? o.report.text : null);
+
+/** One check of a pod's run, as its row ends it: `r` its own end from the pod, where the pod said one. */
+interface PodMemberEnd {
+  i: number;
+  o: CheckOutcome;
+  r: PodMemberResult | undefined;
+  before: NonNullable<CheckOutcome["lineLost"]> | undefined;
+  row: string;
+  live: ReturnType<typeof progressOf>;
+  clocks: ReturnType<typeof podClocks>;
+  times: CheckTimes | undefined;
+}
+
+/** A check's end in its pod, on its row's output with its clock, and its steps with its own command's times. */
+async function endPodMember(p: PodInCell, m: PodMemberEnd): Promise<CheckOutcome> {
+  let outcome = m.r ? podMemberEnded(p, m.i, m.o, m.r) : podMemberUnended(p, m.i, m.o);
+  if (m.before) outcome = { ...outcome, output: `${ranAgainNote(m.before)}\n${outcome.output}` };
+  outcome = { ...outcome, output: tail(outcome.output), runId: m.row };
+  if (m.r?.startedAt) m.clocks.start(m.i, m.r.startedAt);
+  await m.clocks.get(m.i);
+  await m.live.end(outcome.output);
+  if (m.times) await recordCheckRunSteps(m.row, memberTimes(m.times, m.r ?? { startedAt: null, endedAt: null }), m.i === 0 ? beforeCommandMs(m.times) : null);
+  return outcome;
+}
+
+/** The line that opens the output of a pod's check after its first. */
+const ranAfter = (p: PodInCell, i: number) => `[afk] ran in pod ${p.unit.pod}, after ${p.members[i - 1].name}`;
+
+/** A check the pod ended before it did: its end is the pod's. */
+function podMemberUnended(p: PodInCell, i: number, o: CheckOutcome): CheckOutcome {
+  const state = o.state === "passed" ? "error" : o.state;
+  return { name: p.members[i].name, state, output: podMemberUnendedWhy(p, i, o), ...(o.room ? { room: true } : {}), ...(o.network && i === 0 ? { network: o.network } : {}) };
+}
+
+/** Why a check the pod ended before it did ends as it does. */
+function podMemberUnendedWhy(p: PodInCell, i: number, o: CheckOutcome): string {
+  const pod = p.unit.pod!;
+  const name = p.members[i].name;
+  if (o.state === "passed") return `[afk] pod ${pod} passed but said nothing of ${name}`;
+  if (i === 0) return o.output;
+  if (o.state === "stopped") return `${ranAfter(p, i)}\n${stoppedNote(String(p.signal.reason))}`;
+  return `${ranAfter(p, i)}\n[afk] pod ${pod} ended before ${name} did (${o.state.replace("_", " ")}): its output is on ${p.members[0].name}'s row`;
+}
+
+/** A check the pod said the end of, with its own output, report and readings. */
+function podMemberEnded(p: PodInCell, i: number, o: CheckOutcome, r: PodMemberResult): CheckOutcome {
+  const m = p.members[i];
+  const { carried, report } = podMemberReport(m, r, p.unit.pod!);
+  return { name: m.name, state: r.state, output: podMemberNotes(p, i, o, r).filter(Boolean).join("\n"), ...(report && r.state !== "stopped" ? { report } : {}), ...(carried && r.state !== "stopped" ? { readings: carried.readings } : {}) };
+}
+
+/** The lines of a check's output in its pod: what opens it, its own output, and why it ended as it did. */
+function podMemberNotes(p: PodInCell, i: number, o: CheckOutcome, r: PodMemberResult): (string | null)[] {
+  const pod = p.unit.pod!;
+  return [
+    i === 0 ? podPreamble(o.output, pod, p.members[i].name) : ranAfter(p, i),
+    r.output.trimEnd(),
+    r.state === "skipped" ? `[afk] skipped: ${p.members[r.skippedFor!]?.name ?? "a check before it"} didn't pass, before it in pod ${pod}` : null,
+    r.state === "stopped" ? stoppedNote(`a check before it in pod ${pod} didn't pass`) : null,
+    r.state === "timed_out" ? `[afk] timed out after ${Math.round(p.members[i].timeoutMs / 1000)}s, its own timeout in pod ${pod}` : null,
+  ];
+}
+
+/** A check's report from its pod; one that declares readings carried them back with its report, in one file (AFK-10240). */
+function podMemberReport(m: Check, r: PodMemberResult, pod: string) {
+  const carried = m.readings ? fromCarry(r.report !== null ? { text: r.report } : { missing: `pod ${pod} carried nothing of ${m.name} back` }, { readings: m.readings, report: m.report }) : null;
+  if (carried) return { carried, report: carried.report ?? undefined };
+  const report = m.report ? (r.report !== null ? { text: r.report } : { missing: `pod ${pod} carried no report at ${m.report} back` }) : undefined;
+  return { carried, report };
+}
+
+/**
+ * Each of a pod's rows ended. Lost to the line before any of its checks
+ * failed, the pod runs again whole on new rows, so every row of this run
+ * ends lost; where one had failed first, that failure is the landing's, and
+ * only the checks the pod never ended are lost.
+ */
+async function endPodRows(p: PodInCell, rows: { id: string }[], run: { o: CheckOutcome; results: Map<number, PodMemberResult>; outcomes: CheckOutcome[] }): Promise<PodRun> {
+  const { o, results, outcomes } = run;
+  const lost = o.lineLost && outcomes.every((out, i) => !results.has(i) || out.state === "passed") ? o.lineLost : null;
+  for (const [i, out] of outcomes.entries()) {
+    const r = results.get(i);
+    const end = lostToLine(out, o.lineLost, { all: lost !== null || !r, again: !!r, pod: p.unit.pod! });
+    outcomes[i] = end;
+    await finishCheckRun(rows[i].id, end.state, end.output, null, r?.endedAt ?? null);
+    await keepReadings(rows[i].id, p.members[i].readings, end);
+  }
+  return { outcomes, lost };
+}
+
+/** A pod's check as the line's loss of its pod ends it, where `all` its pod's checks end lost or this one never ended. */
+function lostToLine(out: CheckOutcome, lineLost: CheckOutcome["lineLost"], o: { all: boolean; again: boolean; pod: string }): CheckOutcome {
+  if (!lineLost || !o.all) return out;
+  return { ...out, state: "interrupted" as const, output: tail(`${out.output}\n[afk] lost to the line: ${lineLost.why}${o.again ? `, so it runs again with pod ${o.pod}` : ""}`) };
 }
 
 /**
@@ -475,7 +569,7 @@ async function runOneInCell(
         return undefined;
       })
     : undefined;
-  return await runPodCheck(ctx, file, check, run.id, client.id, cellId, progress, signal, undefined, run.admitted, reuse ? { ...outputs!, reuse } : outputs, adopt, pod);
+  return await runPodCheck({ ctx, file, check, runId: run.id, clientId: client.id, cellId, progress, signal, admitted: run.admitted, outputs: reuse ? { ...outputs!, reuse } : outputs, adopt, pod });
 }
 
 /** What a pod of several checks hears of its run (AFK-5293): its pod's steps, which each of its checks' rows keeps with its own command's times. */
@@ -1272,53 +1366,165 @@ function podRoomOf(cellId: string, roomKey: string, landing: string | null, reco
   };
 }
 
-async function runPodCheck(
-  ctx: CheckContext,
-  file: ChecksFile,
-  check: Check,
-  runId: string,
-  clientId: string,
-  cellId: string,
-  progress: CheckProgress,
-  signal: AbortSignal,
-  record?: PodRecord,
-  admitted?: (at: string) => Promise<unknown>,
-  outputs?: CheckOutputs,
-  adopt?: Adopt,
-  pod?: PodHook,
-): Promise<CheckOutcome & { recording?: RecordingResult | null; still?: StillResult | null; read?: ReadRun | null }> {
-  const { askCell, checkInCell } = await coordinator();
-  const offered: string[] = [];
-  const notes: string[] = [];
-  let recording: string | undefined;
+/** What a check's pod is run with, and for whom: a landing's or a scan's check, a record run (`record`), or a need it ran. */
+interface PodCheckRun {
+  ctx: CheckContext;
+  file: ChecksFile;
+  check: Check;
+  runId: string;
+  clientId: string;
+  cellId: string;
+  progress: CheckProgress;
+  signal: AbortSignal;
+  record?: PodRecord;
+  admitted?: (at: string) => Promise<unknown>;
+  outputs?: CheckOutputs;
+  adopt?: Adopt;
+  pod?: PodHook;
+}
+
+type PodCheckOutcome = CheckOutcome & { recording?: RecordingResult | null; still?: StillResult | null; read?: ReadRun | null };
+
+/** What one run of a check's pod keeps as it goes, which each of its parts reads and writes: one for each call of `runPodCheck`. */
+interface PodRunState {
+  /** The trees and kits offered for it, withdrawn as it ends. */
+  offered: string[];
+  /** The lines its output opens with: what was offered and built for it, and its waits. */
+  notes: string[];
+  /** The token its recording comes back on (AFK-3519), until it is read. */
+  recording?: string;
+  /** What its pod does until its command prints, and since when (AFK-5810): a pod made again starts over. */
+  podSaid: { room: CheckPodRoom; since: string } | null;
+  printed: boolean;
+  /** Its progress, under what was offered and built for it; set once its notes are. */
+  tellPod: (line: string) => void;
+  /** The names of the pods asked so far, which may fall back once its landing is the head (AFK-4435). */
+  askedNames: string[];
+  /** Its pod's output so far, as the cell's agent reads it while it runs (AFK-2288). */
+  latest: string;
+  /**
+   * Its clock starts again at the ask its cell admitted as soon as it runs,
+   * so a run a restarted server joins keeps its time its run's alone (AFK-4042).
+   */
+  clock: { at: string; written: Promise<unknown> } | null;
+  /**
+   * A pod its cell refuses for room waits for it, saying so as its progress,
+   * and in its output once it ran; the run's clock starts again at the ask
+   * its cell admitted, so its time is its run alone (AFK-4041).
+   */
+  admittedAt: string | null;
+  /** Its row says it waits for room, and since the cell first refused it, from the hub's own knowledge (AFK-4951): a run with a row is one whose clock moves. */
+  roomSince: string | null;
+  roomWrite: Promise<unknown>;
+  /** One line each for its wait for room and its races, however many asks (AFK-4978). */
+  waitedLine: string | null;
+  racedLine: string | null;
+  unansweredLine: string | null;
+  /** When its pod and containers ran, where its agent says (AFK-4131): the last pod's, on a retry. */
+  times?: CheckTimes;
+  /**
+   * A run a server that restarted left running (AFK-4042): its cell joins
+   * the pod, or answers for one that ended, under the same name; one that
+   * never started runs here as ever. One its cell lost, or that ran short
+   * of what that server held for it, ends this row lost and runs again.
+   */
+  joinedRetry: boolean;
+  /** When it asked its cell for the pod (AFK-5295): its last ask, where its cell refused it room first. */
+  askedAt: string | null;
+}
+
+const podRunState = (): PodRunState => ({
+  offered: [],
+  notes: [],
+  podSaid: null,
+  printed: false,
+  tellPod: () => {},
+  askedNames: [],
+  latest: "",
+  clock: null,
+  admittedAt: null,
+  roomSince: null,
+  roomWrite: Promise.resolve(),
+  waitedLine: null,
+  racedLine: null,
+  unansweredLine: null,
+  joinedRetry: false,
+  askedAt: null,
+});
+
+type Coordinator = Awaited<ReturnType<typeof coordinator>>;
+
+/** What its cell answers of a check's pod. */
+type CellAnswer = Awaited<ReturnType<Coordinator["checkInCell"]>>;
+
+/** A check's pod's end, as one ask came to it. */
+type PodAnswer = { state: CellOutcomeState | "stopped"; output: string; code: number | null; setupFailed: boolean; killed?: string; unplaced?: boolean } & Partial<Pick<CellAnswer, "handBack" | "report" | "recording" | "outputs" | "podEnd" | "reused">>;
+
+async function runPodCheck(run: PodCheckRun): Promise<PodCheckOutcome> {
+  const cell = await coordinator();
+  const { askCell } = cell;
+  const { ctx, check, record, runId, clientId, cellId } = run;
+  const s = podRunState();
   // Its landing's seat on its repo's train (AFK-4435): a record run's pod has none, and runs outside every train.
   const seat = record ? undefined : ctx.train;
   const key = podKey(check);
   const podRoom = podRoomOf(cellId, `${runId}:${key}`, ctx.landingId, !!record);
-  // What its pod does until its command prints, and since when (AFK-5810): a pod made again starts over.
-  let podSaid: { room: CheckPodRoom; since: string } | null = null;
-  let printed = false;
-  // Its progress, under what was offered and built for it; set once its notes are.
-  let tellPod: (line: string) => void = () => {};
   // Where its cell says its pod stands: on a node, waiting for one the autoscaler adds, for room, or fallen back to the cell's pool.
-  const onPod = podRoom.heard((room: CheckPodRoom, prep?: CheckPodPrep) => {
-    podRoom.said(room);
-    if (!printed) {
-      const since = podSaid?.room === room ? podSaid.since : new Date().toISOString();
-      podSaid = { room, since };
-      tellPod(podNote(room, prep, since));
-    }
-    if (!seat) return;
-    if (room === "cell") {
-      seat.fellBack();
-      seat.pod(key, "asked");
-    } else seat.pod(key, room);
-  });
+  const onPod = podRoom.heard(podWordHeard(s, { podRoom, seat, key }));
   // Once its landing is the head, its pods asked so far may fall back, from then (AFK-4435).
-  const askedNames: string[] = [];
   const stopHead = seat?.onHead((at) => {
-    for (const name of askedNames) void askCell(cellId, { action: "check-head", args: { clientId, name, at } }, 60_000).catch((e) => log.warn("lander", `${name} wasn't told its landing is the head, so it falls back only as its agent reads it: ${(e as Error).message}`));
+    for (const name of s.askedNames) void askCell(cellId, { action: "check-head", args: { clientId, name, at } }, 60_000).catch((e) => log.warn("lander", `${name} wasn't told its landing is the head, so it falls back only as its agent reads it: ${(e as Error).message}`));
   });
+  const life = podLifeOf(check, record);
+  const gateway = podGatewayOf(run, life.life);
+  try {
+    const a = await podAskOf(run, s, { ...life, gateway });
+    const voice = podVoice(run, s, { podRoom, seat, key });
+    // What it may stage is settled as its landing or run ends, noted as it is
+    // asked rather than as it answers: a pod stopped by another check's
+    // failure, or lost by its cell, never answers, and what it staged would
+    // otherwise hold the key until the cell's sweep (AFK-4586).
+    if (a.keep?.landing) noteStaged(a.keep.landing, cellId, clientId);
+    if (a.args.outputs) noteStaged(a.args.outputs.group, cellId, clientId);
+    if (a.args.outputs?.reuse?.landing) noteStaged(a.args.outputs.reuse.landing, cellId, clientId);
+    const at: PodAttempt = { a, voice, seat, onPod, stopped: stoppedBy(run.signal), cell };
+    const r = await onceMoreOnNetwork((retry) => podAttempt(run, s, at, retry), {
+      // A kept answer is all a run that ended may come to (AFK-5485), so it never runs again here.
+      retries: (r) => r.setupFailed && !run.signal.aborted && !s.joinedRetry && !run.adopt?.keptOnly,
+      again: "ran the pod again",
+    });
+    await voice.moveClock();
+    await keepPodTimes(run, s);
+    return await podCheckEnd(run, s, r, a);
+  } catch (e) {
+    return podCheckLost(e, run, s.notes);
+  } finally {
+    podRoom.end();
+    stopHead?.();
+    for (const t of s.offered) withdrawTree(t);
+    if (s.recording) recordingOutcome(s.recording);
+  }
+}
+
+/** What hears its cell's word of where its pod stands: its wait, its progress until its pod prints, and its seat on its train. */
+function podWordHeard(s: PodRunState, o: { podRoom: ReturnType<typeof podRoomOf>; seat: CheckContext["train"]; key: string }) {
+  return (room: CheckPodRoom, prep?: CheckPodPrep) => {
+    o.podRoom.said(room);
+    if (!s.printed) {
+      const since = s.podSaid?.room === room ? s.podSaid.since : new Date().toISOString();
+      s.podSaid = { room, since };
+      s.tellPod(podNote(room, prep, since));
+    }
+    if (!o.seat) return;
+    if (room === "cell") {
+      o.seat.fellBack();
+      o.seat.pod(o.key, "asked");
+    } else o.seat.pod(o.key, room);
+  };
+}
+
+/** How long a check's pod may take, from its ask to its end, and what is offered it lives as long. */
+function podLifeOf(check: Check, record: PodRecord | undefined) {
   // Room for the cell's pool to scale up from nothing and pull, past the pod's own deadline.
   const wait = 2 * check.timeoutMs + 30 * 60_000;
   // What the hub waits on its agent's answer: that, and its reads of the pod's logs again through a kubelet it can't reach (AFK-8597).
@@ -1331,304 +1537,476 @@ async function runPodCheck(
   // take. What is offered its pod lives as long.
   const builds = (check.build ? 1 : 0) + check.services.filter((s) => s.build).length;
   const life = builds * (45 * 60_000 + BUILDKIT_WAIT_MS) + roomMs + unansweredMs() + 2 * answerMs + 10 * 60_000;
-  const offerLife = Math.max(TREE_TTL_MS, life);
+  return { answerMs, roomMs, life, offerLife: Math.max(TREE_TTL_MS, life) };
+}
+
+/** The run's own way out through its cell's gateway (AFK-1457), for `life`. */
+function podGatewayOf(run: PodCheckRun, life: number): RunGateway {
   // A scan placed under another client (AFK-1453) goes out as that client's own, never as a product it doesn't hold.
-  const gatewayProduct = ctx.product.clientId === clientId ? ctx.product.id : gatewayProductOf(clientId, null);
+  const gatewayProduct = run.ctx.product.clientId === run.clientId ? run.ctx.product.id : gatewayProductOf(run.clientId, null);
   // A replay on a staging place goes out as a replay (AFK-6584), the one variant its place's driver token is put in on.
-  const gateway = runGateway({ job: record?.replay ? REPLAY_JOB : "check", runId, clientId, productId: gatewayProduct, ttlMs: life });
-  try {
-    const tree = offerCheckTree(cellId, ctx.clone, ctx.tree?.sha ?? ctx.sha, offerLife);
-    offered.push(tree);
-    const repos: { name: string; tree: string }[] = [];
-    for (const m of check.repos) {
-      const other = await otherRepo(ctx, m.name, m.ref);
-      const t = offerCheckTree(cellId, other.gitDir, other.sha, offerLife);
-      offered.push(t);
-      repos.push({ name: m.name, tree: t });
-      notes.push(`[afk] /repos/${m.name}: ${other.repo.name} at ${other.sha.slice(0, 12)} (${m.ref})`);
-    }
-    // The paths its landing changes, offered as its tree is (AFK-3257): empty with no landing behind it, none for a keyed check.
-    const listed = changedPathsFor(ctx, check);
-    if (listed.note) notes.push(listed.note);
-    const changed = listed.paths ? offerChangedPaths(cellId, listed.paths, offerLife) : undefined;
-    if (changed) offered.push(changed);
-    // A check's or a service's own image (`build:`) is built in the cell first, as on a Mac (AFK-638).
-    const built = await checkImagesInCell(ctx, check, clientId, cellId, { notes, gateway, pod: imagePodOf(check, record) });
-    // A landing's check that hands files back asks its pod for them (AFK-2585), as Colima gives its container a directory.
-    const handsBack = !!check.handsBack && ctx.trigger === "land" && !!ctx.landingId;
-    // A landing's check that declares a report has its pod hand it back, passed or failed (AFK-3178).
-    // A pod of several checks always does: its report is the bundle its checks' ends come back in (AFK-5293).
-    // So does a read run, whose report is all it comes to (AFK-4511).
-    const reads = record?.reads === true;
-    // So does a release run (AFK-11878), as `reportsBack` reads it.
-    const declared = check.report && (reportsBack(ctx) || pod || reads) ? check.report : undefined;
-    // A check that declares readings has its pod carry them back with its report, where it declares one, in one file (AFK-10240).
-    const carry = check.readings && !record ? carriedCheck({ ...check, run: built.run }, { report: !!declared, ownTimeout: true }) : null;
-    const report = carry ? carry.report! : declared;
-    // A record run's kit is offered as its tree is, and its recording comes back on a token of its own (AFK-3519).
-    const kit = record?.kit ? offerKit(cellId, record.kit, offerLife) : undefined;
-    if (kit) offered.push(kit);
-    recording = record && !reads ? expectRecording(cellId, record.out, offerLife) : undefined;
-    // A terminal or http run goes as on Colima (journey-surfaces.ts), a terminal's under busybox's pty, and preloads no kit (AFK-3699).
-    const kinds = record?.surfaces?.terminal || record?.surfaces?.http ? { terminal: !!record.surfaces.terminal, http: !!record.surfaces.http, browser: !!record.surfaces.browser } : null;
-    let env = record && !reads ? recordEnv(checkEnv(file, check), !!record.kit) : checkEnv(file, check);
-    // A lone check's command is held to its own `timeout:` (AFK-12211).
-    let run = cellRunOf(carry ? carry.run! : built.run!, check, { carried: !!carry, record: !!record });
-    if (kinds) {
-      const script = recordScript(kinds, RECORD_DIR);
-      env = { ...(kinds.terminal ? checkEnv(file, check) : env), ...recordEnvOf(kinds, check.run!), ...(kinds.terminal ? { AFK_RECORD: script } : {}) };
-      run = kinds.terminal ? ptyScript(RECORD_DIR) : script;
-    }
-    const compose = record && !reads ? { image: cellImages().runner, test: record.test, ...(record.attachment ? { attachment: record.attachment } : {}), ...(kinds ? { surfaces: kinds } : {}) } : undefined;
-    // What the cell keeps of setup (AFK-4099), and what a landing's own run starts from warm (AFK-13247).
-    const { keep, warm } = await keepsFor(ctx, file, check, { image: built.image!, record: !!record, notes, cellId, clientId });
-    // The tree it checks (AFK-4042), which a rebase keeps, so a server that restarted joins this run only on the same tree.
-    const candidate = await git(["rev-parse", `${ctx.tree?.sha ?? ctx.sha}^{tree}`], ctx.clone).catch(() => undefined);
-    const args = checkArgs({ clientId, runId, file, check: { ...built, run, ...(carry ? { timeoutMs: carry.timeoutMs } : {}) }, env, tree, repos, gateway, handsBack, report, kit, record: recording, compose, keep, outputs, warm, candidate, changed, evictsNoDo: ctx.evictsNoDo });
-    const ownImage = branchImage(ctx, check, args);
-    // Its pod's output so far, as the cell's agent reads it while it runs (AFK-2288), under what was offered and built for it.
-    let latest = "";
-    // Its clock starts again at the ask its cell admitted as soon as it runs,
-    // so a run a restarted server joins keeps its time its run's alone (AFK-4042).
-    let clock: { at: string; written: Promise<unknown> } | null = null;
-    const moveClock = () => {
-      // After its wait for room is written, so the admission that clears it comes last (AFK-4951).
-      if (admittedAt && clock?.at !== admittedAt) {
-        const at = admittedAt;
-        clock = { at, written: roomWrite.then(() => admitted?.(at)) };
-      }
-      return clock?.written;
-    };
-    const said = (output: string) => {
-      latest = output;
-      progress([...notes, output].join("\n"));
-    };
-    // Its pod's word stands in its output until the pod prints, and is never what a stopped run ends with.
-    tellPod = (line) => progress([...notes, line].join("\n"));
-    // What its pod printed: it runs, so the ask its cell admitted is final.
-    const soFar = (output: string) => {
-      printed = true;
+  return runGateway({ job: run.record?.replay ? REPLAY_JOB : "check", runId: run.runId, clientId: run.clientId, productId: gatewayProduct, ttlMs: life });
+}
+
+/** What a check's pod is asked with, and what reads its end. */
+interface PodAsk {
+  args: CheckArgs;
+  ownImage: ReturnType<typeof branchImage>;
+  handsBack: boolean;
+  declared: string | undefined;
+  carry: Check | null;
+  report: string | undefined;
+  kinds: RecordKinds | null;
+  tree: string;
+  repos: { name: string; tree: string }[];
+  keep: CheckKeep | undefined;
+  answerMs: number;
+  roomMs: number;
+}
+
+/** What a pod's ask is built from: its trees offered, its images built, its command, and what the cell keeps of setup. */
+async function podAskOf(run: PodCheckRun, s: PodRunState, life: ReturnType<typeof podLifeOf> & { gateway: RunGateway }): Promise<PodAsk> {
+  const { ctx, file, check, record, cellId, clientId } = run;
+  const { tree, repos, changed } = await offerPodTrees(run, s, life.offerLife);
+  // A check's or a service's own image (`build:`) is built in the cell first, as on a Mac (AFK-638).
+  const built = await checkImagesInCell(ctx, check, clientId, cellId, { notes: s.notes, gateway: life.gateway, pod: imagePodOf(check, record) });
+  const handsBack = handsBackOf(ctx, check);
+  const back = podReportOf(run, built);
+  // A record run's kit is offered as its tree is, and its recording comes back on a token of its own (AFK-3519).
+  const kit = record?.kit ? offerKit(cellId, record.kit, life.offerLife) : undefined;
+  if (kit) s.offered.push(kit);
+  s.recording = record && !back.reads ? expectRecording(cellId, record.out, life.offerLife) : undefined;
+  const command = podCommandOf(run, built, back);
+  // What the cell keeps of setup (AFK-4099), and what a landing's own run starts from warm (AFK-13247).
+  const { keep, warm } = await keepsFor(ctx, file, check, { image: built.image!, record: !!record, notes: s.notes, cellId, clientId });
+  // The tree it checks (AFK-4042), which a rebase keeps, so a server that restarted joins this run only on the same tree.
+  const candidate = await git(["rev-parse", `${ctx.tree?.sha ?? ctx.sha}^{tree}`], ctx.clone).catch(() => undefined);
+  const args = checkArgs({ clientId, runId: run.runId, file, check: { ...built, run: command.run, ...(back.carry ? { timeoutMs: back.carry.timeoutMs } : {}) }, env: command.env, tree, repos, gateway: life.gateway, handsBack, report: back.report, kit, record: s.recording, compose: command.compose, keep, outputs: run.outputs, warm, candidate, changed, evictsNoDo: ctx.evictsNoDo });
+  return { args, ownImage: branchImage(ctx, check, args), handsBack, declared: back.declared, carry: back.carry, report: back.report, kinds: command.kinds, tree, repos, keep, answerMs: life.answerMs, roomMs: life.roomMs };
+}
+
+/** A landing's check that hands files back asks its pod for them (AFK-2585), as Colima gives its container a directory. */
+const handsBackOf = (ctx: CheckContext, check: Check): boolean => !!check.handsBack && ctx.trigger === "land" && !!ctx.landingId;
+
+/** The trees a check's pod is offered: its own, each other repo's it names, and the paths its landing changes. */
+async function offerPodTrees(run: PodCheckRun, s: PodRunState, offerLife: number) {
+  const { ctx, check, cellId } = run;
+  const tree = offerCheckTree(cellId, ctx.clone, ctx.tree?.sha ?? ctx.sha, offerLife);
+  s.offered.push(tree);
+  const repos: { name: string; tree: string }[] = [];
+  for (const m of check.repos) {
+    const other = await otherRepo(ctx, m.name, m.ref);
+    const t = offerCheckTree(cellId, other.gitDir, other.sha, offerLife);
+    s.offered.push(t);
+    repos.push({ name: m.name, tree: t });
+    s.notes.push(`[afk] /repos/${m.name}: ${other.repo.name} at ${other.sha.slice(0, 12)} (${m.ref})`);
+  }
+  // The paths its landing changes, offered as its tree is (AFK-3257): empty with no landing behind it, none for a keyed check.
+  const listed = changedPathsFor(ctx, check);
+  if (listed.note) s.notes.push(listed.note);
+  const changed = listed.paths ? offerChangedPaths(cellId, listed.paths, offerLife) : undefined;
+  if (changed) s.offered.push(changed);
+  return { tree, repos, changed };
+}
+
+type BuiltCheck = Awaited<ReturnType<typeof checkImagesInCell>>;
+
+/** The report a check's pod hands back, where it hands one back, and the carry its readings come back in. */
+function podReportOf(run: PodCheckRun, built: BuiltCheck) {
+  const { ctx, check, record, pod } = run;
+  // A landing's check that declares a report has its pod hand it back, passed or failed (AFK-3178).
+  // A pod of several checks always does: its report is the bundle its checks' ends come back in (AFK-5293).
+  // So does a read run, whose report is all it comes to (AFK-4511).
+  const reads = record?.reads === true;
+  // So does a release run (AFK-11878), as `reportsBack` reads it.
+  const declared = check.report && (reportsBack(ctx) || pod || reads) ? check.report : undefined;
+  // A check that declares readings has its pod carry them back with its report, where it declares one, in one file (AFK-10240).
+  const carry = check.readings && !record ? carriedCheck({ ...check, run: built.run }, { report: !!declared, ownTimeout: true }) : null;
+  return { reads, declared, carry, report: carry ? carry.report! : declared };
+}
+
+/** The surfaces a record run's pod records besides pages. */
+type RecordKinds = { terminal: boolean; http: boolean; browser: boolean };
+
+/** A terminal or http run goes as on Colima (journey-surfaces.ts), a terminal's under busybox's pty, and preloads no kit (AFK-3699). */
+function recordKindsOf(record: PodRecord | undefined): RecordKinds | null {
+  const on = record?.surfaces;
+  return on?.terminal || on?.http ? { terminal: !!on.terminal, http: !!on.http, browser: !!on.browser } : null;
+}
+
+/** What a check's pod runs, and with what env, and what a record run composes around it. */
+function podCommandOf(run: PodCheckRun, built: BuiltCheck, back: ReturnType<typeof podReportOf>) {
+  const { file, check, record } = run;
+  const kinds = recordKindsOf(record);
+  const env = record && !back.reads ? recordEnv(checkEnv(file, check), !!record.kit) : checkEnv(file, check);
+  // A lone check's command is held to its own `timeout:` (AFK-12211).
+  const cmd = cellRunOf(back.carry ? back.carry.run! : built.run!, check, { carried: !!back.carry, record: !!record });
+  const compose = record && !back.reads ? recordCompose(record, kinds) : undefined;
+  return { kinds, compose, ...(kinds ? surfacesCommand(run, kinds, env) : { env, run: cmd }) };
+}
+
+/** A terminal or http run's command and env: a terminal's runs its script under the pty. */
+function surfacesCommand(run: PodCheckRun, kinds: RecordKinds, env: Record<string, string>) {
+  const script = recordScript(kinds, RECORD_DIR);
+  return {
+    env: { ...(kinds.terminal ? checkEnv(run.file, run.check) : env), ...recordEnvOf(kinds, run.check.run!), ...(kinds.terminal ? { AFK_RECORD: script } : {}) },
+    run: kinds.terminal ? ptyScript(RECORD_DIR) : script,
+  };
+}
+
+/** What a record run's pod composes around its check: the runner, its test, and its attachment or surfaces. */
+function recordCompose(record: PodRecord, kinds: RecordKinds | null) {
+  return { image: cellImages().runner, test: record.test, ...(record.attachment ? { attachment: record.attachment } : {}), ...(kinds ? { surfaces: kinds } : {}) };
+}
+
+/** How a check's run says its pod's waits and output, and moves its clock: one for each run. */
+function podVoice(run: PodCheckRun, s: PodRunState, o: { podRoom: ReturnType<typeof podRoomOf>; seat: CheckContext["train"]; key: string }) {
+  const said = (output: string) => {
+    s.latest = output;
+    run.progress([...s.notes, output].join("\n"));
+  };
+  // Its pod's word stands in its output until the pod prints, and is never what a stopped run ends with.
+  s.tellPod = (line) => run.progress([...s.notes, line].join("\n"));
+  const moveClock = () => movePodClock(run, s);
+  return {
+    said,
+    moveClock,
+    /** What its pod printed: it runs, so the ask its cell admitted is final. */
+    soFar(output: string): void {
+      s.printed = true;
       said(output);
       void moveClock()?.catch(() => {});
-    };
-    // A pod its cell refuses for room waits for it, saying so as its progress,
-    // and in its output once it ran; the run's clock starts again at the ask
-    // its cell admitted, so its time is its run alone (AFK-4041).
-    let admittedAt: string | null = null;
-    // Its row says it waits for room, and since the cell first refused it, from the hub's own knowledge (AFK-4951): a run with a row is one whose clock moves.
-    let roomSince: string | null = null;
-    let roomWrite: Promise<unknown> = Promise.resolve();
-    const waiting = (note: string, since: string) => {
-      podRoom.waits(true);
-      seat?.pod(key, "quota");
+    },
+    waiting(note: string, since: string): void {
+      o.podRoom.waits(true);
+      o.seat?.pod(o.key, "quota");
       said(note);
-      if (admitted && since !== roomSince) roomWrite = waitCheckRunForRoom(record?.row ?? runId, (roomSince = since)).catch(() => {});
-    };
-    // One line each for its wait for room and its races, however many asks (AFK-4978).
-    let waitedLine: string | null = null;
-    let racedLine: string | null = null;
-    let unansweredLine: string | null = null;
-    const asking = (at: string, waited: number, unanswered: number) => {
-      podRoom.clear();
-      seat?.pod(key, "asked");
+      if (run.admitted && since !== s.roomSince) s.roomWrite = waitCheckRunForRoom(run.record?.row ?? run.runId, (s.roomSince = since)).catch(() => {});
+    },
+    asking(at: string, waited: number, unanswered: number): void {
+      o.podRoom.clear();
+      o.seat?.pod(o.key, "asked");
       if (waited === 0 && unanswered === 0) return;
-      admittedAt = at;
-      if (waited > 0) waitedLine = keepOne(notes, waitedLine, waitedNote(waited));
-      if (unanswered > 0) unansweredLine = keepOne(notes, unansweredLine, unansweredNote(unanswered));
-    };
-    const raced = (times: number, paused: number) => void (racedLine = keepOne(notes, racedLine, racedNote(times, paused)));
+      s.admittedAt = at;
+      if (waited > 0) s.waitedLine = keepOne(s.notes, s.waitedLine, waitedNote(waited));
+      if (unanswered > 0) s.unansweredLine = keepOne(s.notes, s.unansweredLine, unansweredNote(unanswered));
+    },
+    raced: (times: number, paused: number) => void (s.racedLine = keepOne(s.notes, s.racedLine, racedNote(times, paused))),
     // A wait for the cell's own webhook says so as its progress, and holds no room (AFK-8597).
-    const unanswered = (note: string) => said(note);
-    // When its pod and containers ran, where its agent says (AFK-4131): the last pod's, on a retry.
-    let times: CheckTimes | undefined;
-    // Where another check fails first, the hub stops waiting on the pod and asks its cell to remove it (AFK-2483).
-    const stopped = new Promise<"stopped">((resolve) => (signal.aborted ? resolve("stopped") : signal.addEventListener("abort", () => resolve("stopped"), { once: true })));
-    // A run a server that restarted left running (AFK-4042): its cell joins
-    // the pod, or answers for one that ended, under the same name; one that
-    // never started runs here as ever. One its cell lost, or that ran short
-    // of what that server held for it, ends this row lost and runs again.
-    let joinedRetry = false;
-    // What it may stage is settled as its landing or run ends, noted as it is
-    // asked rather than as it answers: a pod stopped by another check's
-    // failure, or lost by its cell, never answers, and what it staged would
-    // otherwise hold the key until the cell's sweep (AFK-4586).
-    if (keep?.landing) noteStaged(keep.landing, cellId, clientId);
-    if (args.outputs) noteStaged(args.outputs.group, cellId, clientId);
-    if (args.outputs?.reuse?.landing) noteStaged(args.outputs.reuse.landing, cellId, clientId);
-    const r = await onceMoreOnNetwork(
-      async (retry) => {
-        if (!retry && adopt) {
-          const joined = await Promise.race([checkInCell(cellId, { ...args, adopt }, answerMs, soFar), stopped]);
-          if (joined === "stopped") {
-            for (const name of [args.name, `${args.name}-retry`]) {
-              void askCell(cellId, { action: "check-stop", args: { clientId, name } }, 60_000).catch((e) => log.warn("lander", `${name}'s pod was not stopped, so it runs out its deadline: ${(e as Error).message}`));
-            }
-            return { state: "stopped" as const, output: latest, code: null, setupFailed: false };
-          }
-          const how = joined.adopted?.how;
-          // Asked only for a run that ended (AFK-5485): the answer its cell kept stands, and nothing else, so no pod is made under its old name.
-          if (adopt.keptOnly && how !== "kept") throw new AdoptLost(joined.adopted?.why ?? (how ? `its cell ${how === "unstarted" ? "never made its pod" : `answered ${how}`}` : (joined.error ?? "its cell's agent said nothing of it")));
-          if (how !== "unstarted") {
-            if (how !== "joined" && how !== "kept") throw new AdoptLost(joined.adopted?.why ?? joined.error ?? "its cell's agent said nothing of it");
-            // The tree offer lived in the server that restarted, so a pod still fetching it then never got it.
-            if (joined.error?.startsWith(TREE_UNREACHED)) throw new AdoptLost(`${TREE_UNREACHED}, since the server that offered it restarted`);
-            // A joined pod's image that didn't pull is the line's, as a pod made fresh's is (AFK-6315).
-            const pull = pullLost(joined, ownImage);
-            if (pull) throw pull;
-            if (endedUnheard(joined)) throw new AdoptLost(UNHEARD);
-            notes.push(`[afk] afk restarted while this check ran, and its cell ${how === "joined" ? "joined its pod" : "answered for its pod, which ended meanwhile"} (${joined.adopted!.pod})`);
-            joinedRetry = joined.adopted!.pod.endsWith("-retry");
-            times = joined.times ?? times;
-            noteClamp(notes, joined.clamped);
-            return { ...cellOutcome(joined, args), handBack: joined.handBack, report: joined.report, recording: joined.recording, podEnd: joined.podEnd };
-          }
-        }
-        // A landing's pods are made only once every pod of the landings ahead of it is placed (AFK-4435).
-        if (seat?.waitsAhead()) {
-          said(waitingAheadNote);
-          await seat.turn(signal);
-        }
-        const plain = retry ? { ...args, name: `${args.name}-retry` } : args;
-        printed = false;
-        podSaid = null;
-        // Only the head's pod may fall back to the cell's pool, from when it became the head (AFK-4435).
-        const asked = seat ? { ...plain, fallBackFrom: seat.headAt() } : plain;
-        if (signal.aborted) return { state: "stopped" as const, output: "", code: null, setupFailed: false };
-        const since = new Date().toISOString();
-        // A later landing's check may wait in its cell while the landings ahead are checked, past its own wait (AFK-4435).
-        askedNames.push(asked.name);
-        const askMs = answerMs + (seat && seat.headAt() === null ? TRAIN_ASK_MS : 0);
-        // When it asked its cell for the pod (AFK-5295): its last ask, where its cell refused it room first.
-        let askedAt = null as string | null;
-        const ask = () => {
-          askedAt = new Date().toISOString();
-          return checkInCell(cellId, asked, askMs, soFar, onPod).then(
-            (r) => (cellPodEnded(cellId), r),
-            (e: Error) => {
-              // Any end but the quota's refusal, or a lost race for its write, leaves room in the cell's checks namespace (AFK-4435, AFK-4978).
-              if (!refusalOf(e.message)) cellPodEnded(cellId);
-              throw e;
-            },
-          );
-        };
-        const room = { bound: roomMs, signal, waiting, asking, raced, unanswered, ...(seat ? { head: () => seat.headAt(), wake: (again: () => void) => onCellPodEnd(cellId, () => seat.place(), again) } : { wake: (again: () => void) => onCellPodEnd(cellId, () => Number.MAX_SAFE_INTEGER, again) }) };
-        // Its cell's agent restarted under it (AFK-4200): asked again under the same name, the new agent joins the pod it watched again, or says it is lost.
-        const ended = await Promise.race([
-          withRoom(ask, room).catch(async (e) => {
-            if (!isLostTask(e)) throw admissionLost(e);
-            if ((await getCell(cellId).catch(() => null))?.adoptsChecks !== true) throw new LineLost(`its cell's agent restarted while it ran, and can't be asked to join its pod: ${e.message}`);
-            const again = await askAgain(() => checkInCell(cellId, { ...asked, adopt: { since } }, answerMs, soFar));
-            const how = again.adopted?.how;
-            if (how === "joined" || how === "kept") {
-              if (endedUnheard(again)) throw new LineLost(`its cell's agent restarted while it ran, and ${UNHEARD}`);
-              notes.push(`[afk] its cell's agent restarted while it ran, and ${how === "joined" ? "joined its pod again" : "answered for its pod, which ended meanwhile"} (${again.adopted!.pod})`);
-              return again;
-            }
-            // Never made: the new agent makes it now, under the same name.
-            if (how === "unstarted") return await withRoom(ask, room).catch((e: Error) => Promise.reject(admissionLost(e)));
-            throw new LineLost(`its cell's agent restarted while it ran, and lost it: ${again.adopted?.why ?? again.error ?? "it said nothing of it"}`);
-          }),
-          stopped,
-        ]);
-        if (ended !== "stopped") {
-          // With the hub's archives of its trees (AFK-14220), read while its offers still keep them.
-          times = ended.times ? withArchives({ ...ended.times, ...(askedAt ? { askedAt } : {}) }, cellId, tree, repos) : times;
-          const lost = podLost(ended, record, ownImage);
-          if (lost) throw lost;
-          if (ended.reused) return { state: "passed" as const, output: "", code: 0, setupFailed: false, reused: ended.reused };
-          noteClamp(notes, ended.clamped);
-          return { ...cellOutcome(ended, args), handBack: ended.handBack, report: ended.report, recording: ended.recording, outputs: ended.outputs, podEnd: ended.podEnd, unplaced: unplacedOf(ended) };
-        }
-        const stopping = askCell(cellId, { action: "check-stop", args: { clientId, name: asked.name } }, 60_000).catch((e) =>
-          log.warn("lander", `${asked.name}'s pod was not stopped, so it runs out its deadline: ${(e as Error).message}`),
-        );
-        // A record run stopped is a replay ended (AFK-4477): its cell's answer comes first, so the next replay's pod never runs beside it.
-        if (record) await stopping;
-        return { state: "stopped" as const, output: latest, code: null, setupFailed: false };
-      },
-      {
-        // A kept answer is all a run that ended may come to (AFK-5485), so it never runs again here.
-        retries: (r) => r.setupFailed && !signal.aborted && !joinedRetry && !adopt?.keptOnly,
-        again: "ran the pod again",
+    unanswered: (note: string) => said(note),
+  };
+}
+
+type PodVoice = ReturnType<typeof podVoice>;
+
+/** Its run's clock moves to the ask its cell admitted, after its wait for room is written, so the admission that clears it comes last (AFK-4951). */
+function movePodClock(run: PodCheckRun, s: PodRunState): Promise<unknown> | undefined {
+  if (s.admittedAt && s.clock?.at !== s.admittedAt) {
+    const at = s.admittedAt;
+    s.clock = { at, written: s.roomWrite.then(() => run.admitted?.(at)) };
+  }
+  return s.clock?.written;
+}
+
+/** Where another check fails first, the hub stops waiting on the pod and asks its cell to remove it (AFK-2483). */
+const stoppedBy = (signal: AbortSignal) => new Promise<"stopped">((resolve) => (signal.aborted ? resolve("stopped") : signal.addEventListener("abort", () => resolve("stopped"), { once: true })));
+
+/** What each ask of a check's pod is made with. */
+interface PodAttempt {
+  a: PodAsk;
+  voice: PodVoice;
+  seat: CheckContext["train"];
+  onPod: (room: CheckPodRoom, prep?: CheckPodPrep) => void;
+  stopped: Promise<"stopped">;
+  cell: Coordinator;
+}
+
+/** One ask of a check's pod, `retry` its second on the network: a run a restarted server left is joined first. */
+async function podAttempt(run: PodCheckRun, s: PodRunState, at: PodAttempt, retry: boolean): Promise<PodAnswer> {
+  if (!retry && run.adopt) {
+    const joined = await joinAdopted(run, s, at, run.adopt);
+    if (joined) return joined;
+  }
+  return await askPod(run, s, at, retry);
+}
+
+/** A run a server that restarted left (AFK-4042), joined or answered for by its cell, or null where its cell never made its pod. */
+async function joinAdopted(run: PodCheckRun, s: PodRunState, at: PodAttempt, adopt: Adopt): Promise<PodAnswer | null> {
+  const { askCell, checkInCell } = at.cell;
+  const joined = await Promise.race([checkInCell(run.cellId, { ...at.a.args, adopt }, at.a.answerMs, at.voice.soFar), at.stopped]);
+  if (joined === "stopped") return stopAdopted(askCell, run, at.a.args.name, s.latest);
+  const how = joined.adopted?.how;
+  // Asked only for a run that ended (AFK-5485): the answer its cell kept stands, and nothing else, so no pod is made under its old name.
+  if (adopt.keptOnly && how !== "kept") throw new AdoptLost(keptOnlyLost(joined));
+  if (how === "unstarted") return null;
+  const lost = joinedLost(joined, at.a.ownImage);
+  if (lost) throw lost;
+  s.notes.push(`[afk] afk restarted while this check ran, and its cell ${how === "joined" ? "joined its pod" : "answered for its pod, which ended meanwhile"} (${joined.adopted!.pod})`);
+  s.joinedRetry = joined.adopted!.pod.endsWith("-retry");
+  s.times = joined.times ?? s.times;
+  noteClamp(s.notes, joined.clamped);
+  return { ...cellOutcome(joined, at.a.args), handBack: joined.handBack, report: joined.report, recording: joined.recording, podEnd: joined.podEnd };
+}
+
+/** A joined run stopped: its pod and its retry's are asked to stop, or run out their deadline. */
+function stopAdopted(askCell: Coordinator["askCell"], run: PodCheckRun, name: string, latest: string): PodAnswer {
+  for (const n of [name, `${name}-retry`]) {
+    void askCell(run.cellId, { action: "check-stop", args: { clientId: run.clientId, name: n } }, 60_000).catch((e) => log.warn("lander", `${n}'s pod was not stopped, so it runs out its deadline: ${(e as Error).message}`));
+  }
+  return { state: "stopped" as const, output: latest, code: null, setupFailed: false };
+}
+
+/** Why a run asked only for its kept answer is lost (AFK-5485). */
+function keptOnlyLost(joined: Pick<CheckResult, "adopted" | "error">): string {
+  const how = joined.adopted?.how;
+  return joined.adopted?.why ?? (how ? `its cell ${how === "unstarted" ? "never made its pod" : `answered ${how}`}` : (joined.error ?? "its cell's agent said nothing of it"));
+}
+
+/** How a run its cell joined or answered for is lost, or null where it stands. */
+function joinedLost(joined: CellAnswer, ownImage: PodAsk["ownImage"]): Error | null {
+  const how = joined.adopted?.how;
+  if (how !== "joined" && how !== "kept") return new AdoptLost(joined.adopted?.why ?? joined.error ?? "its cell's agent said nothing of it");
+  // The tree offer lived in the server that restarted, so a pod still fetching it then never got it.
+  if (joined.error?.startsWith(TREE_UNREACHED)) return new AdoptLost(`${TREE_UNREACHED}, since the server that offered it restarted`);
+  // A joined pod's image that didn't pull is the line's, as a pod made fresh's is (AFK-6315).
+  const pull = pullLost(joined, ownImage);
+  if (pull) return pull;
+  return endedUnheard(joined) ? new AdoptLost(UNHEARD) : null;
+}
+
+/** A check's pod asked of its cell, waiting for room, until it ends or its run stops. */
+async function askPod(run: PodCheckRun, s: PodRunState, at: PodAttempt, retry: boolean): Promise<PodAnswer> {
+  const { seat } = at;
+  // A landing's pods are made only once every pod of the landings ahead of it is placed (AFK-4435).
+  if (seat?.waitsAhead()) {
+    at.voice.said(waitingAheadNote);
+    await seat.turn(run.signal);
+  }
+  const plain = retry ? { ...at.a.args, name: `${at.a.args.name}-retry` } : at.a.args;
+  s.printed = false;
+  s.podSaid = null;
+  s.askedAt = null;
+  // Only the head's pod may fall back to the cell's pool, from when it became the head (AFK-4435).
+  const asked = seat ? { ...plain, fallBackFrom: seat.headAt() } : plain;
+  if (run.signal.aborted) return { state: "stopped" as const, output: "", code: null, setupFailed: false };
+  const since = new Date().toISOString();
+  // A later landing's check may wait in its cell while the landings ahead are checked, past its own wait (AFK-4435).
+  s.askedNames.push(asked.name);
+  const askMs = at.a.answerMs + (seat && seat.headAt() === null ? TRAIN_ASK_MS : 0);
+  const { askCell, checkInCell } = at.cell;
+  const ask = podAsker(checkInCell, run, s, { asked, askMs, at });
+  const ended = await Promise.race([askWithRoom(checkInCell, run, s, { ask, asked, since, at }), at.stopped]);
+  if (ended !== "stopped") return podAnswered(run, s, ended, at.a);
+  return await stopAsked(askCell, run, s, asked.name);
+}
+
+/** One ask of its cell for a check's pod, noting when it asked. */
+function podAsker(checkInCell: Coordinator["checkInCell"], run: PodCheckRun, s: PodRunState, o: { asked: CheckArgs; askMs: number; at: PodAttempt }) {
+  return () => {
+    s.askedAt = new Date().toISOString();
+    return checkInCell(run.cellId, o.asked, o.askMs, o.at.voice.soFar, o.at.onPod).then(
+      (r) => (cellPodEnded(run.cellId), r),
+      (e: Error) => {
+        // Any end but the quota's refusal, or a lost race for its write, leaves room in the cell's checks namespace (AFK-4435, AFK-4978).
+        if (!refusalOf(e.message)) cellPodEnded(run.cellId);
+        throw e;
       },
     );
-    await moveClock();
-    // A check's run keeps them, and its time before its command; a record run, and a need it ran, has no row to keep them on.
-    if (times && pod) pod.times(times);
-    else if (times && !record && admitted) await recordCheckRunSteps(runId, times, beforeCommandMs(times));
-    if (r.state === "stopped") return { name: check.name, state: "stopped", output: tail([...notes, r.output, stoppedNote(String(signal.reason))].filter(Boolean).join("\n")) };
-    // Not run: a landed run's copy, published under its key, is what its needers get (AFK-4128).
-    if ("reused" in r && r.reused) return { name: check.name, state: "passed", output: tail([...notes, reusedNote(r.reused.from)].join("\n")), reusedFrom: r.reused.from };
-    const output = tail([...notes, r.output].join("\n"));
-    // Ended by the line, not by its check (AFK-4200, AFK-14834). A record run's is read once its recording didn't come back (AFK-13468).
-    const podEnd = "podEnd" in r ? r.podEnd : undefined;
-    const byLine = record ? null : lineEnded(r, { name: check.name, output, landing: ctx.landingId !== null });
-    if (byLine) return byLine;
-    // A record run's files are believed only as the hub received them, into its own directory (AFK-3519).
-    if (recording && record) {
-      const got = recordingOutcome(recording);
-      recording = undefined;
-      if ("error" in got) {
-        const agent = "recording" in r && r.recording && "error" in r.recording ? `; its cell said: ${r.recording.error}` : "recording" in r && !r.recording ? "; its cell's agent is older than the afk-cell that hands a recording back (AFK-3519)" : "";
-        return { name: check.name, recording: null, still: null, ...recordUnheard(r, tail(`${output}\n[afk] ${got.error}${agent}`), podEnd) };
-      }
-      const came = await composedResult(record.out, !!record.attachment, !!kinds);
-      const note = `[afk] its recording came back from the cell: ${got.received.files} file(s), ${Math.round(got.received.bytes / 1024)} KiB`;
-      if ("error" in came) return { name: check.name, state: r.state, output: tail(`${output}\n${note}\n[afk] ${came.error}`), recording: null, still: null };
-      return { name: check.name, state: r.state, output: tail(`${output}\n${note}`), ...came };
+  };
+}
+
+/** How a check's pod waits for room in its cell, and hears another pod there end. */
+function podRoomWait(run: PodCheckRun, at: PodAttempt) {
+  const { voice, seat } = at;
+  const room = { bound: at.a.roomMs, signal: run.signal, waiting: voice.waiting, asking: voice.asking, raced: voice.raced, unanswered: voice.unanswered };
+  if (!seat) return { ...room, wake: (again: () => void) => onCellPodEnd(run.cellId, () => Number.MAX_SAFE_INTEGER, again) };
+  return { ...room, head: () => seat.headAt(), wake: (again: () => void) => onCellPodEnd(run.cellId, () => seat.place(), again) };
+}
+
+type PodAsker = ReturnType<typeof podAsker>;
+
+/** Its pod asked with room, and asked again where its cell's agent restarted under it (AFK-4200). */
+function askWithRoom(checkInCell: Coordinator["checkInCell"], run: PodCheckRun, s: PodRunState, o: { ask: PodAsker; asked: CheckArgs; since: string; at: PodAttempt }) {
+  const room = podRoomWait(run, o.at);
+  return withRoom(o.ask, room).catch((e) => rejoinPod(checkInCell, run, s, { ...o, room, e }));
+}
+
+/** Its cell's agent restarted under it (AFK-4200): asked again under the same name, the new agent joins the pod it watched again, or says it is lost. */
+async function rejoinPod(checkInCell: Coordinator["checkInCell"], run: PodCheckRun, s: PodRunState, o: { ask: PodAsker; asked: CheckArgs; since: string; at: PodAttempt; room: ReturnType<typeof podRoomWait>; e: Error }) {
+  if (!isLostTask(o.e)) throw admissionLost(o.e);
+  if ((await getCell(run.cellId).catch(() => null))?.adoptsChecks !== true) throw new LineLost(`its cell's agent restarted while it ran, and can't be asked to join its pod: ${o.e.message}`);
+  const again = await askAgain(() => checkInCell(run.cellId, { ...o.asked, adopt: { since: o.since } }, o.at.a.answerMs, o.at.voice.soFar));
+  const how = again.adopted?.how;
+  if (how === "joined" || how === "kept") return rejoined(s, again, how);
+  // Never made: the new agent makes it now, under the same name.
+  if (how === "unstarted") return await withRoom(o.ask, o.room).catch((e: Error) => Promise.reject(admissionLost(e)));
+  throw new LineLost(`its cell's agent restarted while it ran, and lost it: ${again.adopted?.why ?? again.error ?? "it said nothing of it"}`);
+}
+
+/** A pod the new agent joined again, or answered for. */
+function rejoined(s: PodRunState, again: CellAnswer, how: "joined" | "kept"): CellAnswer {
+  if (endedUnheard(again)) throw new LineLost(`its cell's agent restarted while it ran, and ${UNHEARD}`);
+  s.notes.push(`[afk] its cell's agent restarted while it ran, and ${how === "joined" ? "joined its pod again" : "answered for its pod, which ended meanwhile"} (${again.adopted!.pod})`);
+  return again;
+}
+
+/** What its cell answered of its pod, lost to the line where the line ended it. */
+function podAnswered(run: PodCheckRun, s: PodRunState, ended: CellAnswer, a: PodAsk): PodAnswer {
+  // With the hub's archives of its trees (AFK-14220), read while its offers still keep them.
+  s.times = ended.times ? withArchives({ ...ended.times, ...(s.askedAt ? { askedAt: s.askedAt } : {}) }, run.cellId, a.tree, a.repos) : s.times;
+  const lost = podLost(ended, run.record, a.ownImage);
+  if (lost) throw lost;
+  if (ended.reused) return { state: "passed" as const, output: "", code: 0, setupFailed: false, reused: ended.reused };
+  noteClamp(s.notes, ended.clamped);
+  return { ...cellOutcome(ended, a.args), handBack: ended.handBack, report: ended.report, recording: ended.recording, outputs: ended.outputs, podEnd: ended.podEnd, unplaced: unplacedOf(ended) };
+}
+
+/** A pod its run stopped: its cell is asked to remove it. */
+async function stopAsked(askCell: Coordinator["askCell"], run: PodCheckRun, s: PodRunState, name: string): Promise<PodAnswer> {
+  const stopping = askCell(run.cellId, { action: "check-stop", args: { clientId: run.clientId, name } }, 60_000).catch((e) =>
+    log.warn("lander", `${name}'s pod was not stopped, so it runs out its deadline: ${(e as Error).message}`),
+  );
+  // A record run stopped is a replay ended (AFK-4477): its cell's answer comes first, so the next replay's pod never runs beside it.
+  if (run.record) await stopping;
+  return { state: "stopped" as const, output: s.latest, code: null, setupFailed: false };
+}
+
+/** A check's pod's end, as its asks came to it. */
+type PodAttemptEnd = PodAnswer & { network: string | null };
+
+/** A check's run keeps its pod's steps, and its time before its command; a record run, and a need it ran, has no row to keep them on. */
+async function keepPodTimes(run: PodCheckRun, s: PodRunState): Promise<void> {
+  if (!s.times) return;
+  if (run.pod) run.pod.times(s.times);
+  else if (!run.record && run.admitted) await recordCheckRunSteps(run.runId, s.times, beforeCommandMs(s.times));
+}
+
+/** How a check whose pod's asks ended ends. */
+async function podCheckEnd(run: PodCheckRun, s: PodRunState, r: PodAttemptEnd, a: PodAsk): Promise<PodCheckOutcome> {
+  const unrun = podUnrunEnd(run, s, r);
+  if (unrun) return unrun;
+  const output = tail([...s.notes, r.output].join("\n"));
+  // Ended by the line, not by its check (AFK-4200, AFK-14834). A record run's is read once its recording didn't come back (AFK-13468).
+  const byLine = run.record ? null : lineEnded(r, { name: run.check.name, output, landing: run.ctx.landingId !== null });
+  if (byLine) return byLine;
+  // A record run's files are believed only as the hub received them, into its own directory (AFK-3519).
+  if (s.recording && run.record) return await recordedEnd(run, s, r, { output, kinds: a.kinds });
+  return await readPodEnd(run, r, output, a);
+}
+
+/** A check that never ran its own command: stopped, or reused. */
+function podUnrunEnd(run: PodCheckRun, s: PodRunState, r: PodAttemptEnd): CheckOutcome | null {
+  if (r.state === "stopped") return { name: run.check.name, state: "stopped", output: tail([...s.notes, r.output, stoppedNote(String(run.signal.reason))].filter(Boolean).join("\n")) };
+  // Not run: a landed run's copy, published under its key, is what its needers get (AFK-4128).
+  if ("reused" in r && r.reused) return { name: run.check.name, state: "passed", output: tail([...s.notes, reusedNote(r.reused.from)].join("\n")), reusedFrom: r.reused.from };
+  return null;
+}
+
+/** A record run's end, as its recording came back to the hub (AFK-3519). */
+async function recordedEnd(run: PodCheckRun, s: PodRunState, r: PodAttemptEnd, o: { output: string; kinds: RecordKinds | null }): Promise<PodCheckOutcome> {
+  const { check, record } = run;
+  const got = recordingOutcome(s.recording!);
+  s.recording = undefined;
+  if ("error" in got) return { name: check.name, recording: null, still: null, ...recordUnheard(r, tail(`${o.output}\n[afk] ${got.error}${recordingAgentWhy(r)}`), "podEnd" in r ? r.podEnd : undefined) };
+  const came = await composedResult(record!.out, !!record!.attachment, !!o.kinds);
+  const note = `[afk] its recording came back from the cell: ${got.received.files} file(s), ${Math.round(got.received.bytes / 1024)} KiB`;
+  if ("error" in came) return { name: check.name, state: r.state, output: tail(`${o.output}\n${note}\n[afk] ${came.error}`), recording: null, still: null };
+  return { name: check.name, state: r.state, output: tail(`${o.output}\n${note}`), ...came };
+}
+
+/** What its cell's agent said of a recording that didn't come back. */
+function recordingAgentWhy(r: PodAttemptEnd): string {
+  if (!("recording" in r)) return "";
+  if (r.recording && "error" in r.recording) return `; its cell said: ${r.recording.error}`;
+  return r.recording ? "" : "; its cell's agent is older than the afk-cell that hands a recording back (AFK-3519)";
+}
+
+/** A check's end as its pod's report, its kept paths and its hand-back read. */
+async function readPodEnd(run: PodCheckRun, r: PodAttemptEnd, output: string, a: PodAsk): Promise<CheckOutcome> {
+  const { check } = run;
+  const { timedOut, ...read } = podReadBack(check, r, a);
+  // A check past its own bound inside its carry's command ends as one its cell timed out.
+  if (timedOut && r.state === "failed") return { name: check.name, state: "timed_out", output: tail(`${output}\n${ownTimeoutLine(check.timeoutMs)}`), ...read };
+  const passed = r.state === "passed" ? await passedEnd(run, r, { output, a, read }) : null;
+  return passed ?? podExitEnd(check.name, r, output, read);
+}
+
+/**
+ * Its report, read after a pass and a failure alike, as on Colima (AFK-3086);
+ * a stopped one's never is. A carry is taken apart into the report and the
+ * readings it holds (AFK-10240).
+ */
+function podReadBack(check: Check, r: PodAttemptEnd, a: PodAsk): ReadBack {
+  if (a.carry) return carriedRead("report" in r ? r.report : undefined, a.carry, check, a.declared);
+  return a.report && "report" in r ? { report: reportFromCell(r.report, a.report) } : {};
+}
+
+/** A passed pod's end where what it keeps never reached the agent, or where it handed files back; null where its pass stands as it is. */
+async function passedEnd(run: PodCheckRun, r: PodAttemptEnd, o: { output: string; a: PodAsk; read: Omit<ReadBack, "timedOut"> }): Promise<CheckOutcome | null> {
+  const unsent = keptUnsent(run.check.name, o.a.args, r, o);
+  if (unsent) return unsent;
+  // Only a pass hands back. An agent from before sends nothing, so the
+  // check ran without AFK_HANDS_BACK and only verified (AFK-2585).
+  const back = o.a.handsBack && "handBack" in r ? r.handBack : undefined;
+  return back ? await handedBackEnd(run, back, o) : null;
+}
+
+/** A pass whose kept paths never reached the agent is no pass: its needers would run without them (AFK-4127). */
+function keptUnsent(name: string, args: CheckArgs, r: PodAttemptEnd, o: { output: string; read: Omit<ReadBack, "timedOut"> }): CheckOutcome | null {
+  if (!args.outputs || args.outputs.keep.length === 0) return null;
+  const sent = "outputs" in r ? r.outputs : undefined;
+  if (sent?.sent) return null;
+  const why = !sent ? "its cell's agent is older than the afk-cell that keeps a check's paths for the checks that need it (AFK-4127)" : (sent.note ?? "they never arrived whole");
+  return { name, state: "error", output: tail(`${o.output}\n[afk] the check passed, but what it keeps (${args.outputs.keep.join(", ")}) never reached its cell's agent: ${why}`), ...o.read };
+}
+
+/** What a passed check handed back, kept for the lander, which reads it and then removes it. */
+async function handedBackEnd(run: PodCheckRun, back: NonNullable<CellAnswer["handBack"]>, o: { output: string; read: Omit<ReadBack, "timedOut"> }): Promise<CheckOutcome> {
+  const { ctx, check } = run;
+  if ("error" in back) return { name: check.name, ...handBackRefusedEnd(back, o.output), ...o.read };
+  const dir = handBackDir(ctx, check);
+  try {
+    const refused = writeHandBack(dir, check.name, check.handsBack!, back);
+    if (refused) {
+      await removeTree(dir);
+      return { name: check.name, state: "failed", output: tail(`${o.output}\n[afk] ${refused.error}`), ...o.read };
     }
-    // Its report is read after a pass and a failure alike, as on Colima (AFK-3086); a stopped one's never is.
-    // A carry is taken apart into the report and the readings it holds (AFK-10240).
-    const { timedOut, ...read }: ReadBack = carry ? carriedRead("report" in r ? r.report : undefined, carry, check, declared) : report && "report" in r ? { report: reportFromCell(r.report, report) } : {};
-    // A check past its own bound inside its carry's command ends as one its cell timed out.
-    if (timedOut && r.state === "failed") return { name: check.name, state: "timed_out", output: tail(`${output}\n${ownTimeoutLine(check.timeoutMs)}`), ...read };
-    // A pass whose kept paths never reached the agent is no pass: its needers would run without them (AFK-4127).
-    if (r.state === "passed" && args.outputs && args.outputs.keep.length > 0) {
-      const sent = "outputs" in r ? r.outputs : undefined;
-      if (!sent?.sent) {
-        const why = !sent ? "its cell's agent is older than the afk-cell that keeps a check's paths for the checks that need it (AFK-4127)" : (sent.note ?? "they never arrived whole");
-        return { name: check.name, state: "error", output: tail(`${output}\n[afk] the check passed, but what it keeps (${args.outputs.keep.join(", ")}) never reached its cell's agent: ${why}`), ...read };
-      }
-    }
-    // Only a pass hands back. An agent from before sends nothing, so the
-    // check ran without AFK_HANDS_BACK and only verified (AFK-2585).
-    if (r.state === "passed" && handsBack && "handBack" in r && r.handBack) {
-      const back = r.handBack;
-      if ("error" in back) return { name: check.name, ...handBackRefusedEnd(back, output), ...read };
-      const dir = handBackDir(ctx, check);
-      try {
-        const refused = writeHandBack(dir, check.name, check.handsBack!, back);
-        if (refused) {
-          await removeTree(dir);
-          return { name: check.name, state: "failed", output: tail(`${output}\n[afk] ${refused.error}`), ...read };
-        }
-      } catch (e) {
-        await removeTree(dir);
-        return { name: check.name, state: "error", output: tail(`${output}\n[afk] what the check handed back could not be kept: ${(e as Error).message}`), ...read };
-      }
-      // The lander reads it, and then removes it.
-      return { name: check.name, state: "passed", output, handedBack: dir, ...read };
-    }
-    const exit = "code" in r && typeof r.code === "number" ? { exitCode: r.code } : {};
-    return { name: check.name, state: r.state, output, ...exit, ...("killed" in r && r.killed ? { killed: r.killed } : {}), ...(r.network ? { network: r.network } : {}), ...read };
   } catch (e) {
-    // Past its bound for room, it ends `room`: no failure of the change (rule 2.29).
-    if (e instanceof NoCellRoom) return { name: check.name, state: "error", output: tail([...notes, e.message].join("\n")), room: true };
-    // Lost to afk's restart (AFK-4042): this row ends so, and the check runs again on a new one.
-    // Where its landing's train moved meanwhile (AFK-8733), the landing that moved is the cause, not the restart.
-    if (e instanceof AdoptLost && ctx.trainMoved && e.message === OTHER_TREE) {
-      return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] afk restarted while this check ran, and its pod checked another tree than this run's: its landing was ${ctx.trainMoved}; it runs again`].join("\n")), adoptLost: true };
-    }
-    if (e instanceof AdoptLost) return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] afk restarted while this check ran, and it is lost: ${e.message}; it runs again`].join("\n")), adoptLost: true };
-    // Lost with its cell's agent (AFK-4200): lost to the line, and a landing runs it again once.
-    if (e instanceof LineLost) return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] lost to the line: ${e.message}`].join("\n")), lineLost: { why: e.message, oom: false, ...(e.network ? { network: e.network } : {}), ...(e.last ? { last: true } : {}) } };
-    throw e;
-  } finally {
-    podRoom.end();
-    stopHead?.();
-    for (const t of offered) withdrawTree(t);
-    if (recording) recordingOutcome(recording);
+    await removeTree(dir);
+    return { name: check.name, state: "error", output: tail(`${o.output}\n[afk] what the check handed back could not be kept: ${(e as Error).message}`), ...o.read };
   }
+  // The lander reads it, and then removes it.
+  return { name: check.name, state: "passed", output: o.output, handedBack: dir, ...o.read };
+}
+
+/** A check's end as its command exited. */
+function podExitEnd(name: string, r: PodAttemptEnd, output: string, read: Omit<ReadBack, "timedOut">): CheckOutcome {
+  const exit = "code" in r && typeof r.code === "number" ? { exitCode: r.code } : {};
+  return { name, state: r.state, output, ...exit, ...("killed" in r && r.killed ? { killed: r.killed } : {}), ...(r.network ? { network: r.network } : {}), ...read };
+}
+
+/** How a check whose pod was lost ends: out of room, lost to afk's restart or to the line; anything else is thrown again. */
+function podCheckLost(e: unknown, run: PodCheckRun, notes: string[]): CheckOutcome {
+  const { check } = run;
+  // Past its bound for room, it ends `room`: no failure of the change (rule 2.29).
+  if (e instanceof NoCellRoom) return { name: check.name, state: "error", output: tail([...notes, e.message].join("\n")), room: true };
+  if (e instanceof AdoptLost) return adoptLostEnd(e, run, notes);
+  // Lost with its cell's agent (AFK-4200): lost to the line, and a landing runs it again once.
+  if (e instanceof LineLost) return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] lost to the line: ${e.message}`].join("\n")), lineLost: { why: e.message, oom: false, ...(e.network ? { network: e.network } : {}), ...(e.last ? { last: true } : {}) } };
+  throw e;
+}
+
+/**
+ * Lost to afk's restart (AFK-4042): this row ends so, and the check runs
+ * again on a new one. Where its landing's train moved meanwhile (AFK-8733),
+ * the landing that moved is the cause, not the restart.
+ */
+function adoptLostEnd(e: AdoptLost, run: PodCheckRun, notes: string[]): CheckOutcome {
+  const { ctx, check } = run;
+  if (ctx.trainMoved && e.message === OTHER_TREE) {
+    return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] afk restarted while this check ran, and its pod checked another tree than this run's: its landing was ${ctx.trainMoved}; it runs again`].join("\n")), adoptLost: true };
+  }
+  return { name: check.name, state: "interrupted", output: tail([...notes, `[afk] afk restarted while this check ran, and it is lost: ${e.message}; it runs again`].join("\n")), adoptLost: true };
 }
 
 /** What a check's pod handed back to read, besides its end: its report, its readings, and whether its carry says it ran past its bound (AFK-10240). */
@@ -1742,7 +2120,7 @@ async function recordOneInCell(
   // Its services are held in the client's cell, as a landing's are (AFK-3650).
   if (check.where === "mac") return await recordHeldOnMac(ctx, check, { clientId: client.id, cellId: client.cellId }, mounts);
   const runId = randomBytes(8).toString("hex");
-  const r = await runPodCheck(ctx, file, check, runId, client.id, client.cellId, () => {}, mounts.signal ?? new AbortController().signal, { ...mounts, surfaces }, undefined, outputs);
+  const r = await runPodCheck({ ctx, file, check, runId, clientId: client.id, cellId: client.cellId, progress: () => {}, signal: mounts.signal ?? new AbortController().signal, record: { ...mounts, surfaces }, outputs });
   const room = lineEnds(r);
   if (mounts.attachment) return { state: r.state, output: r.output, still: r.still ?? null, ...room };
   return { state: r.state, output: r.output, result: r.recording ?? null, ...(surfaces.terminal || surfaces.http ? { read: r.read ?? null } : {}), ...room };
@@ -1810,7 +2188,7 @@ async function readInCell(ctx: CheckContext, file: ChecksFile, check: Check, mou
   const runId = randomBytes(8).toString("hex");
   // A recorded one says what its pod does on its row, as a landing's check does (AFK-10365).
   const { row } = mounts;
-  const r = await runPodCheck(ctx, file, check, runId, client.id, client.cellId, row?.progress ?? (() => {}), mounts.signal ?? new AbortController().signal, { kit: null, out: "", test: { file: "", name: "" }, roomMs: mounts.roomMs, reads: true, ...(row ? { row: row.id } : {}) }, row?.admitted);
+  const r = await runPodCheck({ ctx, file, check, runId, clientId: client.id, cellId: client.cellId, progress: row?.progress ?? (() => {}), signal: mounts.signal ?? new AbortController().signal, record: { kit: null, out: "", test: { file: "", name: "" }, roomMs: mounts.roomMs, reads: true, ...(row ? { row: row.id } : {}) }, admitted: row?.admitted });
   // How it ended beside its state, as a check's outcome carries it (AFK-10364): a reading names its exits by these.
   const ended = { ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), ...(r.killed ? { killed: r.killed } : {}), ...(r.network ? { network: r.network } : {}), ...(r.room ? { room: r.room } : {}) };
   return { state: r.state, output: r.output, report: r.report ?? null, ...ended };

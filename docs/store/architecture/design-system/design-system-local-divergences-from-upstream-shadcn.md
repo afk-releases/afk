@@ -12,7 +12,7 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
   (`default`, `xs`, `sm`, `lg`) also take `min-w-11` below `lg` and
   `lg:min-w-0` from it, so a short label such as a clip's *1×* meets the
   floor in both dimensions, its words centred (AFK-2442). From the `hub`
-  delivery that carries AFK-14963's change, the base classes also take
+  delivery that carried AFK-14963's change at 03:34 UTC on 24 Dec 2026, the base classes also take
   `aria-disabled:pointer-events-none aria-disabled:opacity-50` beside
   upstream's `disabled:` pair, as `tabs.tsx` and `sidebar.tsx` do: a press
   locked with base UI's `focusableWhenDisabled` is drawn `aria-disabled`

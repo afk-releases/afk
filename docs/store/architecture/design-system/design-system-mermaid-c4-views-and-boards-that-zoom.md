@@ -102,7 +102,7 @@ Architect page's *First drawing* section once that drawing is answered. Where it
 view, so a change's Before and After show the same place at the same zoom.
 
 **The Architect page's drawing** (AFK-14987). From the `hub` delivery that
-carries AFK-14987's change, the Architect page draws its accepted views, or
+carried AFK-14987's change at 03:34 UTC on 24 Dec 2026, the Architect page draws its accepted views, or
 a first drawing waiting for you, as the page's own drawing (`page` on
 `C4Frame` and `ArchitectureDrawing`), above a `max-w-3xl` column. From `lg`
 its toolbar sits at the top of the page, sticky while the drawing shows:
@@ -127,8 +127,8 @@ them, and a row for each part, its name, kind and two lines of its
 description, a tap on which chooses the part in the drawing (`pick`) and
 opens its sheet. A first drawing under review keeps every part in its table.
 
-**How many shapes a row** (AFK-14969). From the `hub` delivery that carries
-AFK-14969's change, the frame tells its caller how many shapes a row of its
+**How many shapes a row** (AFK-14969). From the `hub` delivery that carried
+AFK-14969's change at 03:34 UTC on 24 Dec 2026, the frame tells its caller how many shapes a row of its
 width holds: the most *n* whose framed row, 316*n* + 24px at 100%, fits at
 80%, and never fewer than Mermaid's own four (`shapesInRow` in
 `src/lib/c4-row.ts`). It tells this at once, then again only once its width or
@@ -151,7 +151,7 @@ new count. A chosen part is put away, and the moved layer stays hidden until
 the new drawing is sized.
 
 **The parts outside the product, grouped** (AFK-14988). From the `hub`
-delivery that carries AFK-14988's change, Context and Containers draw the
+delivery that carried AFK-14988's change at 03:34 UTC on 24 Dec 2026, Context and Containers draw the
 parts outside the product in two groups, wherever `ArchitectureDrawing` and
 `ArchitectureChange` draw them, Before and After alike. The parts that call
 the product sit above it, and those it calls sit beneath. A part is a caller

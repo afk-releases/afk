@@ -34,15 +34,19 @@ const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const READ_BYTES = 1 << 20;
 
 /**
- * The most of the hub's answer a share holds in memory, waiting for its file
- * to take it, before it pauses the hub (AFK-15080). It is per share, and a
- * share runs for each checks namespace, candidate and packing in flight: the
- * agent's 1Gi memory limit sits on a working set of about 200 MiB
- * (`agent.memory` in the cell chart's values), so even the 50 landings its
- * `tmp` is sized for, all filling at once, hold 400 MiB here. A backlog
+ * The most of the hub's answer a share holds in memory before it pauses the
+ * hub (AFK-15080): the write in flight and the chunks waiting behind it
+ * together, so a share holds at most this and the one chunk of the hub's
+ * that crossed it. It protects the agent's memory: its 1Gi limit holds a
+ * working set of about 200 MiB, and helm, kubectl and buildctl beside it for
+ * environments (`agent.memory` in the cell chart's values). A share runs for
+ * each checks namespace, candidate and packing in flight, so at 4 MiB the 50
+ * landings the agent's `tmp` is sized for, all filling at once, hold about
+ * 200 MiB here, and one more share's worth while one joins its chunks into a
+ * write, which the agent's one thread does a share at a time. A backlog
  * gathers only while the disk is slower than the hub.
  */
-export const BACKLOG_BYTES = 8 << 20;
+export const BACKLOG_BYTES = 4 << 20;
 
 /** A share's files sit in a directory of the agent process's own, named for its pid. */
 const DIR_PREFIX = "afk-tree-shares-";
@@ -141,14 +145,17 @@ export class TreeShares {
    * Chunks that come while a write is in flight wait, and go in the next
    * write together, so the hub's answer comes at its own pace rather than one
    * TLS record per write, and each pod's read wakes once a write rather than
-   * once a chunk. The hub is paused only while `backlog` bytes wait, and its
-   * end waits for every chunk it sent to be written.
+   * once a chunk. The hub is paused while the write in flight and the
+   * chunks behind it come to `backlog` bytes, and resumed once they are
+   * under it; its end waits for every chunk it sent to be written.
    */
   private fill(key: string, s: Share, up: IncomingMessage, fd: number): void {
     s.up = up;
     let waiting: Buffer[] = [];
     let waitingBytes = 0;
-    let writing = false;
+    /** The bytes of the write in flight, 0 while none is. */
+    let writing = 0;
+    const held = () => writing + waitingBytes;
     /** How the hub's answer ended: whole (null), or why not; undefined while it comes. */
     let ended: Error | null | undefined;
     const finish = () => {
@@ -164,15 +171,15 @@ export class TreeShares {
       const d = waiting.length === 1 ? waiting[0] : Buffer.concat(waiting, waitingBytes);
       waiting = [];
       waitingBytes = 0;
-      writing = true;
+      writing = d.length;
       writeAll(fd, d, s).then(
         () => {
-          writing = false;
-          if (ended === undefined && up.isPaused()) up.resume();
+          writing = 0;
           flush();
+          if (ended === undefined && up.isPaused() && held() < this.backlog) up.resume();
         },
         (e: Error) => {
-          writing = false;
+          writing = 0;
           waiting = [];
           waitingBytes = 0;
           if (!ended) ended = new Error(`the tree could not be written for its pods: ${e.message}`);
@@ -190,7 +197,7 @@ export class TreeShares {
     up.on("data", (d: Buffer) => {
       waiting.push(d);
       waitingBytes += d.length;
-      if (waitingBytes >= this.backlog) up.pause();
+      if (held() >= this.backlog) up.pause();
       flush();
     });
     up.on("end", () => shut(null));

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { get as httpGet, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { Agent as HttpsAgent, createServer as createHttpsServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
@@ -11,15 +11,18 @@ import { Agent, readConfig, type Kube } from "./agent.mts";
 import { Readable } from "node:stream";
 import { TreeShares } from "./tree-shares.mts";
 
-/** Whether a share's writes to its file fail, as on a full /tmp, or wait, as on a slow disk, until `held` settles. */
-const disk = vi.hoisted(() => ({ full: false, held: null as Promise<void> | null }));
+/** Whether a share's writes to its file fail, as on a full /tmp, or wait in `held`, as on a slow disk, each until the case lets it go. */
+const disk = vi.hoisted(() => ({ full: false, held: null as (() => void)[] | null }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const write = ((...args: unknown[]) => {
-    if (disk.held) return void disk.held.then(() => (write as (...a: unknown[]) => void)(...args));
-    if (!disk.full) return (fs.write as (...a: unknown[]) => void)(...args);
-    const done = args[args.length - 1] as (e: Error) => void;
-    setImmediate(() => done(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })));
+    const go = () => {
+      if (!disk.full) return (fs.write as (...a: unknown[]) => void)(...args);
+      const done = args[args.length - 1] as (e: Error) => void;
+      setImmediate(() => done(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" })));
+    };
+    if (disk.held) disk.held.push(go);
+    else go();
   }) as typeof fs.write;
   return { ...fs, default: { ...fs, write }, write };
 });
@@ -328,26 +331,38 @@ describe("a check's tree, fetched from the hub once for every pod that checks it
 
 /**
  * The hub's answer as a share takes it (AFK-15080): a stream the case feeds
- * chunk by chunk, as TLS records come, with what the share sees of the hub
- * (its pausing) and the lines it logs.
+ * chunk by chunk, as TLS records come, with the share's writes to its file
+ * held until the case lets them go, what the share does to the hub (pausing
+ * it) and the lines it logs.
  */
 describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
   const KB64 = Buffer.alloc(64 << 10, "t");
+  const BACKLOG = 1 << 20;
   let lines: string[];
   let shares: TreeShares;
   let up: Readable & { headers: Record<string, string>; complete: boolean };
-  /** Lets the share's held writes go. */
-  let release: () => void;
 
   beforeEach(() => {
-    lines = [];
+    // Each case's own lines, which a share left by a case before can't reach.
+    const mine: string[] = (lines = []);
     // A backlog of 1 MiB: sixteen of the hub's 64 KiB chunks.
-    shares = new TreeShares(root, (l) => lines.push(l), 1 << 20);
+    shares = new TreeShares(root, (l) => mine.push(l), BACKLOG);
     up = Object.assign(new Readable({ read() {} }), { headers: { "content-type": "application/gzip" }, complete: false });
-    disk.held = new Promise((r) => (release = r));
+    disk.held = [];
   });
   afterEach(() => release());
 
+  /** Lets every held write go, and every later one through. */
+  const release = () => {
+    const held = disk.held ?? [];
+    disk.held = null;
+    for (const go of held.splice(0)) go();
+  };
+  /** Lets the oldest held write go, once one is held. */
+  const letOne = async () => {
+    await vi.waitFor(() => expect(disk.held!.length).toBeGreaterThan(0));
+    disk.held!.shift()!();
+  };
   /** A pod's read of the share on `token`, to its end or its error. */
   const read = async (token: string) => {
     const got = await shares.serve(token, "gzip", async () => up as unknown as IncomingMessage);
@@ -359,7 +374,10 @@ describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
       return { bytes: Buffer.concat(chunks).length, error: (e as Error).message };
     }
   };
-  const tick = () => new Promise((r) => setTimeout(r, 20));
+  /** Until the share has taken every chunk the hub sent, or, paused, all it will. */
+  const taken = () => vi.waitFor(() => expect(up.readableLength === 0 || up.isPaused()).toBe(true));
+  /** The bytes of the share's file. */
+  const fileBytes = () => statSync(path.join(root, shareFiles()[0])).size;
   /** The share's line with its timings as `T`. */
   const told = () => lines.filter((l) => l.startsWith("the shared tree")).map((l) => l.replace(/\d+\.\d\d s/g, "T"));
   const whole = (n: number) => {
@@ -371,31 +389,69 @@ describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
   it("takes the hub's answer while a write waits on the disk, and pauses the hub only once the backlog is full", async () => {
     shares.name(tokenOf("p"), "fixture-acme-checks", A);
     const p = read(tokenOf("p"));
-    await tick();
-    // The first chunk's write waits on the disk; fifteen more fit beside it in the backlog.
-    for (let i = 0; i < 16; i++) up.push(KB64);
-    await tick();
+    await vi.waitFor(() => expect(up.listenerCount("data")).toBe(1));
+    // The first chunk's write waits on the disk; fourteen more fit beside it in the backlog.
+    for (let i = 0; i < 15; i++) up.push(KB64);
+    await vi.waitFor(() => expect(up.readableLength).toBe(0));
     expect(up.isPaused()).toBe(false);
     up.push(KB64);
-    await tick();
+    await vi.waitFor(() => expect(up.isPaused()).toBe(true));
+    release();
+    await vi.waitFor(() => expect(up.isPaused()).toBe(false));
+    whole(0);
+    expect(await p).toEqual({ bytes: 16 * KB64.length });
+  });
+
+  it("counts the write in flight against the backlog, so the hub resumed under a held write pauses with no more than the backlog unwritten", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    let sent = 0;
+    const send = async () => {
+      while (!up.isPaused() && sent < 64 * KB64.length) {
+        up.push(KB64);
+        sent += KB64.length;
+        await taken();
+      }
+    };
+    await send();
+    expect(sent).toBe(BACKLOG);
+    // The first write lands; what waited behind it goes as the second, which the disk holds too.
+    await letOne();
+    await vi.waitFor(() => expect(disk.held!.length).toBe(1));
+    await send();
+    expect(up.isPaused()).toBe(true);
+    expect(sent - fileBytes()).toBeLessThanOrEqual(BACKLOG);
+    release();
+    await vi.waitFor(() => expect(up.isPaused()).toBe(false));
+    whole(0);
+    expect(await p).toEqual({ bytes: sent });
+  });
+
+  it("keeps the hub paused where the write that follows a landed one still holds the backlog, and resumes it once that lands", async () => {
+    shares.name(tokenOf("p"), "fixture-acme-checks", A);
+    const p = read(tokenOf("p"));
+    await vi.waitFor(() => expect(up.listenerCount("data")).toBe(1));
+    // A chunk larger than the backlog waits behind the first write.
+    up.push(KB64);
+    up.push(Buffer.alloc(BACKLOG + KB64.length, "t"));
+    await vi.waitFor(() => expect(up.isPaused()).toBe(true));
+    await letOne();
+    await vi.waitFor(() => expect(disk.held!.length).toBe(1));
     expect(up.isPaused()).toBe(true);
     release();
-    disk.held = null;
-    await tick();
-    expect(up.isPaused()).toBe(false);
+    await vi.waitFor(() => expect(up.isPaused()).toBe(false));
     whole(0);
-    expect(await p).toEqual({ bytes: 17 * KB64.length });
+    expect(await p).toEqual({ bytes: BACKLOG + 2 * KB64.length });
   });
 
   it("writes every chunk still waiting before a pod's read ends, where the hub's end comes while a write is in flight", async () => {
     shares.name(tokenOf("p"), "fixture-acme-checks", A);
     shares.name(tokenOf("q"), "fixture-acme-checks", A);
     const pods = [read(tokenOf("p")), read(tokenOf("q"))];
-    await tick();
     whole(5);
-    await tick();
+    await vi.waitFor(() => expect(up.readableEnded).toBe(true));
+    expect(disk.held).toHaveLength(1);
     release();
-    disk.held = null;
     expect(await Promise.all(pods)).toEqual([{ bytes: 5 * KB64.length }, { bytes: 5 * KB64.length }]);
     expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 2 pods: ${5 * KB64.length} bytes; the hub's answer began after T, and it ended after T`]);
   });
@@ -403,11 +459,9 @@ describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
   it("logs once how a share's fetch stopped where the hub cut it, with the pods it served", async () => {
     shares.name(tokenOf("p"), "fixture-acme-checks", A);
     const p = read(tokenOf("p"));
-    await tick();
-    up.push(KB64);
     release();
-    disk.held = null;
-    await tick();
+    up.push(KB64);
+    await vi.waitFor(() => expect(fileBytes()).toBe(KB64.length));
     up.destroy();
     expect(await p).toEqual({ bytes: KB64.length, error: "the hub's connection closed before the whole tree came" });
     shares.unname(tokenOf("p"));
@@ -417,10 +471,8 @@ describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
   it("logs once how a share's fetch stopped where its file couldn't be written, and lets go of the hub's answer", async () => {
     shares.name(tokenOf("p"), "fixture-acme-checks", A);
     const p = read(tokenOf("p"));
-    await tick();
     disk.full = true;
     release();
-    disk.held = null;
     for (let i = 0; i < 3; i++) up.push(KB64);
     expect((await p).error).toBe("the tree could not be written for its pods: ENOSPC: no space left on device, write");
     expect(up.destroyed).toBe(true);
@@ -430,12 +482,11 @@ describe("a share's fetch of its tree from the hub (AFK-15080)", () => {
   it("logs once how a share's fetch stopped where its last check ended mid-tree, and nothing more as the hub's answer closes", async () => {
     shares.name(tokenOf("p"), "fixture-acme-checks", A);
     const p = read(tokenOf("p"));
-    await tick();
+    await vi.waitFor(() => expect(up.listenerCount("data")).toBe(1));
     shares.unname(tokenOf("p"));
     release();
-    disk.held = null;
     expect((await p).error).toBe("no check that checks this tree runs any more");
-    await tick();
+    await vi.waitFor(() => expect(up.destroyed).toBe(true));
     expect(told()).toEqual([`the shared tree of fixture-acme-checks/${A} for 1 pod: 0 bytes; the hub's answer began after T, and it stopped after T (no check that checks this tree runs any more)`]);
   });
 

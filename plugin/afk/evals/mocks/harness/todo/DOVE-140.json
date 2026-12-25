@@ -1,0 +1,12 @@
+{
+  "ref": "DOVE-140",
+  "id": "3b7e91c4-58d2-4f06-9a1e-c2d47f80b635",
+  "title": "Make the table of contents a navigable index of the digest",
+  "state": "closed",
+  "outcome": "wont_do",
+  "body": "**Held below upkeep's filing floor, 20 Nov 2026:** the Delivery lead scored it tier 7, likelihood rare under the Balance standard, so it was closed as won't do until it is seen again. A finder that meets it again reopens it with `close_todo` (`reopen: true`), which puts it in upkeep with a \"Seen again\" line; a fix much smaller than it that lands on its own is filed apart instead, naming it.\n\nFiled by Dovetail's UX pass on 28 Oct 2026. A printed digest of thirty notes is hard to find a way around: the contents is a bare numbered list, read off the sections by `src/toc.js`.\n\n**Done when:**\n1. Each line of the contents links to its note's heading in `digest.html`, by an anchor made from the title.\n2. A printed digest shows each note's page number beside its line.\n3. A note's own sub-headings are listed under it, indented.\n4. Notes with a `tags:` line get a second index, by tag, at the back.\n5. The contents lists the notes in the order they print, as the UX standard's *A reader finds a note by its title* asks: `toc()` sorts them by title.\n6. Two notes with the same title are told apart by their dates.\n7. Tests cover each of the above.",
+  "creator": "agent",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "closedAt": "2026-02-10T11:04:37.512Z",
+  "size": "XL"
+}

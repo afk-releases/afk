@@ -36,7 +36,7 @@ and boundary names to `subtext1`, which clears 4.5:1 on `base`, boundaries to
 `overlay0`. Only the default is lifted, so what a change marks keeps its
 colour. A change's marks, `green` for what it adds and `peach` for what it
 changes, are `UpdateElementStyle` and `UpdateRelStyle` lines added when a
-card renders (`markDiagram` in `architecture.ts`), never stored in the
+card renders (`markDiagram`, in `architecture-views.ts` at a commit carrying AFK-15119 and in `architecture.ts` before it), never stored in the
 document; so is the grey outline that draws the product's own `System` apart
 from the others. `ArchitectureViews.tsx` draws them: one view at a time on
 the architect's page, and each changed view before and after on an
@@ -160,8 +160,8 @@ the product sit above it, and those it calls sit beneath. A part is a caller
 where its lines into the product's own parts are at least as many as the lines
 from them to it, so a part with no line to the product sits above. The product's
 own part is the `System_Boundary` at the drawing's top level whose label is
-the product's name, or else its `System` part there (`ownPart` in
-`src/lib/architecture.ts`). From the `hub` delivery that carried AFK-15034's
+the product's name, or else its `System` part there (`ownPart`, in
+`src/lib/architecture-views.ts` at a commit carrying AFK-15119). From the `hub` delivery that carried AFK-15034's
 change at 10:03 UTC on 24 Dec 2026, where no part at any depth is labelled with the product's name, it is
 the only `System_Boundary` at the top level on Containers, or the only `System`
 there on Context (a `System_Ext` never counts), which the grey outline then
@@ -192,7 +192,7 @@ spans the width under the views, and as the toolbar folds it takes the second
 row with whatever else follows the views. Each node at the drawing's top level
 is a place, but one that holds only nodes and more than half the view's
 parts, a wrapper such as a cloud platform around its accounts, gives its
-nodes instead (`placesOf` in `src/lib/architecture.ts`). One place is drawn by
+nodes instead (`placesOf`, in `src/lib/architecture-views.ts` at a commit carrying AFK-15119). One place is drawn by
 the writer (`placeView`): every part in the place, every part one of their
 lines meets, drawn inside the nodes that hold it with nothing else of them,
 and those lines only, grouped around the top-level node holding the place, so
@@ -223,7 +223,7 @@ under review's included, and in its Full screen
 *desk-only-lines* and *desk-1024*). A card's drawing and a change's don't
 offer it (`onOnly` on `C4Frame`). The writer draws the chosen part, every part
 one of its lines meets, each inside the boundaries and nodes that hold it, and
-those lines only (`linesView` in `architecture.ts`). It groups them around the
+those lines only (`linesView`, in `architecture-views.ts` at a commit carrying AFK-15119). It groups them around the
 product's own part where the drawing keeps it, else around the top-level
 element holding the chosen part (`topOf`, as one place is grouped around its
 node), and not where the source sets its own layout. So on Deployment each
@@ -248,7 +248,7 @@ session's transcript) shows a switch, *Only what changed*, beside the view
 switch, or beside the view's name where the change touches one view, and it
 is on when the change opens. On, Before and After each draw only the parts
 the change adds, removes or changes and both ends of each line it adds,
-removes or changes (`changedParts` in `architecture.ts`), with every line
+removes or changes (`changedParts`, in `architecture-views.ts` at a commit carrying AFK-15119), with every line
 between them and whatever boundary or node holds them, through the same
 writer (`pickedView`, which calls `writeView` with the parts), grouped
 around the product where the pick keeps the product's own part and drawn as

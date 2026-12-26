@@ -27,9 +27,12 @@ Its form, which the role's briefing gives (`ROLE_COPY.architect.docShape`), and 
 
 `architecture.ts` reads it as data, and is pure, so the browser and the server read it alike:
 - `readArchitecture` finds a view by its diagram's first word, never its heading, and reads its elements and lines by alias, every key cited (planned ones included), each planned key's todo (`planned`), and each element's evidence cell. A table's columns are read by their header's names (Evidence, What it is, Edge) in a row with as many cells as the header, and a row under a header that names no Evidence column has no evidence. Otherwise a row is read loosely: its last cell is the evidence, and the cell before it, where the row has four or more and that column isn't Edge, is what it is. It also reads `edges`, each element whose Edge cell marks it (by `readEdge`: its kinds, seam and tests, where `—`, `none` or an empty cell marks nothing), and `edgeColumn`, whether any table has an Edge column. `incompleteEdges` names each edge lacking a known kind, its seam or its tests;
+- `driftOf` is the weekly check's diff.
+
+How the page draws a view is in `architecture-views.ts` at a commit carrying AFK-15119, and in `architecture.ts` before it. That module imports from `architecture.ts`, and no gate, `shape.ts` or the lander reads it:
 - `compareViews` compares two versions element by element and line by line;
 - `markDiagram` adds `UpdateElementStyle` and `UpdateRelStyle` lines, green for what was added and peach for what changed, and grey for the product's own `System`;
-- `driftOf` is the weekly check's diff.
+- `ownPart`, `writeView`, `groupedView`, `placesOf`, `placeView`, `linesView`, `changedParts`, `touchedCount` and `pickedView` find the product's own part and write each drawing's source.
 
 ## The kick-off
 

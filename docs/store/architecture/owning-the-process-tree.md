@@ -184,8 +184,8 @@ outlives the report that its call was killed:
 
 Where the relay died first, its commands are orphans when the group kill
 reaches them, and the kernel hands them to pid 1, as it does a git that
-detaches (`git gc --auto`). From the `hub` delivery that carries AFK-6670's
-change, pid 1 in the hub's image is tini (`ENTRYPOINT ["/usr/bin/tini",
+detaches (`git gc --auto`). From the `hub` delivery that carried AFK-6670's
+change at 17:43 UTC on 26 Dec 2026 (AFK-15093 reads it live), pid 1 in the hub's image is tini (`ENTRYPOINT ["/usr/bin/tini",
 "--"]` in `images/hub/Dockerfile`), with the server as its child, and tini
 reaps each orphan as it exits. Before it, pid 1 was the server itself, and
 node waits only on children it spawned, so each orphan stayed a zombie until

@@ -3,7 +3,8 @@
 // beneath, the title and style lines kept, and no layout written.
 
 import { describe, expect, it } from "vitest";
-import { changedParts, compareViews, groupedView, ownAliases, ownPart, pickedView, readArchitecture, readDiagram, touchedCount, writeView } from "./architecture";
+import { readArchitecture, readDiagram } from "./architecture";
+import { changedParts, compareViews, groupedView, ownAliases, ownPart, pickedView, touchedCount, writeView } from "./architecture-views";
 
 const CONTAINERS = [
   "C4Container",

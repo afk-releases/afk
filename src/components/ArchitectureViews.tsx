@@ -11,8 +11,15 @@ import { C4Frame, type C4Opening, type C4PartInfo, type FrameView } from "./C4Fr
 import { PartRows } from "./C4Part";
 import {
   C4_LABEL,
-  C4_MARK,
   C4_VIEWS,
+  readArchitecture,
+  readDiagram,
+  type ArchitectureViews,
+  type C4Diagram,
+  type C4View,
+} from "@/lib/architecture";
+import {
+  C4_MARK,
   changedParts,
   compareViews,
   groupedView,
@@ -22,16 +29,11 @@ import {
   pickedView,
   placesOf,
   placeView,
-  readArchitecture,
-  readDiagram,
   touchedCount,
-  type ArchitectureViews,
-  type C4Diagram,
-  type C4View,
   type OwnPart,
   type Place,
   type ViewChange,
-} from "@/lib/architecture";
+} from "@/lib/architecture-views";
 import { behindFull, nextFit, type RowFit } from "@/lib/c4-row";
 import { possessive } from "@/lib/hold-words";
 

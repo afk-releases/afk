@@ -4,7 +4,8 @@
 // the nodes that hold it, grouped so it takes the frame's count.
 
 import { describe, expect, it } from "vitest";
-import { placesOf, placeView, readArchitecture, readDiagram } from "./architecture";
+import { readArchitecture, readDiagram } from "./architecture";
+import { placesOf, placeView } from "./architecture-views";
 import { withRow, wideRows } from "./c4-row";
 import { largeArchitecture } from "./hub-seed-large-architecture";
 

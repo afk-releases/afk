@@ -498,7 +498,7 @@ const MERMAID_CONFIG = {
   // Elements sit on `surface0` as nodes do; a system, which on a context
   // view is another afk product, is outlined blue; anything external drops
   // to `mantle` with an `overlay0` outline. A change's marks, green and
-  // peach, are `UpdateElementStyle` lines a card adds (`architecture.ts`).
+  // peach, are `UpdateElementStyle` lines a card adds (`architecture-views.ts`).
   c4: c4Colours(),
 };
 

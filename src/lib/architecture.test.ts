@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compareViews, driftCount, driftOf, drifted, incompleteEdges, markDiagram, readArchitecture, readEdge } from "./architecture";
+import { driftCount, driftOf, drifted, incompleteEdges, readArchitecture, readEdge } from "./architecture";
+import { compareViews, markDiagram } from "./architecture-views";
 
 /**
  * The Architecture read as data (AFK-2427): views found by their diagram's

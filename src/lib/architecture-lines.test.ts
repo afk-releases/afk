@@ -4,7 +4,8 @@
 // top-level element holding the part.
 
 import { describe, expect, it } from "vitest";
-import { linesView, readArchitecture, readDiagram } from "./architecture";
+import { readArchitecture, readDiagram } from "./architecture";
+import { linesView } from "./architecture-views";
 import { largeArchitecture } from "./hub-seed-large-architecture";
 
 const estate = readArchitecture(largeArchitecture());

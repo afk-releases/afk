@@ -3,7 +3,8 @@
 // the long cells a few rows carry, read as afk reads any Architecture.
 
 import { describe, expect, it } from "vitest";
-import { groupedView, ownAliases, readArchitecture } from "./architecture";
+import { readArchitecture } from "./architecture";
+import { groupedView, ownAliases } from "./architecture-views";
 import { largeArchitecture } from "./hub-seed-large-architecture";
 
 const views = readArchitecture(largeArchitecture());

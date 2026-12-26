@@ -14,13 +14,13 @@
  * its places narrow, and any count past four drew the large fixture's wider
  * than that.
  *
- * A grouped view (AFK-14988), the writer's in `architecture.ts`, stacks its
+ * A grouped view (AFK-14988), the writer's in `architecture-views.ts`, stacks its
  * boundaries one a row at every count, so the parts that call the product
  * sit above it and never beside it, and takes the count wherever it is
  * written, a Deployment place's among them.
  */
 
-import { setsOwnLayout } from "./architecture";
+import { setsOwnLayout } from "./architecture-views";
 
 /** A framed row of n shapes at 100%: 316n + 24px. */
 const SHAPE_WIDTH = 316;

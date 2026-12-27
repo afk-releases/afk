@@ -2482,6 +2482,25 @@ export function makeSessions(db: PgDb, identity: Identity) {
   }
 
   /**
+   * When this session last ended a turn (AFK-13281): its newest `result`, by
+   * one seek on idx_events_session_type back from its newest `sdk` row. Null
+   * where it ended none.
+   */
+  async function lastTurnEnded(sessionId: string): Promise<string | null> {
+    const turn = (await db
+      .prepare(`SELECT created_at FROM session_events WHERE session_id = ? AND type = 'sdk' AND payload->>'type' = 'result' ORDER BY seq DESC LIMIT 1`)
+      .get(sessionId)) as { created_at: string | Date } | undefined;
+    if (!turn) return null;
+    return turn.created_at instanceof Date ? turn.created_at.toISOString() : new Date(turn.created_at).toISOString();
+  }
+
+  /** Whether any session went to `error` or lost its runner at or after `since` (AFK-13281), on idx_events_type_at. */
+  async function sessionFailedSince(since: string): Promise<boolean> {
+    const row = await db.prepare("SELECT 1 AS one FROM session_events WHERE type IN ('error', 'runner_lost') AND created_at >= ?::timestamptz LIMIT 1").get(since);
+    return row !== undefined;
+  }
+
+  /**
    * The `told_lost` events written since `since` (AFK-5650), on idx_events_type_at: which told events the sweep put back, each stamp's key,
    * the keys its bound counts (AFK-9962: one per amendment put back, the stamp's key where the event names none), and whether an OpenBao
    * outage's put-back wrote it (AFK-6122).
@@ -4084,6 +4103,8 @@ export function makeSessions(db: PgDb, identity: Identity) {
     untellUnreceived,
     loseUnheardCalls,
     lastTurnBegun,
+    lastTurnEnded,
+    sessionFailedSince,
     answerEventsOf,
     listPeopleKnownEvents,
     listDialsEvents,

@@ -87,6 +87,18 @@ export function episodeWorked(startedAt: string, endsLastAt: string[], writeMs: 
 }
 
 /**
+ * Whether the session told of an episode's bad, wherever it started, ended
+ * its last turn once the episode's last end could be read, a write past that
+ * end's last row (AFK-13281). `endsLastAt` are the episode's ends' last
+ * writes; with none, or no turn ended, it heard nothing.
+ */
+export function turnHeardEnds(turnEndedAt: string | null, endsLastAt: string[], writeMs: number): boolean {
+  if (turnEndedAt === null) return false;
+  if (endsLastAt.length === 0) return false;
+  return Math.max(...endsLastAt.map(Date.parse)) + writeMs <= Date.parse(turnEndedAt);
+}
+
+/**
  * What a wake marks a group as having been sent. A lost wake for `bad` is
  * sent again as `bad` however the group reads now, so the ops manager hears
  * that it went bad (state ok beside `lastWokenState` bad), and the next tick

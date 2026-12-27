@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALERT_PERSISTENCE_MS, episodeWorked, isPersistentBad, needsWake, recoveryHearer, wakeLost, wakeState } from "./alert-poll-logic";
+import { ALERT_PERSISTENCE_MS, episodeWorked, isPersistentBad, needsWake, recoveryHearer, turnHeardEnds, wakeLost, wakeState } from "./alert-poll-logic";
 import type { AlertGroupStateRow } from "./store/alert-poll";
 
 const NOW = new Date("2026-09-22T12:00:00.000Z");
@@ -137,5 +137,21 @@ describe("episodeWorked (AFK-11509)", () => {
   it("is false where an end's last write came within a write of the start, or after it", () => {
     expect(episodeWorked(start, ["2026-11-28T08:36:55.452Z", "2026-11-28T08:40:21.001Z"], 60_000)).toBe(false);
     expect(episodeWorked(start, ["2026-11-28T08:45:00.000Z"], 60_000)).toBe(false);
+  });
+});
+
+describe("turnHeardEnds (AFK-13281)", () => {
+  const ends = ["2026-12-06T04:27:33.528Z", "2026-12-06T04:38:09.376Z"];
+
+  it("is true where the turn ended a write or more after the last end's last write", () => {
+    expect(turnHeardEnds("2026-12-06T04:39:09.376Z", ends, 60_000)).toBe(true);
+    expect(turnHeardEnds("2026-12-06T04:45:37.440Z", ends, 60_000)).toBe(true);
+  });
+
+  it("is false where the turn ended within a write of the last end, where no turn ended, where no end is read, or where an end came after the turn", () => {
+    expect(turnHeardEnds("2026-12-06T04:39:09.375Z", ends, 60_000)).toBe(false);
+    expect(turnHeardEnds(null, ends, 60_000)).toBe(false);
+    expect(turnHeardEnds("2026-12-06T04:45:37.440Z", [], 60_000)).toBe(false);
+    expect(turnHeardEnds("2026-12-06T04:45:37.440Z", [...ends, "2026-12-06T04:46:10.000Z"], 60_000)).toBe(false);
   });
 });

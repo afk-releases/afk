@@ -49,6 +49,10 @@ function world(collectBySource: Map<number, () => Promise<AlertReading[] | null>
   const starts = new Map<string, string>();
   /** The hub's unclean ends: when the next process found each, and the dead process's last write. */
   const uncleanEnds: { foundAt: string; lastAt: string }[] = [];
+  /** When each session this suite names last ended a turn (AFK-13281); any other ended none. */
+  const lastTurns = new Map<string, string>();
+  /** When a session went to `error` or lost its runner (AFK-13281). */
+  const failures: string[] = [];
   const doorByProduct = new Map<string, AlertTold[]>();
   const held = new Map<string, (r: Exclude<AlertTold, { held: true }>) => Promise<void>>();
   function queueTell(productId: string, result: AlertTold) {
@@ -85,6 +89,8 @@ function world(collectBySource: Map<number, () => Promise<AlertReading[] | null>
     sessionEnded: async (sessionId) => ended.has(sessionId),
     sessionStarted: async (sessionId) => starts.get(sessionId) ?? null,
     uncleanEndsSince: async (sinceIso) => uncleanEnds.filter((e) => e.foundAt >= sinceIso).map((e) => e.lastAt),
+    lastTurnEnded: async (sessionId) => lastTurns.get(sessionId) ?? null,
+    sessionFailedSince: async (sinceIso) => failures.some((at) => at >= sinceIso),
     collect: async (source: AlertSourceRow) => {
       const fn = collectBySource.get(source.id);
       if (!fn) throw new Error(`no scripted collector for source ${source.id}`);
@@ -99,7 +105,7 @@ function world(collectBySource: Map<number, () => Promise<AlertReading[] | null>
       return await say(productId, result, s, settled, prefer);
     },
   };
-  return { w, woken, queueWakeResult, queueTell, turnEnds, ended, starts, uncleanEnds };
+  return { w, woken, queueWakeResult, queueTell, turnEnds, ended, starts, uncleanEnds, lastTurns, failures };
 }
 
 function forProduct<T extends { productId: string }>(woken: T[], id: string): T[] {
@@ -678,7 +684,17 @@ describe("sweepAlertPoll", () => {
    * the whole episode, and the recovery is marked heard with no word.
    */
   describe("a recovery of the hub's unclean end", () => {
-    async function episode(opts: { told: string | null; started?: string; ends: { foundAt: string; lastAt: string }[] }) {
+    /** `toldAt` is the tick that tells the bad, after one five minutes before it, and `recoveredAt` the tick that reads it ok. */
+    type Episode = { told: string | null; started?: string; ends: { foundAt: string; lastAt: string }[]; toldAt?: string; recoveredAt?: string; turnEnded?: string; failedAt?: string };
+    /** What the scripted world holds of the session told of the bad: its start and its last turn's end, and any session's failure. */
+    function scriptTold(t: ReturnType<typeof world>, told: string, opts: Episode) {
+      if (opts.started) t.starts.set(told, opts.started);
+      if (opts.turnEnded) t.lastTurns.set(told, opts.turnEnded);
+      if (opts.failedAt) t.failures.push(opts.failedAt);
+    }
+    async function episode(opts: Episode) {
+      const toldAt = Date.parse(opts.toldAt ?? "2026-11-28T08:41:21Z");
+      const recoveredAt = Date.parse(opts.recoveredAt ?? "2026-11-28T09:43:46Z");
       const product = await createProduct(`Alert ${Math.random()}`);
       await setProductRole(product.id, "ops_manager", true);
       const source = await upsertAlertSource({ productId: product.id, kind: "grafana", label: "Hub" });
@@ -686,21 +702,21 @@ describe("sweepAlertPoll", () => {
       const t = world(new Map([[source.id, async () => [{ groupKey: UNCLEAN_GROUP_KEY, label: "unclean end", bad }]]]));
       const group = async () => (await listAlertGroupStates(product.id)).find((g) => g.groupKey === UNCLEAN_GROUP_KEY)!;
       t.queueTell(product.id, { woke: opts.told ?? "unheard" });
-      await sweepAlertPoll(new Date("2026-11-28T08:36:21Z"), t.w);
-      await sweepAlertPoll(new Date("2026-11-28T08:41:21Z"), t.w); // persistent: the bad is told
+      await sweepAlertPoll(new Date(toldAt - 5 * 60_000), t.w);
+      await sweepAlertPoll(new Date(toldAt), t.w); // persistent: the bad is told
       if (opts.told) {
         await markAlertsRead(product.id, opts.told);
-        if (opts.started) t.starts.set(opts.told, opts.started);
+        scriptTold(t, opts.told, opts);
       } else {
-        await markAlertGroupWoken((await group()).id, "bad", "2026-11-28T08:41:21.000Z", null);
+        await markAlertGroupWoken((await group()).id, "bad", new Date(toldAt).toISOString(), null);
       }
       t.ended.add(opts.told ?? "unheard");
       t.uncleanEnds.push(...opts.ends);
       t.woken.length = 0;
       bad = false;
       t.queueTell(product.id, { woke: "fresh" });
-      await sweepAlertPoll(new Date("2026-11-28T09:43:46Z"), t.w);
-      return { words: forProduct(t.woken, product.id), group: await group(), tick: () => sweepAlertPoll(new Date("2026-11-28T09:48:46Z"), t.w), again: async () => forProduct(t.woken, product.id) };
+      await sweepAlertPoll(new Date(recoveredAt), t.w);
+      return { words: forProduct(t.woken, product.id), group: await group(), tick: () => sweepAlertPoll(new Date(recoveredAt + 5 * 60_000), t.w), again: async () => forProduct(t.woken, product.id) };
     }
 
     it("wakes no one where the ended session told of the bad started after the last end, and marks it heard (9 and 28 Nov)", async () => {
@@ -746,6 +762,79 @@ describe("sweepAlertPoll", () => {
 
       expect(e.words).toEqual([expect.objectContaining({ live: null, task: expect.stringContaining("- unclean end: ok.") })]);
       expect(e.group).toMatchObject({ lastWokenState: "ok", wokenSessionId: "fresh" });
+    });
+
+    /*
+     * AFK-13281: a session told of the bad mid-episode, which ended its last
+     * turn once the last end could be read, with no session in error and no
+     * runner lost since the first end, worked it too, wherever it started.
+     */
+    const dec6 = {
+      told: "heard",
+      started: "2026-12-06T03:43:28.477Z",
+      toldAt: "2026-12-06T04:38:57.000Z",
+      recoveredAt: "2026-12-06T05:40:21.000Z",
+      turnEnded: "2026-12-06T04:45:37.440Z",
+      ends: [
+        { foundAt: "2026-12-06T04:28:29.774Z", lastAt: "2026-12-06T04:27:33.528Z" },
+        { foundAt: "2026-12-06T04:33:39.376Z", lastAt: "2026-12-06T04:32:59.776Z" },
+        { foundAt: "2026-12-06T04:38:31.953Z", lastAt: "2026-12-06T04:37:34.436Z" },
+        { foundAt: "2026-12-06T04:38:55.732Z", lastAt: "2026-12-06T04:38:09.376Z" },
+      ],
+    };
+
+    it("wakes no one where the told session started an hour before the last end and ended its last turn after it (6 Dec)", async () => {
+      const e = await episode(dec6);
+
+      expect(e.words).toEqual([]);
+      expect(e.group).toMatchObject({ state: "ok", lastWokenState: "ok", lastWokenAt: "2026-12-06T05:40:21.000Z", wokenSessionId: null, toldSessionId: null });
+      await e.tick();
+      expect(await e.again()).toEqual([]);
+    });
+
+    const dec27 = {
+      told: "heard",
+      started: "2026-12-27T04:40:19.539Z",
+      toldAt: "2026-12-27T04:40:19.000Z",
+      recoveredAt: "2026-12-27T05:46:00.000Z",
+      turnEnded: "2026-12-27T04:54:20.972Z",
+      ends: [
+        { foundAt: "2026-12-27T04:35:29.917Z", lastAt: "2026-12-27T04:35:17.476Z" },
+        { foundAt: "2026-12-27T04:43:08.850Z", lastAt: "2026-12-27T04:41:59.919Z" },
+      ],
+    };
+
+    it("wakes no one where the told session started between the ends and ended its last turn after the last (27 Dec)", async () => {
+      const e = await episode(dec27);
+
+      expect(e.words).toEqual([]);
+      expect(e.group).toMatchObject({ state: "ok", lastWokenState: "ok", wokenSessionId: null });
+    });
+
+    it("wakes the role where the told session ended its last turn before the last end could be read", async () => {
+      const e = await episode({ ...dec6, turnEnded: "2026-12-06T04:39:09.375Z" });
+
+      expect(e.words).toEqual([expect.objectContaining({ live: null, task: expect.stringContaining("- unclean end: ok.") })]);
+      expect(e.group).toMatchObject({ lastWokenState: "ok", wokenSessionId: "fresh" });
+    });
+
+    it("wakes the role where a session went to error during the episode (from its first end)", async () => {
+      const e = await episode({ ...dec6, failedAt: "2026-12-06T04:27:33.528Z" });
+
+      expect(e.words).toEqual([expect.objectContaining({ live: null, task: expect.stringContaining("- unclean end: ok.") })]);
+      expect(e.group).toMatchObject({ lastWokenState: "ok", wokenSessionId: "fresh" });
+    });
+
+    it("spares the wake where a session went to error only before the episode's first end", async () => {
+      const e = await episode({ ...dec6, failedAt: "2026-12-06T04:27:33.527Z" });
+
+      expect(e.words).toEqual([]);
+    });
+
+    it("wakes the role where a runner was lost after the episode's first end, though before the told session started", async () => {
+      const e = await episode({ ...dec27, failedAt: "2026-12-27T04:38:00.000Z" });
+
+      expect(e.words).toEqual([expect.objectContaining({ live: null })]);
     });
 
     it("wakes the role where the store no longer holds that session's start", async () => {

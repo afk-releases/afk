@@ -97,6 +97,8 @@ export const {
   settledLiveSince,
   markHeard,
   lastTurnBegun,
+  lastTurnEnded,
+  sessionFailedSince,
   tellCall,
   stampCallTells,
   markTaken,

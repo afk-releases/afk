@@ -97,7 +97,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/proposed-deliveries.test.ts` | 0.062 | loads (lander, ready-sweep) | *when touched* |
 | `src/lib/delivery/publish.test.ts` | 0.061 | edge (store, git) | *when touched* |
 | `src/lib/proposed-deliveries-staging.test.ts` | 0.061 | loads (ready-sweep) | *when touched* |
-| `src/lib/alert-poll-sweep.test.ts` | 0.057 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
+| `src/lib/alert-poll-sweep.test.ts` | 0.075 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/lib/environments/deploy-copy-release.test.ts` | 0.057 | edge (store, git) | *when touched* |
 | `src/lib/session-manager-accounts.test.ts` | 0.055 | calls (2) | *when touched* |
 | `src/lib/still-take.test.ts` | 0.055 | edge (store, git) | *when touched* |

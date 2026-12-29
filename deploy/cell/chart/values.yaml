@@ -521,7 +521,10 @@ network:
   # address reaches 8443, by Cilium's `host` entity, beside the agent's own
   # pods and any webhookSources, and nothing else does. The other way, the
   # agent, and the gateway where sessionsKube is on, reach the API server by
-  # Cilium's `kube-apiserver` entity on 6443 alone (AFK-15215).
+  # Cilium's `kube-apiserver` entity on 6443 alone (AFK-15215), and a fenced
+  # virtual environment's control plane does too, in a policy the agent
+  # writes under the environment API role this renders (rbac.yaml,
+  # AFK-15220).
   webhookFromNode: false
 
 # The agent's own release image (AFK-4677), in the cell's Zot: afk/agent by

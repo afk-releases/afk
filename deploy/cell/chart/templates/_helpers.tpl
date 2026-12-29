@@ -30,6 +30,11 @@ afk-cell-{{ include "afk-cell.name" . }}-deployer
 afk-cell-{{ include "afk-cell.name" . }}-vcluster
 {{- end -}}
 
+{{/* What the agent may write in a fenced virtual environment's namespace, where it binds it (AFK-15220): one CiliumNetworkPolicy by name, under network.webhookFromNode alone. */}}
+{{- define "afk-cell.environmentApiRole" -}}
+afk-cell-{{ include "afk-cell.name" . }}-environment-api
+{{- end -}}
+
 {{- define "afk-cell.agentName" -}}
 afk-cell-{{ include "afk-cell.name" . }}-agent
 {{- end -}}

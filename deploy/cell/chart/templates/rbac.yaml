@@ -14,7 +14,9 @@
 #   deployer role to that environment's own deployer, and, for a virtual
 #   cluster, the vcluster role to its syncer, cluster-wide. It installs
 #   nothing as itself: a chart goes in as the deployer, which holds no more
-#   than the deployer role.
+#   than the deployer role. Under network.webhookFromNode it binds the
+#   environment API role to itself in a fenced virtual environment's
+#   namespace alone (AFK-15220), for that one CiliumNetworkPolicy there.
 # - It reads the chart's cluster-scoped objects, so a self-upgrade that
 #   leaves them unchanged writes nothing to them. One that changes them is a
 #   person's install (deploy/cell/install.sh).
@@ -76,7 +78,7 @@ rules:
     verbs: [get, list, create, patch, update, delete]
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: [{{ include "afk-cell.clientRole" . }}, {{ include "afk-cell.deployerRole" . }}, {{ include "afk-cell.vclusterRole" . }}]
+    resourceNames: [{{ include "afk-cell.clientRole" . }}, {{ include "afk-cell.deployerRole" . }}, {{ include "afk-cell.vclusterRole" . }}{{ if .Values.network.webhookFromNode }}, {{ include "afk-cell.environmentApiRole" . }}{{ end }}]
     verbs: [bind]
   # A virtual cluster's syncer's binding (AFK-814), named and held by the
   # admission policy to the vcluster role and the cell's own namespaces.
@@ -248,6 +250,26 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [roles, rolebindings]
     verbs: ["*"]
+{{- if .Values.network.webhookFromNode }}
+---
+# The environment API role (AFK-15220): where the API server runs on the
+# node itself, as k3s's does, Cilium gives its address identities no ipBlock
+# selects, so a fenced virtual environment's control plane reaches it by the
+# `kube-apiserver` entity, in a CiliumNetworkPolicy the agent writes. The
+# agent binds this role to itself in that environment's namespace alone (the
+# admission policy holds the binding there), and it grants that one policy
+# by name, nothing else of Cilium's. The deployer never holds it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "afk-cell.environmentApiRole" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
+    resourceNames: [afk-cell-vcluster-api]
+    verbs: [get, create, patch, update, delete]
+{{- end }}
 ---
 # The vcluster role (AFK-814): what a virtual cluster's syncer reads of the
 # host, in place of the ClusterRole vcluster would make itself, which the

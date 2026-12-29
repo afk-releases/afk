@@ -482,6 +482,7 @@ import {
   environmentManifests,
   egressSecret,
   EGRESS_LABEL,
+  VCLUSTER_API_BINDING,
   VCLUSTER_API_POLICY,
   vclusterBinding,
   vclusterValues,
@@ -603,6 +604,19 @@ import {
 // The fences it applies live in templates.mts (AFK-1004), and are still read from here.
 export * from "./templates.mts";
 export * from "./forwarder-admission.mts";
+
+/** What the start-up pass over environments writes beside every NetworkPolicy (AFK-15220): the binding first, then the policy it grants. */
+const POLICY_PASS_KINDS = new Set([`RoleBinding/${VCLUSTER_API_BINDING}`, `CiliumNetworkPolicy/${VCLUSTER_API_POLICY}`]);
+
+/** Whether the start-up pass writes this manifest: every NetworkPolicy, and those {@link POLICY_PASS_KINDS} names. */
+function passWrites(m: { body: Record<string, any> }): boolean {
+  return m.body.kind === "NetworkPolicy" || POLICY_PASS_KINDS.has(`${m.body.kind}/${m.body.metadata.name}`);
+}
+
+/** The agent's own bindings in an environment's namespace, past which a 403 is retried until RBAC counts them (AFK-4543, AFK-15220). */
+function bindsAgent(path: string, ns: string): boolean {
+  return ["afk-cell-agent", VCLUSTER_API_BINDING].some((b) => path.endsWith(`/namespaces/${ns}/rolebindings/${b}`));
+}
 
 /**
  * How much output one child this process runs may hand back (AFK-8990): a
@@ -768,6 +782,8 @@ export interface Config {
     /** The ClusterRole an environment's deployer is bound to, and the one a virtual cluster's syncer is. */
     deployerRole: string;
     vclusterRole: string;
+    /** The ClusterRole the fence renders under `network.webhookFromNode` (AFK-15220), which the agent binds in a fenced virtual environment's namespace for its CiliumNetworkPolicy there. */
+    apiRole: string;
     vcluster: { repo: string; version: string };
   } | null;
   /** The cell's BuildKit, as a client reaches it: `tcp://buildkit.<namespace>.svc:1234`. */
@@ -1525,6 +1541,7 @@ function environmentsOf(env: Env, need: (k: string) => string): Config["environm
     ingressPods: json(env.CELL_ENV_INGRESS_PODS, null),
     deployerRole: trimmedOr(env, "CELL_DEPLOYER_ROLE", `afk-cell-${need("CELL_NAME")}-deployer`),
     vclusterRole: trimmedOr(env, "CELL_VCLUSTER_ROLE", `afk-cell-${need("CELL_NAME")}-vcluster`),
+    apiRole: trimmedOr(env, "CELL_ENVIRONMENT_API_ROLE", `afk-cell-${need("CELL_NAME")}-environment-api`),
     vcluster: { repo: trimmedOr(env, "CELL_VCLUSTER_REPO", "https://charts.loft.sh"), version: trimmedOr(env, "CELL_VCLUSTER_VERSION", "0.37.8") },
   };
 }
@@ -5262,11 +5279,15 @@ export class Agent {
    * tightens reaches environments installed before it without a deploy.
    * Fenced is the namespace's own label; a virtual cluster and the cell's
    * resolver stay as its policies show them, since only an install remakes
-   * its pods off the cluster's DNS. Only policies are written.
+   * its pods off the cluster's DNS. Only policies are written, and, for a
+   * virtual cluster where the fence renders the environment API role
+   * (AFK-15220), the agent's binding of that role before its
+   * CiliumNetworkPolicy.
    */
   async policiesInEnvironmentsOf(c: CellClient): Promise<void> {
     if (!this.cfg.environments) return void this.policiesInEnvironments.add(c.id);
     const ownPolicies = await this.ownPolicies();
+    const apiEntity = await this.apiEntity();
     await this.overEnvironments(c, this.policiesInEnvironments, this.policiesLeft, "NetworkPolicies", async (n) => {
       const labels = n.metadata?.labels ?? {};
       const slug = labels[PRODUCT_LABEL];
@@ -5277,8 +5298,8 @@ export class Agent {
       const fenced = labels[EGRESS_LABEL] === "gateway";
       const virtual = fenced && !!(await this.kube.get(`${policies}/${VCLUSTER_API_POLICY}`));
       const resolver = fenced && JSON.stringify((await this.kube.get(`${policies}/afk-cell`))?.spec?.egress ?? []).includes(`"app":"${ENV_RESOLVER.app}"`);
-      const manifests = environmentManifests(this.cfg, c, slug, env, { fenced, virtual, ownPolicies, resolver, pull: this.pulls.get(c.id) ?? null });
-      for (const m of manifests) if (m.body.kind === "NetworkPolicy") await this.kube.apply(m.path, m.body);
+      const manifests = environmentManifests(this.cfg, c, slug, env, { fenced, virtual, ownPolicies, resolver, apiEntity, pull: this.pulls.get(c.id) ?? null });
+      for (const m of manifests.filter(passWrites)) await this.kube.apply(m.path, m.body);
     });
   }
 
@@ -10132,6 +10153,15 @@ const base=process.env.BAO;
     return res.headers.get("docker-content-digest");
   }
 
+  /**
+   * Whether the fence renders the environment API role (AFK-15220), as it
+   * does under `network.webhookFromNode`: read at each install, so a cell
+   * release that upgrades ahead of its fence writes what it wrote before.
+   */
+  async apiEntity(): Promise<boolean> {
+    return !!(await this.kube.get(`/apis/rbac.authorization.k8s.io/v1/clusterroles/${this.cfg.environments!.apiRole}`).catch(() => null));
+  }
+
   /** Whether the fence admits an environment's own NetworkPolicies (AFK-1570): read off its deployer role at each install. */
   async ownPolicies(): Promise<boolean> {
     const role = await this.kube.get(`/apis/rbac.authorization.k8s.io/v1/clusterroles/${this.cfg.environments!.deployerRole}`).catch(() => null);
@@ -10149,7 +10179,8 @@ const base=process.env.BAO;
     const ownPolicies = await this.ownPolicies();
     // Off the cluster's DNS only once the fence points its pods at the cell's resolver (AFK-1622).
     const resolver = way.fenced && (await this.environmentDnsByFence());
-    const manifests = environmentManifests(this.cfg, client, slug, env, { fenced: way.fenced, virtual: opts.virtual, ownPolicies, resolver, pull: this.pulls.get(client.id) ?? null });
+    const apiEntity = await this.apiEntity();
+    const manifests = environmentManifests(this.cfg, client, slug, env, { fenced: way.fenced, virtual: opts.virtual, ownPolicies, resolver, apiEntity, pull: this.pulls.get(client.id) ?? null });
     // Past its own RoleBinding, a write refused with a 403 is retried until the binding counts or the bound runs out (AFK-4543).
     let boundAt = 0;
     for (const m of manifests) {
@@ -10164,11 +10195,11 @@ const base=process.env.BAO;
           await sleep(this.bindingPollMs);
         }
       }
-      if (m.path.endsWith(`/namespaces/${ns}/rolebindings/afk-cell-agent`)) boundAt = Date.now();
+      if (bindsAgent(m.path, ns)) boundAt = Date.now();
     }
     if (way.fenced && way.gateway) {
       // A policy left from before it was fenced, or from when it ran without a virtual cluster, goes.
-      if (!opts.virtual) await this.kube.remove(`/apis/networking.k8s.io/v1/namespaces/${ns}/networkpolicies/${VCLUSTER_API_POLICY}`).catch(() => {});
+      if (!opts.virtual) await this.dropVirtualPolicies(ns, apiEntity);
       const labels = { [CELL_LABEL]: this.cfg.cell, [CLIENT_LABEL]: client.id };
       const address = (await this.kube.get(this.nsPath("service", "afk-gateway")).catch(() => null))?.spec?.clusterIP;
       const own = `${environmentHostLabel(slug, env)}.${this.cfg.environments!.domain}`;
@@ -10185,6 +10216,19 @@ const base=process.env.BAO;
     }
     if (this.cfg.openbao) await this.writeJwt(client, ns, { clientId: client.id, purpose: "eso", product: slug, environment: env });
     return ns;
+  }
+
+  /**
+   * A virtual cluster's way to the cluster's API, where the environment has
+   * none now: its NetworkPolicy, and where the fence renders the environment
+   * API role (AFK-15220), its CiliumNetworkPolicy while the binding that
+   * grants it stands, then the binding.
+   */
+  async dropVirtualPolicies(ns: string, apiEntity: boolean): Promise<void> {
+    await this.kube.remove(`/apis/networking.k8s.io/v1/namespaces/${ns}/networkpolicies/${VCLUSTER_API_POLICY}`).catch(() => {});
+    if (!apiEntity) return;
+    await this.kube.remove(`/apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`).catch(() => {});
+    await this.kube.remove(`/apis/rbac.authorization.k8s.io/v1/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`).catch(() => {});
   }
 
   /**

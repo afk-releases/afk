@@ -10,6 +10,7 @@ import {
   environmentManifests,
   PROXY_VARS,
   readConfig,
+  VCLUSTER_API_BINDING,
   VCLUSTER_API_POLICY,
   vclusterValues,
   wayOut,
@@ -81,6 +82,41 @@ describe("a Do's own environment's namespace behind the gateway (AFK-1562)", () 
     expect(p.spec.egress[0].ports.map((x: any) => x.port)).toEqual([443, 6443]);
     expect(p.spec.egress[0].to[0].ipBlock.except).toEqual(["10.244.0.0/16"]);
     expect(p.spec.egress[0].to).toHaveLength(1);
+  });
+
+  it("lets a virtual cluster's control plane reach an API server on its node by Cilium's kube-apiserver entity alone (AFK-15220)", () => {
+    const m = environmentManifests(cfg, client, "shop", "do-afk-1562", { fenced: true, virtual: true, apiEntity: true });
+    const ns = "fixture-shop-do-afk-1562";
+    const at = (kind: string) => m.findIndex((x) => x.body.kind === kind && x.body.metadata.name === (kind === "RoleBinding" ? VCLUSTER_API_BINDING : VCLUSTER_API_POLICY));
+    // The agent's binding of the fence's role, in this namespace alone, comes before the policy it grants.
+    expect(m[at("RoleBinding")]).toEqual({
+      path: `/apis/rbac.authorization.k8s.io/v1/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`,
+      body: expect.objectContaining({
+        metadata: expect.objectContaining({ name: VCLUSTER_API_BINDING, namespace: ns }),
+        roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name: "afk-cell-fixture-environment-api" },
+        subjects: [{ kind: "ServiceAccount", name: "afk-cell-agent", namespace: "afk-cell-fixture" }],
+      }),
+    });
+    expect(at("RoleBinding")).toBeLessThan(at("CiliumNetworkPolicy"));
+    const cnp = m[at("CiliumNetworkPolicy")];
+    expect(cnp.path).toBe(`/apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`);
+    expect(cnp.body.spec).toEqual({
+      endpointSelector: { matchLabels: { app: "vcluster" }, matchExpressions: [{ key: "vcluster.loft.sh/managed-by", operator: "DoesNotExist" }] },
+      egress: [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] }],
+    });
+    // No pod of the environment gains the node as a whole, nor anything beside the API server.
+    expect(m.filter((x) => JSON.stringify(x.body).includes('"host"'))).toEqual([]);
+    expect(m.filter((x) => x.body.kind === "CiliumNetworkPolicy")).toHaveLength(1);
+  });
+
+  it("writes exactly main's manifests where the fence renders no environment API role, or the environment has no virtual cluster (AFK-15220)", () => {
+    const main = environmentManifests(cfg, client, "shop", "do-afk-1562", { fenced: true, virtual: true });
+    const added = environmentManifests(cfg, client, "shop", "do-afk-1562", { fenced: true, virtual: true, apiEntity: true });
+    expect(main.some((x) => x.body.kind === "CiliumNetworkPolicy" || x.body.metadata.name === VCLUSTER_API_BINDING)).toBe(false);
+    expect(added.filter((x) => x.body.kind !== "CiliumNetworkPolicy" && x.body.metadata.name !== VCLUSTER_API_BINDING)).toEqual(main);
+    for (const way of [{ fenced: true }, { fenced: false, virtual: true }] as const) {
+      expect(environmentManifests(cfg, client, "shop", "do-afk-1562", { ...way, apiEntity: true })).toEqual(environmentManifests(cfg, client, "shop", "do-afk-1562", way));
+    }
   });
 
   it("lets a virtual cluster's control plane reach the API server where denyCidrs holds it (AFK-13741)", () => {
@@ -170,6 +206,8 @@ describe("the agent's side of a Do's environment (AFK-1562)", () => {
     await a.ensureEnvironment(client, "shop", "do-afk-1562", installWay(cfg, "do-afk-1562", gw));
     expect(calls).toContain(`apply /api/v1/namespaces/fixture-shop-do-afk-1562/secrets/afk-egress http://env-1:${gw.token}@10.0.0.40:3128`);
     expect(calls).toContain(`remove /apis/networking.k8s.io/v1/namespaces/fixture-shop-do-afk-1562/networkpolicies/${VCLUSTER_API_POLICY}`);
+    // A fence with no environment API role: no Cilium policy, and no binding, made or removed (AFK-15220).
+    expect(calls.filter((c) => !c.startsWith("get ") && (c.includes("cilium.io") || c.includes(VCLUSTER_API_BINDING)))).toEqual([]);
     // Refused before anything is applied (AFK-2043).
     calls.length = 0;
     await expect(a.envInstall({ clientId: "c1", product: "shop", env: "do-afk-1562", tree: "t".repeat(32) } as never)).rejects.toThrow(/no gateway token/);
@@ -178,6 +216,62 @@ describe("the agent's side of a Do's environment (AFK-1562)", () => {
     await a.ensureEnvironment(client, "shop", "integration", installWay(cfg, "integration"));
     await agentOf(open, calls).ensureEnvironment(client, "shop", "do-afk-1562", installWay(open, "do-afk-1562"));
     expect(calls.some((x) => x.includes("afk-egress"))).toBe(false);
+  });
+
+  it("binds the fence's environment API role and writes its Cilium policy only once the fence renders the role, and removes both with the virtual cluster (AFK-15220)", async () => {
+    const ns = "fixture-shop-do-afk-15220";
+    const role = "/apis/rbac.authorization.k8s.io/v1/clusterroles/afk-cell-fixture-environment-api";
+    const calls: string[] = [];
+    const fenced = (fence: boolean) => {
+      const k = kube(calls);
+      const get = k.get;
+      return { ...k, get: async (p: string) => (p === role && fence ? { metadata: { name: "afk-cell-fixture-environment-api" } } : get(p)) } as unknown as Kube;
+    };
+    const binding = `/apis/rbac.authorization.k8s.io/v1/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`;
+    const cnp = `/apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`;
+    const writes = () => calls.filter((c) => !c.startsWith("get ") && (c.includes("cilium.io") || c.includes(VCLUSTER_API_BINDING)));
+    const agent = (fence: boolean) => {
+      const a = new Agent(cfg, fenced(fence));
+      a.served.set(client.id, client);
+      a.call = (async () => ({ jwt: "jwt" })) as never;
+      return a;
+    };
+    await agent(true).ensureEnvironment(client, "shop", "do-afk-15220", installWay(cfg, "do-afk-15220", gw), { virtual: true });
+    expect(writes()).toEqual([`apply ${binding}`, `apply ${cnp}`]);
+    // Without a virtual cluster, the policy goes while the binding that grants it stands, then the binding.
+    calls.length = 0;
+    await agent(true).ensureEnvironment(client, "shop", "do-afk-15220", installWay(cfg, "do-afk-15220", gw));
+    expect(writes()).toEqual([`remove ${cnp}`, `remove ${binding}`]);
+    // A fence that predates the role: what main wrote, nothing Cilium's.
+    calls.length = 0;
+    await agent(false).ensureEnvironment(client, "shop", "do-afk-15220", installWay(cfg, "do-afk-15220", gw), { virtual: true });
+    expect(calls).toContain(`get ${role}`);
+    expect(writes()).toEqual([]);
+  });
+
+  it("retries its Cilium policy's 403 from its binding of the environment API role, as from its own (AFK-15220)", async () => {
+    const ns = "fixture-shop-do-afk-15221";
+    const calls: string[] = [];
+    let refused = 0;
+    const k = kube(calls);
+    const fence = {
+      ...k,
+      get: async (p: string) => (p.endsWith("/clusterroles/afk-cell-fixture-environment-api") ? { kind: "ClusterRole" } : k.get(p)),
+      apply: async (p: string, b: any) => {
+        // The binding lands well past the bound of the agent's own; the policy it grants is refused once, as RBAC lags.
+        if (p.endsWith(`/rolebindings/${VCLUSTER_API_BINDING}`)) await new Promise((r) => setTimeout(r, 120));
+        if (p.includes("/ciliumnetworkpolicies/") && refused++ === 0) throw new Error(`apply ${p}: 403 forbidden`);
+        return k.apply(p, b);
+      },
+    } as unknown as Kube;
+    const a = new Agent(cfg, fence);
+    a.served.set(client.id, client);
+    a.call = (async () => ({ jwt: "jwt" })) as never;
+    a.bindingWaitMs = 60;
+    a.bindingPollMs = 5;
+    await a.ensureEnvironment(client, "shop", "do-afk-15221", installWay(cfg, "do-afk-15221", gw), { virtual: true });
+    expect(calls).toContain(`apply /apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`);
+    expect(refused).toBe(2);
   });
 
   it("fences the namespace as env-install's row in FENCES says, and nowhere else decides it (AFK-2548)", async () => {

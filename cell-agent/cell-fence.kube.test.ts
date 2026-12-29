@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
-import { Agent, readConfig, wayOut, type Kube } from "./agent.mts";
+import { Agent, readConfig, VCLUSTER_API_BINDING, VCLUSTER_API_POLICY, wayOut, type Kube } from "./agent.mts";
 import { startKubeApi, type KubeApi } from "./kube-api.fixture.ts";
 import { stampStandIn } from "./chart-image.fixture";
 
@@ -30,6 +30,7 @@ const values = `name: fixture
 hub: { machines: https://m.example.test, join: https://j.example.test }
 zot: { hostname: ${ZOT} }
 environments: { domain: cell.afk.example.com }
+network: { webhookFromNode: true }
 sessionsKube:
   enabled: true
   identities: [do]
@@ -56,6 +57,7 @@ function render(part: "fence" | "cell"): Doc[] {
 }
 
 const ADMISSION = "/apis/admissionregistration.k8s.io/v1";
+const CILIUM = "/apis/cilium.io/v2";
 const RBAC = "/apis/rbac.authorization.k8s.io/v1";
 /** Where a rendered object is created: its kind's collection. */
 const AT: Record<string, (d: Doc) => string> = {
@@ -84,7 +86,22 @@ const POLICIES = [
   "ClusterRole/afk-cell-fixture-client",
   "ClusterRole/afk-cell-fixture-deployer",
   "ClusterRole/afk-cell-fixture-vcluster",
+  "ClusterRole/afk-cell-fixture-environment-api",
+  "ValidatingAdmissionPolicy/afk-cell-fixture-environment-api",
 ];
+
+/** CiliumNetworkPolicy's kind as the server serves it, its schema left open: no Cilium runs here. */
+const CILIUM_POLICIES = {
+  apiVersion: "apiextensions.k8s.io/v1",
+  kind: "CustomResourceDefinition",
+  metadata: { name: "ciliumnetworkpolicies.cilium.io" },
+  spec: {
+    group: "cilium.io",
+    scope: "Namespaced",
+    names: { kind: "CiliumNetworkPolicy", plural: "ciliumnetworkpolicies", singular: "ciliumnetworkpolicy" },
+    versions: [{ name: "v2", served: true, storage: true, schema: { openAPIV3Schema: { type: "object", "x-kubernetes-preserve-unknown-fields": true } } }],
+  },
+};
 
 let api: KubeApi;
 let session: Kube;
@@ -129,12 +146,25 @@ async function untilRefused(what: string, said: string, write: () => Promise<str
   }
 }
 
+/** Waits until the server serves `collection`, a CRD's kind being served only once the CRD is established. */
+async function untilServed(collection: string): Promise<void> {
+  for (const until = Date.now() + 60_000; ; await new Promise((done) => setTimeout(done, 250))) {
+    const served = await api.kube.list(collection).then(() => "", (e: Error) => e.message);
+    if (!served) return;
+    if (Date.now() > until) throw new Error(`${collection} wasn't served within 60 s: ${served}\n${api.log()}`);
+  }
+}
+
 beforeAll(async () => {
   api = await startKubeApi();
   // The cell's own namespace and the agent's identity there, which the fence release names but a person's install makes.
   await api.kube.create("/api/v1/namespaces", { apiVersion: "v1", kind: "Namespace", metadata: { name: CELL } });
-  // The environments' Gateway and its certificate are Envoy Gateway's and cert-manager's kinds, which hold no identity.
-  const fence = render("fence").filter((d) => !["Gateway", "Certificate"].includes(d.kind));
+  // The environments' Gateway and its certificate are Envoy Gateway's and cert-manager's kinds, and the fence's
+  // CiliumNetworkPolicies Cilium's, which hold no identity.
+  const fence = render("fence").filter((d) => !["Gateway", "Certificate", "CiliumNetworkPolicy"].includes(d.kind));
+  // Cilium's policy kind, which the agent writes in a fenced virtual environment under webhookFromNode (AFK-15220).
+  await api.kube.create("/apis/apiextensions.k8s.io/v1/customresourcedefinitions", CILIUM_POLICIES);
+  await untilServed(`${CILIUM}/ciliumnetworkpolicies`);
   const own = render("cell").filter((d) => ["Role/afk-cell-agent", "RoleBinding/afk-cell-agent", "ServiceAccount/afk-cell-agent"].includes(`${d.kind}/${d.metadata.name}`));
   expect(own).toHaveLength(3);
   const named = new Set(fence.map((d) => `${d.kind}/${d.metadata.name}`));
@@ -370,7 +400,37 @@ describe("the cell agent's identity under the fence (AFK-8137)", () => {
     expect(await api.kube.get(`${RBAC}/namespaces/${ns}/rolebindings/afk-cell-agent`)).not.toBeNull();
     expect(await api.kube.get(`${RBAC}/clusterrolebindings/afk-cell-fixture-vc-${ns}`)).not.toBeNull();
     expect(await api.kube.get(`/api/v1/namespaces/${ns}/secrets/afk-egress`)).not.toBeNull();
+    // Under webhookFromNode, its own binding of the environment API role there, and the policy it grants (AFK-15220).
+    expect((await api.kube.get(`${RBAC}/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`))?.roleRef.name).toBe("afk-cell-fixture-environment-api");
+    expect((await api.kube.get(`${CILIUM}/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`))?.spec.egress).toEqual([
+      { toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] },
+    ]);
   }, 180_000);
+
+  it("binds the environment API role in an environment's namespace alone, and writes no other Cilium policy (AFK-15220)", async () => {
+    const workloads = "fixture-acme-workloads";
+    await api.kube.create("/api/v1/namespaces", {
+      apiVersion: "v1",
+      kind: "Namespace",
+      metadata: { name: workloads, labels: { "afk.dev-squad.com/cell": "fixture", "afk.dev-squad.com/purpose": "workloads" } },
+    });
+    const bind = (at: string) =>
+      tried(
+        agentKube.create(`${RBAC}/namespaces/${at}/rolebindings`, {
+          apiVersion: "rbac.authorization.k8s.io/v1",
+          kind: "RoleBinding",
+          metadata: { name: `${VCLUSTER_API_BINDING}-${++n}` },
+          roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name: "afk-cell-fixture-environment-api" },
+          subjects: [{ kind: "ServiceAccount", name: "afk-cell-agent", namespace: CELL }],
+        }),
+      );
+    expect(await bind(workloads)).toContain("the cell agent binds only its cell's own roles");
+    expect(await bind(ns)).toBe("made");
+    // The role grants one policy by name: another in the environment, or any where the agent holds no binding, is RBAC's no.
+    const policy = (name: string) => ({ apiVersion: "cilium.io/v2", kind: "CiliumNetworkPolicy", metadata: { name }, spec: { endpointSelector: {}, egress: [{ toEntities: ["host"] }] } });
+    expect(await tried(agentKube.create(`${CILIUM}/namespaces/${ns}/ciliumnetworkpolicies`, policy("afk-cell-wider")))).toMatch(/: 403\b/);
+    expect(await tried(agentKube.apply(`${CILIUM}/namespaces/${workloads}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`, policy(VCLUSTER_API_POLICY)))).toMatch(/: 403\b/);
+  });
 
   it("is refused a read in an environment the client role doesn't grant, as AFK-8268's was", async () => {
     await expect(agentKube.get(`/apis/apps/v1/namespaces/${ns}/statefulsets/vcluster`)).rejects.toThrow(/: 403\b/);
@@ -420,6 +480,61 @@ describe("the cell agent's identity under the fence (AFK-8137)", () => {
         }),
       ),
     ).not.toBe("made");
+  });
+});
+
+describe("the one CiliumNetworkPolicy an environment holds (AFK-15220, AFK-15238)", () => {
+  const env = "fixture-shop-do-afk-15238";
+  const spec = () => ({
+    endpointSelector: { matchLabels: { app: "vcluster" }, matchExpressions: [{ key: "vcluster.loft.sh/managed-by", operator: "DoesNotExist" }] },
+    egress: [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] }],
+  });
+  // A dry run, which admission judges and the server never stores, unless `keep`.
+  const write = (name: string, body: Record<string, unknown>, at = env, keep = false) =>
+    tried(
+      api.kube.create(`${CILIUM}/namespaces/${at}/ciliumnetworkpolicies${keep ? "" : "?dryRun=All"}`, { apiVersion: "cilium.io/v2", kind: "CiliumNetworkPolicy", metadata: { name }, ...body }),
+    );
+  const said = "afk-cell-vcluster-api lets a virtual cluster's control plane reach the kube-apiserver entity on TCP 6443, and nothing else";
+
+  beforeAll(async () => {
+    await api.kube.create("/api/v1/namespaces", {
+      apiVersion: "v1",
+      kind: "Namespace",
+      metadata: { name: env, labels: { "afk.dev-squad.com/cell": "fixture", "afk.dev-squad.com/purpose": "environment" } },
+    });
+    const host = spec();
+    host.egress[0].toEntities = ["host"];
+    // The server enforces the policy only once its informer holds it.
+    await untilRefused("a CNP to the host entity", said, () => write("afk-cell-vcluster-api", { spec: host }));
+  }, 90_000);
+
+  it("refuses, even to the cluster's admin, every spec but the agent's, and any other name or a specs list", async () => {
+    const variants: [string, (s: ReturnType<typeof spec>) => Record<string, unknown>][] = [
+      ["the host entity beside", (s) => ((s.egress[0].toEntities = ["kube-apiserver", "host"]), { spec: s })],
+      ["the whole world", (s) => ((s.egress[0].toEntities = ["world"]), { spec: s })],
+      ["the kubelet's port in its place", (s) => ((s.egress[0].toPorts[0].ports[0].port = "10250"), { spec: s })],
+      ["any protocol", (s) => ((s.egress[0].toPorts[0].ports[0].protocol = "ANY"), { spec: s })],
+      ["443 beside 6443", (s) => (s.egress[0].toPorts[0].ports.push({ port: "443", protocol: "TCP" }), { spec: s })],
+      ["any port", (s) => ((s.egress[0] as Record<string, unknown>).toPorts = undefined, { spec: JSON.parse(JSON.stringify(s)) })],
+      ["a second rule", (s) => (s.egress.push({ toEntities: ["remote-node"], toPorts: s.egress[0].toPorts }), { spec: s })],
+      ["a synced pod's selector", (s) => ((s.endpointSelector.matchExpressions = []), { spec: s })],
+      ["every pod", (s) => ((s.endpointSelector = {} as never), { spec: s })],
+      ["an ingress rule beside", (s) => ({ spec: { ...s, ingress: [{ fromEntities: ["host"] }] } })],
+      ["a specs list beside", (s) => ({ spec: s, specs: [{ endpointSelector: {}, egress: [{ toEntities: ["host"] }] }] })],
+    ];
+    for (const [what, make] of variants) expect([what, await write("afk-cell-vcluster-api", make(spec()))]).toEqual([what, expect.stringContaining(said)]);
+    expect(await write("afk-cell-wider", { spec: spec() })).toContain("the only CiliumNetworkPolicy in an environment is the agent's afk-cell-vcluster-api");
+  });
+
+  it("admits exactly the agent's spec, and lets it be changed to nothing else", async () => {
+    expect(await write("afk-cell-vcluster-api", { spec: spec() }, env, true)).toBe("made");
+    const path = `${CILIUM}/namespaces/${env}/ciliumnetworkpolicies/afk-cell-vcluster-api`;
+    const wider = spec();
+    wider.egress[0].toEntities = ["host"];
+    expect(await tried(api.kube.apply(path, { apiVersion: "cilium.io/v2", kind: "CiliumNetworkPolicy", metadata: { name: "afk-cell-vcluster-api", namespace: env }, spec: wider }))).toContain(said);
+    expect((await api.kube.get(path))!.spec).toEqual(spec());
+    // A namespace not an environment's is left to the cell's other rules.
+    expect(await write("anything", { spec: { endpointSelector: {}, egress: [{ toEntities: ["host"] }] } }, MADE)).toBe("made");
   });
 });
 

@@ -326,9 +326,11 @@ spec: {}
 # no ipBlock selects, so the node reaches the webhooks' port by that entity,
 # on that port alone; afk-cell-api-server, below, is the agent's way back to
 # it. Needs Cilium, whose policy unions with the agent's NetworkPolicy
-# above. It is the fence's, so only a person's install.sh or a
-# fence delivery applies it: the agent's own Role reaches no cilium.io, and
-# its self-upgrade of the cell release never touches it.
+# above. It is the fence's, so only a person's install.sh or a fence
+# delivery applies it: the agent reaches no cilium.io but the one policy
+# the environment API role grants it in a fenced virtual environment's
+# namespace (rbac.yaml, AFK-15220), and its self-upgrade of the cell
+# release never touches this one.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

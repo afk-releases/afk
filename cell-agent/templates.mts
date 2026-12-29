@@ -4809,7 +4809,14 @@ export function environmentManifests(
   client: CellClient,
   slug: string,
   env: string,
-  { fenced, ownPolicies = false, virtual = false, resolver = false, pull = null }: { fenced: boolean; ownPolicies?: boolean; virtual?: boolean; resolver?: boolean; pull?: ZotPull | null },
+  {
+    fenced,
+    ownPolicies = false,
+    virtual = false,
+    resolver = false,
+    apiEntity = false,
+    pull = null,
+  }: { fenced: boolean; ownPolicies?: boolean; virtual?: boolean; resolver?: boolean; apiEntity?: boolean; pull?: ZotPull | null },
 ): { path: string; body: Record<string, any> }[] {
   if (!cfg.environments) throw new Error("this cell's chart names no environments domain, so it serves no environments");
   const ns = environmentNamespace(cfg, slug, env);
@@ -4854,7 +4861,7 @@ export function environmentManifests(
         subjects: [{ kind: "ServiceAccount", name: DEPLOYER, namespace: ns }],
       },
     },
-    ...(fenced ? environmentNetworkPolicy(cfg, ns, labels, { virtual, ownPolicies, resolver }) : networkPolicies(cfg, ns, labels, { environment: true, ownPolicies })),
+    ...(fenced ? environmentNetworkPolicy(cfg, ns, labels, { virtual, ownPolicies, resolver, apiEntity }) : networkPolicies(cfg, ns, labels, { environment: true, ownPolicies })),
     // A slim cell (AFK-1210) has no External Secrets: its secrets are plain.
     ...(cfg.openbao !== false ? [environmentSecretStore(cfg, ns, labels)] : []),
   ];
@@ -4888,12 +4895,15 @@ function doEnvironment(env: unknown): boolean {
  * cell names one in `apiServerCidrs`, taking only its single addresses, never
  * a range such as a VPC the agent may reach (AFK-13741): the selector leaves
  * out every pod its syncer copied from inside, which carries `vcluster.loft.sh/managed-by`.
+ * Where the API server runs on the node itself (`apiEntity`, AFK-15220), no
+ * ipBlock selects it under Cilium, so the same pods reach it by Cilium's
+ * `kube-apiserver` entity too, through {@link vclusterApiEntity}.
  */
 export function environmentNetworkPolicy(
   cfg: Config,
   ns: string,
   labels: Record<string, string>,
-  { virtual = false, ownPolicies = false, resolver = false }: { virtual?: boolean; ownPolicies?: boolean; resolver?: boolean } = {},
+  { virtual = false, ownPolicies = false, resolver = false, apiEntity = false }: { virtual?: boolean; ownPolicies?: boolean; resolver?: boolean; apiEntity?: boolean } = {},
 ): { path: string; body: Record<string, any> }[] {
   const ownCell = { namespaceSelector: { matchLabels: { [CELL_LABEL]: cfg.cell } } };
   const cellNs = { namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": cfg.namespace } } };
@@ -4954,9 +4964,50 @@ export function environmentNetworkPolicy(
         },
       },
     });
+    if (apiEntity) out.push(...vclusterApiEntity(cfg, ns, labels));
   }
   return out;
 }
+
+/**
+ * A fenced virtual environment's way to an API server on the node itself
+ * (AFK-15220), where the fence renders the environment API role, as it does
+ * under `network.webhookFromNode`: the agent's binding of that role in this
+ * namespace alone, which grants it this one CiliumNetworkPolicy by name, and
+ * then the policy, letting the control plane's pods reach Cilium's
+ * `kube-apiserver` entity on the API server's port. Cilium hands policy the
+ * Service's 443 already translated to it. Never the `host` entity, which
+ * would reach everything on the node.
+ */
+export function vclusterApiEntity(cfg: Config, ns: string, labels: Record<string, string>): { path: string; body: Record<string, any> }[] {
+  return [
+    {
+      path: `/apis/rbac.authorization.k8s.io/v1/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`,
+      body: {
+        apiVersion: "rbac.authorization.k8s.io/v1",
+        kind: "RoleBinding",
+        metadata: { name: VCLUSTER_API_BINDING, namespace: ns, labels },
+        roleRef: { apiGroup: "rbac.authorization.k8s.io", kind: "ClusterRole", name: cfg.environments!.apiRole },
+        subjects: [{ kind: "ServiceAccount", name: "afk-cell-agent", namespace: cfg.namespace }],
+      },
+    },
+    {
+      path: `/apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`,
+      body: {
+        apiVersion: "cilium.io/v2",
+        kind: "CiliumNetworkPolicy",
+        metadata: { name: VCLUSTER_API_POLICY, namespace: ns, labels },
+        spec: {
+          endpointSelector: { matchLabels: { app: "vcluster" }, matchExpressions: [{ key: "vcluster.loft.sh/managed-by", operator: "DoesNotExist" }] },
+          egress: [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] }],
+        },
+      },
+    },
+  ];
+}
+
+/** The agent's binding of the environment API role in a fenced virtual environment's namespace (AFK-15220). */
+export const VCLUSTER_API_BINDING = "afk-cell-agent-api";
 
 /**
  * The API server's own addresses among the agent's `apiServerCidrs`: a /32
@@ -4968,7 +5019,7 @@ export function apiServerAddresses(cfg: Pick<Config, "apiServerCidrs">): string[
   return (cfg.apiServerCidrs ?? []).filter((c) => /^[0-9.]+\/32$/.test(c) || /^[0-9a-f:]+\/128$/i.test(c));
 }
 
-/** The policy letting a fenced virtual environment's control plane reach the cluster's API. */
+/** The policy letting a fenced virtual environment's control plane reach the cluster's API: a NetworkPolicy, and a CiliumNetworkPolicy by the same name where {@link vclusterApiEntity} writes one. */
 export const VCLUSTER_API_POLICY = "afk-cell-vcluster-api";
 
 /**

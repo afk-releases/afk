@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Agent, EGRESS_LABEL, ENV_RESOLVER, environmentManifests, environmentNamespace, FROM_CNPG_OPERATOR, readConfig, VCLUSTER_API_POLICY, ZOT_PULL_SECRET, type Kube } from "./agent.mts";
+import { Agent, EGRESS_LABEL, ENV_RESOLVER, environmentManifests, environmentNamespace, FROM_CNPG_OPERATOR, readConfig, VCLUSTER_API_BINDING, VCLUSTER_API_POLICY, ZOT_PULL_SECRET, type Kube } from "./agent.mts";
 
 // An environment's NetworkPolicies were written only at its install, so an
 // agent upgrade that added a rule (AFK-1735's CNPG ingress) left every
@@ -109,6 +109,25 @@ describe("an environment's NetworkPolicies after the agent upgrades (AFK-2489)",
     expect(objects.has(`${policies(ns)}/${VCLUSTER_API_POLICY}`)).toBe(false);
     expect(applied.length).toBeGreaterThan(0);
     expect(applied.every((p) => p.includes("/networkpolicies/"))).toBe(true);
+  });
+
+  it("binds the fence's environment API role and writes its Cilium policy in a virtual environment installed before them, once the fence renders the role (AFK-15220)", async () => {
+    const { kube, objects, applied, put } = olderCluster();
+    const virtual = put("do-afk-15220", { fenced: true, virtual: true });
+    const plain = put("do-afk-1", { fenced: true });
+    const cnp = (ns: string) => `/apis/cilium.io/v2/namespaces/${ns}/ciliumnetworkpolicies/${VCLUSTER_API_POLICY}`;
+    const binding = (ns: string) => `/apis/rbac.authorization.k8s.io/v1/namespaces/${ns}/rolebindings/${VCLUSTER_API_BINDING}`;
+    // A fence that predates the role: nothing of Cilium's.
+    await new Agent(cfg, kube).policiesInEnvironmentsOf(client);
+    expect(applied.filter((p) => p.includes("cilium.io") || p.includes(VCLUSTER_API_BINDING))).toEqual([]);
+    objects.set("/apis/rbac.authorization.k8s.io/v1/clusterroles/afk-cell-fixture-environment-api", { kind: "ClusterRole" });
+    applied.length = 0;
+    await new Agent(cfg, kube).policiesInEnvironmentsOf(client);
+    expect(applied.filter((p) => p.includes("cilium.io") || p.includes(VCLUSTER_API_BINDING))).toEqual([binding(virtual), cnp(virtual)]);
+    for (const m of environmentManifests(cfg, client, "shop", "do-afk-15220", { fenced: true, virtual: true, apiEntity: true }).filter((m) => m.path === cnp(virtual) || m.path === binding(virtual))) {
+      expect(objects.get(m.path)).toEqual(m.body);
+    }
+    expect(objects.has(cnp(plain))).toBe(false);
   });
 
   it("writes them once each time the agent starts, not at every reconcile", async () => {

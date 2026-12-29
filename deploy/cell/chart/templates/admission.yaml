@@ -13,7 +13,8 @@ BuildKit's pods are gone, and the fenced BuildKit the agent made with them
 #   exists, and never deletes one that isn't the cell's;
 # - anything namespaced it writes is in a namespace labelled for this cell;
 # - a RoleBinding it writes names only the cell's own roles: the deployer
-#   role only in an environment's namespace (AFK-814);
+#   role, and the environment API role (AFK-15220), only in an
+#   environment's namespace (AFK-814);
 # - a ClusterRoleBinding it writes is a virtual cluster's syncer's: named
 #   for the cell, naming the vcluster role, for a service account in one of
 #   the cell's namespaces (AFK-814);
@@ -96,6 +97,9 @@ spec:
         request.operation == "DELETE" ||
         (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.clientRole" . }}") ||
         (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.deployerRole" . }}" && variables.namespacePurpose == "environment") ||
+        {{- if .Values.network.webhookFromNode }}
+        (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.environmentApiRole" . }}" && variables.namespacePurpose == "environment") ||
+        {{- end }}
         (object.roleRef.kind == "Role" && object.roleRef.name == "afk-cell-agent" && variables.requestNamespace == "{{ .Release.Namespace }}")
       message: the cell agent binds only its cell's own roles
 ---
@@ -199,6 +203,60 @@ metadata:
 spec:
   policyName: afk-cell-{{ include "afk-cell.name" $ }}-environments
   validationActions: [Deny]
+{{- if $.Values.network.webhookFromNode }}
+---
+# A fenced virtual environment's way to an API server on the node itself
+# (AFK-15220, the Security standard's AFK-15238): the one
+# CiliumNetworkPolicy the agent writes there, by the environment API role
+# (rbac.yaml), and nothing else of Cilium's in the cell's environment
+# namespaces, whoever writes it. Its spec is exactly vclusterApiEntity's in
+# cell-agent/templates.mts, field by field: the control plane's pods (app
+# vcluster, never a pod synced from inside) to Cilium's kube-apiserver
+# entity on TCP 6443, so no policy there reaches the host entity, the
+# kubelet or any other port on the node.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-environment-api
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        afk.dev-squad.com/cell: {{ include "afk-cell.name" $ }}
+        afk.dev-squad.com/purpose: environment
+    resourceRules:
+      - apiGroups: [cilium.io]
+        apiVersions: ["*"]
+        resources: [ciliumnetworkpolicies]
+        operations: [CREATE, UPDATE]
+  validations:
+    - expression: object.metadata.name == "afk-cell-vcluster-api"
+      message: the only CiliumNetworkPolicy in an environment is the agent's afk-cell-vcluster-api
+    # Field by field, since CEL types no map literal mixing maps and lists.
+    - expression: >-
+        !has(object.specs) && has(object.spec) && object.spec.size() == 2 &&
+        has(object.spec.endpointSelector) && object.spec.endpointSelector.size() == 2 &&
+        object.spec.endpointSelector.matchLabels == {"app": "vcluster"} &&
+        object.spec.endpointSelector.matchExpressions.size() == 1 &&
+        object.spec.endpointSelector.matchExpressions[0] == {"key": "vcluster.loft.sh/managed-by", "operator": "DoesNotExist"} &&
+        has(object.spec.egress) && object.spec.egress.size() == 1 && object.spec.egress[0].size() == 2 &&
+        object.spec.egress[0].toEntities == ["kube-apiserver"] &&
+        object.spec.egress[0].toPorts.size() == 1 && object.spec.egress[0].toPorts[0].size() == 1 &&
+        object.spec.egress[0].toPorts[0].ports.size() == 1 &&
+        object.spec.egress[0].toPorts[0].ports[0] == {"port": "6443", "protocol": "TCP"}
+      message: afk-cell-vcluster-api lets a virtual cluster's control plane reach the kube-apiserver entity on TCP 6443, and nothing else
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-environment-api
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" $ }}-environment-api
+  validationActions: [Deny]
+{{- end }}
 {{- end }}
 {{- end }}
 {{- $webhookCa := "" }}

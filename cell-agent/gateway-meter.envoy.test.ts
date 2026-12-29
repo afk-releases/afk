@@ -175,7 +175,7 @@ describe.skipIf(!runnable)("the gateway's Envoy meters what a model response spe
       writeFileSync(path.join(config, name), JSON.stringify(v));
     }
     // One worker, so every request shares its pools, as overlapping ones on a busy replica do (AFK-5358).
-    envoy = spawn(ENVOY, ["-c", path.join(config, "envoy.yaml"), "--base-id", String(base), "--concurrency", "1", "-l", "warn"], { stdio: ["ignore", "pipe", "pipe"] });
+    envoy = spawn(ENVOY, ["-c", path.join(config, "envoy.yaml"), "--base-id", String(base), "--concurrency", "1", "--file-flush-interval-msec", "200", "-l", "warn"], { stdio: ["ignore", "pipe", "pipe"] });
     envoy.stdout!.on("data", (d) => (out += d));
     envoy.stderr!.on("data", (d) => (out += d));
     await until(async () => ((await fetch(`http://127.0.0.1:${modelPort}/v1/models`, { headers: { "x-api-key": token("s0") } })).status === 200 ? true : undefined), 30_000);
@@ -522,7 +522,7 @@ describe.skipIf(!runnable)("the gateway's Envoy meters a Bedrock event stream (A
     };
     const d = mkdtempSync(path.join(tmpdir(), "afk-meter-bedrock-"));
     writeFileSync(path.join(d, "envoy.json"), JSON.stringify(config));
-    bedrockEnvoy = spawn(ENVOY, ["-c", path.join(d, "envoy.json"), "--base-id", String(port), "-l", "warn"], { stdio: ["ignore", "pipe", "pipe"] });
+    bedrockEnvoy = spawn(ENVOY, ["-c", path.join(d, "envoy.json"), "--base-id", String(port), "--file-flush-interval-msec", "200", "-l", "warn"], { stdio: ["ignore", "pipe", "pipe"] });
     bedrockEnvoy.stdout!.on("data", (x) => (log += x));
     const url = `http://127.0.0.1:${port}/model/eu.anthropic.claude-opus-5-5-v1%3A0/invoke-with-response-stream`;
     const body = JSON.stringify({ anthropic_version: "bedrock-2023-05-31", max_tokens: 8000, messages: [] });

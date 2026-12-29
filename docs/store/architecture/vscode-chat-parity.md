@@ -103,14 +103,15 @@ tool.
 
 From the `hub` delivery that carries AFK-15171's change, sessions run CLI
 2.1.358 with the models, compaction and forks of 2.1.296 pinned back
-(its record).
+(its record). From the `hub`
+delivery that carries AFK-15175's change, `opus` is Opus 5.6.
 
 One thing this bump surfaced that the CLI-upgrade mechanism above doesn't
 cover: the picker reaching *this repo's dev run* (`localhost:2351`, restarted
 after landing) is not the same as the bump reaching a live session anywhere
 else on the platform. Every session the deployed instance spawns runs the CLI
 out of `~/.afk/releases/<release>/node_modules`, a snapshot cut independently
-of `main` — restarting the dev run has no effect on it. A CLI bump is real on
+of `main`. A CLI bump is real on
 `main` the moment it lands, but reaches sessions only at the next release.
 
 Unadopted new surface goes on the board rather than here; this section records

@@ -93,6 +93,39 @@ export const historyKubectl = (dir: string) => `  *" exec -i "*" psql "*)
   *"get cluster.postgresql.cnpg.io afk-pg"*) echo afk-pg-1 ;;
   *"rollout restart deployment/afk-hub"*) echo 0 > "${dir}/pg-grants" ;;`;
 
+// CoreDNS's Corefile as kind makes it, and as a sample made since AFK-15203
+// holds it: the afk.localhost rewrites and the AAAA template after \`ready\`.
+export const COREFILE_KIND = `.:53 {
+    errors
+    health {
+       lameduck 5s
+    }
+    ready
+    kubernetes cluster.local in-addr.arpa ip6.arpa {
+       pods insecure
+       fallthrough in-addr.arpa ip6.arpa
+       ttl 30
+    }
+    prometheus :9153
+    forward . /etc/resolv.conf {
+       max_concurrent 1000
+    }
+    cache 30
+    loop
+    reload
+    loadbalance
+}
+`;
+export const REWRITES = [
+  "    rewrite name exact zot.afk.localhost zot.afk.svc.cluster.local",
+  "    rewrite name exact zot.local.afk.localhost zot.afk-cell-local.svc.cluster.local",
+  "    rewrite name exact dex.afk.localhost dex.dex.svc.cluster.local",
+  "    rewrite name regex ^(.+\\.)?afk\\.localhost\\.$ afk-door.envoy-gateway-system.svc.cluster.local answer auto",
+];
+export const TEMPLATE = "    template IN AAAA . { rcode NOERROR }";
+export const COREFILE_REWRITTEN = COREFILE_KIND.replace("    ready\n", `    ready\n${REWRITES.join("\n")}\n`);
+export const COREFILE_MADE = COREFILE_KIND.replace("    ready\n", `    ready\n${TEMPLATE}\n${REWRITES.join("\n")}\n`);
+
 // Docker as up.sh and down.sh call it: the VM's size from `vm`, the node
 // running or not, the builder, exec into the node, and the runs on the VM.
 export function docker(dir: string, log: string) {
@@ -195,7 +228,25 @@ case "$1 $2" in
   "delete cluster") rm -f "${dir}/cluster" ;;
 esac
 exit 0`);
+  kubectl(dir, log);
+  exe(path.join(dir, "bin", "helm"), `${log}\n[ -f "${dir}/helm-fails" ] && exit 1\ncase "$*" in *"get manifest afk-hub"*) cat "${dir}/manifest.yaml" ;; esac\nexit 0`);
+  exe(path.join(dir, "bin", "git"), `${log}\necho abc123def456`);
+  archiveKeys(dir);
+  if (opts.tailnet) tailscale(dir, calls, opts.tailnet);
+  calico(dir, log, opts.kindnet);
+  // A sample made before: OpenBao initialised and set up for cells.
+  const state = path.join(local, ".state");
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  writeFileSync(path.join(state, "openbao-init.txt"), "made before\n");
+  writeFileSync(path.join(state, "openbao-cells.done"), "");
+  return { dir, local, state, calls };
+}
+
+// kubectl as up.sh calls it, with afk-pg as a sample made with history on
+// has it, and CoreDNS's Corefile seeded as a sample made since AFK-15203 holds it.
+export function kubectl(dir: string, log: string) {
   historyPg(dir);
+  writeFileSync(path.join(dir, "Corefile"), COREFILE_MADE);
   exe(path.join(dir, "bin", "kubectl"), `${log}
 args="$*"
 case "$args" in
@@ -204,7 +255,9 @@ ${historyKubectl(dir)}
   *"get secret afk-local-ca --ignore-not-found -o name"*) [ ! -f "${dir}/ca-read-fails" ] || exit 1; [ -f "${dir}/ca-secret-gone" ] || echo secret/afk-local-ca ;;
   *"get secret afk-local-ca -o jsonpath"*) base64 < "${dir}/ca.key" ;;
   *"get service afk-door"*) [ -f "${dir}/door-holds-dex" ] && echo "30443 30556" || echo 30443 ;;
-  *"get configmap coredns"*) printf '    ready\\n    rewrite name exact zot.afk.localhost zot.afk.svc.cluster.local\\n' ;;
+  # CoreDNS's Corefile, kept in \`Corefile\`: a create of its ConfigMap from a file writes it (AFK-15203).
+  *"get configmap coredns"*) cat "${dir}/Corefile" ;;
+  *"create configmap coredns --from-file=Corefile="*) cp "$(printf '%s\\n' "$@" | sed -n 's/^--from-file=Corefile=//p')" "${dir}/Corefile"; echo "kind: ConfigMap" ;;
   *"version -o json"*) printf '{"serverVersion":{"gitVersion":"%s"}}' "$(cat "${dir}/kube-version" 2>/dev/null || echo v1.36.4)" ;;
   *"create secret tls afk-local-ca"*)
     cert=$(printf '%s\\n' "$@" | sed -n 's/^--cert=//p'); cp "$cert" "${dir}/secret.crt"; echo "kind: Secret" ;;
@@ -220,17 +273,6 @@ ${historyKubectl(dir)}
   *" -- sh -c "*) shift 13; for f; do grep -qx -- "$f" "${dir}/left" 2>/dev/null && echo "$f"; done ;;
 esac
 exit 0`);
-  exe(path.join(dir, "bin", "helm"), `${log}\n[ -f "${dir}/helm-fails" ] && exit 1\ncase "$*" in *"get manifest afk-hub"*) cat "${dir}/manifest.yaml" ;; esac\nexit 0`);
-  exe(path.join(dir, "bin", "git"), `${log}\necho abc123def456`);
-  archiveKeys(dir);
-  if (opts.tailnet) tailscale(dir, calls, opts.tailnet);
-  calico(dir, log, opts.kindnet);
-  // A sample made before: OpenBao initialised and set up for cells.
-  const state = path.join(local, ".state");
-  mkdirSync(state, { recursive: true, mode: 0o700 });
-  writeFileSync(path.join(state, "openbao-init.txt"), "made before\n");
-  writeFileSync(path.join(state, "openbao-cells.done"), "");
-  return { dir, local, state, calls };
 }
 
 // The node's crictl: it lists crictl-images.json less what it removed, and

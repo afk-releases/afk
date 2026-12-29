@@ -322,7 +322,10 @@ what a cloud gives a hub and a laptop doesn't:
    deletes the local copy.
 2. **The cluster:** it creates `afk-local`, with context `kind-afk-local`.
    The node is told the two Zots' names and trusts the CA. CoreDNS answers
-   `*.afk.localhost` inside the cluster. Its network is Calico's
+   `*.afk.localhost` inside the cluster, and answers every IPv6 (AAAA)
+   lookup itself with no records, since the cluster is IPv4-only: a
+   resolver in Docker's VM that stalls IPv6 lookups can't fail a pod's
+   lookup of an outside name. Its network is Calico's
    (`deploy/local/calico.yaml`, every image pinned by digest), not kind's
    own kindnet, so every pod, each session's included, is held to its
    NetworkPolicies from the moment it starts, and a session reaches

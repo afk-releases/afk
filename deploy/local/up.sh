@@ -856,15 +856,29 @@ if [ -n "$KINDNET" ]; then echo "✓ Calico $CALICO_VERSION, in kindnet's place"
 # The cluster's own DNS: each *.afk.localhost name to what answers it in the
 # cluster, so a pod reaches the door, Dex and the Zots at the names the
 # browser uses. More specific names first: CoreDNS takes the first rewrite.
+# And every AAAA query answered here, with no records (AFK-15203): the
+# cluster is IPv4-only, so no name needs one, and a VM whose resolver stalls
+# AAAA would otherwise have CoreDNS answer SERVFAIL, which fails Node's
+# dns.lookup of every outside name. Each edit has a check of its own, so a
+# sample made before either takes the one it lacks.
 COREFILE=$(k -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
-if [[ $COREFILE != *afk.localhost* ]]; then
+CHANGED=$COREFILE
+if [[ $CHANGED != *afk.localhost* ]]; then
   REWRITES='    rewrite name exact zot.afk.localhost zot.afk.svc.cluster.local\
     rewrite name exact zot.local.afk.localhost zot.afk-cell-local.svc.cluster.local\
     rewrite name exact dex.afk.localhost dex.dex.svc.cluster.local\
     rewrite name regex ^(.+\\.)?afk\\.localhost\\.$ afk-door.envoy-gateway-system.svc.cluster.local answer auto'
-  printf '%s\n' "$COREFILE" | sed "/^ *ready$/a\\
+  CHANGED=$(printf '%s\n' "$CHANGED" | sed "/^ *ready$/a\\
 $REWRITES
-" > "$STATE/Corefile"
+")
+fi
+if [[ $CHANGED != *"template IN AAAA"* ]]; then
+  CHANGED=$(printf '%s\n' "$CHANGED" | sed "/^ *ready$/a\\
+    template IN AAAA . { rcode NOERROR }
+")
+fi
+if [ "$CHANGED" != "$COREFILE" ]; then
+  printf '%s\n' "$CHANGED" > "$STATE/Corefile"
   k -n kube-system create configmap coredns --from-file=Corefile="$STATE/Corefile" --dry-run=client -o yaml | k apply -f - >/dev/null
   k -n kube-system rollout restart deployment/coredns >/dev/null
   rm "$STATE/Corefile"

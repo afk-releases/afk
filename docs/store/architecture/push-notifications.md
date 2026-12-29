@@ -139,8 +139,14 @@ and when a window closes.
   `store/amendments.ts`), and a question takes over the item of a question
   another session of the same role, on the same product, withdrew within the
   minute with words naming one of its ids, or a prefix of 8 characters or
-  more ("Re-placed as 33d12d81"). That item must have left: while it still
-  lists another question, the re-placed one arrives as an item of its own.
+  more ("Re-placed as 33d12d81"), once that item has left. From the `hub`
+  delivery that carries AFK-14540's change, while that item still lists
+  another question, the withdrawal moves the re-placed question, with its
+  batch, into that item instead: `withdraw_questions` calls `joinReplaced`
+  (`inbox-replaces.ts`), which writes the item's key into the question's
+  `item_key` once, and `askerKey` reads it wherever questions are grouped.
+  The push tick then reads the re-placing as a question re-asked under the
+  item's own key, so it never arrives as a second item.
   The tick asks `replacedKeys`
   (`inbox-replaces.ts`) only as an item arrives, and only where the replaced
   item's record still stands or left within that minute and, unless it is

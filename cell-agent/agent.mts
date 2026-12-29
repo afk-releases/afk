@@ -186,6 +186,7 @@ import type {
   GatewayLogBatch,
   GatewayOrders,
   GatewayRejected,
+  GatewayTrade,
   GatewayReplicaMemory,
   ImageBuildArgs,
   CheckImagePod,
@@ -3649,6 +3650,18 @@ export function keepBack(
 
 /** How long a failed Roles Anywhere trade waits before it is tried again, unless its certificate changes (AFK-3892). */
 export const RA_RETRY_MS = 2 * 60_000;
+/** A Roles Anywhere slot's certificate and key as the gateway's credentials hold them, or why a trade can't be tried for want of a half (AFK-15210). */
+function slotHalves(held: Record<string, string>, t: { certificate: string; privateKey: string }): { certificate: string; key: string } | { missing: string } {
+  const text = (k: string) => (held[k] ? Buffer.from(held[k], "base64").toString("utf8") : null);
+  const certificate = text(t.certificate);
+  const key = text(t.privateKey);
+  if (certificate && key) return { certificate, key };
+  const half = certificate ? "private key" : key ? "certificate" : "certificate or private key";
+  return { missing: `the gateway's credentials hold no ${half} for it` };
+}
+
+/** How often a trade that keeps failing for the same reason is logged again (AFK-15210). */
+export const RA_LOG_MS = 60 * 60_000;
 
 /**
  * A build asking for a BuildKit's turn (AFK-4217): whose it is and what,
@@ -4315,11 +4328,14 @@ export class Agent {
   /**
    * The hour's credentials each Roles Anywhere certificate was traded for
    * (AFK-3892), by its key, with a hash of the certificate and key traded,
-   * and the last trade's failure: logged once until its reason changes, and
-   * when it was, so it is tried again only after `RA_RETRY_MS`.
+   * and the last trade's failure: when it was, so it is tried again only
+   * after `RA_RETRY_MS`; since AFK-15210 when the failures began, the
+   * account whose route signs with it, and when it was last logged, again
+   * once its reason changes or `RA_LOG_MS` on. Each is told to the hub with
+   * the gateway's report until a trade works.
    */
   raSessions = new Map<string, { session: RolesAnywhereSession; traded: string }>();
-  raFailures = new Map<string, { why: string; at: number; traded: string }>();
+  raFailures = new Map<string, { why: string; at: number; traded: string; since: number; logged: number; account?: string }>();
   // Each CodeArtifact domain's token (AFK-2149), and its last failed trade.
   caTokens = new Map<string, CodeArtifactToken>();
   caFailures = new Map<string, { why: string; at: number }>();
@@ -5782,13 +5798,16 @@ export class Agent {
       ca: upstream ? this.cfg.upstreamCa : null,
       auth: this.cfg.egressAuth ?? null,
     };
+    // The account whose Bedrock route signs with each certificate, which the hub holds while its trade fails (AFK-15210).
+    const accounts = new Map(orders.clients.flatMap((c) => (c.bedrock ?? []).flatMap((b) => (b.entry.sigv4?.rolesAnywhere ? [[b.entry.sigv4.credential, b.account] as const] : []))));
     // Concurrently, each bounded, so one account's trade holds the apply every client's orders wait on for one trade's
     // time at most; a failed one is tried again only after RA_RETRY_MS, or at once where its certificate changed.
     await Promise.all(
       trades.map(async (t) => {
-        const certificate = held[t.certificate] ? Buffer.from(held[t.certificate], "base64").toString("utf8") : null;
-        const key = held[t.privateKey] ? Buffer.from(held[t.privateKey], "base64").toString("utf8") : null;
-        if (!certificate || !key) return;
+        // A half not synced is a failed trade too (AFK-15210), tried again as soon as both are there.
+        const halves = slotHalves(held, t);
+        if ("missing" in halves) return this.tradeFailed({ key: t.certificate, account: accounts.get(t.certificate) }, halves.missing, "", now);
+        const { certificate, key } = halves;
         const traded = createHash("sha256").update(`${certificate}\0${key}\0${JSON.stringify(t)}`).digest("hex");
         const had = this.raSessions.get(t.certificate);
         if (had && had.traded === traded && !sessionDue(had.session, now)) return;
@@ -5799,9 +5818,7 @@ export class Agent {
           this.raSessions.set(t.certificate, { session, traded });
           if (this.raFailures.delete(t.certificate)) log(`gateway: Roles Anywhere traded ${t.certificate} again`);
         } catch (e) {
-          const why = (e as Error).message;
-          if (failed?.why !== why) log(`gateway: Roles Anywhere trade of ${t.certificate} failed: ${why}`);
-          this.raFailures.set(t.certificate, { why, at: now, traded });
+          this.tradeFailed({ key: t.certificate, account: accounts.get(t.certificate) }, (e as Error).message, traded, now);
         }
       }),
     );
@@ -5827,6 +5844,30 @@ export class Agent {
       data,
     });
     return Object.keys(data);
+  }
+
+  /** A trade failed (AFK-15210): kept since its first failure, and logged where its reason changed or an hour has passed since it was. */
+  private tradeFailed({ key, account }: { key: string; account: string | undefined }, why: string, traded: string, now: number): void {
+    const had = this.raFailures.get(key);
+    const since = had?.since ?? now;
+    const tell = had?.why !== why || now - had.logged >= RA_LOG_MS;
+    if (tell) log(`gateway: Roles Anywhere trade of ${key} failed${had ? `, failing since ${new Date(since).toISOString()}` : ""}: ${why}`);
+    this.raFailures.set(key, { why, at: now, traded, since, logged: tell ? now : had!.logged, ...(account ? { account } : {}) });
+  }
+
+  /**
+   * Every Roles Anywhere trade failing since its last success (AFK-15210), as
+   * the hub is told it: the account where the orders name one, the words,
+   * when it first failed, and whether a live hour from before still serves.
+   */
+  tradesReport(now = Date.now()): GatewayTrade[] {
+    return [...this.raFailures].map(([credential, f]) => ({
+      credential,
+      ...(f.account ? { account: f.account } : {}),
+      why: f.why,
+      since: new Date(f.since).toISOString(),
+      live: (this.raSessions.get(credential)?.session.expires ?? 0) > now,
+    }));
   }
 
   /**
@@ -11021,6 +11062,8 @@ const base=process.env.BAO;
       ...this.cfg.gateway,
       applied: this.gatewayAt.digest || null,
       ...this.gatewayErrorReport(),
+      // The Roles Anywhere trades failing (AFK-15210), which hold their accounts' work in this cell once no hour serves.
+      trades: this.tradesReport(),
       ...(await this.readyReplicas().then(
         async (ready) => ({
           served: await this.gatewayServed(ready),

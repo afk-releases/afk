@@ -1782,18 +1782,18 @@ describe("what the gateway applied, in the agent's report (AFK-1710)", () => {
     });
     const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     try {
-      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: null, served: null, rejected: [], replicas: [] });
+      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: null, served: null, rejected: [], replicas: [], trades: [] });
       const first = orders();
       // Through the wire, as the hub's poll answers it.
       await agent.apply(JSON.parse(JSON.stringify({ gateway: first })));
-      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(first), served: null, rejected: [], replicas: [] });
+      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(first), served: null, rejected: [], replicas: [], trades: [] });
       refuse = true;
       await agent.apply({ gateway: orders({ stopped: true, revokedBefore: 1 }) });
-      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(first), error: 'ConfigMap "afk-gateway" is invalid', served: null, rejected: [], replicas: [] });
+      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(first), error: 'ConfigMap "afk-gateway" is invalid', served: null, rejected: [], replicas: [], trades: [] });
       refuse = false;
       const stopped = orders({ stopped: true, revokedBefore: 1 });
       await agent.apply({ gateway: stopped });
-      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(stopped), served: null, rejected: [], replicas: [] });
+      expect((await agent.sessionReport())!.gateway).toEqual({ host: "afk-gateway.afk-cell-fixture.svc.cluster.local", applied: ordersDigest(stopped), served: null, rejected: [], replicas: [], trades: [] });
     } finally {
       spy.mockRestore();
     }

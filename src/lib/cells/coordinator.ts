@@ -1,6 +1,8 @@
 import type { Answered, TaskAnswer } from "../dial-out/mailbox";
 import { addCell, cellsNamingWildcardDomain, cellWildcardDomain, clientsOfCell, clientsWithCells, getCell, listCells, nameCellWildcardDomain, pauseJoinedCell, productsServedBy, releasedFromCell, releaseFromCell, reportCell, touchCell, unreleaseFromCell } from "../store/bound/cells";
 import { getClient, listClients, updateClient } from "../store/bound/clients";
+import { listAccounts } from "../store/bound/accounts";
+import { forgetGatewayTrades, tradesHoldingIn, tradesReported } from "./gateway-trades";
 import { listProductsForClient } from "../store/bound/products";
 import { getEnvironment } from "../store/bound/environments";
 import { isEnvironmentName } from "./names";
@@ -293,6 +295,8 @@ async function heldPoll(cellId: string, holdMs: number, sessions: CellSessionRep
   // What its gateway last applied (AFK-1710), read against the orders this hub sent it.
   if (sessions?.gateway) {
     ordersReported(cellId, sessions.gateway);
+    // And the Roles Anywhere trades it can't make (AFK-15210), which hold their accounts' work in this cell.
+    tradesReported(cellId, cell, sessions.gateway.trades);
     // And the ops manager's alert poll watches every gateway cell from the first one reported (AFK-2259).
     void ensureGatewayBehindSource().catch((e) => log.warn("cells", `the cells' gateway alert source: ${(e as Error).message}`));
     // Its replicas' memory (AFK-6687), watched by an alert source of its own.
@@ -577,6 +581,7 @@ export async function forget(cellId: string): Promise<boolean> {
   const changed = await forgetIdentity(cellId);
   if (changed) {
     forgetGatewayApplied(cellId);
+    forgetGatewayTrades(cellId);
     forgetPollAnswers(cellId);
     forgetGatewayMemory(cellId);
     forgetAgentPods(cellId);
@@ -615,6 +620,9 @@ export async function cellsView(queue: QueueReading | null = null): Promise<{ ce
   const [cells, clients, local] = await Promise.all([listCells(), clientsWithCells(), localCell()]);
   // What a cell holds unclaimed, named where this board knows the client (AFK-3154).
   const names = new Map(clients.map((c) => [c.id, c.name]));
+  // Each account its gateway can't trade for, by name (AFK-15210): the accounts read only where a trade holds.
+  const trades = new Map(cells.map((c) => [c.id, tradesHoldingIn(c.id)]));
+  const accountNames = [...trades.values()].some((t) => t.length > 0) ? new Map((await listAccounts()).map((a) => [a.id, a.name])) : new Map<string, string>();
   const rooms = await cellRooms(local ? [local, ...cells] : cells, { queue, waitingIn: waitingSessionsIn, clients });
   const hosted = cells.map((c): CellCard => ({
     ...c,
@@ -626,6 +634,7 @@ export async function cellsView(queue: QueueReading | null = null): Promise<{ ce
     fenceShort: cellFenceShort(c.id),
     gatewayBehind: gatewayBehind(c.id),
     gatewayUnsynced: gatewayUnsynced(c.id),
+    gatewayTrades: trades.get(c.id)!.map((t) => ({ ...t, account: accountNames.get(t.account) ?? t.account })),
     clusterLine: c.capabilities ? clusterLine(c.capabilities, cellPoolsOf(c.id)) : null,
     current: !chart || c.chartVersion === chart.version,
     refused: refusedChart(c.chartVersion, chart),
@@ -640,6 +649,7 @@ export async function cellsView(queue: QueueReading | null = null): Promise<{ ce
     fenceShort: [],
     gatewayBehind: null,
     gatewayUnsynced: null,
+    gatewayTrades: [],
     clusterLine: null,
     current: true,
     refused: null,

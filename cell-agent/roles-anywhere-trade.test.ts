@@ -6,8 +6,8 @@ import { createServer as createHttpsServer } from "node:https";
 import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Agent, RA_RETRY_MS, readConfig, type Kube } from "./agent.mts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Agent, RA_LOG_MS, RA_RETRY_MS, readConfig, type Kube } from "./agent.mts";
 import { rolesAnywhereHost, rolesAnywhereTrades, sessionDue, sessionFile, signRolesAnywhere, tradeRolesAnywhere, type GatewayOrders, type RolesAnywhereTrade, type TradeWay } from "./gateway.mts";
 import { signCreateSession } from "../src/lib/roles-anywhere.ts";
 
@@ -395,7 +395,8 @@ describe("the agent keeps each certificate's hour in afk-gateway-sessions (AFK-3
         return [];
       },
     } as unknown as Kube;
-    const agent = new Agent(readConfig({ ...env, CELL_GATEWAY_UPSTREAM: at(p), CELL_GATEWAY_UPSTREAM_TOKEN: "0", CELL_OPENBAO: "0" }), kube);
+    const sessions = JSON.stringify({ memory: "4Gi", reserve: "1536Mi", storageClass: "managed-csi", disk: "16Gi" });
+    const agent = new Agent(readConfig({ ...env, CELL_GATEWAY_UPSTREAM: at(p), CELL_GATEWAY_UPSTREAM_TOKEN: "0", CELL_OPENBAO: "0", CELL_SESSIONS: sessions }), kube);
     const o = orders();
     o.clients.push({ id: "c2", model: null, products: [{ id: "p2", open: false, entries: [{ host: "api.example.com", mode: "inspect", inject: [{ header: "authorization", credential: "c2-token" }] }] }] });
     await agent.reconcileGateway(o, at11);
@@ -409,6 +410,81 @@ describe("the agent keeps each certificate's hour in afk-gateway-sessions (AFK-3
     // The other client's host is served, and nothing waits on the refused trade.
     expect(listeners.filter((l) => JSON.stringify(l).includes("cred-c2-token")).length).toBeGreaterThan(0);
     expect(agent.gatewayWrites.at(-1)!.pending).toEqual([]);
+    // The hub hears of the refused trade with the gateway's report (AFK-15210).
+    expect((await agent.sessionReport())!.gateway!.trades).toEqual([
+      { credential: TRADE.certificate, account: "a1", why: expect.stringMatching(/certificate/), since: new Date(at11).toISOString(), live: false },
+    ]);
+  });
+
+  /** The agent's log lines while `fn` runs, as the cell's log reads them. */
+  const logged = async (fn: () => Promise<unknown>): Promise<string[]> => {
+    const lines: string[] = [];
+    const out = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      await fn();
+    } finally {
+      out.mockRestore();
+    }
+    return lines.filter((l) => l.includes("Roles Anywhere"));
+  };
+
+  it("tells the hub each trade failing since its last success, with its account, words and first failure, until one works (AFK-15210)", async () => {
+    const seen: Seen[] = [];
+    const p = await proxy(await stub("ra", seen), []);
+    const agent = new Agent(readConfig({ ...env, CELL_GATEWAY_UPSTREAM: at(p), CELL_GATEWAY_UPSTREAM_TOKEN: "0" }), kubeOf(new Map()));
+    const held = { [TRADE.certificate]: b64("gw.crt"), [TRADE.privateKey]: b64("gw.key") };
+    expect(agent.tradesReport(at11)).toEqual([]);
+    // Refused: the proxy's CA doesn't vouch for Roles Anywhere's certificate.
+    await agent.tradeRolesAnywhere(orders(), held, labels, at11, { ca: [read("proxy-ca.crt")] });
+    const [first] = agent.tradesReport(at11);
+    expect(first).toMatchObject({ credential: TRADE.certificate, account: "a1", since: "2026-10-31T11:00:00.000Z", live: false });
+    expect(first.why).toMatch(/certificate/i);
+    // Failing again keeps when it first failed.
+    await agent.tradeRolesAnywhere(orders(), held, labels, at11 + RA_RETRY_MS, { ca: [read("proxy-ca.crt")] });
+    expect(agent.tradesReport(at11 + RA_RETRY_MS)).toEqual([first]);
+    // A trade that works is told no more, and its hour reads live.
+    await agent.tradeRolesAnywhere(orders(), held, labels, at11 + 2 * RA_RETRY_MS, { ca: [read("public-ca.crt")] });
+    expect(agent.tradesReport(at11 + 2 * RA_RETRY_MS)).toEqual([]);
+    expect(seen.map((x) => x.ok)).toEqual([true]);
+  });
+
+  it("tells a failure beside a live hour as live, and as not once the hour lapses (AFK-15210)", async () => {
+    const p = await proxy(await stub("ra", []), []);
+    const agent = new Agent(readConfig({ ...env, CELL_GATEWAY_UPSTREAM: at(p), CELL_GATEWAY_UPSTREAM_TOKEN: "0" }), kubeOf(new Map()));
+    const held = { [TRADE.certificate]: b64("gw.crt"), [TRADE.privateKey]: b64("gw.key") };
+    await agent.tradeRolesAnywhere(orders(), held, labels, at11, { ca: [read("public-ca.crt")] });
+    // With a third of the hour left it trades again, and fails: the hour it holds still serves.
+    await agent.tradeRolesAnywhere(orders(), held, labels, at11 + 41 * 60_000, { ca: [read("proxy-ca.crt")] });
+    expect(agent.tradesReport(at11 + 41 * 60_000)).toMatchObject([{ credential: TRADE.certificate, live: true }]);
+    expect(agent.tradesReport(at11 + 61 * 60_000)).toMatchObject([{ credential: TRADE.certificate, live: false }]);
+  });
+
+  it("counts a trade skipped for want of the certificate or its key as failed, saying which (AFK-15210)", async () => {
+    const agent = new Agent(readConfig({ ...env }), kubeOf(new Map()));
+    await agent.tradeRolesAnywhere(orders(), { [TRADE.certificate]: b64("gw.crt") }, labels, at11);
+    expect(agent.tradesReport(at11)).toEqual([
+      { credential: TRADE.certificate, account: "a1", why: "the gateway's credentials hold no private key for it", since: "2026-10-31T11:00:00.000Z", live: false },
+    ]);
+    await agent.tradeRolesAnywhere(orders(), { [TRADE.privateKey]: b64("gw.key") }, labels, at11 + 60_000);
+    expect(agent.tradesReport(at11 + 60_000)).toMatchObject([{ why: "the gateway's credentials hold no certificate for it", since: "2026-10-31T11:00:00.000Z" }]);
+    await agent.tradeRolesAnywhere(orders(), {}, labels, at11 + 120_000);
+    expect(agent.tradesReport(at11 + 120_000)).toMatchObject([{ why: "the gateway's credentials hold no certificate or private key for it" }]);
+  });
+
+  it("logs a trade that keeps failing at least once an hour, not only when its reason changes (AFK-15210)", async () => {
+    const p = await proxy(await stub("ra", [], true), []);
+    const agent = new Agent(readConfig({ ...env, CELL_GATEWAY_UPSTREAM: at(p), CELL_GATEWAY_UPSTREAM_TOKEN: "0" }), kubeOf(new Map()));
+    const held = { [TRADE.certificate]: b64("gw.crt"), [TRADE.privateKey]: b64("gw.key") };
+    const dial = { ca: [read("public-ca.crt")] };
+    const trade = (ms: number) => logged(() => agent.tradeRolesAnywhere(orders(), held, labels, at11 + ms, dial));
+    expect(await trade(0)).toEqual([expect.stringContaining(`Roles Anywhere trade of ${TRADE.certificate} failed: Roles Anywhere refused (403)`)]);
+    // Tried again every RA_RETRY_MS for the same reason: quiet until the hour is out.
+    for (let ms = RA_RETRY_MS; ms < RA_LOG_MS; ms += RA_RETRY_MS) expect(await trade(ms)).toEqual([]);
+    expect(await trade(RA_LOG_MS)).toEqual([expect.stringContaining(`Roles Anywhere trade of ${TRADE.certificate} failed, failing since 2026-10-31T11:00:00.000Z: Roles Anywhere refused (403)`)]);
+    expect(await trade(RA_LOG_MS + RA_RETRY_MS)).toEqual([]);
   });
 
   it("carries a chained gateway's token from AFK_EGRESS_AUTH", async () => {

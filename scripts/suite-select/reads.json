@@ -686,6 +686,7 @@
   "src/lib/cells/gateway-applied.test.ts",
   "src/lib/cells/gateway-config.test.ts",
   "src/lib/cells/gateway-memory.test.ts",
+  "src/lib/cells/gateway-trades.test.ts",
   "src/lib/cells/hub-build-failures.test.ts",
   "src/lib/cells/join-token-domain.test.ts",
   "src/lib/cells/joining.test.ts",
@@ -1079,6 +1080,7 @@
   "src/lib/fold-cache.test.ts",
   "src/lib/forecast.test.ts",
   "src/lib/foundry-access.test.ts",
+  "src/lib/gateway-trade-inbox.test.ts",
   "src/lib/gateway/allow-list.test.ts",
   "src/lib/gateway/azure-reader.test.ts",
   "src/lib/gateway/base-list.test.ts",
@@ -2902,6 +2904,7 @@
   "src/lib/cells/gateway-applied.test.ts",
   "src/lib/cells/gateway-config.test.ts",
   "src/lib/cells/gateway-memory.test.ts",
+  "src/lib/cells/gateway-trades.test.ts",
   "src/lib/cells/hub-build-failures.test.ts",
   "src/lib/cells/join-token-domain.test.ts",
   "src/lib/cells/joining.test.ts",
@@ -3372,6 +3375,7 @@
   "src/lib/forecast.test.ts",
   "src/lib/foundry-access.test.ts",
   "src/lib/frame-view.test.ts",
+  "src/lib/gateway-trade-inbox.test.ts",
   "src/lib/gateway/allow-list.test.ts",
   "src/lib/gateway/azure-reader.test.ts",
   "src/lib/gateway/base-list.test.ts",
@@ -12461,6 +12465,9 @@
   "src/lib/__snapshots__/foundry-access.test.ts.snap": [
    "src/lib/foundry-access.test.ts"
   ],
+  "src/lib/__snapshots__/gateway-trade-inbox.test.ts.snap": [
+   "src/lib/gateway-trade-inbox.test.ts"
+  ],
   "src/lib/__snapshots__/git-as-app.test.ts.snap": [
    "src/lib/git-as-app.test.ts"
   ],
@@ -14677,6 +14684,9 @@
   ],
   "src/lib/cells/__snapshots__/gateway-memory.test.ts.snap": [
    "src/lib/cells/gateway-memory.test.ts"
+  ],
+  "src/lib/cells/__snapshots__/gateway-trades.test.ts.snap": [
+   "src/lib/cells/gateway-trades.test.ts"
   ],
   "src/lib/cells/__snapshots__/hub-build-failures.test.ts.snap": [
    "src/lib/cells/hub-build-failures.test.ts"
@@ -16947,6 +16957,7 @@
    "src/lib/first-turn.test.ts",
    "src/lib/flaky-tests.test.ts",
    "src/lib/fold-cache.test.ts",
+   "src/lib/gateway-trade-inbox.test.ts",
    "src/lib/gateway/allow-list.test.ts",
    "src/lib/gateway/azure-reader.test.ts",
    "src/lib/gateway/base-list.test.ts",
@@ -18729,6 +18740,7 @@
   ],
   "src/lib/explorations-waiting.test.ts": [],
   "src/lib/explorations.test.ts": [],
+  "src/lib/gateway-trade-inbox.test.ts": [],
   "src/lib/gateway/egress.test.ts": [],
   "src/lib/gateway/roles-anywhere-ca.test.ts": [
    "deploy/hub/openbao"

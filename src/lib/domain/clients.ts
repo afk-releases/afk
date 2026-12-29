@@ -647,6 +647,19 @@ export interface AccountWithClients extends Account {
    * it. Empty where nothing does, and absent on any list but Settings'.
    */
   uses?: AccountUses;
+  /** Where a cell's gateway can't trade its Roles Anywhere certificate, with no live hour left (AFK-15210): the earliest such cell's. Absent on any list but Settings', and from a hub before it. */
+  gatewayTrade?: TradeFault | null;
+}
+
+/**
+ * A Roles Anywhere trade failing in a cell (AFK-15210), as the cell's agent
+ * reported it: the cell by name, when the trade first failed, and the
+ * agent's words.
+ */
+export interface TradeFault {
+  cell: string;
+  since: string;
+  why: string;
 }
 
 /** What keeps an account in use (AFK-8556), each part absent where empty. */

@@ -10,6 +10,7 @@ import { fiveHourNow, pickFrom, poolHeldLine, type AccountPick, type PickAsks, t
 import { onHub } from "./hub";
 import type { Store } from "./store";
 import { resetWords } from "./usage-limit";
+import { tradeFaultIn } from "./cells/gateway-trades";
 
 /**
  * One read of every pool (AFK-2754, Q3 of its plan): every level's own
@@ -161,28 +162,38 @@ export async function readPools(
   // A Bedrock account on IAM Roles Anywhere serves only sessions in a cell (AFK-2634), whose gateway holds its certificate.
   // A level's sessions run in one only on a hub, for a client a hosted cell serves: never off a hub, where every session
   // is a Mac process, nor for a client in no cell or in the hub's own `local` one.
-  const inHostedCell = (client: string | null): boolean => {
+  const cellOf = (client: string | null): string | null => {
     const cellId = hub && client ? clientName.get(client)?.cellId : null;
-    return !!cellId && cellId !== "local";
+    return cellId && cellId !== "local" ? cellId : null;
   };
+  const inHostedCell = (client: string | null): boolean => cellOf(client) !== null;
   const cellsOnly = (a: Account, client: string | null): string | null =>
     signsThroughRolesAnywhere(a) && !inHostedCell(client) ? `${a.name} signs through IAM Roles Anywhere, which serves only sessions in a cell` : null;
+  // A hosted cell whose gateway can't trade an account's Roles Anywhere certificate holds that account for the clients it serves (AFK-15210).
+  const tradeAt = (client: string | null) => {
+    const cellId = cellOf(client);
+    return (a: Account) => (cellId ? tradeFaultIn(cellId, a.id) : null);
+  };
   const pickAt = (level: PoolLevel, asks: Omit<PickAsks, "now"> = {}): AccountPick => {
     const pool = poolOf(level);
     // On a hub, a client's one pick sticks to its slot's account while that has room (AFK-2754's per-client rule).
     const client = clientOf(level);
     const slot = client && perClient(client) ? (slots.get(client) ?? null) : null;
-    return pickFrom(pool.members, { ...asks, model: (a) => cellsOnly(a, client) ?? asks.model?.(a) ?? null, now, keep: slot ?? asks.keep ?? null });
+    const trade = tradeAt(client);
+    return pickFrom(pool.members, { ...asks, model: (a) => cellsOnly(a, client) ?? asks.model?.(a) ?? null, trade: (a) => trade(a) ?? asks.trade?.(a) ?? null, now, keep: slot ?? asks.keep ?? null });
   };
   const pickAmong = (members: PoolMember[], level: PoolLevel, asks: Omit<PickAsks, "now" | "keep"> = {}): AccountPick => {
     const client = clientOf(level);
-    return pickFrom(members, { ...asks, model: (a) => cellsOnly(a, client) ?? asks.model?.(a) ?? null, now, keep: null });
+    const trade = tradeAt(client);
+    return pickFrom(members, { ...asks, model: (a) => cellsOnly(a, client) ?? asks.model?.(a) ?? null, trade: (a) => trade(a) ?? asks.trade?.(a) ?? null, now, keep: null });
   };
 
   const held = new Map<string, AccountPick>();
   const bare = (level: PoolLevel): AccountPick => {
     const client = clientOf(level);
-    const k = keyOf(poolOf(level).from) + (client && perClient(client) ? `@${client}` : "");
+    // One pool serves clients in different cells, and a failing trade holds it in one alone (AFK-15210): each cell's pick is its own.
+    const cell = cellOf(client);
+    const k = keyOf(poolOf(level).from) + (client && perClient(client) ? `@${client}` : "") + (cell ? `#${cell}` : "");
     let p = held.get(k);
     if (!p) held.set(k, (p = pickAt(level)));
     return p;

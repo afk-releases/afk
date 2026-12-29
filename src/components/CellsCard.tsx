@@ -453,7 +453,7 @@ function CellRow({
           Envoy rejected listener {r.listener} on {r.replica}: {r.reason}
         </p>
       ))}
-      {cell.gatewayUnsynced && <p className="break-words text-xs text-warning">The gateway's credentials aren't syncing: {cell.gatewayUnsynced.error}</p>}
+      <GatewayCredentialLines unsynced={cell.gatewayUnsynced} trades={cell.gatewayTrades} />
       {!local &&
         (cell.unclaimed ?? []).map((u) => (
           <div key={u.clientId} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm bg-warning-soft px-2 py-1">
@@ -516,6 +516,24 @@ function DrainDialog({ cell, unclaimed, onClose, onDrain }: { cell: CellCard; un
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * The gateway's credentials' lines: its sync refused (AFK-5918), and each
+ * account whose Roles Anywhere trade it can't make (AFK-15210), none from a
+ * hub before it.
+ */
+function GatewayCredentialLines({ unsynced, trades = [] }: { unsynced: CellCard["gatewayUnsynced"]; trades?: CellCard["gatewayTrades"] }) {
+  return (
+    <>
+      {unsynced && <p className="break-words text-xs text-warning">The gateway's credentials aren't syncing: {unsynced.error}</p>}
+      {trades.map((t) => (
+        <p key={`${t.account} ${t.since}`} className="break-words text-xs text-warning">
+          The gateway can&rsquo;t get AWS credentials for {t.account} since {momentNearWords(t.since)}: {t.why}
+        </p>
+      ))}
+    </>
   );
 }
 

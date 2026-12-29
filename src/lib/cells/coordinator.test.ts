@@ -21,6 +21,8 @@ import { cellCommonName } from "./certificates";
 import { gatewayReach, notReachedLine } from "../kill-switch-reach";
 import { BEHIND_MS, GATEWAY_BEHIND_SOURCE_LABEL, gatewayBehind, gatewayRecord, gatewayBehindGroupKey, ordersDigest } from "./gateway-applied";
 import { gatewayConfigGroupKey, readCellGatewayConfig } from "./gateway-config";
+import { tradeFaultIn } from "./gateway-trades";
+import { createAccount } from "../store/bound/accounts";
 import { webhookPathGroupKey, webhookPathReadings } from "./webhook-path";
 import { collectFromCredentials } from "../alert-poll-sweep";
 import { setKubeForTests, type Kube } from "./kube";
@@ -380,6 +382,22 @@ describe("serving clients", () => {
     await poll(a.cellId, 0, report({ applied: ordersDigest(next) }));
     expect(notReached(since)).toContain(a.cellId);
     expect(gatewayBehind(a.cellId)).toBeNull();
+  });
+
+  it("keeps the Roles Anywhere trades a cell's poll says fail, and shows each holding one by its account's name (AFK-15210)", async () => {
+    const a = await joinedCell("Trading cell");
+    const account = await createAccount(`Bedrock ${a.cellId.slice(0, 4)}`, `/tokens/${a.cellId}`, { provider: "bedrock" });
+    const report = (gateway: Record<string, unknown>) => ({ budget: { memoryBytes: 1, reserveBytes: 0 }, server: "", sandboxes: [], gateway: { host: "afk-gateway.cell.svc.cluster.local", ...gateway } });
+    const trade = { credential: "c1-claude-a1-crt", account: account.id, why: "getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com", since: "2026-12-24T11:04:00.000Z", live: false };
+    const card = () => cellsView().then((v) => v.cells.find((x) => x.id === a.cellId)!);
+    await poll(a.cellId, 0, report({ trades: [trade] }));
+    expect(tradeFaultIn(a.cellId, account.id)).toEqual({ cell: "Trading cell", since: trade.since, why: trade.why });
+    expect((await card()).gatewayTrades).toEqual([{ account: account.name, since: trade.since, why: trade.why }]);
+    await poll(a.cellId, 0, report({ trades: [] }));
+    expect((await card()).gatewayTrades).toEqual([]);
+    await poll(a.cellId, 0, report({ trades: [trade] }));
+    await forget(a.cellId);
+    expect(tradeFaultIn(a.cellId, account.id)).toBeNull();
   });
 
   it("shows a cell behind once it hasn't applied what it was sent for a few minutes (AFK-1710)", async () => {

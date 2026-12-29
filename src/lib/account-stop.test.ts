@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountStopLine, credentialBody, credentialOf, credentialStop, credentialSubject, credentialTrail } from "./account-stop";
+import { accountStopLine, credentialBody, credentialOf, credentialStop, credentialSubject, credentialTrail, tradeBody, tradeSubject } from "./account-stop";
 import type { Account } from "./domain/clients";
 
 /**
@@ -62,5 +62,42 @@ describe("a Kiro account's credential whys (AFK-8032)", () => {
     });
     // A key has no sign-in to end, whatever its settings say.
     expect(credentialStop({ ...key, tokenRefusedAt: "t" })?.kind).toBe("refused");
+  });
+});
+
+describe("a Roles Anywhere trade failing in a cell (AFK-15210)", () => {
+  const bedrock = { ...base, provider: "bedrock" as const, providerSettings: {} };
+  const trade = { cell: "Fixture cell", since: "2026-12-24T11:04:00.000Z", why: "getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com" };
+  const refusedAt = "2026-11-23T10:00:00.000Z";
+
+  it.each([
+    ["an unreadable credential", { ...bedrock, credentialUnreadable: unreadable }, trade, "unreadable"],
+    ["an ended sign-in", { ...signIn, providerSettings: { signIn: { ...mark, endedAt: refusedAt } } }, trade, "signedOut"],
+    ["a renewal's defect", { ...signIn, providerSettings: { signIn: { ...mark, fault: { at: "x", why: "Identity Center answered http_503" } } } }, trade, "renewal"],
+    ["the trade, over a refusal", { ...bedrock, tokenRefusedAt: refusedAt }, trade, "trade"],
+    ["the trade alone", bedrock, trade, "trade"],
+    ["a refusal, with no trade failing", { ...bedrock, tokenRefusedAt: refusedAt }, null, "refused"],
+  ] as const)("says %s first", (_, account, fault, kind) => {
+    expect(credentialStop(account, fault)?.kind).toBe(kind);
+  });
+
+  it("holds nothing with no stop and no trade", () => {
+    expect(credentialStop(bedrock)).toBeNull();
+  });
+
+  it("queues work under a line naming the account and the cell whose gateway can't get AWS credentials for it", () => {
+    expect(accountStopLine("Bedrock EU", { kind: "trade", ...trade })).toBe("Bedrock EU waits on the gateway in Fixture cell, which can't get AWS credentials for it");
+  });
+
+  it("says so in the credential item's subject", () => {
+    expect(tradeSubject("Bedrock EU", trade)).toBe("The gateway in Fixture cell can't get AWS credentials for Bedrock EU");
+  });
+
+  it("says in its pane when it began failing, what waits, that only a working trade clears it, and the agent's words", () => {
+    expect(tradeBody("Bedrock EU", trade)).toEqual([
+      "The gateway in Fixture cell can't trade Bedrock EU's IAM Roles Anywhere certificate for AWS credentials, and has failed since 11:04 UTC on 24 Dec, so nothing on it can start there. " +
+        "Clients' work on it in Fixture cell waits in place and starts by itself once a trade there works: the cell's agent tries every two minutes.",
+      trade.why,
+    ]);
   });
 });

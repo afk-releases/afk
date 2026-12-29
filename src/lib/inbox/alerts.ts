@@ -11,7 +11,8 @@ import { todosByIds } from "../store/bound/products";
 import { listLimitedSessions } from "../store/bound/sessions";
 import { readPools } from "../pool-read";
 import { limitSubject, waitingWords } from "../usage-limit";
-import { credentialBody, credentialOf, credentialStop, credentialSubject, credentialTrail } from "../account-stop";
+import { credentialBody, credentialOf, credentialStop, credentialSubject, credentialTrail, tradeBody, tradeSubject, type AccountStop } from "../account-stop";
+import { tradeFaultOf } from "../cells/gateway-trades";
 import { sharedOrders } from "../order-read";
 import { hrefsForSessions } from "../session-where";
 import type { InboxItem } from "../domain/activity";
@@ -92,12 +93,14 @@ async function limitItems(
  * when the account was stamped, so a second start meeting the same fault
  * moves nothing, and its push is the Inbox's, once. It leaves when the stamp
  * does: a credential saved or read again, a Check that signs in, or a turn
- * on the account that runs.
+ * on the account that runs. Since AFK-15210 a Bedrock account whose Roles
+ * Anywhere trade fails in a cell, with no live hour left there, is one too,
+ * addressed to the Admins and gone once a trade there works.
  */
 async function credentialItems(products: Product[]): Promise<InboxItem[]> {
   const accounts = await listAccounts();
   const stamped = accounts.flatMap((a) => {
-    const stop = credentialStop(a);
+    const stop = credentialStop(a, tradeFaultOf(a.id));
     return stop ? [{ a, stop }] : [];
   });
   if (stamped.length === 0) return [];
@@ -114,6 +117,7 @@ async function credentialItems(products: Product[]): Promise<InboxItem[]> {
     for (const m of pools.poolOf(level).members) waiting.set(m.account.id, (waiting.get(m.account.id) ?? 0) + order.sequence.length);
   }
   return stamped.map(({ a, stop }): InboxItem => {
+    if (stop.kind === "trade") return tradeItem(a, stop, waiting.get(a.id) ?? 0);
     const why = stop.kind === "unreadable" || stop.kind === "signedOut" || stop.kind === "renewal" ? stop.kind : "refused";
     const credential = credentialOf(a);
     const mark = a.providerSettings.signIn;
@@ -134,12 +138,38 @@ async function credentialItems(products: Product[]): Promise<InboxItem[]> {
       client: null,
       from: { lead: a.name, trail: credentialTrail(a.provider) },
       subject,
-      snippet: n === 0 ? "nothing waiting" : n === 1 ? "1 todo waiting" : `${n} todos waiting`,
+      snippet: todosWaiting(n),
       at,
       alert: { id: `credential:${a.id}`, body: credentialBody(a.name, credential, why, detail, holder?.name ?? null) },
       credential: { accountId: a.id, accountName: a.name, provider: a.provider, why, noun: credential.noun, signIn: credential.signIn, holder, detail, waiting: n },
     };
   });
+}
+
+const todosWaiting = (n: number) => (n === 0 ? "nothing waiting" : n === 1 ? "1 todo waiting" : `${n} todos waiting`);
+
+/**
+ * A failing trade's item (AFK-15210): an alert under the credential item's
+ * key, its words in the alert's body and no `credential`, so a tab on the
+ * release before draws it as written rather than as a refused key. A tab
+ * from this release wears it the credential item's key (`glyphOf`).
+ */
+function tradeItem(a: { id: string; name: string; provider: Parameters<typeof credentialTrail>[0] }, stop: Extract<AccountStop, { kind: "trade" }>, n: number): InboxItem {
+  const subject = tradeSubject(a.name, stop);
+  return {
+    ...fresh(),
+    key: `alert:credential:${a.id}`,
+    kind: "alert",
+    ref: null,
+    title: subject,
+    product: null,
+    client: null,
+    from: { lead: a.name, trail: credentialTrail(a.provider) },
+    subject,
+    snippet: todosWaiting(n),
+    at: stop.since,
+    alert: { id: `credential:${a.id}`, body: tradeBody(a.name, stop) },
+  };
 }
 
 /** Each subscription out of usage (AFK-1230): it leaves at the reset, and History keeps the row it arrived with. */

@@ -1365,6 +1365,19 @@ describe("an item this release doesn't know, and an account's credential", () =>
     await expectAccessible(document.body, "InboxView credential");
   });
 
+  /* AFK-15210: a failing trade's item carries no `credential`, so it draws as an alert, its words as sent, wearing the credential item's key. */
+  it("draws a failing trade's item as its words say, as a model account's", () => {
+    const subject = "The gateway in Fixture cell can't get AWS credentials for Northwind";
+    const why = "getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com";
+    inbox = { items: [{ ...credential, title: subject, subject, credential: undefined, alert: { id: "credential:a1", body: ["The gateway in Fixture cell can't trade Northwind's IAM Roles Anywhere certificate for AWS credentials.", why] } }] };
+    search = "item=alert:credential:a1";
+    render(<InboxView scope={ALL_SCOPE} />);
+    const pane = screen.getByRole("complementary");
+    expect(pane.textContent).toContain("Model account");
+    expect(pane.textContent).toContain(why);
+    expect(pane.textContent).not.toContain("refused");
+  });
+
   /* AFK-10028: a platform alert's commands, between backticks, are set as code. */
   it("sets a platform alert's backticked commands as code", async () => {
     const disk = item({
@@ -1464,7 +1477,8 @@ describe("an item this release doesn't know, and an account's credential", () =>
     search = "item=alert:credential:a1";
     render(<InboxView scope={ALL_SCOPE} />);
     const pane = screen.getByRole("complementary");
-    expect(pane.textContent).toContain("Platform alert");
+    // From AFK-15210 this release wears an alert under a credential item's id the key, as a failing trade's item is sent.
+    expect(pane.textContent).toContain("Model account");
     expect(pane.textContent).toContain("afk couldn't read Northwind's Claude token");
   });
 });

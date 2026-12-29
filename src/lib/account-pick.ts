@@ -1,5 +1,5 @@
 import { fits, type RoomWindow } from "./account-room";
-import { accountStopLine, credentialStop, WINDOW_STOP_LINE } from "./account-stop";
+import { accountStopLine, credentialStop, WINDOW_STOP_LINE, type TradeFault } from "./account-stop";
 import { type AccountBudgetStatus } from "./domain/chrome-status";
 import { isPaidProvider, type Account } from "./domain/clients";
 import { FIVE_HOUR_MS, monthNow } from "./limit-share";
@@ -14,7 +14,8 @@ import { creditsStopLine, resetWords } from "./usage-limit";
  *
  * In order, for one spawn at a scope:
  *  1. The candidates are the scope's pool, its own or the one it uses.
- *  2. A held account drops out: its credential unreadable or refused, its
+ *  2. A held account drops out: its credential unreadable or refused, or
+ *     its Roles Anywhere trade failing in the work's cell (AFK-15210), its
  *     provider's stop, a paid account's spent budget, a subscription's
  *     usage-limit stamp or a full week, a subscription that can't serve the
  *     work's owner (AFK-1053), or one that doesn't map the session's model.
@@ -125,6 +126,8 @@ export interface PickAsks {
   keep?: string | null;
   /** Room kept for running work (AFK-12490, AFK-12491). */
   room?: RoomAsk;
+  /** Why the gateway of the work's cell can't trade this account's Roles Anywhere certificate (AFK-15210), or null. */
+  trade?: (account: Account) => TradeFault | null;
 }
 
 /**
@@ -167,11 +170,14 @@ function providerHeld(a: Account, now: number): { why: string; until: string | n
   return { why: accountStopLine(a.name, { kind: "provider", reason: stop.reason, ...lifts }), until: stop.until };
 }
 
+/** Step 2's credential stop: the account's own, or its Roles Anywhere trade failing in the work's cell (AFK-15210). */
+const credentialHeld = (a: Account, asks: PickAsks) => credentialStop(a, asks.trade?.(a));
+
 /** Step 2: why a member is held whatever its room, or null. */
 function heldWhy(m: PoolMember, asks: PickAsks): PassedOver | null {
   const a = m.account;
   const of = (kind: PassedOver["kind"], why: string, until: string | null, credits = false): PassedOver => ({ accountId: a.id, accountName: a.name, kind, why, until, ...(credits ? { credits: true as const } : {}) });
-  const cred = credentialStop(a);
+  const cred = credentialHeld(a, asks);
   if (cred) return of("credential", accountStopLine(a.name, cred), null);
   const provider = providerHeld(a, asks.now);
   if (provider) return of("provider", provider.why, provider.until);

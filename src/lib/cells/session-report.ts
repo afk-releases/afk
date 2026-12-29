@@ -1,7 +1,8 @@
 import { objectOf, readFields, type Fields } from "@/lib/wire-read";
 import { readResized } from "./cluster";
+import { log } from "../log";
 import { LEARNED_PERCENTILE, PREEMPTOR_KINDS, SESSION_PODS_MAX } from "./types";
-import type { CellOomKill, CellPodEnd, CellPodEnds, CellPoolReport, CellPreemptor, CellPoolsReport, CellSessionReport, GatewayPending, GatewayRejected, GatewayReplicaMemory, GatewayServed, PodEndReason } from "./types";
+import type { CellOomKill, CellPodEnd, CellPodEnds, CellPoolReport, CellPreemptor, CellPoolsReport, CellSessionReport, GatewayPending, GatewayRejected, GatewayReplicaMemory, GatewayServed, GatewayTrade, PodEndReason } from "./types";
 
 type Budget = CellSessionReport["budget"];
 type Sandbox = CellSessionReport["sandboxes"][number];
@@ -116,6 +117,35 @@ const REJECTED = {
   reason: (v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 300) : ""),
 } satisfies Fields<GatewayRejected>;
 
+/** A Roles Anywhere trade failing in the cell (AFK-15210): its words cut to a line, and only where it names a key, words and a time. */
+const TRADE = {
+  credential: (v) => v as string,
+  account: name,
+  why: (v) => line(v, 300),
+  since: (v) => v as string,
+  live: (v) => v === true,
+} satisfies Fields<GatewayTrade>;
+
+/**
+ * The most failing trades the hub reads from one report (AFK-15210). A cell
+ * trades once for each client and Roles Anywhere account its pools hold
+ * (`claudeAccountKey`), and every hub afk serves holds a handful of such
+ * accounts, so 200 is far past any real report. It bounds what a runaway or
+ * hostile agent's report costs the hub's memory, which keeps every cell's
+ * trades in process. A trade past it holds nothing, so the hub logs how
+ * many it dropped rather than dropping them unsaid.
+ */
+export const TRADES_KEPT = 200;
+
+function readTrades(v: unknown[]): GatewayTrade[] {
+  const valid = v.filter((t) => {
+    const o = objectOf(t);
+    return !!o && name(o.credential) !== undefined && line(o.why, 300) !== "" && ISO(o.since) !== null;
+  });
+  if (valid.length > TRADES_KEPT) log.warn("cells", `a gateway report named ${valid.length} failing Roles Anywhere trades: the first ${TRADES_KEPT} are kept, and ${valid.length - TRADES_KEPT} dropped hold nothing`);
+  return valid.slice(0, TRADES_KEPT).map((t) => readFields(TRADE, t));
+}
+
 /**
  * Its gateway (AFK-1000), what it last applied (AFK-1710): a sha256 digest,
  * and an error cut to a line; and what every replica serves (AFK-2972), null
@@ -143,6 +173,8 @@ const GATEWAY = {
           .slice(0, 20)
           .map((r) => readFields(REJECTED, r))
       : undefined,
+  // Each Roles Anywhere trade failing (AFK-15210); absent from an agent from before it, which holds nothing.
+  trades: (v) => (Array.isArray(v) ? readTrades(v) : undefined),
   // Each running replica's memory (AFK-6687); absent from an agent from before it.
   replicas: (v) =>
     Array.isArray(v)

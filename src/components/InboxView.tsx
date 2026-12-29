@@ -143,14 +143,18 @@ const GLYPH: Record<InboxKind, { icon: LucideIcon; label: string; word: string; 
   new_team: { icon: UserRoundPlus, label: "New team", word: "New team", className: "text-person-sky" },
 };
 
+/** An account's credential item, or a failing trade's (AFK-15210), an alert under the credential item's id with no `credential`. */
+const isCredentialItem = (item: LeanInboxItem): boolean => !!item.credential || !!item.alert?.id.startsWith("credential:");
+
 /**
  * An item's glyph, and one for a kind this release doesn't know: a later
  * release's, read by a tab that hasn't reloaded (2.5). An account's
- * credential item is an alert that wears a key (AFK-1983), and a signed
+ * credential item is an alert that wears a key (AFK-1983), a failing
+ * trade's too (AFK-15210), and a signed
  * document's first draft is an amendment that says so (AFK-3641).
  */
 function glyphOf(item: LeanInboxItem): { icon: LucideIcon; label: string; word: string; className: string } {
-  if (item.credential) return { icon: KeyRound, label: "Model account", word: "Account", className: "text-destructive" };
+  if (isCredentialItem(item)) return { icon: KeyRound, label: "Model account", word: "Account", className: "text-destructive" };
   // A notice wears the amendment's Scale in --info (AFK-7227): a document change that asks nothing.
   if (item.notice) return { ...GLYPH.amendment, label: "Notice", word: "Notice", className: "text-info" };
   if (item.amendment?.creates) return { ...GLYPH.amendment, label: "First draft", word: "First draft" };
@@ -1683,7 +1687,7 @@ function PaneHead({ item }: { item: LeanInboxItem }) {
         ? `Stuck · ${STUCK_CHIP[item.stuck.why]}`
         : item.kind === "amendment"
           ? item.subject
-          : item.credential
+          : isCredentialItem(item)
             ? "Model account"
             : item.limit?.reason
               ? "Account held"

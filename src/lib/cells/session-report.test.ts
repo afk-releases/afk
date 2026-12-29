@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SANDBOXES_KEPT, sessionReport } from "./session-report";
+import { SANDBOXES_KEPT, sessionReport, TRADES_KEPT } from "./session-report";
 import { SESSION_PODS_MAX } from "./types";
 
 /** A cell agent's poll body, as the hub reads it (AFK-639, AFK-966, AFK-1070). */
@@ -29,6 +29,18 @@ describe("a cell's session report", () => {
     ]);
     // An agent from before it says nothing of them.
     expect(sessionReport({ ...base, gateway: { host: "gw", applied: null } })!.gateway?.rejected).toBeUndefined();
+  });
+
+  it("keeps each Roles Anywhere trade failing on its gateway, its words cut to a line, and drops what isn't one (AFK-15210)", () => {
+    const one = { credential: "c1-claude-a1-crt", account: "a1", why: "getaddrinfo\n EAI_AGAIN", since: "2026-12-24T11:04:00.000Z", live: false };
+    const trades = [one, { ...one, credential: "" }, { ...one, why: " " }, { ...one, since: "soon" }, { ...one, account: undefined, live: true }, "c1-key"];
+    expect(sessionReport({ ...base, gateway: { host: "gw", applied: null, trades } })!.gateway?.trades).toEqual([
+      { ...one, why: "getaddrinfo EAI_AGAIN" },
+      { credential: one.credential, why: "getaddrinfo EAI_AGAIN", since: one.since, live: true },
+    ]);
+    // An agent from before it says nothing of them, and at most 200 are read.
+    expect(sessionReport({ ...base, gateway: { host: "gw", applied: null } })!.gateway?.trades).toBeUndefined();
+    expect(sessionReport({ ...base, gateway: { host: "gw", applied: null, trades: Array.from({ length: TRADES_KEPT + 1 }, () => one) } })!.gateway?.trades).toHaveLength(TRADES_KEPT);
   });
 
   it("reads a sessions pod limit the agent derived from its pools, up to SESSION_PODS_MAX (AFK-7852)", () => {

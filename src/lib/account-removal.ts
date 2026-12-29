@@ -6,17 +6,19 @@ import { clearWritten, writtenCredentials } from "./gateway/written";
 import { dropAccountSignIn } from "./kiro-signin";
 import { removalRefusal } from "./account-removal-words";
 import { log } from "./log";
+import { tradeFaultOf } from "./cells/gateway-trades";
 import { removeTree } from "./remove-tree";
 import { DEFAULT_ACCOUNT_TOKEN_PATH, isRealBoard } from "./repo-path";
 
 /**
  * Settings' list (AFK-8556): each account with what uses it, empty where
- * nothing does, so its ⋯ menu offers Remove or names what keeps it. Every
- * route whose answer Settings renders as the list answers with this.
+ * nothing does, so its ⋯ menu offers Remove or names what keeps it, and
+ * since AFK-15210 the trade failing in a cell where one holds its work.
+ * Every route whose answer Settings renders as the list answers with this.
  */
 export async function withUses(accounts: AccountWithClients[]): Promise<AccountWithClients[]> {
   const uses = await accountUses();
-  return accounts.map((a) => ({ ...a, uses: uses.get(a.id) ?? {} }));
+  return accounts.map((a) => ({ ...a, uses: uses.get(a.id) ?? {}, gatewayTrade: tradeFaultOf(a.id) }));
 }
 
 /**

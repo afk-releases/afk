@@ -255,6 +255,29 @@ describe("a Kiro account on a sign-in in All clients' list", () => {
     expect(line.querySelector("button")!.textContent).toBe("Check");
     expect(line.textContent).not.toMatch(/sign in again|signs in again/);
   });
+
+  // AFK-15210: a Roles Anywhere trade failing in a cell says so in the renewal's form, after it and before a refusal.
+  const trade = () => ({ cell: "Fixture cell", since: new Date(Date.now() - 5 * 60_000).toISOString(), why: "getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com" });
+  const tradeLine = "The gateway in Fixture cell began failing to get AWS credentials for this account 5 minutes ago: getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com. Work for clients on it in Fixture cell stays paused until a trade there works, tried every two minutes.";
+  const warnings = () => [...document.querySelectorAll("#model-account-b1 p.text-warning")].map((p) => p.textContent);
+
+  it("says a failing trade with its cell, its start and the agent's words, and no Check, in place of a refusal", async () => {
+    const bedrock = account({ id: "b1", name: "Dev Squad seat", provider: "bedrock", providerSettings: { region: "eu-west-2" }, gatewayTrade: trade(), tokenRefusedAt: new Date().toISOString() });
+    await cardFor([bedrock], "person-1");
+    expect(warnings()).toEqual([tradeLine]);
+  });
+
+  it("says an unreadable credential in place of a failing trade and a refusal", async () => {
+    const bedrock = account({ id: "b1", name: "Dev Squad seat", provider: "bedrock", providerSettings: { region: "eu-west-2" }, gatewayTrade: trade(), tokenRefusedAt: new Date().toISOString(), credentialUnreadable: { at: new Date(Date.now() - 5 * 60_000).toISOString(), why: "gone" } });
+    await cardFor([bedrock], "person-1");
+    expect(warnings()).toEqual(["afk couldn’t read this key 5 minutes ago. Work for clients on it stays paused until you paste one."]);
+  });
+
+  it("says a renewal's defect in place of a failing trade", async () => {
+    const fault = { at: new Date(Date.now() - 5 * 60_000).toISOString(), why: "Identity Center answered http_503" };
+    await cardFor([seat({ id: "b1", providerSettings: { region: "eu-central-1", signIn: { ...signIn("person-1"), fault } }, gatewayTrade: trade() })], "person-1");
+    expect(warnings()).toEqual(["afk couldn’t renew this sign-in 5 minutes ago: Identity Center answered http_503. Work for clients on it stays paused until a renewal works, every ten minutes, or a Check passes."]);
+  });
 });
 
 // AFK-8508: a paid account's budgets read Loading… until the status answers, the shared line where

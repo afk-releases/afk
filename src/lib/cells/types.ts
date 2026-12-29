@@ -1559,7 +1559,9 @@ export interface CellSessionReport {
    * they haven't, absent from an agent that can't say. `replicas` (AFK-6687)
    * is each running replica's memory, absent from an agent from before it.
    * `credentialsShort` (AFK-8614) is, beside a credentials' apply refused,
-   * how many credentials its routes need that it doesn't hold.
+   * how many credentials its routes need that it doesn't hold. `trades`
+   * (AFK-15210) is each Roles Anywhere trade failing since its last success,
+   * absent from an agent from before it.
    */
   gateway?: {
     host: string;
@@ -1569,6 +1571,7 @@ export interface CellSessionReport {
     served?: GatewayServed | null;
     rejected?: GatewayRejected[];
     replicas?: GatewayReplicaMemory[];
+    trades?: GatewayTrade[];
   } | null;
   /** What its installed fence doesn't yet allow (AFK-1070): "warm pools". */
   fence?: string[];
@@ -2676,6 +2679,21 @@ export interface GatewayRejected {
 }
 
 /**
+ * A Roles Anywhere trade the cell agent has failed since its last success
+ * (AFK-15210): the certificate's key in the gateway's credentials, the
+ * account whose Bedrock route signs with it where the orders name one, the
+ * agent's words for the failure, when it first failed, and whether the
+ * gateway still holds a live hour from an earlier trade, which serves on.
+ */
+export interface GatewayTrade {
+  credential: string;
+  account?: string;
+  why: string;
+  since: string;
+  live: boolean;
+}
+
+/**
  * A cell agent's own pod as the agent reads it at a hello (AFK-5351): its
  * name, when this agent process started, and, from the pod's status, how
  * often the kubelet has restarted its `agent` container, how the instance
@@ -2769,6 +2787,8 @@ export interface CellCard extends Cell {
   gatewayBehind: { since: string; error: string | null; rejected: GatewayRejected[] } | null;
   /** Where its gateway is current but its agent has reported an error for a few minutes (AFK-5918): its credentials not syncing, since when, and the error. */
   gatewayUnsynced: { since: string; error: string } | null;
+  /** Each account whose Roles Anywhere trade its gateway can't make, with no live hour left (AFK-15210): by name, since when, and its agent's words. */
+  gatewayTrades: { account: string; since: string; why: string }[];
   /** Its *This cluster* row (AFK-2628), from what its agent last read of its cluster; null where it hasn't. */
   clusterLine: string | null;
 }

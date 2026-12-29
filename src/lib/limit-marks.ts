@@ -5,6 +5,7 @@ import { paidAccountsAtLimit } from "./account-budgets";
 import type { Account } from "./domain/clients";
 import type { PoolWorld } from "./pool-read";
 import { pickForSession, unlessScopeUnread } from "./session-pick";
+import { tradeFaultOf } from "./cells/gateway-trades";
 
 /**
  * The Claude accounts held now, each with the line that says why: a subscription whose own seven-day window is at or past
@@ -41,9 +42,10 @@ export async function accountsAtLimit(now = Date.now()): Promise<Map<string, str
   // An account whose own credential can't be read, or was refused
   // (AFK-1983): every start on it would fail, so its work waits rather than
   // each todo failing once in turn. Said over any other stop, since it is
-  // what the user has to fix first.
+  // what the user has to fix first. A Roles Anywhere trade failing in a
+  // cell (AFK-15210) is said as the earliest cell's.
   for (const a of accounts) {
-    const stop = credentialStop(a);
+    const stop = credentialStop(a, tradeFaultOf(a.id));
     if (stop) held.set(a.id, accountStopLine(a.name, stop));
   }
   return held;

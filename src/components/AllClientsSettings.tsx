@@ -2,14 +2,14 @@
 
 import { SiemExportCard } from "./SiemExportCard";
 import { MetricsExportCard } from "./MetricsExportCard";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import AllConnectionsCard from "./AllConnectionsCard";
 import { format } from "date-fns/format";
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { CircleCheck, Ellipsis, ExternalLink, KeyRound, Pencil, RotateCcw, SquareTerminal, Trash2, TriangleAlert, UserRound, Wallet } from "lucide-react";
 import { type AccountBudgetStatus, type AccountLimitStatus } from "@/lib/domain/chrome-status";
-import { accountAnchor, accountCredentialNoun, holdsSignIn, isPaidProvider, PROVIDER_LABEL, providerHasHolder, refuserOf, signInWaiting, type AccountWithClients } from "@/lib/domain/clients";
+import { accountAnchor, accountCredentialNoun, holdsSignIn, isPaidProvider, PROVIDER_LABEL, providerHasHolder, refuserOf, signInWaiting, type AccountWithClients, type TradeFault } from "@/lib/domain/clients";
 import { type EffortLevel } from "@/lib/domain/effort";
 import { ALTITUDE_JOBS, ROLE_LABEL, TODO_SESSION_MODES, type SessionJob } from "@/lib/domain/jobs";
 import { type AltitudeJob } from "@/lib/domain/sessions";
@@ -369,6 +369,7 @@ function AccountRow({
   const mark = signIn && !account.credentialUnreadable ? account.providerSettings.signIn : undefined;
   const ended = mark?.endedAt ?? null;
   const fault = ended ? null : (mark?.fault ?? null);
+  const trade = tradeShown(account, ended, fault);
   // The holder's own press, and plain words for anyone else (the UX standard's Settings part).
   const signsInAgain = onSignIn ? (
     <button type="button" className={IN_WORDS} onClick={onSignIn}>
@@ -517,25 +518,71 @@ function AccountRow({
           </span>
         </p>
       )}
-      {account.tokenRefusedAt && !account.credentialUnreadable && !ended && !fault && (
-        <p className="flex items-start gap-1 text-2xs text-warning">
-          <TriangleAlert className="mt-px size-3 shrink-0" />
-          <span>
-            {refuserOf(account.provider)} refused this {noun}{" "}
-            {formatDistanceToNowStrict(new Date(account.tokenRefusedAt), { addSuffix: true })}. Work for clients
-            on it stays paused until {signIn ? <>{account.holder?.name ?? "its holder"} {signsInAgain}</> : <>you{" "}
-            <button type="button" className={IN_WORDS} onClick={onReplace}>
-              replace the {noun}
-            </button></>}{" "}
-            or a{" "}
-            <button type="button" className={IN_WORDS} onClick={onCheck}>
-              Check
-            </button>{" "}
-            passes.
-          </span>
-        </p>
-      )}
+      <TradeLine trade={trade} />
+      {refusalShown(account, ended, fault, trade) && <RefusalLine account={account} noun={noun} signsInAgain={signIn ? signsInAgain : null} onReplace={onReplace} onCheck={onCheck} />}
     </div>
+  );
+}
+
+/**
+ * A Roles Anywhere trade failing in a cell (AFK-15210), where no unreadable
+ * credential, ended sign-in or renewal's defect is said first, as
+ * `credentialStop` orders them; a refusal is said only where none is.
+ */
+function tradeShown(account: AccountWithClients, ended: string | null, fault: unknown): TradeFault | null {
+  return saidBeforeTrade(account, ended, fault) ? null : (account.gatewayTrade ?? null);
+}
+
+/** Whether an unreadable credential, an ended sign-in or a renewal's defect is said, each ahead of a failing trade and a refusal. */
+const saidBeforeTrade = (account: AccountWithClients, ended: string | null, fault: unknown): boolean => [account.credentialUnreadable, ended, fault].some(Boolean);
+
+/** Whether the row says its provider refused the credential: only where no stop `credentialStop` says first is said (AFK-15210). */
+function refusalShown(account: AccountWithClients, ended: string | null, fault: unknown, trade: TradeFault | null): boolean {
+  return [account.tokenRefusedAt && !trade, !saidBeforeTrade(account, ended, fault)].every(Boolean);
+}
+
+/** A refused credential's line: who refused it when, and that work waits for a fresh one, a sign-in again, or a Check that passes. */
+function RefusalLine({ account, noun, signsInAgain, onReplace, onCheck }: { account: AccountWithClients; noun: string; signsInAgain: ReactNode | null; onReplace: () => void; onCheck: () => void }) {
+  const fix = signsInAgain ? (
+    <>
+      {account.holder?.name ?? "its holder"} {signsInAgain}
+    </>
+  ) : (
+    <>
+      you{" "}
+      <button type="button" className={IN_WORDS} onClick={onReplace}>
+        replace the {noun}
+      </button>
+    </>
+  );
+  return (
+    <p className="flex items-start gap-1 text-2xs text-warning">
+      <TriangleAlert className="mt-px size-3 shrink-0" />
+      <span>
+        {refuserOf(account.provider)} refused this {noun}{" "}
+        {formatDistanceToNowStrict(new Date(account.tokenRefusedAt!), { addSuffix: true })}. Work for clients on it stays paused until {fix}{" "}
+        or a{" "}
+        <button type="button" className={IN_WORDS} onClick={onCheck}>
+          Check
+        </button>{" "}
+        passes.
+      </span>
+    </p>
+  );
+}
+
+/** A failing trade's line, in the renewal's form: the cell, when it began failing, the agent's words, and what waits until when. */
+function TradeLine({ trade }: { trade: TradeFault | null }) {
+  if (!trade) return null;
+  return (
+    <p className="flex items-start gap-1 text-2xs text-warning">
+      <TriangleAlert className="mt-px size-3 shrink-0" />
+      <span>
+        The gateway in {trade.cell} began failing to get AWS credentials for this account{" "}
+        {formatDistanceToNowStrict(new Date(trade.since), { addSuffix: true })}: {trade.why}. Work for clients on it in {trade.cell}{" "}
+        stays paused until a trade there works, tried every two minutes.
+      </span>
+    </p>
   );
 }
 

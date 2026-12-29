@@ -95,6 +95,7 @@ const cell = (over: Partial<CellCard>): CellCard => ({
   fenceShort: [],
   gatewayBehind: null,
   gatewayUnsynced: null,
+  gatewayTrades: [],
   clusterLine: null,
   ...over,
 });
@@ -188,6 +189,18 @@ describe("the Cells card", () => {
       cleanup();
       view.cells = [cell({})];
       expect(render(<CellsCard />).container.textContent).not.toMatch(/Credentials not syncing|aren't syncing/);
+    }));
+
+  it("shows each account its gateway can't get AWS credentials for, since when and the agent's words (AFK-15210)", () =>
+    on17Nov(async () => {
+      view.cells = [cell({ gatewayTrades: [{ account: "Bedrock EU", since: new Date(2026, 10, 8, 14, 53).toISOString(), why: "getaddrinfo EAI_AGAIN rolesanywhere.eu-west-2.amazonaws.com" }] })];
+      const { container } = render(<CellsCard />);
+      expect(container.textContent).toMatch(/The gateway can’t get AWS credentials for Bedrock EU since 8 Nov, 14:53: getaddrinfo EAI_AGAIN rolesanywhere\.eu-west-2\.amazonaws\.com/);
+      await expectAccessible(document.body, "CellsCard");
+      cleanup();
+      // A hub from before it sends none.
+      view.cells = [cell({ gatewayTrades: undefined })];
+      expect(render(<CellsCard />).container.textContent).not.toMatch(/AWS credentials/);
     }));
 
   it("shows a cell its hub refuses as refused until it upgrades, saying why (AFK-3358)", () => {

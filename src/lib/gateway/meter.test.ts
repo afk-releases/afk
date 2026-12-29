@@ -124,8 +124,14 @@ describe("the floor of a call its pod's preemption cut (AFK-7292)", () => {
   });
 
   it("keeps the ceiling for fast mode, a mode never read, Bedrock, an unmeasured model or an unknown time", () => {
-    for (const over of [{ fast: true }, { fast: null }, { path: "/model/claude-opus-5-5/invoke" }, { path: "/v1/messages/count_tokens" }, { model: "claude-sonnet-5-5" }, { model: null }, { ms: null }])
+    for (const over of [{ fast: true }, { fast: null }, { path: "/model/claude-opus-5-5/invoke" }, { path: "/v1/messages/count_tokens" }, { model: "claude-haiku-4-5-20251001" }, { model: null }, { ms: null }])
       expect(preemptedCutOutputTokens({ ...cut, ...over })).toBeNull();
+  });
+
+  it("floors Sonnet 5.5, Haiku 5.5 and Opus 5.6 at the top rates the Security lead accepted (AFK-8850)", () => {
+    expect(preemptedCutOutputTokens({ ...cut, model: "claude-sonnet-5-5" })).toBe(8_400);
+    expect(preemptedCutOutputTokens({ ...cut, model: "claude-haiku-5-5" })).toBe(13_800);
+    expect(preemptedCutOutputTokens({ ...cut, model: "claude-opus-5-6" })).toBe(6_000);
   });
 
   it("keeps the ceiling for a call under /v1/messages/, such as a thread's, whose rate nothing measured (AFK-15174)", () => {

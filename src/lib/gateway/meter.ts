@@ -50,13 +50,20 @@ export const RESTART_LOST_MS = 5 * 60_000;
 export const RESTART_CUT_MS = 120_000;
 
 /**
- * Output tokens a second above any completed call's on each model
- * (AFK-7292): claude-opus-5-5 never passed 158.7 over about 230,000
- * completed calls from 9 to 20 Nov 2026. Only a model named here takes a
- * preempted cut's floor, so a faster one (Sonnet 5.5 read 222, Haiku 5.5
- * 335), or one never read, keeps its ceiling.
+ * Output tokens a second above any completed call's on each model, about a
+ * quarter over its top read, on the Security lead's rulings. AFK-7292:
+ * claude-opus-5-5 never passed 158.7 over about 230,000 completed calls
+ * from 9 to 20 Nov 2026. AFK-8850, completed calls from 15 to 29 Dec 2026:
+ * claude-sonnet-5-5 topped 222.1, claude-haiku-5-5 366.2, and
+ * claude-opus-5-6 156.9 over its first day's 586. Only a model named here
+ * takes a preempted cut's floor, so one never read keeps its ceiling.
  */
-export const TOP_OUTPUT_RATES: Readonly<Record<string, number>> = { "claude-opus-5-5": 200 };
+export const TOP_OUTPUT_RATES: Readonly<Record<string, number>> = {
+  "claude-opus-5-5": 200,
+  "claude-opus-5-6": 200,
+  "claude-sonnet-5-5": 280,
+  "claude-haiku-5-5": 460,
+};
 
 /**
  * The output a cut on the pod's side is charged where afk's own act ended

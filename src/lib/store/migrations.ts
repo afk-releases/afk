@@ -3187,6 +3187,8 @@ export const STEP_CODE: Record<number, StepCode> = {
   20261120231057: { seed: async (tx) => void (await repricePreemptedCuts(overDriver(tx), { since: REPRICE_FROM, unread: "not_fast", records: "preemptions" })) },
   // AFK-8849: the cuts the hub's take of a process or a hub restart explains since 9 Nov 2026, each marked with its act.
   20261121211856: { seed: async (tx) => void (await repricePreemptedCuts(overDriver(tx), { since: REPRICE_FROM, unread: "not_fast" })) },
+  // AFK-8850: the cuts on Sonnet 5.5, Haiku 5.5 and Opus 5.6 an act of afk's explains since 9 Nov 2026, at their new top rates.
+  20261229125539: { seed: async (tx) => void (await repricePreemptedCuts(overDriver(tx), { since: REPRICE_FROM, unread: "not_fast" })) },
   // AFK-8933: the unended sessions spawned on each account, built without holding writes to sessions.
   20261121215048: { outside: async (driver) => await liveSpawnAccountIndex(driver) },
   // AFK-10238: a product's document versions by time, built without holding writes to document_versions.

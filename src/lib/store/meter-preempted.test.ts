@@ -92,8 +92,8 @@ describe("a call cut on the pod's side within 10 s after its pod's preemption (A
       cut(e, p, now, { fast: true }),
       // f: preempted before any answer: no model came back, and the body named Opus 5.5 and Haiku.
       cut(f, p, now, { model: null, status: 0, outputTokens: 0, cacheReadTokens: 100_000, askedModels: ["claude-haiku-5-5", "claude-opus-5-5"] }, { bytesOut: 0 }),
-      // g: preempted, on Sonnet 5.5, whose top rate was never read below 200.
-      cut(g, p, now, { model: "claude-sonnet-5-5" }),
+      // g: preempted, on Haiku 4.5, whose top rate was never read.
+      cut(g, p, now, { model: "claude-haiku-4-5-20251001" }),
       // h: preempted, on Bedrock, whose beta the gateway can't read.
       cut(h, p, now, { model: "claude-opus-5-5" }, { path: "/model/claude-opus-5-5/invoke-with-response-stream" }),
     ];
@@ -268,6 +268,37 @@ describe("the migration's re-price of the hub's acts since 9 Nov 2026 (AFK-8849)
     const mark = (await conn.db.prepare(`SELECT floored_by, floored_at FROM model_meter WHERE ref = ?`).get(row.ref)) as { floored_by: string; floored_at: string | Date };
     expect({ by: mark.floored_by, at: new Date(mark.floored_at).toISOString() }).toEqual({ by: "process_taken", at: endOf(row, -2_200) });
     expect(await metered(a)).toEqual([expect.closeTo(opus(6_000), 9)]);
+    expect(await repricePreemptedCuts(driver, { since: REPRICE_FROM, unread: "not_fast" })).toBe(0);
+  });
+});
+
+describe("the migration's re-price of the models given a top rate since 9 Nov 2026 (AFK-8850)", () => {
+  it("lowers the preempted cuts on Sonnet 5.5, Haiku 5.5 and Opus 5.6 the earlier steps left, and changes nothing a second time", async () => {
+    const { conn, store, p, session, meter, metered } = await world();
+    const [a, b, c, d] = await Promise.all(["a", "b", "c", "d"].map(session));
+    const before = { fast: undefined };
+    const rows = [
+      cut(a, p, "2026-11-13T10:00:00.000Z", { ...before, model: "claude-sonnet-5-5" }),
+      cut(b, p, "2026-12-17T03:50:00.000Z", { model: "claude-haiku-5-5" }),
+      cut(c, p, "2026-12-29T05:23:00.000Z", { model: "claude-opus-5-6" }),
+      // d: on Haiku 4.5, never read, so it keeps its ceiling.
+      cut(d, p, "2026-12-17T03:50:00.000Z", { model: "claude-haiku-4-5-20251001" }),
+    ];
+    await store.recordGatewayRequests(rows, rows.map((r) => meterRowOf(r)!));
+    for (const [s, i] of [[a, 0], [b, 1], [c, 2], [d, 3]] as const) await store.appendSessionEvent(s, "pod_ended", { reason: "preempted", at: endOf(rows[i], -1_000) });
+    const old = await meter(rows);
+    await store.recordSpend({ source: "session", at: "2026-11-13T10:20:00.000Z", sessionId: a, productId: p, label: METERED_LABEL, costUsd: old.get(rows[0].ref)!.usd });
+    const driver = overDriver(await conn.db.driver);
+
+    expect(await repricePreemptedCuts(driver, { since: REPRICE_FROM, unread: "not_fast" })).toBe(3);
+    const got = await meter(rows);
+    // 30 s at 280, 460 and 200 tokens a second; Sonnet 5.5 is $0.10 and $10 a million, Haiku 5.5 $0.01 and $0.50.
+    const sonnet = (100_000 * 0.1 + 8_400 * 10) / 1e6;
+    expect(got.get(rows[0].ref)).toMatchObject({ model: "claude-sonnet-5-5", output: 8_400, usd: expect.closeTo(sonnet, 9) });
+    expect(got.get(rows[1].ref)).toMatchObject({ model: "claude-haiku-5-5", output: 13_800, usd: expect.closeTo((100_000 * 0.01 + 13_800 * 0.5) / 1e6, 9) });
+    expect(got.get(rows[2].ref)).toMatchObject({ model: "claude-opus-5-6", output: 6_000 });
+    expect(got.get(rows[3].ref)).toEqual(old.get(rows[3].ref));
+    expect(await metered(a)).toEqual([expect.closeTo(sonnet, 9)]);
     expect(await repricePreemptedCuts(driver, { since: REPRICE_FROM, unread: "not_fast" })).toBe(0);
   });
 });

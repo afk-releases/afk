@@ -128,6 +128,11 @@ describe("the floor of a call its pod's preemption cut (AFK-7292)", () => {
       expect(preemptedCutOutputTokens({ ...cut, ...over })).toBeNull();
   });
 
+  it("keeps the ceiling for a call under /v1/messages/, such as a thread's, whose rate nothing measured (AFK-15174)", () => {
+    for (const path of ["/v1/messages/threads/thr_1/messages?beta=true", "/v1/messages/threads/thr_1/messages"])
+      expect(preemptedCutOutputTokens({ ...cut, path })).toBeNull();
+  });
+
   it("keeps on the meter's row what a later re-price reads: the dearest model the body named, and fast mode", () => {
     const row = meterRowOf(line({ model: null, status: 0, askedModels: ["claude-haiku-5-5", "claude-opus-5-5"], fast: false }, { details: "downstream_remote_disconnect" }))!;
     expect(row).toMatchObject({ model: null, asked_model: "claude-opus-5-5", fast: false, output_tokens: 128_000 });

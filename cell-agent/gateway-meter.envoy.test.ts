@@ -1,7 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createSign, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -87,6 +87,7 @@ function answer(req: IncomingMessage, res: import("node:http").ServerResponse, b
   seen.push({ path: req.url ?? "", key: req.headers["x-api-key"] as string | undefined, encoding: req.headers["accept-encoding"] as string | undefined, body });
   if (req.url?.startsWith("/v1/models")) return void res.writeHead(200, { "content-type": "application/json" }).end('{"data":[]}');
   if (req.url?.startsWith("/v1/messages/count_tokens")) return void res.writeHead(200, { "content-type": "application/json" }).end('{"input_tokens":12}');
+  if (req.url?.startsWith("/v1/messages/evaluate_safeguards")) return void res.writeHead(200, { "content-type": "application/json" }).end('{"verdict":"allow"}');
   // The limiter's headers on every answer (AFK-6151), as Anthropic's API sends a subscription's;
   // a body naming `limiter` asks for none, or a refusal.
   const limiter = /"limiter":"(\w+)"/.exec(body)?.[1];
@@ -98,6 +99,18 @@ function answer(req: IncomingMessage, res: import("node:http").ServerResponse, b
   setTimeout(() => {
     if (!res.destroyed) res.end(END);
   }, 1500);
+}
+
+/** A request's status, its path sent exactly as written. */
+function rawStatus(method: string, p: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port: modelPort, method, path: p, headers }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode ?? 0));
+    });
+    req.on("error", reject);
+    req.end(method === "POST" ? "{}" : undefined);
+  });
 }
 
 function lines(): GatewayRequest[] {
@@ -217,6 +230,19 @@ describe.skipIf(!runnable)("the gateway's Envoy meters what a model response spe
     });
   });
 
+  it("meters a POST under /v1/messages/, as Claude Code's threads call it (AFK-15174)", { timeout: 30_000 }, async () => {
+    const res = await fetch(`http://127.0.0.1:${modelPort}/v1/messages/threads/thr_1/messages?beta=true`, {
+      method: "POST",
+      headers: { "x-api-key": token("s9"), "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-opus-5-5", max_tokens: 16000, stream: true, thread: { type: "continue" }, messages: [{ role: "user", content: "hi" }] }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("message_stop");
+    expect(seen.find((s) => s.path.startsWith("/v1/messages/threads/thr_1/messages"))?.key).toBe("sk-real-key");
+    const line = await until(() => lines().find((l) => l.layer === "model-in" && l.session === "s9" && l.meter), 10_000);
+    expect(line.meter).toMatchObject({ model: "claude-opus-5-5", status: 200, inputTokens: 10, outputTokens: 250, maxTokens: 16000, complete: true });
+  });
+
   it("logs the account's windows only where the limiter ran and the answer was a 200 (AFK-6151)", { timeout: 30_000 }, async () => {
     const call = (s: string, limiter: string) =>
       fetch(`http://127.0.0.1:${modelPort}/v1/messages`, {
@@ -323,24 +349,39 @@ describe.skipIf(!runnable)("the gateway's Envoy meters what a model response spe
     expect(await ask("s22", { "anthropic-beta": "oauth-2025-04-20" }, {})).toBe(false);
   });
 
-  it("passes count_tokens and the model list unmetered, and refuses every other path", { timeout: 30_000 }, async () => {
+  it("passes count_tokens, evaluate_safeguards and the model list unmetered, and refuses every other path", { timeout: 30_000 }, async () => {
     const h = { "x-api-key": token("s5"), "content-type": "application/json" };
     expect((await fetch(`http://127.0.0.1:${modelPort}/v1/messages/count_tokens?beta=true`, { method: "POST", headers: h, body: "{}" })).status).toBe(200);
-    for (const [method, p] of [
+    // A verdict with no usage and no stop reason, which metered would be charged its ceiling (AFK-15174).
+    const safeguards = await fetch(`http://127.0.0.1:${modelPort}/v1/messages/evaluate_safeguards?beta=true`, { method: "POST", headers: h, body: "{}" });
+    expect(safeguards.status).toBe(200);
+    expect(await safeguards.text()).toBe('{"verdict":"allow"}');
+    const refusals: [string, string][] = [
       ["POST", "/v1/messages/batches"],
       ["GET", "/v1/messages/batches/msgbatch_1/results"],
       ["POST", "/v1/files"],
       ["POST", "/v1/complete"],
       ["GET", "/v1/messages"],
       ["POST", "/v1/messages/"],
-    ]) {
-      const res = await fetch(`http://127.0.0.1:${modelPort}${p}`, { method, headers: h, ...(method === "POST" ? { body: "{}" } : {}) });
-      expect(res.status, `${method} ${p}`).toBe(403);
+      // The listener doesn't normalise, so a sub-path passes only as plainly spelled (AFK-15174).
+      ["POST", "/v1/messages/%62atches"],
+      ["POST", "/v1/messages/Batches"],
+      ["POST", "/v1/messages/batches/x"],
+      ["POST", "/v1/messages//threads/t1/messages"],
+      ["POST", "/v1/messages/threads/./t1/messages"],
+      ["POST", "/v1/messages/../files"],
+      ["POST", "/v1/messages/threads/t1/messages/"],
+      ["GET", "/v1/messages/threads/t1/messages"],
+    ];
+    for (const [method, p] of refusals) {
+      // Sent as written: fetch would resolve the dots before the gateway saw them.
+      expect(await rawStatus(method, p, h), `${method} ${p}`).toBe(403);
     }
-    expect(seen.some((s) => s.path.includes("batches") || s.path.includes("files") || s.path.includes("complete"))).toBe(false);
+    expect(seen.some((s) => /atches|files|complete|%|\/\.|\/\//i.test(s.path))).toBe(false);
+    expect(seen.some((s) => s.path.includes("threads/t1") || s.path.includes("/threads/./"))).toBe(false);
     const refused = await until(() => {
       const r = lines().filter((l) => l.session === "s5" && l.layer === "model-in" && l.status === 403);
-      return r.length >= 6 ? r : undefined;
+      return r.length >= refusals.length ? r : undefined;
     }, 10_000);
     expect(refused.every((l) => l.verdict === "refused" && !l.meter)).toBe(true);
     expect(lines().some((l) => l.session === "s5" && l.meter)).toBe(false);

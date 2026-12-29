@@ -66,7 +66,9 @@ export const TOP_OUTPUT_RATES: Readonly<Record<string, number>> = { "claude-opus
  * its model's top rate for as long as it ran, nor than it passed down, so
  * it is charged the most of those and what it reported, never past its
  * ceiling. Only a Messages API call the gateway read as not fast takes
- * it: fast mode outruns the rate, and Bedrock's beta sits in the body.
+ * it: fast mode outruns the rate, and Bedrock's beta sits in the body. And
+ * only on `/v1/messages` itself: a call under it, such as a thread's
+ * (AFK-15174), keeps its ceiling, since the rate was read on no other path.
  */
 export function preemptedCutOutputTokens(c: {
   model: string | null;

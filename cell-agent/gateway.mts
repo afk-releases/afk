@@ -829,10 +829,14 @@ export const METER_NS = "afk.meter";
  *
  * On the model listener (`model`), it sits after the token check, where the
  * identity is the request's own (`model-in`). There it lets through only
- * what the CLI calls: POST `/v1/messages` and `/v1/messages/count_tokens`,
- * and GET `/v1/models`, which spends nothing. Any other path, a batch or a file above all, is
- * refused, since a batch runs out of band and nothing here would see its
- * usage. On an inspected Bedrock host carrying a Claude credential, it
+ * what the CLI calls: POST `/v1/messages` and every other POST under it
+ * (AFK-15174), such as `/v1/messages/threads/<id>/messages`, metered; POST
+ * `/v1/messages/count_tokens` and `/v1/messages/evaluate_safeguards`, by
+ * those exact paths, and GET `/v1/models`, which pass unmetered. A sub-path
+ * is admitted only as letters, digits, `_`, `-` and single slashes, since
+ * this listener doesn't normalise its paths. Any other path, a batch (under
+ * `/v1/messages/batches`, in any case) or a file above all, is refused,
+ * since a batch runs out of band and nothing here would see its usage. On an inspected Bedrock host carrying a Claude credential, it
  * meters `/model/<id>/invoke…` and `/converse…`, and refuses
  * `/async-invoke`, which answers out of band.
  *
@@ -892,10 +896,17 @@ end
 local function kind(method, path)
   local p = path:match("^([^?]*)") or ""
   if MODEL then
-    if method == "POST" and p == "/v1/messages" then return "spend" end
-    if method == "POST" and p == "/v1/messages/count_tokens" then return "free" end
     if method == "GET" and p == "/v1/models" then return "free" end
-    return nil
+    if method ~= "POST" then return nil end
+    if p == "/v1/messages" then return "spend" end
+    if p == "/v1/messages/count_tokens" or p == "/v1/messages/evaluate_safeguards" then return "free" end
+    -- Any other sub-path the CLI calls (AFK-15174), spelled only plainly, since this
+    -- listener doesn't normalise: no escape, no dot, no empty segment. A batch runs
+    -- out of band, in any case of its name.
+    local sub = p:match("^/v1/messages(/[%w_%-/]+)$")
+    if not sub or sub:find("//", 1, true) or sub:sub(-1) == "/" then return nil end
+    if string.lower(sub):match("^/batches") then return nil end
+    return "spend"
   end
   if method == "POST" and (p:match("^/model/[^/]+/invoke") or p:match("^/model/[^/]+/converse")) then return "spend" end
   -- An asynchronous invocation answers out of band, where nothing here would see its usage.

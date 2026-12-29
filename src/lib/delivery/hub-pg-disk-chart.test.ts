@@ -69,8 +69,10 @@ describe.skipIf(!helm)("the hub chart's afk-pg disk reader (AFK-2740)", () => {
     expect(policy.apiVersion).toBe("cilium.io/v2");
     expect(policy.spec).toEqual({
       endpointSelector: { matchLabels: { app: "afk-pg-disk" } },
+      // 443 alone was AKS's view: where k3s's API server runs on the node, Cilium
+      // hands policy its own 6443 after translating the Service's 443 (AFK-15215).
       egress: [
-        { toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] },
+        { toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }, { port: "6443", protocol: "TCP" }] }] },
         { toEntities: ["host", "remote-node"], toPorts: [{ ports: [{ port: "10250", protocol: "TCP" }] }] },
       ],
     });

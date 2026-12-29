@@ -171,7 +171,10 @@ spec:
 # dials both by IP, so it needs no DNS. Cilium's own kind, since a plain
 # NetworkPolicy can't select node addresses under Cilium, and every hub runs
 # Cilium (deploy/terraform/modules/aks-hub): a cluster without the CRD
-# refuses the release rather than dropping the fence.
+# refuses the release rather than dropping the fence. The API server on 443,
+# as AKS's answers, or on 6443, where it runs on the node itself, as k3s's
+# does: Cilium turns the kubernetes Service's 443 into the API server's own
+# port before policy reads it (AFK-15215).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -183,7 +186,7 @@ spec:
   egress:
     - toEntities: [kube-apiserver]
       toPorts:
-        - ports: [{ port: "443", protocol: TCP }]
+        - ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }]
     - toEntities: [host, remote-node]
       toPorts:
         - ports: [{ port: "10250", protocol: TCP }]
@@ -231,7 +234,7 @@ spec:
 ---
 {{- else }}
 # And it reaches only the API server, by IP, so it needs no DNS, in Cilium's
-# own kind, as afk-pg-disk-egress.
+# own kind and on its ports, as afk-pg-disk-egress.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -243,7 +246,7 @@ spec:
   egress:
     - toEntities: [kube-apiserver]
       toPorts:
-        - ports: [{ port: "443", protocol: TCP }]
+        - ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }]
 ---
 {{- end }}
 {{- end }}

@@ -72,12 +72,12 @@ describe.skipIf(!helm)("the hub chart's backup reader (AFK-5072)", () => {
     expect(serverEnv(docs)).toContainEqual({ name: "AFK_HUB_BACKUPS_PARTS", value: "afk-pg,openbao" });
   });
 
-  it("reaches only the API server on 443, with no DNS, on AKS and on EKS", () => {
+  it("reaches only the API server, on 443 or k3s's 6443 (AFK-15215), with no DNS, on AKS and on EKS", () => {
     const docs = render();
     const policy = find(docs, "CiliumNetworkPolicy", "afk-backup-reader-egress");
     expect(policy.spec).toEqual({
       endpointSelector: { matchLabels: { app: "afk-backup-reader" } },
-      egress: [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] }],
+      egress: [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }, { port: "6443", protocol: "TCP" }] }] }],
     });
     const others = docs.filter((d) => /NetworkPolicy$/.test(d.kind) && d !== policy && d.spec.egress);
     expect(others.filter((d) => (d.spec.podSelector ?? d.spec.endpointSelector)?.matchLabels?.app === "afk-backup-reader")).toEqual([]);

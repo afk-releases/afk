@@ -72,6 +72,9 @@ describe.skipIf(!helm)("examples/vm's cell values (AFK-13694)", () => {
     const fence = docs("deploy/cell/chart", "afk-cell-example", "examples/vm/cells/example/values.yaml", ["--set", "part=fence", "--set", `agentImage=${AGENT}`, "--set-string", "releaseVerify.key=-----BEGIN PUBLIC KEY-----fixture"]);
     const webhooks = fence.find((d) => d.kind === "CiliumNetworkPolicy" && d.metadata.name === "afk-cell-agent-webhooks");
     expect(JSON.stringify(webhooks.spec)).toContain('"fromEntities":["host"]');
+    // And the agent's way back to that API server, on k3s's 6443 alone (AFK-15215).
+    const api = fence.find((d) => d.kind === "CiliumNetworkPolicy" && d.metadata.name === "afk-cell-api-server");
+    expect(api.spec.egress).toEqual([{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] }]);
   });
 });
 

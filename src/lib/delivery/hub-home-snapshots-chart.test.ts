@@ -89,9 +89,10 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
     expect(check.containers[0].volumeMounts).toEqual([{ name: "restored", mountPath: "/restored", readOnly: true }]);
     const fence = find(docs, "NetworkPolicy", "afk-home-restore-check-egress").spec;
     expect(fence).toEqual({ podSelector: { matchLabels: { app: "afk-home-restore-check" } }, policyTypes: ["Egress"] });
+    // The API server on 443, or on 6443 where it runs on the node, as k3s's does (AFK-15215).
     for (const name of ["afk-home-snapshot", "afk-home-restore-claim"]) {
       expect(find(docs, "CiliumNetworkPolicy", `${name}-egress`).spec.egress).toEqual([
-        { toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] },
+        { toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }, { port: "6443", protocol: "TCP" }] }] },
       ]);
     }
   });

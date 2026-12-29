@@ -382,7 +382,7 @@ spec:
 {{- include "afk-hub.apiServerEgress" $ }}
 {{- else }}
 # The snapshot and claim jobs reach only the API server, by IP, in Cilium's
-# own kind, as afk-pg-disk-egress does.
+# own kind and on its ports, as afk-pg-disk-egress does.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -394,7 +394,7 @@ spec:
   egress:
     - toEntities: [kube-apiserver]
       toPorts:
-        - ports: [{ port: "443", protocol: TCP }]
+        - ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }]
 {{- end }}
 {{- end }}
 {{- end }}{{ end }}

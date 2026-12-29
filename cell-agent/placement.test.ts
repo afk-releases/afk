@@ -558,22 +558,51 @@ environments: { domain: sp.example.test, ingress: nginx, nginxPods: { namespace:
     const fromNode = `${values}network: { webhookFromNode: true }\n`;
     // The agent's own pods by the NetworkPolicy in the cell's release, and the node by the fence's own policy, on the one port.
     expect(webhookRules(render(fromNode, "cell"))).toEqual([{ from: [{ podSelector: { matchLabels: { app: "afk-cell-agent" } } }], ports: [{ port: 8443 }] }]);
-    expect(cilium(render(fromNode, "fence"))).toEqual([
+    expect(cilium(render(fromNode, "fence")).find((d) => d.metadata.name === "afk-cell-agent-webhooks")).toEqual(
       expect.objectContaining({
-        metadata: expect.objectContaining({ name: "afk-cell-agent-webhooks" }),
         spec: { endpointSelector: { matchLabels: { app: "afk-cell-agent" } }, ingress: [{ fromEntities: ["host"], toPorts: [{ ports: [{ port: "8443", protocol: "TCP" }] }] }] },
       }),
-    ]);
+    );
     // Never in the cell's own release, which the agent upgrades itself with a Role that reaches no cilium.io.
     expect(cilium(render(fromNode, "cell"))).toEqual([]);
     // Beside named sources, both stand.
     const both = `${values}network: { webhookFromNode: true, webhookSources: [{ ipBlock: { cidr: 10.41.0.0/28 } }] }\n`;
     expect(webhookRules(render(both, "cell"))[0].from).toEqual([{ ipBlock: { cidr: "10.41.0.0/28" } }, { podSelector: { matchLabels: { app: "afk-cell-agent" } } }]);
-    expect(cilium(render(both, "fence"))).toHaveLength(1);
+    expect(cilium(render(both, "fence")).map((d) => d.metadata.name)).toEqual(["afk-cell-agent-webhooks", "afk-cell-api-server"]);
     // Unset, no Cilium policy, and the port as before; where no webhook renders, nothing reaches for the port.
     expect(cilium(render(values, "fence"))).toEqual([]);
     expect(webhookRules(render(values, "cell"))).toEqual([{ ports: [{ port: 8443 }] }]);
-    expect(cilium(render(`${base}network: { webhookFromNode: true }\n`, "fence"))).toEqual([]);
+    expect(cilium(render(`${base}network: { webhookFromNode: true }\n`, "fence")).map((d) => d.metadata.name)).toEqual(["afk-cell-api-server"]);
+  });
+
+  it("lets the agent, and the gateway where sessionsKube is on, reach the node's own API server on 6443 alone, by Cilium's kube-apiserver entity, where network.webhookFromNode is set (AFK-15215)", () => {
+    const docs = (out: string) => out.split("\n---\n").map((d) => parse(d)).filter(Boolean);
+    const apiServer = (out: string) => docs(out).filter((d) => d.kind === "CiliumNetworkPolicy" && d.metadata.name === "afk-cell-api-server");
+    const egress = [{ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "6443", protocol: "TCP" }] }] }];
+    // placeByPolicy left true and no release key, so no webhook renders: the agent still needs its way to the API server to join.
+    const fromNode = `${base}network: { webhookFromNode: true }\n`;
+    const fence = render(fromNode, "fence");
+    expect(docs(fence).filter((d) => d.kind === "CiliumNetworkPolicy" && d.metadata.name === "afk-cell-agent-webhooks")).toEqual([]);
+    expect(apiServer(fence).map((d) => d.spec)).toEqual([
+      { endpointSelector: { matchExpressions: [{ key: "app", operator: "In", values: ["afk-cell-agent"] }] }, egress },
+    ]);
+    // The gateway beside it only where it carries sessions' kubectl to the cluster's API host.
+    const kube = render(`${fromNode}sessionsKube: { enabled: true }\n`, "fence");
+    expect(apiServer(kube).map((d) => d.spec)).toEqual([
+      { endpointSelector: { matchExpressions: [{ key: "app", operator: "In", values: ["afk-cell-agent", "afk-gateway"] }] }, egress },
+    ]);
+    // Never in the cell's own release, whose agent reaches no cilium.io.
+    expect(apiServer(render(fromNode, "cell"))).toEqual([]);
+    // No pod gains the host entity going out, and no ipBlock changes, in either release, with the flag on or off.
+    const all = (values: string) => [...docs(render(values, "fence")), ...docs(render(values, "cell"))];
+    const egressOf = (d: any) => (d.kind === "CiliumNetworkPolicy" ? d.spec.egress ?? [] : d.kind === "NetworkPolicy" ? d.spec.egress ?? [] : []);
+    for (const values of [fromNode, `${fromNode}sessionsKube: { enabled: true }\n`]) {
+      expect(JSON.stringify(all(values).flatMap(egressOf))).not.toContain('"host"');
+    }
+    const ipBlocks = (values: string) => JSON.stringify(all(values).flatMap(egressOf)).match(/"ipBlock":\{[^}]*\}/g);
+    expect(ipBlocks(fromNode)).toEqual(ipBlocks(base));
+    // Unset, the fence and the cell render exactly as without this change: no such policy.
+    expect(apiServer(render(`${base}sessionsKube: { enabled: true }\n`, "fence"))).toEqual([]);
   });
 
   it("renders in the cell's own release only kinds of the API groups its agent's Role reaches, since the agent upgrades that release itself (AFK-13695)", () => {

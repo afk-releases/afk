@@ -324,8 +324,9 @@ spec: {}
 # The API server on one node, where it runs on the node itself, as k3s's does
 # (AFK-13695): Cilium gives the node's own traffic its `host` identity, which
 # no ipBlock selects, so the node reaches the webhooks' port by that entity,
-# on that port alone. Needs Cilium, whose policy unions with the agent's
-# NetworkPolicy above. It is the fence's, so only a person's install.sh or a
+# on that port alone; afk-cell-api-server, below, is the agent's way back to
+# it. Needs Cilium, whose policy unions with the agent's NetworkPolicy
+# above. It is the fence's, so only a person's install.sh or a
 # fence delivery applies it: the agent's own Role reaches no cilium.io, and
 # its self-upgrade of the cell release never touches it.
 apiVersion: cilium.io/v2
@@ -340,4 +341,28 @@ spec:
     - fromEntities: [host]
       toPorts:
         - ports: [{ port: "8443", protocol: TCP }]
+{{- end }}
+{{- if and (eq .Values.part "fence") (not .Values.down) .Values.network.webhookFromNode }}
+---
+# And the other way (AFK-15215): the pods that call that API server reach it
+# by Cilium's `kube-apiserver` entity, on k3s's port 6443 alone, since no
+# ipBlock of afk-cell-egress selects the node's own address. 6443, not 443:
+# Cilium turns the kubernetes Service's 443 into the API server's own port
+# before policy reads it. The agent, the one pod here with a service-account
+# token, and the gateway where sessionsKube is on, which carries sessions'
+# kubectl to the cluster's API host. Rendered whether or not the webhooks
+# are, since the agent never joins without it.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: afk-cell-api-server
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [afk-cell-agent{{ if .Values.sessionsKube.enabled }}, afk-gateway{{ end }}] }
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{ port: "6443", protocol: TCP }]
 {{- end }}

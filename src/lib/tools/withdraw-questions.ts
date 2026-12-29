@@ -7,6 +7,7 @@ import { asksAsRole, sameRole } from "../asker";
 import { QUESTION_MAX } from "./question-caps";
 import { cappedText } from "./catalogue";
 import { defTool, type HarnessTool } from "../harness-tool";
+import { log } from "../log";
 
 /** How long a withdrawal's reason may run: one line, as a slide's note carries it. */
 export const WITHDRAW_REASON_MAX = 300;
@@ -99,11 +100,26 @@ async function withdrawNamed(named: string, mine: DeferredQuestion[], anyone: bo
     const out: Outcome[] = [];
     for (const q of open) {
       const withdrawn = await withdrawDeferredQuestion(q.id, reason);
+      if (withdrawn) await joinReplacing(q, reason);
       out.push(withdrawn ? { question: q.question, withdrawn: true } : { question: q.question, refused: "it was answered or withdrawn while this call ran" });
     }
     return out;
   }
   return [{ question: mine[0]?.question ?? named, refused: refusal(mine, anyone, where) }];
+}
+
+/**
+ * A question this withdrawal names as its re-placing joins the withdrawn
+ * one's Inbox item (AFK-14540). The withdrawal has happened whatever
+ * becomes of this, so a failure is logged and never refuses it.
+ */
+async function joinReplacing(q: DeferredQuestion, reason: string): Promise<void> {
+  try {
+    const { joinReplaced } = await import("../inbox-replaces");
+    await joinReplaced(q, reason);
+  } catch (e) {
+    log.error("withdraw-questions", `could not join ${q.id}'s re-placing to its Inbox item`, e);
+  }
 }
 
 function refusal(mine: DeferredQuestion[], anyone: boolean, where: string): string {

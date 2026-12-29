@@ -51,9 +51,11 @@ export function oldQuestionId(key: string): string | null {
  * The Inbox key of a stored question's asker (AFK-760): its todo's for a Do,
  * its session's otherwise. A command or hand-over the ops manager placed
  * for the asker (AFK-7220) is an item of its own, since its sender is the
- * ops manager.
+ * ops manager. A question re-placed into the item of the one it replaces
+ * (AFK-14540) sits under that item's key.
  */
-export function askerKey(q: { todoId: string | null; sessionId: string; command?: unknown; hand?: unknown; forwardedBy?: string | null }): string {
+export function askerKey(q: { todoId: string | null; sessionId: string; command?: unknown; hand?: unknown; forwardedBy?: string | null; itemKey?: string | null }): string {
+  if (q.itemKey) return q.itemKey;
   return `questions:${q.todoId ?? q.sessionId}${placedCommand(q) ? ":placed" : ""}`;
 }
 

@@ -151,6 +151,20 @@ describe("withdraw_questions", () => {
     expect((await getDeferredQuestion(other.id))?.withdrawnAt).toBeNull();
   });
 
+  it("keeps a withdrawal that happened where joining its re-placing to the item fails (AFK-14540)", async () => {
+    vi.doMock("../inbox-replaces", () => ({ joinReplaced: async () => { throw new Error("the store went away"); } }));
+    try {
+      const p = await product();
+      const session = await createSession("product", p.id, "Ops manager", "ops_manager");
+      const q = await stored(p.id, session.id, "Deliver 71abcb6 to hub?");
+      const result = await (await withdrawFor(p.id, session.id))([q.id], "Re-placed as 0123abcd");
+      expect(result.outcomes).toEqual([{ question: q.question, withdrawn: true }]);
+      expect((await getDeferredQuestion(q.id))?.withdrawnAt).not.toBeNull();
+    } finally {
+      vi.doUnmock("../inbox-replaces");
+    }
+  });
+
   it("is in every product session's briefing", () => {
     expect(STORED_QUESTIONS_RULE).toMatch(/withdraw_questions/);
   });

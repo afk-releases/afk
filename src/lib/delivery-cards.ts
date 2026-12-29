@@ -1,4 +1,5 @@
 import { listAllOpenDeferredQuestions } from "./store/bound/deferred-questions";
+import { askerKey } from "./store/inbox-cutover";
 import type { DeferredQuestion } from "./domain/cards";
 
 /* ---------------------------------------------------------------------------
@@ -21,7 +22,7 @@ export function deliveryCards(open: DeferredQuestion[]): DeliveryCard[] {
   return open.flatMap((q) => {
     const p = q.card?.tool === DELIVERY_CARD ? q.card.proposal : null;
     if (!p || p.kind !== "delivery" || typeof p.target !== "string" || typeof p.version !== "string") return [];
-    return [{ target: p.target, version: p.version, key: `questions:${q.todoId ?? q.sessionId}` }];
+    return [{ target: p.target, version: p.version, key: askerKey(q) }];
   });
 }
 

@@ -213,6 +213,13 @@ export interface DeferredQuestion {
    * their Inbox rather than the owner's. Null where it names nobody.
    */
   toPerson: Actor | null;
+  /**
+   * The Inbox item it sits in where that is not its asker's own (AFK-14540):
+   * the item of a question another session of the same role withdrew naming
+   * this one as its re-placing, while that item still listed another.
+   * Null, or absent, on every other question; `askerKey` reads it.
+   */
+  itemKey?: string | null;
 }
 
 /**

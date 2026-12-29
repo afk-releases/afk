@@ -4,11 +4,16 @@
 // redraft after its document moved, and a question another session of the
 // same role re-places, once the item it replaces has left.
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { draftAmendment, settleAmendment } from "@/lib/store/bound/amendments";
 import { REWRITE_MOVED, STALE_EDIT_NOTE, movedNote } from "@/lib/store/amendments";
 import { connection } from "@/lib/store/bound/connection";
-import { deferQuestion, withdrawDeferredQuestion } from "@/lib/store/bound/deferred-questions";
+import { deferQuestion, getDeferredQuestion, joinInboxItem, listOpenDeferredQuestions, withdrawDeferredQuestion } from "@/lib/store/bound/deferred-questions";
+import { askerKey } from "@/lib/store/inbox-cutover";
+import { productTools } from "@/lib/harness-mcp";
+import type { TextTool } from "./harness-tool";
+import type { DeferredQuestion } from "./domain/cards";
+import { deliveryCards } from "./delivery-cards";
 import { getInboxPush, listInboxHistory, newestInboxStayOf } from "@/lib/store/bound/inbox-pushes";
 import { createProduct } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
@@ -16,7 +21,7 @@ import { createTodo, fileHold } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import { INBOX_REPLACE_MS, type InboxItem, type InboxPayload } from "./domain/activity";
 import { inboxPushTick, markOpened, markSeen, WINDOW_MS, type InboxPushWorld } from "./inbox-push";
-import { replacedKeys } from "./inbox-replaces";
+import { joinReplaced, replacedKeys } from "./inbox-replaces";
 import { isUnread } from "./inbox-unread";
 import { EVERYTHING } from "./sight";
 
@@ -319,5 +324,112 @@ describe("replacedKeys", () => {
     // Withdrawn more than a minute before the batch, it is a new question.
     await connection.db.prepare("UPDATE deferred_questions SET withdrawn_at = withdrawn_at - interval '61 seconds' WHERE id = ?").run(next.id);
     expect(await replacedKeys(item("question", { key, at: again.createdAt }))).toEqual([]);
+  });
+});
+
+// AFK-14540. A question another session of the same role re-places, while
+// the item of the one it replaces still lists another question, joins that
+// item rather than arriving as a second one.
+describe("joinReplaced", () => {
+  const options = [{ label: "Yes", recommended: true }, { label: "No" }];
+
+  /** Two ops manager sessions on one product: the earlier's item holds two questions, and the later re-places one of them. */
+  async function rePlacing() {
+    const p = await createProduct(`Joins ${Math.random().toString(36).slice(2)}`);
+    const [earlier, later] = await Promise.all([createSession("product", p.id, "Ops", "ops_manager"), createSession("product", p.id, "Ops", "ops_manager")]);
+    const ask = (sessionId: string, question: string) => deferQuestion({ productId: p.id, todoId: null, sessionId, question, options });
+    const old = await ask(earlier.id, "Drop the stalled replica slot?");
+    const restart = await ask(earlier.id, "Restart afk-pg-1?");
+    const placed = await ask(later.id, "Drop the stalled replica slot, now?");
+    const tools = await productTools(p.id, later.id, undefined, { ask: vi.fn(async () => "asked") });
+    const withdraw = (ids: string[], reason: string) => (tools.find((t) => t.name === "withdraw_questions") as TextTool).run({ questions: ids, reason } as never);
+    return { p, earlier, later, old, restart, placed, withdraw };
+  }
+
+  const keysOf = async (productId: string) => [...new Set((await listOpenDeferredQuestions(productId)).map(askerKey))];
+
+  it("puts a question re-placed while its predecessor's item still lists another in that item, and its Delivery link with it", async () => {
+    const { p, earlier, old, placed, withdraw } = await rePlacing();
+    expect(await keysOf(p.id)).toEqual([`questions:${earlier.id}`, `questions:${placed.sessionId}`]);
+    await withdraw([old.id], `Re-placed as ${placed.id.slice(0, 8)} with the corrected fill time.`);
+    expect((await getDeferredQuestion(placed.id))?.itemKey).toBe(`questions:${earlier.id}`);
+    expect(await keysOf(p.id)).toEqual([`questions:${earlier.id}`]);
+
+    const card = { tool: "mcp__harness__delivery", proposal: { kind: "delivery", target: "hub", version: "abc" } };
+    expect(deliveryCards([{ ...(await getDeferredQuestion(placed.id))!, card } as DeferredQuestion])).toEqual([{ target: "hub", version: "abc", key: `questions:${earlier.id}` }]);
+  });
+
+  it("moves nothing where the predecessor's item has gone, named by another role, or asked more than a minute before", async () => {
+    const gone = await rePlacing();
+    await withdrawDeferredQuestion(gone.restart.id, "settled in the conversation");
+    expect(await joinReplaced(await getDeferredQuestion(gone.old.id).then((q) => q!), `Re-placed as ${gone.placed.id}`)).toEqual([]);
+    await gone.withdraw([gone.old.id], `Re-placed as ${gone.placed.id}`);
+    expect((await getDeferredQuestion(gone.placed.id))?.itemKey).toBeNull();
+
+    const late = await rePlacing();
+    expect(await joinReplaced(late.old, `Re-placed as ${late.placed.id}`, new Date(Date.now() + INBOX_REPLACE_MS + 1_000))).toEqual([]);
+    const tech = await createSession("product", late.p.id, "Tech", "tech_lead");
+    const theirs = await deferQuestion({ productId: late.p.id, todoId: null, sessionId: tech.id, question: "Drop it?", options });
+    expect(await joinReplaced(late.old, `Re-placed as ${theirs.id}`)).toEqual([]);
+    expect(await joinReplaced(late.old, `Re-placed as ${late.placed.id.slice(0, 7)}`)).toEqual([]);
+    expect(await joinReplaced(late.old, `Re-placed as ${late.placed.id}`)).toEqual([late.placed.id]);
+    // Written once: a second withdrawal naming it moves it nowhere else.
+    expect(await joinReplaced(late.restart, `Re-placed as ${late.placed.id}`)).toEqual([]);
+    expect(await joinInboxItem(late.placed.id, "questions:elsewhere")).toBe(false);
+    expect((await getDeferredQuestion(late.placed.id))?.itemKey).toBe(`questions:${late.earlier.id}`);
+  });
+
+  it("moves the re-placing's whole batch, and never a Do's question or a command placed for its asker", async () => {
+    const { p, earlier, later, old } = await rePlacing();
+    const batch = "b-" + Math.random().toString(36).slice(2);
+    const head = await deferQuestion({ productId: p.id, todoId: null, sessionId: later.id, question: "Drop it at 10:25?", options, batchId: batch, position: 0 });
+    const next = await deferQuestion({ productId: p.id, todoId: null, sessionId: later.id, question: "Then restart?", options, batchId: batch, position: 1 });
+    expect((await joinReplaced(old, `Re-placed as ${head.id}`)).sort()).toEqual([head.id, next.id].sort());
+
+    const command = { title: "Drop the slot", why: "It holds WAL.", command: "psql -c 'select 1'", productId: p.id, ref: null };
+    const forIt = await deferQuestion({ productId: p.id, todoId: null, sessionId: later.id, question: "Drop the slot", options, forwardedBy: "the ops manager", command });
+    expect(await joinReplaced(old, `Re-placed as ${forIt.id}`)).toEqual([]);
+    // Nor does a command placed for an asker give up its item, whose sender is the ops manager.
+    const placedFor = (title: string) => deferQuestion({ productId: p.id, todoId: null, sessionId: earlier.id, question: title, options, forwardedBy: "the ops manager", command: { ...command, title } });
+    const [taken] = await Promise.all([placedFor("Drop the slot"), placedFor("Restart afk-pg-1")]);
+    const plain = await deferQuestion({ productId: p.id, todoId: null, sessionId: later.id, question: "Drop it now?", options });
+    expect(await joinReplaced(taken, `Re-placed as ${plain.id}`)).toEqual([]);
+    const todo = await createTodo(p.id, "Drop it", BY_HUMAN);
+    const doSession = await createSession("todo", todo.id, "Do", "do");
+    const theirs = await deferQuestion({ productId: p.id, todoId: todo.id, sessionId: doSession.id, question: "Drop it?", options });
+    expect(await joinReplaced(old, `Re-placed as ${theirs.id}`)).toEqual([]);
+    expect((await getDeferredQuestion(theirs.id))?.itemKey).toBeNull();
+  });
+
+  it("never pushes the re-placed question, nor lists it apart, even where a tick ran before the withdrawal", async () => {
+    const { p, earlier, old, placed, withdraw } = await rePlacing();
+    const key = `questions:${earlier.id}`;
+    // The Inbox as the store groups it: one item per key, at its newest question.
+    const inbox = async () => {
+      const open = await listOpenDeferredQuestions(p.id);
+      return [...new Set(open.map(askerKey))].map((k) => {
+        const asked = open.filter((q) => askerKey(q) === k);
+        const newest = asked.at(-1)!;
+        return item("question", { key: k, at: newest.createdAt, product: { id: p.id, name: p.name }, question: { sessionId: asked[0]!.sessionId } as InboxItem["question"] });
+      });
+    };
+    const t = Date.parse(placed.createdAt);
+    const { state, sent, w } = world((await inbox()).filter((i) => i.key === key));
+    w.replaced = replacedKeys;
+    await inboxPushTick(w, new Date(t - WINDOW_MS - 10_000));
+    await inboxPushTick(w, new Date(t - 10_000));
+    expect(sent).toEqual([[key]]);
+
+    // A tick between the placement and the withdrawal reads it as its own item.
+    state.items = await inbox();
+    expect(state.items).toHaveLength(2);
+    await inboxPushTick(w, new Date(t + 1_000));
+    await withdraw([old.id], `Re-placed as ${placed.id}`);
+    state.items = await inbox();
+    expect(state.items.map((i) => i.key)).toEqual([key]);
+    await inboxPushTick(w, new Date(t + 4_000));
+    await inboxPushTick(w, new Date(t + WINDOW_MS * 3));
+    expect(sent).toEqual([[key]]);
+    expect(await getInboxPush(key)).toMatchObject({ goneAt: null });
   });
 });

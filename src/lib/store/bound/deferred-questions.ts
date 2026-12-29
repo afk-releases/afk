@@ -44,6 +44,7 @@ export const {
   markDeferredSpent,
   untellUnheardTodoAnswers,
   withdrawDeferredQuestion,
+  joinInboxItem,
   markSubjectAskedOf,
   restoreRoleWithdrawals,
   deferredQuestionsByText,

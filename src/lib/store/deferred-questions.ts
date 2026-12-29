@@ -98,6 +98,7 @@ interface QuestionRow {
   subject_asked_of: string | null;
   to_person_id: string | null;
   to_person_name: string | null;
+  item_key: string | null;
 }
 
 /** A stored hand (AFK-566), read back only where it still names a wall. */
@@ -159,6 +160,7 @@ function questionOf(r: QuestionRow): DeferredQuestion {
     subject: subjectOf(r.subject),
     subjectAskedOf: r.subject_asked_of,
     toPerson: r.to_person_id ? { id: r.to_person_id, name: r.to_person_name ?? "" } : null,
+    itemKey: r.item_key,
   };
 }
 
@@ -238,7 +240,7 @@ const AWAITS_PREMISE = `(batch_id IS NOT NULL AND EXISTS (SELECT 1 FROM deferred
 const COLUMNS = `id, product_id, client_id, todo_id, session_id, question, header, multi_select, options,
   forwarded_by, why, canvas_url, design_id, design_version, design_board, (image_bytes IS NOT NULL)::int AS has_image, created_at, handed_at,
   labels, typed, answered_at, person, person_id, person_name, pressed_by, told_at, told_to, heard_at, withdrawn_at, held_for, held_on, held_origin, delivered_to, delivered_at, role_forwarded, interrupt, hand,
-  batch_id, position, ${AWAITS_PREMISE} AS awaits_premise, withdrawn_reason, command, card, card_used_at, card_claim, certifies, subject, subject_asked_of, to_person_id, to_person_name`;
+  batch_id, position, ${AWAITS_PREMISE} AS awaits_premise, withdrawn_reason, command, card, card_used_at, card_claim, certifies, subject, subject_asked_of, to_person_id, to_person_name, item_key`;
 
 /**
  * A stored batch is a chain (AFK-761): its answers wait to be told until
@@ -412,6 +414,10 @@ export function makeDeferredQuestions(db: PgDb) {
   );
   const unwithdrawStmt = db.prepare(
     "UPDATE deferred_questions SET withdrawn_at = NULL, withdrawn_reason = NULL, handed_at = NULL WHERE id = ? AND withdrawn_reason = ?",
+  );
+  // Written once (AFK-14540), and only while the question still stands.
+  const joinItemStmt = db.prepare(
+    "UPDATE deferred_questions SET item_key = ? WHERE id = ? AND item_key IS NULL AND answered_at IS NULL AND withdrawn_at IS NULL",
   );
   const withdrawStmt = db.prepare(
     `UPDATE deferred_questions SET withdrawn_at = ${NOW}, withdrawn_reason = ? WHERE id = ? AND answered_at IS NULL AND withdrawn_at IS NULL`,
@@ -813,6 +819,11 @@ export function makeDeferredQuestions(db: PgDb) {
       }
       return true;
     })();
+  }
+
+  /** Put an open question in another asker's Inbox item (AFK-14540), once. Whether it moved. */
+  async function joinInboxItem(id: string, key: string): Promise<boolean> {
+    return (await joinItemStmt.run(key, id)).changes > 0;
   }
 
   /** Stamp the session told to name these subjectless staged questions' subjects (AFK-1231). */
@@ -1272,6 +1283,7 @@ export function makeDeferredQuestions(db: PgDb) {
     markDeferredSpent,
     untellUnheardTodoAnswers,
     withdrawDeferredQuestion,
+    joinInboxItem,
     markSubjectAskedOf,
     restoreRoleWithdrawals,
     deferredQuestionsByText,

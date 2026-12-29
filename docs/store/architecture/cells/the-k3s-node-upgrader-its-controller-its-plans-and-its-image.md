@@ -2,7 +2,7 @@
 
 # The k3s node upgrader: its controller, its Plans and its image
 
-A one-node installation (Dev Squad's hub and cell on one Azure VM, AFK-13341's plan) upgrades its k3s and reboots its node only through k3s's system-upgrade-controller, from a Plan a delivery to the node's own target writes (*The node target*, below, AFK-13700). AFK-13696 built the three parts it goes through. Each holds at a commit carrying AFK-13696's change; what the release train does holds from the `hub` delivery that carried it at 15:31 UTC on 11 Dec 2026.
+A one-node installation (Dev Squad's hub and cell on one Azure VM, AFK-13341's plan) upgrades its k3s and reboots its node only through k3s's system-upgrade-controller, from a Plan a delivery to the node's own target writes, from the `hub` delivery that carries AFK-13700's change (*The node target*, below). AFK-13696 built the three parts it goes through. Each holds at a commit carrying AFK-13696's change; what the release train does holds from the `hub` delivery that carried it at 15:31 UTC on 11 Dec 2026.
 
 ## The controller
 

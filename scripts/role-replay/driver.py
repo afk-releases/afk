@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One replay run: driver.py CASE ARM RUN -> $RR_WORK/cases/CASE/runs/ARM-RUN/{run.jsonl, acts.jsonl, summary.json}
 
-The arm is $RR_WORK/arms.json's entry: {"model": "<model id>", "effort": "<level>" or null, "line": {...}?}. A null
-effort passes no --effort, so the CLI's own default applies, as for a role whose dial is unset. The run starts the
+The arm is $RR_WORK/arms.json's entry: {"model": "<model id>", "effort": "<level>" or null, "line": {...}?}. An effort
+may be a map from role to level, for an arm run at each role's own dial. A null effort passes no --effort, so the CLI's own default applies, as for a role whose dial is unset. The run starts the
 role's session afresh at the wake and stops at its first act outside itself (recorded, never run), at the end of
 its turn, at 150 calls or after 50 minutes. Its cost is priced from each model call's usage at model-prices.ts's
 rates, since a run stopped at its act has no result line. Output is read from the stream's\nmessage_delta, since a message's own usage counts its output as it starts.
@@ -19,7 +19,7 @@ from datetime import datetime
 from lib import HERE, WORK, case_dir, load
 
 # src/lib/model-prices.ts: input, output and cache read per million tokens; a 5-minute write is 1.25x input, a 1-hour 2x.
-RATES = {'claude-opus-5-5': (4, 20, 0.2), 'claude-sonnet-5-5': (2, 10, 0.1), 'claude-haiku-5-5': (0.1, 0.5, 0.01)}
+RATES = {'claude-opus-5-5': (4, 20, 0.2), 'claude-opus-5-6': (4, 20, 0.2), 'claude-sonnet-5-5': (2, 10, 0.1), 'claude-haiku-5-5': (0.1, 0.5, 0.01)}
 
 
 def price(model, u):
@@ -53,8 +53,16 @@ def stopped(acts):
     return False
 
 
-def run(case, arm, n):
+def arm_of(case, arm):
+    """arms.json's entry, with an effort per role resolved to the case's role's own dial."""
     a = load(f'{WORK}/arms.json')[arm]
+    if not isinstance(a.get('effort'), dict): return a
+    role = next(c['role'] for c in load(f'{WORK}/sample.json')['cases'] if c['case'] == case)
+    return {**a, 'effort': a['effort'].get(role)}
+
+
+def run(case, arm, n):
+    a = arm_of(case, arm)
     D = case_dir(case); W = f'{D}/world'; R = f'{D}/runs/{arm}-{n}'
     own = lambda name, ext: f'{D}/{name}-{arm}.{ext}' if os.path.exists(f'{D}/{name}-{arm}.{ext}') else f'{D}/{name}.{ext}'
     shutil.rmtree(R, ignore_errors=True); os.makedirs(R, mode=0o700)

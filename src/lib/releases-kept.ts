@@ -147,8 +147,10 @@ interface Entry {
   reads: number;
   /** Why the read on its way began (AFK-13204), so a look that joins it says why there was nothing to serve. */
   flightWhy: KeptWhy;
-  /** When a look last asked for it, which keeps the map in that order: the idle go from its front (`KEPT_IDLE_MS`). */
+  /** When a look last asked for it, which keeps the map in that order: the idle are let go of from its front (`KEPT_IDLE_MS`). */
   looked: number;
+  /** No look has asked for it in `KEPT_IDLE_MS`: its `spec` is a stub holding only tags, until a look puts its own back (AFK-15192). */
+  idle: boolean;
 }
 
 /**
@@ -173,14 +175,17 @@ export const KEPT_WAIT_MS = 300;
 export const KEPT_MAX_MS = 15 * 60_000;
 const MAX_ENTRIES = 500;
 /**
- * How long a reading no look has asked for is kept (AFK-15042): an hour,
- * past every reading's time to live and twice it, the longest a failure
- * serves its good one, so a look after it would read it afresh anyway. An
- * entry's `spec` holds the context of the look that made it, that look's
+ * How long a reading no look has asked for keeps the context of the look
+ * that made it (AFK-15042): an hour, past every reading's time to live and
+ * twice it, the longest a failure serves its good one, so a look after it
+ * reads it afresh anyway. An entry's `spec` holds that look's context, its
  * deliveries and chains among it, so a version's readings that no look
  * asks for once a newer version came held a look's world each until
  * `MAX_ENTRIES` more came: deliveries.ts held 36 MiB of a hub leader's heap
- * by its tenth hour, 40 MiB by its 22nd (AFK-14340).
+ * by its tenth hour, 40 MiB by its 22nd (AFK-14340). Past it the entry
+ * keeps its reading and when it was read, and lets go of the rest
+ * (`dropIdle`), so a look that comes back serves it, refreshing, inside
+ * `KEPT_WAIT_MS` rather than waiting cold (AFK-15192).
  */
 export const KEPT_IDLE_MS = 4 * KEPT_MAX_MS;
 /**
@@ -208,12 +213,43 @@ const gone = () => (g.__afkReleasesKeptGoneV1 ??= new Map());
 /** The keys let go, oldest first, and how (AFK-13204): bounded by `MAX_LET_GO`, and read only for a key with no entry. */
 const letGo = () => (g.__afkReleasesKeptLetGoV1 ??= new Map());
 
-/** Drops the readings no look has asked for in `KEPT_IDLE_MS` from the front of the map, kept in the order looks asked, each read as `evicted` by a look that comes back. */
+/**
+ * Lets go of what the readings no look has asked for in `KEPT_IDLE_MS` hold
+ * of the looks that made them, from the front of the map, kept in the order
+ * looks asked (AFK-15192): each keeps its reading, when it was read and
+ * what it read beside, and its `spec` becomes a stub holding only the tags
+ * a press reaches it by, its own and those of the readings it held. A look
+ * that comes back reads it `expired`, and serves it refreshing. One with a
+ * read on its way is left to a later look, since the read puts back what
+ * this lets go of.
+ */
 function dropIdle(m: Map<string, Entry>, now: number): void {
-  for (const [k, x] of m) {
+  for (const x of m.values()) {
     if (now - x.looked < KEPT_IDLE_MS) break;
-    forget(k, "evicted");
+    if (x.idle || x.flight) continue;
+    const tags = heldTags(x, new Set());
+    Object.assign(x, {
+      spec: { key: x.spec.key, ttlMs: 0, read: unread, ...(tags.size ? { tags: [...tags] } : {}) },
+      idle: true,
+      answer: null,
+      watched: [],
+      readWatched: [],
+      answers: new Map(),
+      held: [],
+      waitingOn: [],
+    });
   }
+}
+
+/** An idle reading's read: never called, since a look puts its own `spec` back before it reads. */
+const unread = (): Promise<never> => Promise.reject(new Error("an idle kept reading is read only through a look's own spec"));
+
+/** A reading's tags, and those of every reading it holds, however deep. */
+function heldTags(e: Entry, seen: Set<Entry>): Set<string> {
+  const tags = new Set(e.spec.tags ?? []);
+  seen.add(e);
+  for (const h of e.held) if (!seen.has(h.entry)) for (const t of heldTags(h.entry, seen)) tags.add(t);
+  return tags;
 }
 
 function forget(key: string, how: "evicted" | "replaced"): void {
@@ -242,6 +278,11 @@ export async function keptSettled(): Promise<boolean> {
 /** How many times a reading has been read whole: for tests. */
 export function keptReads(key: string): number {
   return entries().get(key)?.reads ?? 0;
+}
+
+/** The spec a reading holds, a look's own or, while idle, the stub left in its place: for tests. */
+export function keptSpecOf(key: string): KeepSpec<unknown> | undefined {
+  return entries().get(key)?.spec;
 }
 
 /** The tables a reading watches, its read's and its `still`'s: for tests. */
@@ -481,6 +522,7 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
       reads: 0,
       flightWhy: "never-read",
       looked: 0,
+      idle: false,
     };
     if (m.size >= MAX_ENTRIES) forget(m.keys().next().value!, "evicted");
   } else m.delete(spec.key);
@@ -488,6 +530,7 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
   e.looked = Date.now();
   dropIdle(m, e.looked);
   e.spec = spec as KeepSpec<unknown>;
+  e.idle = false;
   const served = (k: Kept<T> | null) => {
     // A reading made of this one holds it as served, and stays refreshing while this one is.
     const nest = nesting.getStore();
@@ -630,6 +673,13 @@ export function standing<T>(key: string): { kept: Kept<T>; beside: string | unde
   return { kept: as<T>(e, e.failed !== null || e.waitingOn.length > 0), beside: e.besideRead };
 }
 
+/** Let go of each idle reading with this tag, which has no read to run, so the next look reads it afresh (AFK-15192): the readings let go. */
+function forgetIdle(tag: string): Set<Entry> {
+  const idle = new Set([...entries().values()].filter((e) => e.idle && e.spec.tags?.includes(tag)));
+  for (const e of idle) forget(e.spec.key, "evicted");
+  return idle;
+}
+
 /**
  * Drop every reading with this tag and read each again, waiting for them
  * all; then each reading made of one of them, however deep (AFK-6102), each
@@ -637,10 +687,12 @@ export function standing<T>(key: string): { kept: Kept<T>; beside: string | unde
  * is made of the fresh ones. A reading made of none of them is left alone.
  */
 export async function refreshKept(tag: string): Promise<void> {
+  const idle = forgetIdle(tag);
   const all = [...entries().values()];
   const tagged = all.filter((e) => e.spec.tags?.includes(tag) && !e.spec.nests);
   const nests = new Set(all.filter((e) => e.spec.nests && e.spec.tags?.includes(tag)));
-  const reached = (h: Held) => tagged.includes(h.entry) || nests.has(h.entry);
+  // A reading made of one let go idle is read again too.
+  const reached = (h: Held) => tagged.includes(h.entry) || nests.has(h.entry) || idle.has(h.entry);
   for (let grew = true; grew; ) {
     grew = false;
     for (const e of all) {

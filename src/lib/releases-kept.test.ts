@@ -12,7 +12,7 @@ const nudged = vi.hoisted(() => vi.fn());
 vi.mock("./live", async (original) => ({ ...(await original<typeof import("./live")>()), nudge: nudged }));
 
 const db = { ...(await import("./store/bound/docs")), ...(await import("./store/bound/products")), ...(await import("./store/bound/todo-writes")) };
-const { keep, keptKeys, keptReads, keptSettled, keptUnread, KEPT_FAILED_MS, KEPT_IDLE_MS, refreshKept, forgetKept, standing } = await import("./releases-kept");
+const { keep, keptKeys, keptReads, keptSettled, keptSpecOf, keptUnread, KEPT_FAILED_MS, KEPT_IDLE_MS, refreshKept, forgetKept, standing } = await import("./releases-kept");
 const { withRequestNote } = await import("./request-note");
 
 beforeEach(() => {
@@ -49,17 +49,88 @@ describe("a kept reading", () => {
     expect(await keep({ key: "k", ttlMs: 0, read })).toMatchObject({ value: 2, refreshing: false });
   });
 
-  it("lets a reading go once no look has asked for it in KEPT_IDLE_MS, and keeps one asked for (AFK-15042)", async () => {
+  it("lets go of the look's context once no look has asked for a reading in KEPT_IDLE_MS, and keeps one asked for (AFK-15042, AFK-15192)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
     const read = async () => "a version's judgement";
-    await keep({ key: "idle:old", ttlMs: 60_000, read });
-    await keep({ key: "idle:asked", ttlMs: 60_000, read });
+    const old = { key: "idle:old", ttlMs: 60_000, ttlOf: () => 60_000, still: async () => "", tags: ["step:p:hub:v1"], read };
+    const asked = { key: "idle:asked", ttlMs: 60_000, read };
+    const nest = { key: "idle:nest", ttlMs: 60_000, nests: true, read: async () => (await keep(old))!.value };
+    await keep(nest);
+    await keep(asked);
     vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS / 2));
-    await keep({ key: "idle:asked", ttlMs: 60_000, read });
+    await keep(asked);
     vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS));
     await keep({ key: "idle:new", ttlMs: 60_000, read });
-    expect(keptKeys("idle:")).toEqual(["idle:asked", "idle:new"]);
+    // The idle are kept, holding no closure of the look that made them, only the tags a press reaches them by, a nest's held ones with its own.
+    const stub = (key: string) => ({ key, ttlMs: 0, tags: ["step:p:hub:v1"], read: expect.any(Function) });
+    expect({
+      keys: keptKeys("idle:"),
+      old: keptSpecOf("idle:old"),
+      nest: keptSpecOf("idle:nest"),
+      oldReadsAsLooked: keptSpecOf("idle:old")!.read === read,
+      askedKeepsItsSpec: keptSpecOf("idle:asked") === asked,
+      oldStanding: standing("idle:old"),
+    }).toEqual({ keys: ["idle:nest", "idle:old", "idle:asked", "idle:new"], old: stub("idle:old"), nest: stub("idle:nest"), oldReadsAsLooked: false, askedKeepsItsSpec: true, oldStanding: null });
+    // A look that comes back puts its own back, and it goes idle again once no look asks for another hour.
+    await keep(old);
+    expect(keptSpecOf("idle:old")).toBe(old);
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + 2 * KEPT_IDLE_MS));
+    await keep({ key: "idle:newer", ttlMs: 60_000, read });
+    expect(keptSpecOf("idle:old")).not.toBe(old);
+  });
+
+  it("lets a press reach an idle reading and the nest made of it, so the next look serves nothing from before it (AFK-15192)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    let n = 0;
+    const inner = { key: "judgement:p:hub:v1", ttlMs: 60_000, tags: ["step:p:hub:v1"], read: async () => ++n };
+    const nest = { key: "releases:p", ttlMs: 60_000, nests: true, read: async () => (await keep(inner))!.value * 10 };
+    expect((await keep(nest))!.value).toBe(10);
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS));
+    await keep({ key: "other", ttlMs: 60_000, read: async () => 0 });
+    await refreshKept("step:p:hub:v1");
+    expect(keptKeys("judgement:")).toEqual([]);
+    expect(keptKeys("releases:")).toEqual([]);
+    expect(await keep(nest)).toMatchObject({ value: 20, refreshing: false });
+  });
+
+  it("lets a press read again a nest still standing over an idle reading it holds (AFK-15192)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    let n = 0;
+    const inner = { key: "judgement:p:hub:v1", ttlMs: 3 * KEPT_IDLE_MS, tags: ["step:p:hub:v1"], read: async () => ++n };
+    const nest = { key: "releases:p", ttlMs: 3 * KEPT_IDLE_MS, nests: true, read: async () => (await keep(inner))!.value * 10 };
+    await keep(nest);
+    // The nest stands, so its look asks nothing of the reading it holds, which goes idle at the next look.
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS / 2));
+    expect(await keep(nest)).toMatchObject({ value: 10, refreshing: false });
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS));
+    await keep({ key: "other", ttlMs: 60_000, read: async () => 0 });
+    expect(keptSpecOf(inner.key)).not.toBe(inner);
+    expect(keptSpecOf(nest.key)).toBe(nest);
+    await refreshKept("step:p:hub:v1");
+    expect(keptReads(nest.key)).toBe(2);
+    expect(await keep(nest)).toMatchObject({ value: 20, refreshing: false });
+  });
+
+  it("leaves a reading with a read on its way to a later look, holding its look's spec (AFK-15192)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-24T10:00:00Z"));
+    const g = gated(["first", "second"]);
+    const spec = { key: "flying", ttlMs: 0, read: g.read };
+    const first = keep(spec);
+    g.release();
+    await first;
+    // Expired at once, so this look starts a read that stays on its way.
+    expect(await keep(spec, 0)).toMatchObject({ value: "first", refreshing: true });
+    vi.setSystemTime(new Date(Date.parse("2026-12-24T10:00:00Z") + KEPT_IDLE_MS));
+    await keep({ key: "other", ttlMs: 60_000, read: async () => 0 });
+    expect(keptSpecOf("flying")).toBe(spec);
+    g.release();
+    await keptSettled();
+    await keep({ key: "other2", ttlMs: 60_000, read: async () => 0 });
+    expect(keptSpecOf("flying")).not.toBe(spec);
   });
 
   it("stands as long as its own reading says, where it says (AFK-2109)", async () => {
@@ -795,6 +866,24 @@ describe("a look's waits on kept readings share one bound (AFK-13821)", () => {
     expect(await timed(async () => [await keep(unread("releases:p2"), 300, 3_000), await keep(a)])).toBe(3_300);
     // Cold after a held wait: its 3 s isn't cut to what is left of the held wait's bound.
     expect(await timed(async () => [await keep(b), await keep(unread("releases:p3"), 300, 3_000)])).toBe(3_300);
+  });
+
+  it("serves a reading no look has asked for in KEPT_IDLE_MS within KEPT_WAIT_MS, not the cold bound (AFK-15192)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "performance", "Date"] });
+    let n = 0;
+    const spec = { key: "releases:p1", ttlMs: KEPT_IDLE_MS / 4, read: () => (n++ === 0 ? Promise.resolve("before") : new Promise<string>((r) => setTimeout(() => r("after"), 3_000))) };
+    await keep(spec, 300, 3_000);
+    vi.setSystemTime(Date.now() + KEPT_IDLE_MS);
+    // Another look lets go of it, as Releases' own neighbours do.
+    await keep({ key: "release:p1", ttlMs: 60_000, read: async () => 1 });
+    const note: Note = { statements: 0, bytes: null };
+    const began = performance.now();
+    let end = Number.NaN;
+    const look = withRequestNote(note, () => keep(spec, 300, 3_000)).finally(() => (end = performance.now()));
+    for (let i = 0; i < 200 && Number.isNaN(end); i++) await vi.advanceTimersByTimeAsync(25);
+    expect(await look).toMatchObject({ value: "before", refreshing: true });
+    expect(end - began).toBeLessThanOrEqual(325);
+    expect([...(note.keeps?.values() ?? [])].map((k) => `${k.kind} ${k.why}${k.cold ? " cold" : ""}`)).toEqual(["releases expired"]);
   });
 
   it("lets a wait of no bound take no deadline", async () => {

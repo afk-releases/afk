@@ -27,14 +27,14 @@ const at = vi.hoisted(() => {
 
 const sdk = vi.hoisted(() => ({
   /** What each call's CLI was handed: its credential export, and the helper file it names as it stood while the call ran. */
-  seen: [] as { exported: string | undefined; helper: string | null; mode: number | null }[],
+  seen: [] as { exported: string | undefined; helper: string | null; mode: number | null; delivery: string | undefined }[],
 }));
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
-  query: ({ options }: { options: { settings?: { awsCredentialExport?: string } } }) => {
+  query: ({ options }: { options: { settings?: { awsCredentialExport?: string }; settingsDelivery?: string } }) => {
     const { existsSync, statSync } = require("node:fs") as typeof import("node:fs");
     const exported = options.settings?.awsCredentialExport;
     const helper = exported?.match(/'([^']*claude-aws-roles-anywhere\.json)'/)?.[1] ?? null;
-    sdk.seen.push({ exported, helper, mode: helper && existsSync(helper) ? statSync(helper).mode & 0o777 : null });
+    sdk.seen.push({ exported, helper, mode: helper && existsSync(helper) ? statSync(helper).mode & 0o777 : null, delivery: options.settingsDelivery });
     return {
       close: () => {},
       async *[Symbol.asyncIterator]() {
@@ -123,6 +123,8 @@ describe("afk's own one-turn calls on a Roles Anywhere account (AFK-11303)", () 
     expect(seen.exported).toContain("--roles-anywhere");
     expect(path.dirname(path.dirname(seen.helper!))).toBe(path.join(at.secrets, "one-turn"));
     expect(seen.mode).toBe(0o600);
+    // Its settings on the command line, as before SDK 0.3.345 deprecated leaving it unset (AFK-15171).
+    expect(seen.delivery).toBe("argv");
     expect(existsSync(seen.helper!)).toBe(false);
     expect(callDirs()).toEqual([]);
   });
@@ -164,6 +166,6 @@ describe("afk's own one-turn calls on a Roles Anywhere account (AFK-11303)", () 
     expect(await oneTurnOrWhy({ call: "todo-kind", prompt: "p", rubric: "r", model: "sonnet", account: keyed }, deps)).toEqual({ said: "an answer" });
     expect(issued).toEqual([]);
     expect(trades).toEqual([]);
-    expect(sdk.seen).toEqual([{ exported: undefined, helper: null, mode: null }]);
+    expect(sdk.seen).toEqual([{ exported: undefined, helper: null, mode: null, delivery: "argv" }]);
   });
 });

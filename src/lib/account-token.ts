@@ -11,6 +11,7 @@ import { hubRolesAnywhereCertificate } from "./roles-anywhere-held";
 import { residencyRefusal } from "./bedrock-residency";
 import { afkOwnSecret, afkOwnTaken, deleteAfkOwn, holdsAfkOwn, isOpenBaoRef, writeAfkOwn } from "./openbao";
 import { AFK_HOME, newAccountsDir, repoDirName, SECRETS_DIR } from "./repo-path";
+import { FIRST_PARTY_PINS, withoutTag } from "./guardrails/cli-launch";
 
 /**
  * The credentials behind Claude accounts (AFK-428, AFK-839), and what a
@@ -365,9 +366,6 @@ export function mapModel(account: Account, model: string | undefined | null): st
   );
 }
 
-/** A model ID without its context-window tag: `claude-fable-5-1[1m]` is `claude-fable-5-1`. */
-const withoutTag = (model: string) => model.replace(/\[[^\]]*\]$/, "");
-
 /**
  * A model's entry in the map (AFK-2987): its own, else the entry of the
  * model without its context-window tag, with the tag carried onto the
@@ -446,10 +444,10 @@ export async function accountLaunch(account: Account, dir: string, opts: { sessi
   const pins = providerMapsModels(account.provider) ? aliasPins(account.modelMap) : {};
   switch (account.provider) {
     case "subscription":
-      return { env: { CLAUDE_CODE_OAUTH_TOKEN: secret.token.trim() }, settings: {} };
+      return { env: { CLAUDE_CODE_OAUTH_TOKEN: secret.token.trim(), ...FIRST_PARTY_PINS }, settings: {} };
     case "anthropic":
       await writeHelperFile(files.apiKey, `${secret.apiKey.trim()}\n`);
-      return { env: { ...paid }, settings: { apiKeyHelper: `cat ${quote(files.apiKey)}` } };
+      return { env: { ...FIRST_PARTY_PINS, ...paid }, settings: { apiKeyHelper: `cat ${quote(files.apiKey)}` } };
     case "bedrock": {
       const region = settings.region?.trim();
       if (!region) throw new Error(`${account.name} has no AWS Region. Set one in Settings › Model accounts.`);

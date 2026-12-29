@@ -397,6 +397,8 @@ async function onClaudeLaunched(
       // to be installed.
       settingSources: [],
       settings: launch.settings,
+      // On the command line, as before SDK 0.3.345 deprecated leaving it unset (AFK-15171).
+      settingsDelivery: "argv",
       systemPrompt: ask.rubric,
       spawnClaudeCodeProcess: cli.spawn,
     },

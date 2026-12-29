@@ -86,6 +86,10 @@ describe("a pod's boot", () => {
       expect(env.HOME).toBe("/afk-disk/home");
       expect(env.PATH).toBe("/afk-disk/home/.mise/shims:/usr/bin:/bin:/opt/afk/bin");
       expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("t");
+      // A pod's CLI runs as a host's does (AFK-15171).
+      expect(env.CLAUDE_CODE_ENTRYPOINT).toBe("claude-vscode");
+      expect(env.CLAUDE_CODE_FIZZY_GROVE).toBe("1");
+      expect(env.CLAUDE_CODE_FORK_SUBAGENT).toBe("0");
       // Its runner offers its leases' sockets at afk's own paths (AFK-965); no simctl reaches a pod.
       expect(env.IDB_COMPANION).toBe(simSocketPath("s1"));
       expect(env.AFK_SIM_SET).toBeUndefined();

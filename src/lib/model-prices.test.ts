@@ -35,8 +35,15 @@ describe("a metered request's list price", () => {
     expect(meteredCost("claude-opus-4-8", t({ inputTokens: 126, outputTokens: 189_380, cacheReadTokens: 27_981_006, cacheWrite1hTokens: 538_356 }))).toBeCloseTo(24.109193, 5);
   });
 
+  it("prices Opus 5.6, Sonnet 5.6 and Fable 5.2 at Anthropic's list prices (AFK-15171)", () => {
+    expect(rateOf("claude-opus-5-6[1m]")).toEqual({ input: 4, output: 20, cacheRead: 0.2 });
+    expect(rateOf("claude-sonnet-5-6")).toEqual({ input: 2, output: 10, cacheRead: 0.1 });
+    expect(rateOf("claude-fable-5-2")).toEqual({ input: 8, output: 40, cacheRead: 0.2 });
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"]) expect(MODEL_MAX_OUTPUT[id], id).toBe(128_000);
+  });
+
   it("prices a model it can't place at the dearest rate of each kind, never less", () => {
-    for (const id of ["claude-opus-6", "claude-opus-5-6", "claude-sonnet-4-5", "gpt-5", "", "claude-opus-5-5-preview"]) {
+    for (const id of ["claude-opus-6", "claude-opus-5-7", "claude-sonnet-4-5", "gpt-5", "", "claude-opus-5-5-preview"]) {
       expect(rateOf(id), id).toBeNull();
     }
     expect(meteredCost("claude-opus-6", t({ outputTokens: 1_000_000 }))).toBe(DEAREST.output);

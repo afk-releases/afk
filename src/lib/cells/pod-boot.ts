@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { ACCOUNT_TOKEN_SCRIPT, accountHelperFiles, accountLaunch, AWS_SESSION_SCRIPT, SCRIPTED_SCRIPTS } from "../account-token";
+import { CLI_HOST_ENV } from "../guardrails/cli-launch";
 import { KIRO_CREDIT_PRICE, type Account } from "../domain/clients";
 import { RUNNERS_ROOT } from "../repo-path";
 import { simSocketPath } from "../sim-sockets";
@@ -198,7 +199,7 @@ export async function podLaunch(
     ...creds,
     ...(gateway ? gatewayEnv() : {}),
     ...(gateway?.githubRead && !creds.GH_TOKEN && !creds.GITHUB_TOKEN ? { GH_TOKEN: placeholderFor("GH_TOKEN") } : {}),
-    CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+    ...CLI_HOST_ENV,
     ...launch.env,
     // afk as author and committer, named with the session's ref (AFK-1042).
     ...git,

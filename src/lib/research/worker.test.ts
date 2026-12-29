@@ -57,7 +57,7 @@ describe("a research turn (AFK-1007)", () => {
     expect(out.costUsd).toBe(0.03);
     expect(out.cliSessionId).toBe("cli-1");
     expect(out.error).toBeUndefined();
-    expect(seen.options).toMatchObject({ tools: RESEARCH_TOOLS, permissionMode: "auto", strictMcpConfig: true, settingSources: [], mcpServers: {} });
+    expect(seen.options).toMatchObject({ tools: RESEARCH_TOOLS, permissionMode: "auto", strictMcpConfig: true, settingSources: [], mcpServers: {}, settingsDelivery: "argv" });
     expect(seen.options?.allowDangerouslySkipPermissions).toBeUndefined();
   });
 

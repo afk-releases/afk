@@ -79,6 +79,12 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
   classifyPeerTurn: vi.fn(async () => null),
 }));
 
+/** Each pinned 1M model compacting at its whole window, as CLI 2.1.296 did (AFK-15171). */
+const WHOLE_WINDOW_SETTINGS = {
+  "claude-opus-5-5": { autoCompactWindow: 1_000_000 },
+  "claude-sonnet-5-5": { autoCompactWindow: 1_000_000 },
+  "claude-fable-5-1": { autoCompactWindow: 1_000_000 },
+};
 
 /**
  * A compaction shows itself (AFK-480). The CLI reports one as
@@ -1043,7 +1049,7 @@ describe("lifecycle", () => {
 
     await session.start({ text: "go" });
 
-    expect(cli.options.settings).toEqual({ enableArtifact: false, autoMemoryDirectory: expect.any(String) });
+    expect(cli.options.settings).toEqual({ enableArtifact: false, modelSettings: WHOLE_WINDOW_SETTINGS, autoMemoryDirectory: expect.any(String) });
     expect(cli.options.disallowedTools).toEqual(["AskUserQuestion"]);
   });
 
@@ -1093,7 +1099,7 @@ describe("lifecycle", () => {
 
     await session.start({ text: "go" });
 
-    expect(cli.options.settings).toEqual({ enableArtifact: false, autoMemoryEnabled: false });
+    expect(cli.options.settings).toEqual({ enableArtifact: false, modelSettings: WHOLE_WINDOW_SETTINGS, autoMemoryEnabled: false });
   });
 
   /* AFK-850: no session has the Artifact tool, so nothing a session makes
@@ -1110,7 +1116,7 @@ describe("lifecycle", () => {
 
         await session.start({ text: "go" });
 
-        expect(cli.options.settings).toEqual({ enableArtifact: false, autoMemoryDirectory: expect.any(String) });
+        expect(cli.options.settings).toEqual({ enableArtifact: false, modelSettings: WHOLE_WINDOW_SETTINGS, autoMemoryDirectory: expect.any(String) });
         expect(cli.options.disallowedTools).toEqual(["AskUserQuestion"]);
       } finally {
         vi.unstubAllEnvs();

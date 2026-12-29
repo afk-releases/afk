@@ -46,6 +46,7 @@ import { QUESTION_KIND_MODEL } from "./question-kind";
 import { removeTree } from "./remove-tree";
 import { onHub } from "./hub";
 import { log } from "./log";
+import { withoutTag } from "./guardrails/cli-launch";
 
 /** What the jobs handed no credential are called, as the check's lines name each job (AFK-10220, AFK-10942). */
 const UNCREDENTIALED_LABEL: Record<Exclude<SessionJob, CredentialJob>, string> = { click_op: "Click op driver", go_ahead: "Go-ahead check", conversation: "Conversation" };
@@ -637,7 +638,6 @@ async function checkKiro(asked: Account, models: { model: string; usedBy: string
       checkedAt: at(),
     };
   }
-  const bareId = (id: string) => id.replace(/\[[^\]]*\]$/, "");
   // What the seat runs, Auto among it (AFK-9120), so a dial on Auto reads served.
   const served = new Map(seat.runs.map((m) => [m.id, m]));
   // A stored account's aliases follow the seat's newest (AFK-7346), moved before its rows are read.
@@ -655,7 +655,7 @@ async function checkKiro(asked: Account, models: { model: string; usedBy: string
   }
   const rows = (draft ? checkRows({ ...account, modelMap: { ...suggested, ...account.modelMap } }, models, null) : unread).map((row): CheckRow => {
     if (!row.mapped) return row;
-    const listed = served.get(bareId(row.mapped));
+    const listed = served.get(withoutTag(row.mapped));
     return { ...row, served: !!listed, ...(listed ? { efforts: listed.efforts } : {}) };
   });
   const error = seat.claude.length === 0 ? `Kiro took this key, but the seat serves none of Claude's models (it lists ${seat.listed}).` : null;

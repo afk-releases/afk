@@ -7,6 +7,7 @@ import { onHub } from "../hub";
 import { SCHEDULED_PASS_DISALLOWED_TOOLS, SESSION_DISALLOWED_TOOLS } from "../domain/sessions";
 import { isScheduledPassPrompt } from "./scheduled-pass";
 import { afkRemoteUrl } from "../git-remote";
+import { FIRST_PARTY_PINS } from "./cli-launch";
 
 /**
  * How a session's CLI decides whether a call runs (AFK-1004, ADR 0081): its
@@ -78,21 +79,31 @@ export function disallowedToolsFor(spec: { disallowedTools?: readonly string[] }
   return [...new Set([...(spec.disallowedTools ?? []), ...SESSION_DISALLOWED_TOOLS])];
 }
 
+/** The 1M models a session compacts at their whole window (AFK-15171). */
+const WHOLE_WINDOW = Object.fromEntries(Object.values(FIRST_PARTY_PINS).map((model) => [model, { autoCompactWindow: 1_000_000 }]));
+
 /**
  * The inline settings a session's CLI is spawned with.
  *
  * `enableArtifact: false`, for every session (AFK-850): a session draws with
  * `afk:design` and publishes to afk, so nothing it makes lands on claude.ai
  * and nothing it draws needs a Claude subscription. Leaving the setting out
- * is not enough: CLI 2.1.296 at afk's `claude-vscode` entrypoint lists the
- * Artifact tool, ArtifactComments, ArtifactData and the `artifact-diagramming`
- * skill without it, and `false` takes all four away (probed 13 Oct 2026).
+ * is not enough: CLI 2.1.358 at afk's `claude-vscode` entrypoint lists the
+ * Artifact tool and the `artifact-diagramming` skill without it, and `false`
+ * takes both away (probed 29 Dec 2026, AFK-15171; 2.1.296 listed
+ * ArtifactComments and ArtifactData too).
+ *
+ * `modelSettings` keeps each 1M model afk's aliases are pinned to
+ * (`FIRST_PARTY_PINS` in cli-launch.ts) compacting at its whole window,
+ * as CLI 2.1.296 did: from SDK 0.3.334 the CLI's default is near 400K
+ * (AFK-15171). On 2.1.296, contexts afk compacted before a rest reached
+ * 884K over the 30 days to 29 Dec 2026 with no compaction of the CLI's own.
  *
  * Built as an object, and handed to the CLI as a file just before it spawns
  * (`settings-file.ts`, AFK-671).
  */
 export function sessionSettings(memoryDir?: string | null): Settings {
-  const settings: Settings = { enableArtifact: false };
+  const settings: Settings = { enableArtifact: false, modelSettings: WHOLE_WINDOW };
   // Its product's memory, or its client's, rather than the folder keyed by
   // this machine's path to its cwd (AFK-657). The runner reads it back off
   // these settings to know what to sync.

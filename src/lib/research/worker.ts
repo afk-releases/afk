@@ -131,6 +131,8 @@ async function claudeTurn(input: ResearchTurnInput, abort: AbortController, run?
       strictMcpConfig: true,
       settingSources: [],
       settings: input.settings,
+      // On the command line, as before SDK 0.3.345 deprecated leaving it unset (AFK-15171).
+      settingsDelivery: "argv",
       systemPrompt: RESEARCH_PROMPT,
       outputFormat: { type: "json_schema", schema: ANSWER_SCHEMA as unknown as Record<string, unknown> },
       maxTurns: MAX_TURNS,

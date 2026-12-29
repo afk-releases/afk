@@ -61,6 +61,15 @@ describe("resolveDials", () => {
     expect(resolveDials(chain(values, { catalogue: [] }), "do").model).toBe("retired-model");
   });
 
+  it("keeps a stored pick whose [1m] tag the catalogue has dropped, or the other way about (AFK-15171)", () => {
+    const fable = { value: "claude-fable-5-1", displayName: "Fable", description: "" } as ModelInfo;
+    const values = { "default_model.do@product:p1": "claude-fable-5-1[1m]", "default_model.do": "opus" };
+    expect(resolveDials(chain(values, { catalogue: [OPUS, fable] }), "do").model).toBe("claude-fable-5-1[1m]");
+    const tagged = { ...fable, value: "claude-fable-5-1[1m]" } as ModelInfo;
+    expect(resolveDials(chain({ ...values, "default_model.do@product:p1": "claude-fable-5-1" }, { catalogue: [OPUS, tagged] }), "do").model).toBe("claude-fable-5-1");
+    expect(resolveDials(chain({ ...values, "default_model.do@product:p1": "claude-fable-5-2[1m]" }, { catalogue: [OPUS, tagged] }), "do").model).toBe("opus");
+  });
+
   it("skips, at a client's levels, a model its account can't run", () => {
     const account = { provider: "bedrock", modelMap: { opus: "anthropic.opus" } } as unknown as Account;
     const values = { "default_model.do@client:c1": "sonnet", "default_model.do": "haiku" };

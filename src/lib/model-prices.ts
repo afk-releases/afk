@@ -9,7 +9,9 @@ import { bedrockMultiplier } from "./provider-pricing";
  * (`cell-agent/gateway.mts`), and this is how afk prices what it counted, so
  * the ledger and the spend ceiling can be checked against a figure the pod
  * can't lower. The rates are the ones the CLI's own rows solve to (every
- * row's `costUSD` against its tokens, 9 Nov 2026), per million tokens. A
+ * row's `costUSD` against its tokens, 9 Nov 2026), per million tokens,
+ * but for Opus 5.6, Sonnet 5.6 and Fable 5.2, which no row had run on:
+ * those are Anthropic's list prices, read on 29 Dec 2026 (AFK-15171). A
  * cache write is 1.25 times input for the 5-minute cache and twice input for
  * the hour; a cache read has its own rate. A web search is $10 a thousand.
  *
@@ -32,11 +34,14 @@ export interface ModelRate {
  * context, date, version or region suffix after it.
  */
 export const MODEL_RATES: ReadonlyArray<readonly [prefix: string, rate: ModelRate]> = [
+  ["claude-fable-5-2", { input: 8, output: 40, cacheRead: 0.2 }],
   ["claude-fable-5-1", { input: 10, output: 50, cacheRead: 0.25 }],
   ["claude-fable-5", { input: 10, output: 50, cacheRead: 1 }],
+  ["claude-opus-5-6", { input: 4, output: 20, cacheRead: 0.2 }],
   ["claude-opus-5-5", { input: 4, output: 20, cacheRead: 0.2 }],
   ["claude-opus-5", { input: 5, output: 25, cacheRead: 0.5 }],
   ["claude-opus-4-8", { input: 5, output: 25, cacheRead: 0.5 }],
+  ["claude-sonnet-5-6", { input: 2, output: 10, cacheRead: 0.1 }],
   ["claude-sonnet-5-5", { input: 2, output: 10, cacheRead: 0.1 }],
   ["claude-sonnet-5", { input: 2, output: 10, cacheRead: 0.2 }],
   ["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheRead: 0.01 }],
@@ -93,15 +98,19 @@ function familyOf(model: string): string | null {
  * Each family's documented maximum output tokens a Messages call may ask for
  * (AFK-8997): the synchronous Messages API's limit on Anthropic's models
  * overview, https://platform.claude.com/docs/en/about-claude/models/overview,
- * read on 24 Nov 2026. The Message Batches API's 300K beta is left out, since
+ * read on 24 Nov 2026 (29 Dec 2026 for Opus 5.6, Sonnet 5.6 and Fable 5.2,
+ * AFK-15171). The Message Batches API's 300K beta is left out, since
  * the gateway meters a session's own calls, never a batch.
  */
 export const MODEL_MAX_OUTPUT: Readonly<Record<string, number>> = {
+  "claude-fable-5-2": 128_000,
   "claude-fable-5-1": 128_000,
   "claude-fable-5": 128_000,
+  "claude-opus-5-6": 128_000,
   "claude-opus-5-5": 128_000,
   "claude-opus-5": 128_000,
   "claude-opus-4-8": 128_000,
+  "claude-sonnet-5-6": 128_000,
   "claude-sonnet-5-5": 128_000,
   "claude-sonnet-5": 128_000,
   "claude-haiku-5-5": 128_000,

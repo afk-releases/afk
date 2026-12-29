@@ -17,6 +17,7 @@ import {
   withoutProviderEnv,
   writeNewToken,
 } from "./account-token";
+import { FIRST_PARTY_PINS } from "./guardrails/cli-launch";
 import type { Account } from "./domain/clients";
 
 const scratch = () => mkdtempSync(path.join(tmpdir(), "afk-accounts-"));
@@ -61,7 +62,7 @@ describe("account tokens", () => {
   it("hands a spawn the trimmed token", async () => {
     const file = path.join(scratch(), "t.token");
     writeFileSync(file, "  sk-ant-oat01-abc\n");
-    expect(await accountEnv(account(file))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-abc" });
+    expect(await accountEnv(account(file))).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-abc", ...FIRST_PARTY_PINS });
   });
 
   it("fails naming the account when the token is missing or empty", async () => {
@@ -141,9 +142,9 @@ describe("an account's launch, by provider", () => {
     expect(expectedApiKeySource("kiro")).toBeNull();
   });
 
-  it("hands a subscription its token and nothing paid", async () => {
+  it("hands a subscription its token, its aliases pinned to the models before 5.6 (AFK-15171), and nothing paid", async () => {
     expect(await accountLaunch(on("subscription", { token: "sk-ant-oat01-x" }), scratch())).toEqual({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x" },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-x", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5", ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5", ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1" },
       settings: {},
     });
   });
@@ -151,7 +152,7 @@ describe("an account's launch, by provider", () => {
   it("signs an API key in through apiKeyHelper, from a mode-600 file, with no key in the environment", async () => {
     const dir = scratch();
     const launch = await accountLaunch(on("anthropic", { apiKey: "sk-ant-api03-k" }), dir);
-    expect(launch.env).toEqual({ CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" });
+    expect(launch.env).toEqual({ CLAUDE_CODE_PROMPT_CACHE_TTL: "1h", ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5", ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5", ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1" });
     expect(JSON.stringify(launch.env)).not.toContain("sk-ant-api03-k");
     const file = path.join(dir, "claude-api-key");
     expect(launch.settings).toEqual({ apiKeyHelper: `cat '${file}'` });

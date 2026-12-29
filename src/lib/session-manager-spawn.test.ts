@@ -371,6 +371,13 @@ describe("a todo's jobs", () => {
     expect(env).not.toHaveProperty("CLAUDE_CODE_ARTIFACT");
   });
 
+  /* So the CLI words an interrupt's cancel as nobody refusing it, and forks no subagent (AFK-15171). */
+  it("spawns sessions with CLAUDE_CODE_FIZZY_GROVE on and fork subagents off", async () => {
+    const env = await sessionEnv(tokenAccount("sk-ant-oat01-test"));
+    expect(env.CLAUDE_CODE_FIZZY_GROVE).toBe("1");
+    expect(env.CLAUDE_CODE_FORK_SUBAGENT).toBe("0");
+  });
+
   /* AFK-24's other half. That the probe itself cannot carry the platform's
      environment is shell-env.test.ts's canary, asserted against a real shell
      because only a real shell can prove it. What is left here is the
@@ -395,7 +402,12 @@ describe("a todo's jobs", () => {
       expect(await sessionEnv(tokenAccount("sk-ant-oat01-test"))).toEqual({
         PATH: "/stub/bin",
         CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+        CLAUDE_CODE_FIZZY_GROVE: "1",
+        CLAUDE_CODE_FORK_SUBAGENT: "0",
         CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
+        ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
+        ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1",
         // No default kube context (AFK-1084).
         KUBECONFIG: expect.stringMatching(/no-default-context\.yaml:.*\.kube\/config$/),
       });
@@ -420,7 +432,12 @@ describe("a todo's jobs", () => {
       expect(await sessionEnv(tokenAccount("sk-ant-oat01-test"), "session-7")).toEqual({
         PATH: "/stub/bin",
         CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+        CLAUDE_CODE_FIZZY_GROVE: "1",
+        CLAUDE_CODE_FORK_SUBAGENT: "0",
         CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
+        ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
+        ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1",
         AFK_URL: "http://127.0.0.1:2393",
         AFK_SESSION_ID: "session-7",
         // Its own simulator's companion and device set (AFK-611), whether or

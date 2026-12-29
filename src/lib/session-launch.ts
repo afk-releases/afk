@@ -1,5 +1,6 @@
 import { afkOrigin } from "./afk-url";
 import { accountHelperDir, accountLaunch, type AccountSettings, SCRIPTED_SCRIPTS, withoutProviderEnv } from "./account-token";
+import { CLI_HOST_ENV } from "./guardrails/cli-launch";
 import { sessionGitEnv } from "./commit-identity";
 import { type Account, isScriptedProvider } from "./domain/clients";
 import { kubeGuardEnv } from "./kube-guard";
@@ -29,8 +30,11 @@ import { simEnv } from "./sim-sockets";
  * being launchd's eight-entry stub too, so a session can finally see the
  * tools you have installed.
  *
- * One variable is added rather than removed. `CLAUDE_CODE_ENTRYPOINT` tells
- * the CLI what kind of host launched it, and afk says VS Code. It was adopted
+ * Three variables are added rather than removed, `CLI_HOST_ENV`, as a pod's
+ * launch adds them too. `CLAUDE_CODE_FIZZY_GROVE` has the CLI word an
+ * `interrupt`'s cancel as nobody refusing, and `CLAUDE_CODE_FORK_SUBAGENT`
+ * keeps fork subagents off (AFK-15171). `CLAUDE_CODE_ENTRYPOINT`
+ * tells the CLI what kind of host launched it, and afk says VS Code. It was adopted
  * for TODO-122 and AFK-39, when at the SDK's default `sdk-ts` there was no
  * Artifact tool and `Skill(design)` was refused (verified 2026-08-28 against
  * CLI 2.1.241). Neither reason stands now: sessions draw with `afk:design`
@@ -120,7 +124,7 @@ export async function sessionLaunch(
       ...shell,
       ...(await kubeGuardEnv(shell, credentials)),
       ...credentials,
-      CLAUDE_CODE_ENTRYPOINT: "claude-vscode",
+      ...CLI_HOST_ENV,
       ...launch.env,
       ...(isScriptedProvider(account.provider) ? { AFK_SCRIPTED_SCRIPTS: SCRIPTED_SCRIPTS } : {}),
       ...(origin ? { AFK_URL: origin } : {}),

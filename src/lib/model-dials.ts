@@ -1,5 +1,6 @@
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import { mapModel, providerModelId } from "./account-token";
+import { withoutTag } from "./guardrails/cli-launch";
 import { getClient } from "./store/bound/clients";
 import { getProduct, getTodo } from "./store/bound/products";
 import { deleteSetting, getSetting, getSettings, setSetting } from "./store/bound/settings";
@@ -103,8 +104,11 @@ function effortKey(job?: SessionJob | null, level: ModelLevel = ALL_LEVEL): stri
  * trusted then, and still run.
  */
 function offered(stored: string, catalogue: ModelInfo[]): boolean {
-  return catalogue.length === 0 || catalogue.some((m) => m.value === stored || m.resolvedModel === stored);
+  // From 2.1.311 the CLI drops `[1m]` where it has no effect (AFK-15171).
+  const id = withoutTag(stored);
+  return catalogue.length === 0 || catalogue.some((m) => withoutTag(m.value) === id || (m.resolvedModel != null && withoutTag(m.resolvedModel) === id));
 }
+
 
 /** One level of a chain, narrowest first, and what a row says it is called. */
 interface ChainLevel {

@@ -1,4 +1,5 @@
 import { accountLaunch, aliasPins } from "../account-token";
+import { FIRST_PARTY_PINS } from "../guardrails/cli-launch";
 import { kiroTelemetryHost } from "../kiro-fence";
 import { isPaidProvider, providerMapsModels, type Account } from "../domain/clients";
 
@@ -73,7 +74,8 @@ export async function gatewayLaunch(account: Account, sessionDir: string, route:
   // A placeholder is its key: the forwarder puts the session's token on, and
   // the gateway swaps in the real one (AFK-9773). A base URL on a gateway turns the CLI's MCP tool search off unless it is
   // asked for (AFK-5589), and the listener passes its deferred tools through.
-  const listener = { ANTHROPIC_BASE_URL: gateway.model, ENABLE_TOOL_SEARCH: "true" };
+  // A subscription or API key maps no model, so its aliases are pinned as its own launch pins them (AFK-15171).
+  const listener = { ANTHROPIC_BASE_URL: gateway.model, ENABLE_TOOL_SEARCH: "true", ...FIRST_PARTY_PINS };
   return route.header === "x-api-key"
     ? { env: { ...listener, ...paid }, settings: { apiKeyHelper: `printf '%s\\n' ${placeholderFor("ANTHROPIC_API_KEY")}` }, routed: true }
     : { env: { ...listener, CLAUDE_CODE_OAUTH_TOKEN: placeholderFor("CLAUDE_CODE_OAUTH_TOKEN"), ...paid }, settings: {}, routed: true };

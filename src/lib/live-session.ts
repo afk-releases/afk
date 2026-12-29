@@ -14,7 +14,7 @@ import type { Actor } from "./domain/jobs";
 import { isCompactCommand, isLiveStatus, isMidTurn, type HarnessSession, type RestVerdict, type SessionRest, type SessionStatus } from "./domain/sessions";
 import { BY_PLATFORM } from "./domain/todos";
 import type { GrillView } from "./grill";
-import type { LiveSessionFace, LiveSessionInternals, RestCompaction, SessionIdentity, StartOutcome, TakeWhy, TurnRecord, WakerFn } from "./live-session-face";
+import type { LiveSessionFace, LiveSessionInternals, PutOffEnd, RestCompaction, SessionIdentity, StartOutcome, TakeWhy, TurnRecord, WakerFn } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
 import { type RelayPeer } from "./peer-relay";
@@ -873,6 +873,10 @@ export class LiveSession implements LiveSessionFace {
 
   holdIfFinished(): Promise<void> {
     return this.turnEnds.holdIfFinished();
+  }
+
+  putsOffForSubagents(off: PutOffEnd): Promise<boolean> {
+    return this.turnEnds.keep.putsOff(off);
   }
 
   endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean> {

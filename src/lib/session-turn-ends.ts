@@ -20,6 +20,7 @@ import { reachRun } from "./reach-run";
 import type { RestCause } from "./rest-compaction";
 import { endsForRoom, type HoldEffect, type RestFacts } from "./rest-holds";
 import { withStatedEnd } from "./stated-end";
+import { SubagentKeep } from "./subagent-keep";
 import type { ClassifierCost } from "./domain/spend";
 import { type BackgroundTask, PEER_RUBRIC, type PeerMessage, REST_MODEL, REST_RUBRIC, SETTLE_MS as REST_SETTLE_MS, classifyPeerTurn, classifyRest, handOverStep, isAmbient, isHumanWatcher } from "./rest-verdict";
 import type { OneTurnFor } from "./one-turn";
@@ -339,6 +340,9 @@ export const LOSS_TURN_WAIT = { ms: CLOSE_GRACE_MS };
 export class SessionTurnEnds {
   constructor(private readonly session: LiveSessionFace) {}
 
+  /** A role's own ends put off while a subagent it launched runs (AFK-15176). */
+  readonly keep = new SubagentKeep(this.session);
+
   /** Whether a turn of this session's that said nothing rests it `stalled` (`restsWordless`). */
   private async restsWordless(): Promise<boolean> {
     return restsWordless(await this.session.identity());
@@ -425,6 +429,7 @@ export class SessionTurnEnds {
     this.standingUsers = this.status === "idle" && this.session.presence.lastTurnUsers;
     this.standingAnswered = this.atRest.askNudge === "answering";
     this.turnBegan = Date.now();
+    this.keep.turnBegan();
   }
 
   /**
@@ -714,6 +719,22 @@ export class SessionTurnEnds {
   }
 
   /**
+   * End a scheduled pass that has stamped, unless a person is in its turn or
+   * a subagent it launched still runs (AFK-15176), whose report the turn it
+   * starts brings: that turn's end decides again, and the ceiling ends it.
+   */
+  private async endOnStamp(): Promise<void> {
+    const holds = async () => !this.session.presence.present && (await this.endsOnStamp());
+    if (!(await holds())) return;
+    const run = async () => {
+      await this.session.record("session_ended", { by: "finished", stamped: true });
+      this.session.endAfterTurn();
+    };
+    if (await this.keep.putsOff({ end: "stamp", holds, run })) return;
+    await run();
+  }
+
+  /**
    * Whether this session is a scheduled pass that has stamped (AFK-1018,
    * AFK-1906), and so ends at its turn's end: the tech lead or the UX manager
    * woken with `SCHEDULED_PASS_TASK`, read off its first prompt as its guard
@@ -974,6 +995,7 @@ export class SessionTurnEnds {
    * (AFK-804's `endForClose` catches a close while it lives, and this the rest).
    */
   private async endOnHold(effect: Extract<HoldEffect, { type: "end" }>): Promise<void> {
+    if (await this.finishPutOff(effect)) return;
     // A role or an exploration idle on a rest nothing of its own ends
     // (AFK-8246, AFK-8272): what it waits on reaches its role or revives
     // it, so it ends as the finish hold ends one.
@@ -1003,6 +1025,17 @@ export class SessionTurnEnds {
   private async ceilingParksOnOwnCopy(effect: Extract<HoldEffect, { type: "end" }>): Promise<boolean> {
     if (effect.by !== "parked" || effect.why !== "waiting") return false;
     return await this.parkedOnOwnCopy();
+  }
+
+  /**
+   * Whether the finish hold's end is put off for a subagent a role launched
+   * (AFK-15176): the turn its report starts rests again, and that rest's own
+   * finish hold decides, or the ceiling ends it on the rest it put off.
+   */
+  private async finishPutOff(effect: Extract<HoldEffect, { type: "end" }>): Promise<boolean> {
+    if (effect.by !== "finished") return false;
+    const holds = () => this.status === "idle" && this.rest?.state === "finished";
+    return await this.keep.putsOff({ end: "finish", holds, run: () => this.parkOrFinish(effect) });
   }
 
   /** The hold's park, or its finish, compacting a large context first (AFK-5687). */
@@ -1110,6 +1143,7 @@ export class SessionTurnEnds {
     // below, the verdict written rather than judged.
     const limited = this.session.usageLimited;
     this.session.usageLimited = null;
+    this.keep.turnEnded();
     const refused = this.session.tokenRefused;
     this.session.tokenRefused = false;
     // What ends or rests a session as its turn ends, in order, each only
@@ -1155,11 +1189,7 @@ export class SessionTurnEnds {
       // stamping turn and every turn after it — an answer's revive, a peer's
       // message — end with the turn, whatever the rest would say, so nothing
       // can hold its role into its next run. Not a turn the user is in.
-      ["other", async () => {
-        if (this.session.presence.present || !(await this.endsOnStamp())) return;
-        await this.session.record("session_ended", { by: "finished", stamped: true });
-        this.session.endAfterTurn();
-      }],
+      ["other", () => this.endOnStamp()],
       // And a Verify that has recorded its verdict (AFK-1746): it ends when
       // it returns, holding nothing for a next turn.
       ["other", async () => {

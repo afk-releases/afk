@@ -188,6 +188,21 @@ export function isAmbient(task: BackgroundTask): boolean {
 }
 
 /**
+ * Is this task a subagent's, or a workflow's subagents, in flight (AFK-15176)?
+ * Such a task reports to its session by itself, starting its next turn with
+ * the report, so a role's own end waits on it. A background Bash or a
+ * Monitor is not one: it is the session's own work, and ends nothing here.
+ */
+export function isSubagent(task: BackgroundTask): boolean {
+  return task.taskType === "local_agent" || task.taskType === "local_workflow";
+}
+
+/** The subagents and workflows among a session's live tasks, ambient ones left out (AFK-15176). */
+export function liveSubagents(tasks: BackgroundTask[]): BackgroundTask[] {
+  return tasks.filter((t) => isSubagent(t) && !isAmbient(t));
+}
+
+/**
  * The words a human action is named with, in the descriptions sessions
  * actually write.
  *
@@ -277,8 +292,7 @@ function wordsOf(description: string): string {
  * are read in the description's words, not its paths (`wordsOf`).
  */
 export function isHumanWatcher(task: BackgroundTask): boolean {
-  if (task.taskType === "local_agent" || task.taskType === "local_workflow") return false;
-  if (task.subagent) return false;
+  if (isSubagent(task) || task.subagent) return false;
   const words = wordsOf(task.description);
   return HUMAN_ACTION.test(words) && HUMAN_ACTOR.test(words);
 }

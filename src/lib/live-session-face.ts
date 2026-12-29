@@ -158,6 +158,8 @@ export interface LiveSessionFace {
   keptFrom(holderId: string): Promise<void>;
   wakeForRoute(): Promise<void>;
   holdIfFinished(): Promise<void>;
+  /** Whether a role's own end is put off while a subagent it launched runs (AFK-15176). */
+  putsOffForSubagents(off: PutOffEnd): Promise<boolean>;
   /** End it now, idle, to make room for a Do or a Verify waiting on its cell (AFK-11533); true where it ended. */
   endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean>;
   /** Whether `endForRoom` would end it now, ending nothing (AFK-14642). */
@@ -412,3 +414,16 @@ export type TellResult =
   /** `start-failed`: a wake went out and its session never came up (AFK-2569), heard by `settled` after the `woke` it first heard. */
   | { refused: Extract<RoleWakeResult, { ok: false }>["reason"] | "start-failed" }
   | { dropped: "none live" | "nothing to say" };
+
+/** Which of a role's own ends a live subagent puts off (AFK-15176). */
+export type KeptEnd = "route" | "stamp" | "finish";
+
+/**
+ * One end put off: which, whether it still holds when the ceiling comes,
+ * and the end itself, run then (`SubagentKeep`, AFK-15176).
+ */
+export interface PutOffEnd {
+  end: KeptEnd;
+  holds: () => boolean | Promise<boolean>;
+  run: () => unknown;
+}

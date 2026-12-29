@@ -75,7 +75,11 @@
  * starts a background task that runs for the rest of the CLI's life, as a
  * real CLI announces one: `task_started`, then `background_tasks_changed`
  * with every task live (AFK-3842). With `subagent` a subagent owns it, so the
- * subagent is live too and the task names it as its `parent_task_id`.
+ * subagent is live too and the task names it as its `parent_task_id`. With
+ * `"reportsAfter": N` it ends N seconds on, as a subagent reporting back does
+ * (AFK-15176): `background_tasks_changed` without it (and its subagent), its
+ * `task_notification`, and then the CLI's next turn by itself, an `init` with
+ * no message, after any turn still running.
  * `{ "send": { "to": "<name>", "message": "…" } }` is a peer's `SendMessage`
  * (AFK-5119), offered to the SDK's PreToolUse hooks for it as a real CLI
  * offers a built-in tool's call, so afk's hook saves or relays it; a send no
@@ -175,7 +179,7 @@ export type Step =
   | { write: { file_path: string; content: string } }
   | { exit: { until: string } }
   | { mcpDown: { until?: string; while?: string; server?: string } }
-  | { task: { description: string; type?: string; subagent?: boolean } }
+  | { task: { description: string; type?: string; subagent?: boolean; reportsAfter?: number } }
   | { rest: { state: string; line?: string } }
   | { send: { to: string; message: string } }
   | { wake: { seconds: number } }
@@ -840,7 +844,7 @@ export async function main() {
   }
 
   /** A background task, announced as a real CLI announces one (AFK-3842). */
-  function startTask(task: { description: string; type?: string; subagent?: boolean }) {
+  function startTask(task: { description: string; type?: string; subagent?: boolean; reportsAfter?: number }) {
     const id = () => `b${randomUUID().replace(/-/g, "").slice(0, 8)}`;
     let parent: string | undefined;
     if (task.subagent) {
@@ -851,6 +855,17 @@ export async function main() {
     tasks.push(started);
     write({ type: "system", subtype: "task_started", ...started, owned_by_subagent: Boolean(parent), is_backgrounded: true, session_id: sessionId, uuid: randomUUID() });
     write({ type: "system", subtype: "background_tasks_changed", tasks: [...tasks], session_id: sessionId, uuid: randomUUID() });
+    if (task.reportsAfter !== undefined) setTimeout(reports, Math.max(0, Number(task.reportsAfter) || 0) * 1000);
+
+    /** Its end and its report, then the turn the report starts (AFK-15176). */
+    function reports() {
+      const gone = new Set([started.task_id, parent]);
+      tasks.splice(0, tasks.length, ...tasks.filter((t) => !gone.has(t.task_id)));
+      write({ type: "system", subtype: "background_tasks_changed", tasks: [...tasks], session_id: sessionId, uuid: randomUUID() });
+      write({ type: "system", subtype: "task_notification", task_id: parent ?? started.task_id, status: "completed", summary: "Scripted task reported back", session_id: sessionId, uuid: randomUUID() });
+      queue.push({ text: "" });
+      drain();
+    }
   }
 
   // What a `/compact` leaves and whether it hangs, from a `context` step (AFK-5687).

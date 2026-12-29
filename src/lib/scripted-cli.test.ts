@@ -654,6 +654,20 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(out.filter((m) => m.type === "result").at(-1)).toMatchObject({ afk_rest: { state: "needs_you", line: "asks" } });
   }, 30_000);
 
+  it("ends a task that reports after its seconds, notifies, and starts its next turn by itself (AFK-15176)", async () => {
+    const steps = [[{ task: { description: "Read the landing", type: "local_agent", reportsAfter: 0.2 } }, { say: "A reader is out." }], [{ say: "The reader reported." }]];
+    const out = await run(`A tech lead.\n\`\`\`afk-script\n${JSON.stringify({ turns: steps })}\n\`\`\``, ["go"], {}, {}, undefined, 2);
+    const system = out.filter((m) => m.type === "system") as unknown as { subtype: string; tasks?: { task_type: string }[]; task_id?: string; status?: string }[];
+    const notified = system.findIndex((m) => m.subtype === "task_notification");
+    expect({
+      changed: system.filter((m) => m.subtype === "background_tasks_changed").map((m) => m.tasks!.map((t) => t.task_type)),
+      notified: system[notified]?.status,
+      initAfter: system.slice(notified).some((m) => m.subtype === "init"),
+      results: out.filter((m) => m.type === "result").length,
+      last: JSON.stringify(out.filter((m) => m.type === "assistant").at(-1)).includes("The reader reported."),
+    }).toEqual({ changed: [["local_agent"], []], notified: "completed", initAfter: true, results: 2, last: true });
+  }, 30_000);
+
   it("reports a context of the size it is told, and answers /compact as a real CLI does with both token counts (AFK-5687)", async () => {
     const script = '```afk-script\n{"turns":[[{"context":{"tokens":250000,"compactTo":68000}},{"say":"large"}],[{"say":"after"}]]}\n```';
     const out = await run(`Body:\n${script}`, ["go", "/compact Keep the plan.", "next"]);

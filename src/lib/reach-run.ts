@@ -729,7 +729,8 @@ export class ReachRun {
    * its card. That one is left to the rest verdict, whose guard reads it as
    * needing you. Read once the session is idle, so the check and the end
    * see the same session; asked again after the read, since a Do may ask
-   * or the user may speak in between.
+   * or the user may speak in between. Nor a role whose subagent still runs
+   * (AFK-15176): its report starts the next turn, whose rest asks again.
    */
   endIfReleased(origin: LiveSessionFace) {
     const ends = () => origin.wokenByRoute && origin.revivedBy.size === 0 && origin.status === "idle";
@@ -738,9 +739,11 @@ export class ReachRun {
       return;
     }
     void holdsTakenFinding(origin.id, QUESTIONS_TOOL).then(
-      (holding) => {
-        if (holding) void origin.holdIfFinished();
-        else if (ends()) origin.endAfterTurn();
+      async (holding) => {
+        if (holding) return void origin.holdIfFinished();
+        if (!ends()) return;
+        if (await origin.putsOffForSubagents({ end: "route", holds: ends, run: () => origin.endAfterTurn() })) return;
+        origin.endAfterTurn();
       },
       (e) => log.error("session-manager", `could not read whether ${origin.id} holds a finding, so it is left running`, e),
     );

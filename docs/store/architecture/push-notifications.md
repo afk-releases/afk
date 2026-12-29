@@ -62,7 +62,7 @@ and when a window closes.
   sees, never whom an item pushes: a push still goes only to its addressees,
   an assignee among them. A stored
   question's item is its asker's (`questions:<todoId>` for a Do,
-  `questions:<sessionId>` otherwise), and its appearance is its newest open
+  `questions:<sessionId>` otherwise, or, from the `hub` delivery that carries AFK-14540's change, the item a re-placed question joined, below), and its appearance is its newest open
   question's arrival, so **a new batch from the same asker pushes again**,
   and an older batch left open after the newer one is answered does not.
 - **A minute's worth is one push.** The first unpushed item opens a
@@ -146,7 +146,10 @@ and when a window closes.
   (`inbox-replaces.ts`), which writes the item's key into the question's
   `item_key` once, and `askerKey` reads it wherever questions are grouped.
   The push tick then reads the re-placing as a question re-asked under the
-  item's own key, so it never arrives as a second item.
+  item's own key, so it never arrives as a second item. From the same
+  delivery, only a role's own question on a product joins, asked within
+  `INBOX_REPLACE_MS` (a minute) before the withdrawal (`joinable`): a Do's
+  question and a command placed for its asker keep items of their own.
   The tick asks `replacedKeys`
   (`inbox-replaces.ts`) only as an item arrives, and only where the replaced
   item's record still stands or left within that minute and, unless it is

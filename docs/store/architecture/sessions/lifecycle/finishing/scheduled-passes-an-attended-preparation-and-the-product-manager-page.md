@@ -61,7 +61,10 @@ the session (`endsOnStamp`, which reads the pass off the first prompt with
 `scheduledPassOf`), its stamping turn, and every turn after it (an answer's
 revive, a peer's message), ends with the turn whatever the rest says
 (`session_ended` `{ by: "finished", stamped: true }`), unless the user is in
-that turn. That ending withdraws nothing, so its Inbox
+that turn or, from the `hub` delivery that carries AFK-15176's change, a
+subagent the pass launched is still live (`SubagentKeep` in
+`subagent-keep.ts`: the turn its report starts decides again, and the end
+goes ahead at `WAITING_CEILING_MS` from the first end put off). That ending withdraws nothing, so its Inbox
 cards stay, and their answers revive it. Before this a pass
 peers kept reviving rested `needs_you`, read `waiting` while its questions
 were staged, and held its role into the next demo's `already-live` (found on a client's

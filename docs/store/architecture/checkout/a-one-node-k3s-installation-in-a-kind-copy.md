@@ -71,7 +71,7 @@ A hub image can't be built in the pod. The hub's Dockerfile fetches from hosts t
 2. Push the images (above).
 3. `AFK_COPY_PHASE=rest`.
 
-**Admit the cell agent to the node's API server.** Until the cell chart renders it, the cell agent needs a CiliumNetworkPolicy in `afk-cell-copy` admitting `toEntities: [kube-apiserver]` on 6443, applied after the base phase. Without it the cell never joins: the API server is the node itself, and Cilium never matches a NetworkPolicy ipBlock to the `host` entity, so the agent's SYN reads `Policy denied … ->host` in `cilium-dbg monitor --type drop`.
+**Admit the cell agent to the node's API server.** At a commit before AFK-15215's change (afk 6487dab), whose cell chart renders `afk-cell-api-server` under `network.webhookFromNode: true`, the cell agent needs a CiliumNetworkPolicy in `afk-cell-copy` admitting `toEntities: [kube-apiserver]` on 6443, applied after the base phase. Without it the cell never joins: the API server is the node itself, and Cilium never matches a NetworkPolicy ipBlock to the `host` entity, so the agent's SYN reads `Policy denied … ->host` in `cilium-dbg monitor --type drop`.
 
 **What the hub needs beyond the install** to read the hub's backups: `backupReader` is off in the copy's values. Two acts stand in for it:
 - point `AFK_HUB_BACKUPS_URL` and `AFK_HUB_BACKUPS_PARTS` at a pod of your own answering the reader's JSON, with `kubectl set env`;

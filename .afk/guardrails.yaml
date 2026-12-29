@@ -282,10 +282,12 @@ paths:
   # Role in each job namespace, where it may create Jobs that mount any Secret
   # there and run as terraform or sandbox-runner, and get and delete Secrets;
   # and terraform-deliverer-check.sh fails a hub-bundle delivery where it or
-  # the hub's server reaches more than hub.env names (AFK-10812).
+  # the hub's server reaches more than hub.env names (AFK-10812). It sources
+  # digests/check-images.sh for the image its dry-runs send (AFK-15235).
   - deploy/cluster-base/terraform-deliverer.yaml
   - deploy/cluster-base/terraform-deliverer-role.yaml
   - deploy/cluster-base/terraform-deliverer-check.sh
+  - deploy/cluster-base/digests/check-images.sh
   # The bundle's and the cells' deliverers, each with its namespace, account
   # and token Secret, and bound to cluster-admin: a subject added to either
   # binding takes cluster-admin (AFK-10812).

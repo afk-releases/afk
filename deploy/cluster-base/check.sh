@@ -33,6 +33,8 @@ NS=afk-bundle-check
 VC_NS=afk-bundle-check-vcluster
 DIR="$(cd "$(dirname "$0")" && pwd)"
 VCLUSTER_CHART_VERSION=$(sed -n 's/^export VCLUSTER_CHART_VERSION=//p' "$DIR/install.sh")
+# shellcheck source=digests/check-images.sh
+. "$DIR/digests/check-images.sh"
 k() { kubectl --context "$CTX" "$@"; }
 h() { helm --kube-context "$CTX" "$@"; }
 
@@ -114,7 +116,7 @@ spec:
     spec:
       containers:
         - name: main
-          image: busybox:1.37
+          image: $CHECK_BUSYBOX_IMAGE
           command: ["sleep", "3600"]
           resources: { requests: { cpu: 10m, memory: 16Mi } }
 YAML

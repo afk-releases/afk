@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -52,6 +52,36 @@ describe("images by digest (AFK-14146)", () => {
     }
     // agent-sandbox's manifest goes through the one pin, from the file install.sh fetched and checked (AFK-14793).
     expect(install.split("| sandbox_digest)").length - 1).toBe(1);
+  });
+});
+
+describe("images the bundle's scripts name (AFK-15235)", () => {
+  // An `image:` line whose value is an image reference, or a variable, in the
+  // shape images.sh's images() reads: a map key with nothing after it, CEL's
+  // `{… image: p[1]}` and awk's `"image:"` aren't one.
+  const IMAGE_LINE = /^\s*(?:-\s*)?image:\s*"?(\$\{?[A-Z_]+\}?|[a-z0-9][a-z0-9./_-]*(?::[A-Za-z0-9._-]+)?(?:@sha256:[0-9a-f]{64})?)"?\s*$/;
+  const CHECKS = "deploy/cluster-base/digests/check-images.sh";
+  const pinned = Object.fromEntries([...(existsSync(path.join(ROOT, CHECKS)) ? read(CHECKS) : "").matchAll(/^([A-Z_]+)=(\S+)$/gm)].map((m) => [m[1], m[2]]));
+  const files = readdirSync(BASE, { recursive: true, encoding: "utf8" }).filter((f) => /\.(sh|ya?ml)$/.test(f)).sort();
+
+  it("names each image under deploy/cluster-base/ by digest, or by a variable digests/check-images.sh pins", () => {
+    const named: string[] = [];
+    const unpinned: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(path.join(BASE, f), "utf8");
+      text.split("\n").forEach((line, i) => {
+        const m = IMAGE_LINE.exec(line);
+        if (!m) return;
+        const where = `deploy/cluster-base/${f}:${i + 1}`;
+        named.push(where);
+        if (!m[1].startsWith("$")) return void (DIGEST.test(m[1]) || unpinned.push(`${where} ${m[1]}`));
+        const name = m[1].replace(/[${}]/g, "");
+        if (!/^[a-z0-9./_-]+:\d+(\.\d+)+@sha256:[0-9a-f]{64}$/.test(pinned[name] ?? "")) unpinned.push(`${where} ${m[1]}, which ${CHECKS} doesn't pin by version and digest`);
+        if (!/^\. "[^"\n]*\/digests\/check-images\.sh"$/m.test(text)) unpinned.push(`${where} ${m[1]}, from a file that doesn't source ${CHECKS}`);
+      });
+    }
+    expect(unpinned).toEqual([]);
+    expect(named).toEqual(expect.arrayContaining([expect.stringMatching(/^deploy\/cluster-base\/check\.sh:/), expect.stringMatching(/^deploy\/cluster-base\/terraform-deliverer-check\.sh:/), expect.stringMatching(/^deploy\/cluster-base\/sandbox-egress\.yaml:/)]));
   });
 });
 

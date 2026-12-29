@@ -38,6 +38,9 @@ set -euo pipefail
 INST="$(cd "${1:?usage: $0 <hub directory> [namespace the sweep removed from…]}" && pwd)"; shift
 # shellcheck disable=SC1090
 . "$INST/hub.env"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=digests/check-images.sh
+. "$DIR/digests/check-images.sh"
 CTX="$AFK_KUBE_CONTEXT"
 JOBS="${AFK_TERRAFORM_JOB_NAMESPACES:-}"
 STATES="${AFK_TERRAFORM_STATE_NAMESPACES:-}"
@@ -104,7 +107,7 @@ spec:
 $spec
   containers:
     - name: main
-      image: busybox:1.37
+      image: $CHECK_BUSYBOX_IMAGE
 $pod
 YAML
   ); then

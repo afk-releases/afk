@@ -54,6 +54,26 @@ wherever they are refused, before or after the spawn. A runner's hello says
 restart takes the process at once, since the grace was armed in the last
 server's memory. A runner spawned before AFK-2366 does not say it.
 
+**A role's own end waits for a subagent it launched** (AFK-15176). From the
+`hub` delivery that carries AFK-15176's change, three ends of a role's
+session are put off while a `local_agent` or `local_workflow` task of its own
+is live (`liveSubagents` in `rest-verdict.ts`, ambient ones left out): a
+route that woke it letting go (`endIfReleased` in `reach-run.ts`), a scheduled
+pass's end on its stamp (`endOnStamp`) and the finish hold (`finishPutOff`).
+Before it, each closed the role's input with the subagent in flight, and the
+take above a minute later killed the subagent, so its report never came:
+tech lead AFK-11082 on 27 Nov 2026 was taken 65 s after a routed turn ended
+with one reader out. `SubagentKeep` (`subagent-keep.ts`) records
+`subagents_kept`, and the subagent's own notification starts the role's next
+turn, whose end decides again. A subagent that never reports starts no turn,
+so each end put off arms a timer at `WAITING_CEILING_MS`, an hour from the
+first end put off, counted across the turns while a subagent stays live; a
+turn beginning clears it, and where it fires on a session still idle on the
+same turn, not finishing, with the end still holding, the end runs, recorded
+as `subagents_cut`. The clock is in memory, so an adopted session starts a
+fresh hour. Background Bash and Monitor tasks hold none of these ends, nor
+does a subagent hold a Do's, an exploration's or any other job's.
+
 **`session_ended` is not how most sessions end.** A Do that finishes or
 parks (`end_session`, `close_todo`) ends through `setStatus("ended")`, which
 writes only a `status` event of `ended`: since 24 Aug, 32 of about 680 ended

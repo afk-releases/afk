@@ -55,7 +55,7 @@ registry, a config store, a migrations command), `terraform` (a Terraform
 Cloud workspace), `terraform-job`, `helm`, `app-store`, `publish` or `vercel`
 (a Vercel project's environment, production or a custom one, which a delivery
 uploads the version's files to and Vercel builds, AFK-6274, ADR 0064's
-amendment of 10 Nov), and, from the `hub` delivery that carried AFK-12419's change at 08:05 UTC on 2 Dec 2026, `registry` (an outside OCI registry a released version of afk is copied to, signed and by digest, ADR 0064's amendment of 2 Dec), with credentials as references. Only the user's yes on a
+amendment of 10 Nov), and, from the `hub` delivery that carried AFK-12419's change at 08:05 UTC on 2 Dec 2026, `registry` (an outside OCI registry a released version of afk is copied to, signed and by digest, ADR 0064's amendment of 2 Dec), and, from the `hub` delivery that carries AFK-13700's change, `node` (a one-node installation's node, its k3s upgraded or the node rebooted by a Plan the minted node upgrader writes for k3s's upgrade controller, only inside the target's own `window`, with the hub's backups good and its `cell` paused and at rest first; [The k3s node upgrader](../cells/the-k3s-node-upgrader-its-controller-its-plans-and-its-image.md)), with credentials as references. Only the user's yes on a
 card writes one.
 
 **What a `vercel` target reaches with the integration's token**, as AFK-6277's
@@ -181,7 +181,10 @@ Each delivery carries its step's **evidence** (`deliveries.evidence`): a line
 per gate, met or not, with any override. A target whose cluster **hosts**
 other products' targets (`hosts` on its declaration, AFK-1141) adds a line per
 hosted target, read from that product's chain: unmet while its promotion is
-open, or a window or watch its step names is shut. The other records:
+open, or a window or watch its step names is shut. From the `hub` delivery
+that carries AFK-13700's change, a `node` target adds two lines of its own,
+`node:window` and `node:backups`, which no override lifts and no rollback
+passes (`nodeLines` in `delivery/node.ts`). The other records:
 - A **commit verdict** (`commit_verdicts`) is one reviewing role's pass or
   fail, with a note, on one commit, the newest per role standing. No role
   records one since AFK-1751. The rows stay as history, and a standing pass

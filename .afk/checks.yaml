@@ -782,6 +782,7 @@ checks:
       - src/lib/github-stub.ts
       - src/lib/guardrails/afk-tool-call.ts
       - src/lib/guardrails/afk-tool-harness.ts
+      - src/lib/guardrails/cli-launch.ts
       - src/lib/guardrails/research-fetch.ts
       - src/lib/guardrails/vitest.config.mts
       - src/lib/guests.ts
@@ -1342,6 +1343,7 @@ checks:
       - src/lib/domain/clients.ts
       - src/lib/domain/jobs.ts
       - src/lib/domain/sessions.ts
+      - src/lib/guardrails/cli-launch.ts
       - src/lib/guardrails/vitest.config.mts
       - src/lib/hand-back.ts
       - src/lib/handed-back-reads.ts

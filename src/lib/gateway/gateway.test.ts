@@ -128,10 +128,10 @@ describe("what a pod gets in place of a credential", () => {
     expect(l.env.ENABLE_TOOL_SEARCH).toBe("true");
   });
 
-  it("pins a first-party session's aliases to the models before 5.6, as its own launch does (AFK-15171)", async () => {
+  it("pins a first-party session's aliases, as its own launch does (AFK-15171, AFK-15175)", async () => {
     for (const [provider, header] of [["subscription", "authorization"], ["anthropic", "x-api-key"]] as const) {
       const l = await gatewayLaunch(account(provider), "/tmp/afk-test-gw", { kind: "model", header, value: "real" }, { model: "http://fw:8080" });
-      expect(l.env, provider).toMatchObject({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5", ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5", ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1" });
+      expect(l.env, provider).toMatchObject({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6", ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5", ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1" });
     }
     const bedrock = await gatewayLaunch(account("bedrock", { region: "eu-north-1" }), "/tmp/afk-test-gw", { kind: "bedrock", region: "eu-north-1", property: "credentials", value: "[default]" }, { model: "http://fw:8080" });
     expect(bedrock.env.ANTHROPIC_DEFAULT_FABLE_MODEL).toBeUndefined();

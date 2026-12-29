@@ -405,7 +405,7 @@ describe("a todo's jobs", () => {
         CLAUDE_CODE_FIZZY_GROVE: "1",
         CLAUDE_CODE_FORK_SUBAGENT: "0",
         CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test",
-        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6",
         ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
         ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1",
         // No default kube context (AFK-1084).
@@ -435,7 +435,7 @@ describe("a todo's jobs", () => {
         CLAUDE_CODE_FIZZY_GROVE: "1",
         CLAUDE_CODE_FORK_SUBAGENT: "0",
         CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test",
-        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-6",
         ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
         ANTHROPIC_DEFAULT_FABLE_MODEL: "claude-fable-5-1",
         AFK_URL: "http://127.0.0.1:2393",

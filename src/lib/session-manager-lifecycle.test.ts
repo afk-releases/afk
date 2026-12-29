@@ -81,7 +81,7 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
 
 /** Each pinned 1M model compacting at its whole window, as CLI 2.1.296 did (AFK-15171). */
 const WHOLE_WINDOW_SETTINGS = {
-  "claude-opus-5-5": { autoCompactWindow: 1_000_000 },
+  "claude-opus-5-6": { autoCompactWindow: 1_000_000 },
   "claude-sonnet-5-5": { autoCompactWindow: 1_000_000 },
   "claude-fable-5-1": { autoCompactWindow: 1_000_000 },
 };

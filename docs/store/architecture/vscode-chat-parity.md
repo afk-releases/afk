@@ -24,9 +24,8 @@ drifted, the rest of this document is 2.1.241.
 afk runs the CLI that `@anthropic-ai/claude-agent-sdk` ships as a platform
 binary (`optionalDependencies`, one per OS/arch), **not** whatever `claude` is
 on `PATH`. The npm version is the CLI version — `0.3.241` is CLI `2.1.241`,
-`0.3.261` is `2.1.261`, `0.3.280` is `2.1.280` — so upgrading the CLI is a
-`package.json` bump and nothing else. `package.json` is the answer to "which
-CLI does a session run?".
+`0.3.261` is `2.1.261`, `0.3.280` is `2.1.280` — so `package.json`, with the
+runner image's lockfile, answers "which CLI does a session run?".
 
 AFK-75 moved it from `^0.3.241` to `^0.3.261` and re-checked the parts of this
 document that the codebase actually depends on:
@@ -102,16 +101,17 @@ without the variable, and `false` takes all four away. The entrypoint spoof
 stays, for the reasons `sessionEnv`'s comment gives, none of them the Artifact
 tool.
 
+From the `hub` delivery that carries AFK-15171's change, sessions run CLI
+2.1.358 with the models, compaction and forks of 2.1.296 pinned back
+(its record).
+
 One thing this bump surfaced that the CLI-upgrade mechanism above doesn't
 cover: the picker reaching *this repo's dev run* (`localhost:2351`, restarted
 after landing) is not the same as the bump reaching a live session anywhere
 else on the platform. Every session the deployed instance spawns runs the CLI
 out of `~/.afk/releases/<release>/node_modules`, a snapshot cut independently
-of `main` — restarting the dev run has no effect on it. See *Working in an
-isolated checkout*'s note (via AFK-353's decision doc) that "on this product a
-session runs from a release, not from main" — a CLI bump is the same case as
-that doc's guard: the change is real on `main` the moment it lands, but it
-only reaches sessions at the next release cut.
+of `main` — restarting the dev run has no effect on it. A CLI bump is real on
+`main` the moment it lands, but reaches sessions only at the next release.
 
 Unadopted new surface goes on the board rather than here; this section records
 only what is true of the codebase today. The three the bump turned up have all

@@ -407,7 +407,7 @@ steadyPool:
     const withCilium = (l7: string) => (t: string) =>
       t.replace('lookup "v1" "ConfigMap" "kube-system" "cilium-config"', `(dict "data" (dict "enable-l7-proxy" "${l7}"))`);
 
-    it("holds the namespace by name to its own pods, the API server, and its hosts on 443, with DNS for their names alone", () => {
+    it("holds the namespace by name to its own pods, the API server on 443 or 6443, and its hosts on 443, with DNS for their names alone", () => {
       const [policy, ...rest] = cilium(render(fenced));
       expect(rest).toEqual([]);
       expect(policy.metadata.name).toBe("afk-sessions-fenced-afk-restore-drill");
@@ -416,7 +416,8 @@ steadyPool:
       const [own, dns, api, hosts, ...more] = policy.spec?.egress ?? [];
       expect(more).toEqual([]);
       expect(own).toEqual({ toEndpoints: [{ matchLabels: DRILL }] });
-      expect(api).toEqual({ toEntities: ["kube-apiserver"], toPorts: https });
+      // The API server on 443, or on 6443 where it runs on the node, as k3s's does (AFK-15219).
+      expect(api).toEqual({ toEntities: ["kube-apiserver"], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }, { port: "6443", protocol: "TCP" }] }] });
       expect(hosts).toEqual({ toFQDNs: [{ matchName: "backups.blob.example.test" }, { matchName: "login.example.test" }], toPorts: https });
       expect(dns.toEndpoints).toEqual([{ matchLabels: { "k8s:io.kubernetes.pod.namespace": "kube-system", "k8s:k8s-app": "kube-dns" } }]);
       const names = (dns.toPorts as { rules: { dns: { matchName: string }[] } }[])[0].rules.dns.map((r) => r.matchName);

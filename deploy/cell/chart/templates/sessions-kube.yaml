@@ -453,7 +453,9 @@ subjects:
 # Where a pod in fenced namespace {{ $f }} sends (AFK-6561): its own
 # namespace, the API server, and these hosts on 443, looked up through the
 # cluster's DNS, which answers only their names, as written and under each
-# name the pods' search list (ndots 5) makes of them.
+# name the pods' search list (ndots 5) makes of them. The API server on 443,
+# or on 6443 where it runs on the node, as k3s's does: Cilium hands policy
+# its own port after translating the Service's 443 (AFK-15219).
 apiVersion: cilium.io/v2
 kind: CiliumClusterwideNetworkPolicy
 metadata:
@@ -481,7 +483,7 @@ spec:
 {{- end }}
     - toEntities: [kube-apiserver]
       toPorts:
-        - ports: [{ port: "443", protocol: TCP }]
+        - ports: [{ port: "443", protocol: TCP }, { port: "6443", protocol: TCP }]
     - toFQDNs:
 {{- range $hosts }}
         - matchName: {{ . }}

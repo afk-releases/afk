@@ -282,6 +282,7 @@ installation, are left out.
 - [.afk/journeys.yaml: how a repo runs its product's journeys](architecture/checkout/afk-journeys-yaml-how-a-repo-runs-its-products-journeys.md)
 - [A full copy of afk](architecture/checkout/a-full-copy-of-afk.md)
 - [A kind copy: the local sample on a real machine](architecture/checkout/a-kind-copy-the-local-sample-on-a-real-machine.md)
+- [A one-node k3s installation in a kind copy](architecture/checkout/a-one-node-k3s-installation-in-a-kind-copy.md)
 - [afk's end-to-end test: e2e/ and pnpm e2e](architecture/checkout/afks-end-to-end-test-e2e-and-pnpm-e2e.md)
 - [afk's integration environment, its board and its database password](architecture/checkout/afks-integration-environment-its-board-and-its-database-password.md)
 - [An installation's move between two full copies](architecture/checkout/an-installations-move-between-two-full-copies.md)

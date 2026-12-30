@@ -3,6 +3,7 @@
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { Info } from "lucide-react";
 import { ROLE_OR_GROUP_LABEL, type GateState } from "@/lib/domain/delivery-chains";
+import type { ReleaseWait } from "@/lib/domain/releases";
 import { useDetail } from "@/lib/client-data";
 import { ReadFailed } from "./Loading";
 
@@ -21,6 +22,8 @@ export interface ApprovalGate extends GateState {
   you: { id: string; name: string; as: { asRole: string; asSource: string } | null; approved: boolean } | null;
   /** On a stored Delivery item that holds afk's next release, since when (AFK-14846). */
   releaseSince?: string;
+  /** Where it holds afk's promotion of the release staging holds, that release and the rung it waits to reach (AFK-15253). */
+  releasePromotion?: NonNullable<ReleaseWait["promotion"]>;
 }
 
 /** The gate's read, which a Delivery's reasons share (AFK-14591): one fetch per URL. */

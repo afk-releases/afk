@@ -18,6 +18,7 @@ import {
   type HoldingItem,
   type NextBuild,
   type NextHold,
+  type ReleaseWait,
   type OpenedRelease,
   type ReleasesWaiting,
   type ReleaseTodo,
@@ -46,6 +47,7 @@ import { getDeferredQuestion } from "./store/bound/deferred-questions";
 import type { DeferredQuestion } from "./domain/cards";
 import { afkItemSubject } from "./afk-jobs";
 import { cardDeliveryTarget } from "./stored-card";
+import type { Hold } from "./target-holds-types";
 import { releaseClusterOf } from "./release-cluster";
 
 /* ---------------------------------------------------------------------------
@@ -605,7 +607,7 @@ export async function readNextHold(productId: string): Promise<NextHold | null> 
   const train = trainGroupOf(product, targets);
   if (!train) return null;
   const staging = await stagingHoldOf(product, targets, train);
-  if (staging) return staging;
+  if (staging) return await withPromotionItems(product, train, staging);
   const reading = await readReleaseHold(productId);
   if (reading && !reading.lifted) return { kind: "release-hold", why: reading.hold.why };
   return await itemHoldOf(product, train);
@@ -622,14 +624,40 @@ async function itemHoldOf(product: Product, train: TrainGroup): Promise<NextHold
   const { itemsHoldingPrepare } = await import("./proposed-deliveries-prepare");
   const held = await itemsHoldingPrepare(product, train.target);
   if (!held) return null;
-  const first = await opsFirstWoken(product.id, "prepare", held.map((h) => afkItemSubject(h.id)));
-  const items = held.flatMap((h): HoldingItem[] => {
-    const since = first.get(afkItemSubject(h.id));
-    return since && h.item ? [{ delivery: h.id, target: h.target, version: h.version ?? "", since, item: "stored" in h.item ? h.item.stored : null }] : [];
-  });
-  items.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+  const items = await stampedItems(product.id, "prepare", held, (h) => afkItemSubject(h.id));
   return items.length ? { kind: "item", items } : null;
 }
+
+/**
+ * Staging's held release with the stored Delivery items that alone hold
+ * afk's own promotion of it to the release target (AFK-15253), each from
+ * afk's stamp on it at the version that promotion evaluated. Any other
+ * hold, or one no stamped item holds, as it stands.
+ */
+async function withPromotionItems(product: Product, train: TrainGroup, hold: NextHold): Promise<NextHold> {
+  if (hold.kind !== "holds" && hold.kind !== "soaking-again") return hold;
+  const { afkPromoteItemSubject, itemsHoldingPromotion } = await import("./proposed-deliveries-prepare");
+  const found = await itemsHoldingPromotion(product, train.target);
+  if (!found) return hold;
+  const items = await stampedItems(product.id, "promote", found.held, (h) => afkPromoteItemSubject(storedOf(h) ?? "", found.delivery.version));
+  return items.length ? { ...hold, items } : hold;
+}
+
+/** The stored item's id on a hold, null for one live in its asker's conversation. */
+const storedOf = (h: Hold): string | null => (h.item && "stored" in h.item ? h.item.stored : null);
+
+/** Each item hold afk stamped under `subjectOf`, from its first stamp of that kind: longest holding first, one unstamped left out. */
+async function stampedItems(productId: string, kind: "prepare" | "promote", held: Hold[], subjectOf: (h: Hold) => string): Promise<HoldingItem[]> {
+  const first = await opsFirstWoken(productId, kind, held.map(subjectOf));
+  const items = held.flatMap((h): HoldingItem[] => {
+    const since = first.get(subjectOf(h));
+    return since && h.item ? [{ delivery: h.id, target: h.target, version: h.version ?? "", since, item: storedOf(h) }] : [];
+  });
+  return items.sort((a, b) => Date.parse(a.since) - Date.parse(b.since));
+}
+
+/** The Delivery items a hold names (AFK-14846, AFK-15253): an item hold's, or those holding afk's promotion of staging's held release. */
+const holdingItemsOf = (hold: NextHold | null | undefined): HoldingItem[] => (hold?.kind === "item" ? hold.items : hold && "items" in hold ? (hold.items ?? []) : []);
 
 /** What staging's own hold keeps from it, where something does: a delivery under way, or the release it holds, by the commit its candidate carries. */
 async function stagingHoldOf(product: Product, targets: DeliveryTarget[], train: TrainGroup): Promise<NextHold | null> {
@@ -665,7 +693,7 @@ async function keptNextHold(productId: string) {
       ttlMs: NEXT_HOLD_MS,
       tags: [`releases:${productId}`],
       read: () => readNextHold(productId),
-      still: async (hold) => (hold?.kind === "item" ? (await Promise.all(hold.items.map((i) => itemStands(i.item)))).join(",") : ""),
+      still: async (hold) => (await Promise.all(holdingItemsOf(hold).map((i) => itemStands(i.item)))).join(","),
     },
     KEPT_WAIT_MS,
   );
@@ -684,16 +712,27 @@ const standsOpen = (q: Pick<DeferredQuestion, "productId" | "answeredAt" | "with
 /**
  * Since when afk's next release has waited on a Delivery item (AFK-14846),
  * as its pane in the Inbox says: from the kept reading Releases' row takes,
- * where the item is unanswered and counted there. Null otherwise, and an
- * item on a target outside the release target's cluster reads nothing past
- * the products and targets the store caches.
+ * where the item is unanswered and counted there. Where it holds afk's
+ * promotion of the release staging holds (AFK-15253), `promotion` names
+ * that release and the rung of the release target it waits to reach. Null
+ * otherwise, and an item on a target outside the release target's cluster
+ * reads nothing past the products and targets the store caches.
  */
-export async function releaseWaitOf(q: Pick<DeferredQuestion, "id" | "productId" | "card" | "answeredAt" | "withdrawnAt">): Promise<string | null> {
+export async function releaseWaitOf(q: Pick<DeferredQuestion, "id" | "productId" | "card" | "answeredAt" | "withdrawnAt">): Promise<ReleaseWait | null> {
   const target = cardDeliveryTarget(q.card);
   const product = target && standsOpen(q) ? (await listAllProducts()).find((p) => p.id === q.productId) : undefined;
-  if (!product || !(await releaseClusterOf(product, target!))) return null;
+  const release = product && (await releaseClusterOf(product, target!));
+  if (!product || !release) return null;
   const hold = (await keptNextHold(product.id))?.value;
-  return hold?.kind === "item" ? (hold.items.find((i) => i.item === q.id)?.since ?? null) : null;
+  const since = holdingItemsOf(hold).find((i) => i.item === q.id)?.since;
+  return since ? { since, ...(await promotionOf(product, release, hold!)) } : null;
+}
+
+/** The release staging holds whose promotion to `release` the hold's items keep back, and the rung `release` stands on (AFK-15253); nothing for an item hold on afk's prepare. */
+async function promotionOf(product: Product, release: string, hold: NextHold): Promise<Pick<ReleaseWait, "promotion">> {
+  if (hold.kind !== "holds" && hold.kind !== "soaking-again") return {};
+  const rung = (await listAllDeliveryTargets()).find((t) => t.productId === product.id && t.name === release)?.spec.place?.rung ?? null;
+  return { promotion: { repo: hold.key.slice(0, hold.key.indexOf("@")), sha: hold.sha, rung } };
 }
 
 /** The list with what holds staging on the train's next release, where a reading of it is kept: absent while the first is read. */

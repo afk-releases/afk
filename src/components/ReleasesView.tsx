@@ -26,6 +26,7 @@ import {
   showsUnder,
   VERSIONS_PAGE,
   type AlsoTaken,
+  type HoldingItem,
   type NextHold,
   type NextRelease,
   type OpenedRelease,
@@ -878,7 +879,13 @@ function holdWords(hold: NextHold | null | undefined, after: PlaceRung | null, r
   if (!holdsRelease(hold)) return ownWords(hold, build);
   const once = `takes ${build} once ${after ? RUNG_WORD[after] : "the next place"} takes ${repo} ${short(hold.sha)}`;
   const soak = hold.kind === "soaking-again" ? `, which afk soaks again from ${sinceWords(hold.from)} after a spell crossed its targets` : "";
-  return `${once}${soak}, or staging refuses it`;
+  return `${once}${soak}${promotionWords(hold.items, !!soak)}, or staging refuses it`;
+}
+
+/** Delivery items holding afk's promotion of staging's held release (AFK-15253), after the release, or after the soak clause where one stands; nothing where none does. */
+function promotionWords(items: HoldingItem[] | undefined, afterSoak: boolean): string {
+  if (!items?.length) return "";
+  return `${afterSoak ? " and which" : ", which"} ${itemWords(items)}`;
 }
 
 type ReleaseHeld = Extract<NextHold, { kind: "holds" | "soaking-again" }>;
@@ -892,11 +899,11 @@ function ownWords(hold: Exclude<NextHold, ReleaseHeld>, build: string): string {
   return hold.kind === "release-hold" ? localMoments(hold.why) : itemWords(hold.items);
 }
 
-/** Delivery items holding afk's own prepare (AFK-14846): the one holding longest, and how many more. */
-function itemWords(items: Extract<NextHold, { kind: "item" }>["items"]): string {
+/** Delivery items holding afk's own prepare (AFK-14846), or its promotion of staging's held release (AFK-15253): the one holding longest, and how many more. */
+function itemWords(items: HoldingItem[]): string {
   const [first] = items;
   const more = items.length > 1 ? ` and ${items.length - 1} more` : "";
-  return `waits since ${sinceWords(first.since)} on approval of ${first.target} ${short(first.version)}${more}`;
+  return `has waited since ${sinceWords(first.since)} on approval of ${first.target} ${short(first.version)}${more}`;
 }
 
 /** The hold line on a phone's card: staging's own holds as "Staging …", a release hold as written, and items' line capitalised (AFK-14846). */

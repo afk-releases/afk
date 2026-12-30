@@ -27,6 +27,7 @@ import { useDetail } from "@/lib/client-data";
 import { ROLE_OR_GROUP_LABEL } from "@/lib/domain/delivery-chains";
 import { approvalWorded } from "@/lib/approval-words";
 import { sinceWords } from "@/lib/moment-words";
+import type { PlaceRung, ReleaseWait } from "@/lib/domain/releases";
 import { GATE_POLL_MS, gateUrl, type ApprovalGate } from "./ApprovalLines";
 
 /*
@@ -465,8 +466,19 @@ function deliveryWhoOf(data: ApprovalGate | undefined | null): DeliveryWho {
  */
 export const InInboxPane = createContext(false);
 
-/** The line a Delivery item's pane in the Inbox draws while it holds afk's next release (AFK-14846). */
-export const releaseWaitWords = (since: string) => `afk's next release has waited on this since ${sinceWords(since)}; staging takes no new build until it's answered.`;
+/** The place the release target's rung names, as Releases words it (AFK-15253). */
+const RUNG_PLACE: Record<PlaceRung, string> = { staging: "staging", production: "production", released: "the release channel" };
+
+/** The line a Delivery item's pane in the Inbox draws while it holds afk's next release (AFK-14846), or afk's promotion of the release staging holds (AFK-15253). */
+export function releaseWaitWords({ since, promotion }: ReleaseWait): string {
+  if (!promotion) return `afk's next release has waited on this since ${sinceWords(since)}; staging takes no new build until it's answered.`;
+  const to = promotion.rung ? RUNG_PLACE[promotion.rung] : "the next place";
+  return `${promotion.repo} ${promotion.sha.slice(0, 7)} has waited on this since ${sinceWords(since)} to go from staging to ${to}; staging takes no new build while it waits.`;
+}
+
+/** What the gate's read says of the release an item holds, as the pane's line takes it; null where it holds none. */
+const releaseWaitOf = (data: ApprovalGate | undefined | null): ReleaseWait | null =>
+  data?.releaseSince ? { since: data.releaseSince, ...(data.releasePromotion ? { promotion: data.releasePromotion } : {}) } : null;
 
 /**
  * Why a delivery's card went up where no `ask` reserves its target (AFK-6372):
@@ -512,19 +524,19 @@ function DeliveryCardBody({ input, gateKey }: { input: unknown; gateKey?: string
 function DeliveryCardRead({ input, gateKey }: { input: unknown; gateKey: string }) {
   const { data } = useDetail<ApprovalGate>(gateUrl(gateKey), { pollMs: GATE_POLL_MS });
   const inPane = useContext(InInboxPane);
-  return <DeliveryCardText input={input} who={deliveryWhoOf(data)} releaseSince={inPane ? (data?.releaseSince ?? null) : null} />;
+  return <DeliveryCardText input={input} who={deliveryWhoOf(data)} release={inPane ? releaseWaitOf(data) : null} />;
 }
 
 /** The pane's line while the item holds afk's next release (AFK-14846); nothing otherwise. */
-function ReleaseWaitLine({ since }: { since: string | null }) {
-  return since ? <p className="text-2xs text-muted-foreground break-words">{releaseWaitWords(since)}</p> : null;
+function ReleaseWaitLine({ release }: { release: ReleaseWait | null }) {
+  return release ? <p className="text-2xs text-muted-foreground break-words">{releaseWaitWords(release)}</p> : null;
 }
 
 /** The framed block a card's change set or text sits in. */
 const CARD_BLOCK = "rounded border border-border bg-card px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words max-h-72 overflow-y-auto";
 
 /** A Delivery's card body: its change set, what watches the place, why it waits on a person, and, in the Inbox's pane, that it holds afk's next release (AFK-14846). */
-function DeliveryKindText({ i, who, releaseSince }: { i: Record<string, unknown>; who: DeliveryWho; releaseSince: string | null }) {
+function DeliveryKindText({ i, who, release }: { i: Record<string, unknown>; who: DeliveryWho; release: ReleaseWait | null }) {
   const why = deliveryWhy(i, who);
   return (
     <div className="flex flex-col gap-1.5">
@@ -539,7 +551,7 @@ function DeliveryKindText({ i, who, releaseSince }: { i: Record<string, unknown>
           {i.watched.length > 0 ? `Watched by: ${i.watched.map(String).join(", ")}` : "Nothing watches this place."}
         </p>
       )}
-      <ReleaseWaitLine since={releaseSince} />
+      <ReleaseWaitLine release={release} />
       {waitingOf(i.waiting).length > 0 && <Unblocks label="Unblocks" needs={waitingOf(i.waiting)} className="pt-1" />}
       {why.map((w) => (
         <Fragment key={w.says}>
@@ -558,10 +570,10 @@ function DeliveryKindText({ i, who, releaseSince }: { i: Record<string, unknown>
   );
 }
 
-function DeliveryCardText({ input, who, releaseSince = null }: { input: unknown; who: DeliveryWho; releaseSince?: string | null }) {
+function DeliveryCardText({ input, who, release = null }: { input: unknown; who: DeliveryWho; release?: ReleaseWait | null }) {
   const i = asRecord(input);
   const block = CARD_BLOCK;
-  if (i.kind === "delivery") return <DeliveryKindText i={i} who={who} releaseSince={releaseSince} />;
+  if (i.kind === "delivery") return <DeliveryKindText i={i} who={who} release={release} />;
   const lines = (v: unknown) => (Array.isArray(v) ? v.map(String).join("\n") : "");
   if (i.kind === "remote") {
     const badge = cardKind(DELIVERY_TOOL, i);

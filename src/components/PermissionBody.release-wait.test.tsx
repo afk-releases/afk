@@ -60,6 +60,21 @@ describe("a Delivery holding afk's next release (AFK-14846)", () => {
     expect(document.body.textContent).not.toContain("next release");
   });
 
+  it("names the release whose promotion it holds and the place it waits to reach, where the gate says so (AFK-15253)", () => {
+    const sha = "1a2b3c4" + "0".repeat(33);
+    for (const [rung, place] of [["production", "production"], ["released", "the release channel"], [null, "the next place"]] as const) {
+      read.gate = gate({ releaseSince: SINCE, releasePromotion: { repo: "afk", sha, rung } });
+      render(
+        <InInboxPane.Provider value={true}>
+          <PermissionBody toolName={DELIVERY_TOOL} input={ITEM} gateKey="card:q1" />
+        </InInboxPane.Provider>,
+      );
+      expect(lines()).toContain(`afk 1a2b3c4 has waited on this since ${sinceWords(SINCE)} to go from staging to ${place}; staging takes no new build while it waits.`);
+      expect(lines()).not.toContain(LINE);
+      cleanup();
+    }
+  });
+
   it("says nothing in the pane where the gate names no wait, as once the item is answered", () => {
     read.gate = gate();
     render(

@@ -412,8 +412,13 @@ describe("Releases", () => {
       [{ kind: "soaking-again", key: `afk@${SHA}`, sha: SHA, from: at(1) }, "takes the newest build once production takes afk 7c21d4e, which afk soaks again from"],
       [{ kind: "release-hold", why: "The ops manager holds new releases until AFK-6039 lands." }, "The ops manager holds new releases until AFK-6039 lands."],
       // AFK-14846: a Delivery item in the release target's cluster, and the one holding longest of three.
-      [{ kind: "item", items: [ITEM] }, `waits since ${sinceWords(ITEM.since)} on approval of hub-infra d115556`],
-      [{ kind: "item", items: [ITEM, { ...ITEM, delivery: "d2", target: "devsquad-cell-fence", since: at(1) }, { ...ITEM, delivery: "d3", since: at(0.5) }] }, `waits since ${sinceWords(ITEM.since)} on approval of hub-infra d115556 and 2 more`],
+      [{ kind: "item", items: [ITEM] }, `has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556`],
+      [{ kind: "item", items: [ITEM, { ...ITEM, delivery: "d2", target: "devsquad-cell-fence", since: at(1) }, { ...ITEM, delivery: "d3", since: at(0.5) }] }, `has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556 and 2 more`],
+      // AFK-15253: Delivery items holding afk's promotion of the release staging holds.
+      [{ kind: "holds", key: `afk@${SHA}`, sha: SHA }, "takes the newest build once production takes afk 7c21d4e, or staging refuses it"],
+      [{ kind: "holds", key: `afk@${SHA}`, sha: SHA, items: [ITEM] }, `takes the newest build once production takes afk 7c21d4e, which has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556, or staging refuses it`],
+      [{ kind: "holds", key: `afk@${SHA}`, sha: SHA, items: [ITEM, { ...ITEM, delivery: "d2", since: at(1) }, { ...ITEM, delivery: "d3", since: at(0.5) }] }, `which has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556 and 2 more, or staging refuses it`],
+      [{ kind: "soaking-again", key: `afk@${SHA}`, sha: SHA, from: at(1), items: [ITEM] }, `takes the newest build once production takes afk 7c21d4e, which afk soaks again from ${sinceWords(at(1))} after a spell crossed its targets and which has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556, or staging refuses it`],
     ];
     for (const [hold, words] of cases) {
       const v = versions();
@@ -432,7 +437,17 @@ describe("Releases", () => {
     render(<ReleasesView productId="p" />);
     const card = screen.getAllByRole("button", { name: /^Next release/ })[1];
     const line = [...card.querySelectorAll(".line-clamp-2")].map((e) => e.textContent);
-    expect(line).toEqual([`Waits since ${sinceWords(ITEM.since)} on approval of devsquad-cell-fence d115556 and 1 more`]);
+    expect(line).toEqual([`Has waited since ${sinceWords(ITEM.since)} on approval of devsquad-cell-fence d115556 and 1 more`]);
+  });
+
+  it("on a phone, says the items holding afk's promotion of staging's held release after Staging (AFK-15253)", () => {
+    const v = versions();
+    v.groups[0].next = { ...v.groups[0].next!, hold: { kind: "holds", key: `afk@${SHA}`, sha: SHA, items: [ITEM] } };
+    page.versions = v;
+    render(<ReleasesView productId="p" />);
+    const card = screen.getAllByRole("button", { name: /^Next release/ })[1];
+    const line = [...card.querySelectorAll(".line-clamp-2")].map((e) => e.textContent);
+    expect(line).toEqual([`Staging takes the newest build once production takes afk 7c21d4e, which has waited since ${sinceWords(ITEM.since)} on approval of hub-infra d115556, or staging refuses it`]);
   });
 
   // Criterion 7: a phone's line only where a place waits, refused it or rolled it back.

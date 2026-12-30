@@ -13,6 +13,7 @@ import type { ApproverGroup } from "@/lib/domain/delivery-chains";
 import type { RoleScope } from "@/lib/domain/jobs";
 import type { DeferredQuestion } from "@/lib/domain/cards";
 import { releaseWaitOf } from "@/lib/versions-read";
+import type { ReleaseWait } from "@/lib/domain/releases";
 
 export const dynamic = "force-dynamic";
 
@@ -43,10 +44,11 @@ async function gateOf(key: string): Promise<{ group: ApproverGroup; scope: RoleS
   return null;
 }
 
-/** Since when afk's next release has waited on the stored Delivery item a gate names (AFK-14846), where it has. */
-async function releaseWaitFor(item: DeferredQuestion | undefined): Promise<{ releaseSince?: string }> {
-  const releaseSince = item ? await releaseWaitOf(item) : null;
-  return releaseSince ? { releaseSince } : {};
+/** Since when afk's next release has waited on the stored Delivery item a gate names (AFK-14846), where it has, and the release whose promotion it holds (AFK-15253). */
+async function releaseWaitFor(item: DeferredQuestion | undefined): Promise<{ releaseSince?: string; releasePromotion?: NonNullable<ReleaseWait["promotion"]> }> {
+  const wait = item ? await releaseWaitOf(item) : null;
+  // An absent promotion is left out of the JSON.
+  return wait ? { releaseSince: wait.since, releasePromotion: wait.promotion } : {};
 }
 
 /**

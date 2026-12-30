@@ -499,7 +499,12 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
     // Its own work, never the tick's (Verification standard 2.44): no call mark, request note or count of the tick's, and its processes afk's promotion's.
     detach: (work) => void outsideCall(() => outsideRequest(() => outsideCount(() => spawnsAs("afk's promotion", work)))),
     // Its delivery runs on past the sweep's tick; the record says how it ends.
-    confirm: (product, id, carried, who) => deliver.confirmDelivery(product, id, carried, who, undefined, { waitMs: 2_000 }),
+    confirm: async (product, id, carried, who) => {
+      const o = await deliver.confirmDelivery(product, id, carried, who, undefined, { waitMs: 2_000 });
+      // Held on the release target by stored items alone: each is stamped the first time, as Releases and its pane date it (AFK-15253).
+      if (o.state === "held") await prepares.stampPromotionItems(product, o.delivery.target, { woken: (subject) => ops.opsWokenFor(product.id, "promote", subject), stamp: async (subject) => void (await ops.recordOpsWake(product.id, "promote", subject)) });
+      return o;
+    },
     holdEvaluation: async (id, what, judgement) => {
       await deliveries.updateDelivery(id, { what, judgement });
     },

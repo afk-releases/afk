@@ -23,7 +23,7 @@ import { targetRepo } from "./delivery/target-repo";
 import { deliveryWaitOf, holds, type WaitingTodo } from "./target-holds";
 import type { Hold } from "./target-holds-types";
 import { AFK_PROMOTION, everyHeldAgainst, type DeliveryAsker } from "./delivery/gate";
-import { AFK_PROMOTION_JOB, afkItemSubject, afkLines, afkPrepareSubject } from "./afk-jobs";
+import { AFK_PROMOTION_JOB, afkItemSubject, afkLines, afkPrepareSubject, HELD, VERDICT_WAIT } from "./afk-jobs";
 import { opsPolicyAcross } from "./ops-wakes";
 import { holdsBuild, incidentsLandedIn, incidentSubject, incidentWaits, pastTheHold, readReleaseHold, type IncidentPast, type PastHold, type ReleaseHoldReading } from "./release-hold";
 import { AFK_BUILD, carries, noTurn, preparedRelease, preparerHolds, ran, releaseWaiters, remainingWaiters, stagingAt, stagingTargetsBefore, trainOf, unread, type DueSeams, type EvaluatorMidTurn, type EvidenceItemsNow, type Waiter } from "./proposed-deliveries";
@@ -490,6 +490,51 @@ async function stampItems(opts: AfkPrepareOptions, held: Hold[]): Promise<void> 
   if (!opts.stamp) return;
   for (const h of itemsAlone(held) ?? []) {
     const subject = afkItemSubject(h.id);
+    if (!(await opts.woken(subject))) await opts.stamp(subject);
+  }
+}
+
+/**
+ * afk's stamp on a stored Delivery item that alone held its own promotion
+ * of a release to the release target (AFK-15253), kind `promote`, once per
+ * item and per version that promotion evaluated: the first stamp is the
+ * time Releases and the item name, so an item stored again, or a newer
+ * release held, starts its own.
+ */
+export const afkPromoteItemSubject = (itemId: string, version: string): string => `afk-promote-item:${itemId}@${version}`;
+
+/**
+ * afk's own evaluation of `targetName` and the stored Delivery items that
+ * alone hold its confirming call (AFK-15253): afk's promotion of what
+ * staging holds, kept back by items on mates in the target's cluster. Null
+ * where no evaluation of afk's stands there (one held for a person or a
+ * role's verdict is theirs), or anything but stored items holds it.
+ */
+export async function itemsHoldingPromotion(product: Pick<Product, "id">, targetName: string): Promise<{ delivery: Delivery; held: Hold[] } | null> {
+  const own = (await evaluatedDeliveries(product.id)).find((d) => d.target === targetName && d.job === AFK_PROMOTION_JOB && !d.judgement?.startsWith(HELD) && !d.judgement?.startsWith(VERDICT_WAIT));
+  if (!own) return null;
+  const held = itemsAlone(everyHeldAgainst(await holds(product, targetName), AFK_PROMOTION, targetName));
+  const stored = held?.every((h) => h.item && "stored" in h.item) ? held : null;
+  return stored ? { delivery: own, held: stored } : null;
+}
+
+/** Whether `targetName` on `product` is the release target this board names. */
+function isReleaseTarget(product: Pick<Product, "slug">, targetName: string): boolean {
+  const train = releaseTarget();
+  return train?.product === product.slug && train.target === targetName;
+}
+
+/**
+ * Stamps each stored item that alone holds afk's promotion to the release
+ * target, once per item and version (AFK-15253): called where afk's
+ * confirming call on `targetName` was held, so the first stamp is the tick
+ * that found it holding. Nothing for any other target.
+ */
+export async function stampPromotionItems(product: Pick<Product, "id" | "slug">, targetName: string, opts: { woken: (subject: string) => Promise<boolean>; stamp: (subject: string) => Promise<void> }): Promise<void> {
+  if (!isReleaseTarget(product, targetName)) return;
+  const found = await itemsHoldingPromotion(product, targetName);
+  for (const h of found?.held ?? []) {
+    const subject = afkPromoteItemSubject((h.item as { stored: string }).stored, found!.delivery.version);
     if (!(await opts.woken(subject))) await opts.stamp(subject);
   }
 }

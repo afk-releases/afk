@@ -450,11 +450,14 @@ export const RELEASE_TODOS_LISTED = 8;
  * after a spell crossed its targets (AFK-12235), the ops manager's release
  * hold with its own why, or Delivery items in the release target's cluster
  * that alone hold afk's own prepare (AFK-14846), longest holding first.
+ * Where staging holds a release, `items` are the stored Delivery items that
+ * alone hold afk's promotion of it to the release target (AFK-15253),
+ * longest holding first, absent where none does.
  */
 export type NextHold =
   | { kind: "running" }
-  | { kind: "holds"; key: string; sha: string }
-  | { kind: "soaking-again"; key: string; sha: string; from: string }
+  | { kind: "holds"; key: string; sha: string; items?: HoldingItem[] }
+  | { kind: "soaking-again"; key: string; sha: string; from: string; items?: HoldingItem[] }
   | { kind: "release-hold"; why: string }
   | { kind: "item"; items: HoldingItem[] };
 
@@ -463,10 +466,21 @@ export interface HoldingItem {
   delivery: string;
   target: string;
   version: string;
-  /** When afk's promotion first found it holding a build it would otherwise prepare. */
+  /** When afk's promotion first found it holding a build it would otherwise prepare, or, on staging's held release, the release it would otherwise promote. */
   since: string;
   /** The stored item's id; null for one live in its asker's conversation. */
   item: string | null;
+}
+
+/**
+ * Where a stored Delivery item holds afk's next release (AFK-14846), as its
+ * pane in the Inbox says it: since when, and, where it holds afk's
+ * promotion of the release staging holds (AFK-15253), that release and the
+ * rung of the release target it waits to reach, null where that has none.
+ */
+export interface ReleaseWait {
+  since: string;
+  promotion?: { repo: string; sha: string; rung: PlaceRung | null };
 }
 
 /** The newest build of the release train's repo, as the next release names it. */

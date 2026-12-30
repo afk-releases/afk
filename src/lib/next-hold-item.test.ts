@@ -37,12 +37,13 @@ vi.mock("./shell-env", () => ({
 
 const db = { ...(await import("./store/bound/deferred-questions")), ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/release-builds")), ...(await import("./store/bound/chains")), ...(await import("./store/bound/ops")) };
 const { startRepos, world } = await import("./proposed-deliveries-testing");
-const { afkPrepareDue } = await import("./proposed-deliveries-prepare");
+const { afkPrepareDue, afkPromoteItemSubject, stampPromotionItems } = await import("./proposed-deliveries-prepare");
 const { readNextHold, releaseWaitOf } = await import("./versions-read");
-const { afkItemSubject } = await import("./afk-jobs");
+const { afkItemSubject, HELD } = await import("./afk-jobs");
 const { forgetKept, keptReads } = await import("./releases-kept");
 const { putReleaseHold } = await import("./release-hold");
 const { withReleaseHeld } = await import("./tools/delivery");
+const { openLiveItem } = await import("./live-delivery-items");
 
 beforeAll(startRepos);
 
@@ -111,7 +112,7 @@ describe("a Delivery item holding afk's next release (AFK-14846)", () => {
     expect(await db.opsWokenFor(w.product.id, "prepare", afkItemSubject(d.id), "2026-12-22T10:51:00.000Z")).toBe(false);
     const since = "2026-12-22T10:50:00.000Z";
     expect(await readNextHold(w.product.id)).toEqual({ kind: "item", items: [{ delivery: d.id, target: "hub-infra", version: w.deploy0, since, item: second.id }] });
-    expect(await releaseWaitOf(second)).toBe(since);
+    expect(await releaseWaitOf(second)).toEqual({ since });
     expect(await releaseWaitOf((await db.getDeferredQuestion(first.id))!)).toBeNull();
     // 01:36: approved. An accepted item waits on its identical call, and is no longer "on approval of".
     await db.answerDeferredQuestion(second.id, ["Accept"], null);
@@ -161,7 +162,7 @@ describe("a Delivery item holding afk's next release (AFK-14846)", () => {
         { delivery: fence.id, target: "fence", version: w.deploy0, since: "2026-12-22T11:00:00.000Z", item: b.id },
       ],
     });
-    expect(await releaseWaitOf(b)).toBe("2026-12-22T11:00:00.000Z");
+    expect(await releaseWaitOf(b)).toEqual({ since: "2026-12-22T11:00:00.000Z" });
     // A delivery running in the cluster holds the prepare too: the row reads as it does at main, and the tick stamps nothing new.
     forgetKept();
     const running = await w.evaluated("elsewhere", w.deploy0);
@@ -200,5 +201,96 @@ describe("a Delivery item holding afk's next release (AFK-14846)", () => {
     const q = await w.item(d);
     expect(await releaseWaitOf(q)).toBeNull();
     expect(keptReads(`versions-hold:${w.product.id}`)).toBe(0);
+  });
+});
+
+/**
+ * AFK-15253: staging holds a release, and a Delivery item on a mate of the
+ * release target alone keeps afk's own evaluation of the release target
+ * from its confirming call. Built from the board's rows of 25 to 30 Dec
+ * 2026: hub-infra's delivery 7a0e77a9 stored again as a new item each day,
+ * each withdrawn before the next.
+ */
+describe("a Delivery item holding afk's promotion of the release staging holds (AFK-15253)", () => {
+  /** Staging running afk-deploy's first commit, hub not yet, afk's own evaluation of hub standing, and hub-infra's item. */
+  async function held() {
+    const w = await hub();
+    const stg = await w.evaluated("stg-hub", w.deploy0);
+    await db.updateDelivery(stg.id, { state: "delivered", confirmedAt: new Date().toISOString(), finishedAt: new Date().toISOString() });
+    const own = await w.evaluated("hub", w.deploy0, { job: "afk_promotion" });
+    const infra = await w.evaluated("hub-infra", w.deploy0);
+    /** afk's promotion held on `target` at `at`, as promote.ts's confirm stamps it. */
+    const stamp = async (at: string, target = "hub") =>
+      await stampPromotionItems(w.product, target, {
+        woken: (subject) => db.opsWokenFor(w.product.id, "promote", subject),
+        stamp: async (subject) => void (await db.recordOpsWake(w.product.id, "promote", subject, at)),
+      });
+    return { ...w, own, infra, stamp };
+  }
+
+  it("is stamped per stored item from the first held tick, read on Releases' hold and the item's pane, and dropped once it is withdrawn or answered", async () => {
+    forgetKept();
+    const w = await held();
+    const first = await w.item(w.infra);
+    // Before afk's promotion found it holding, nothing names it.
+    expect(await readNextHold(w.product.id)).toMatchObject({ kind: "holds" });
+    expect((await readNextHold(w.product.id)) as object).not.toHaveProperty("items");
+    await w.stamp("2026-12-25T00:05:00.000Z");
+    await w.stamp("2026-12-25T00:10:00.000Z");
+    expect(await db.opsFirstWoken(w.product.id, "promote", [afkPromoteItemSubject(first.id, w.deploy0)])).toEqual(new Map([[afkPromoteItemSubject(first.id, w.deploy0), "2026-12-25T00:05:00.000Z"]]));
+    // Once per item and version: the second held tick writes no stamp of its own.
+    expect(await db.opsWokenFor(w.product.id, "promote", afkPromoteItemSubject(first.id, w.deploy0), "2026-12-25T00:06:00.000Z")).toBe(false);
+    const item = (since: string, id: string) => ({ delivery: w.infra.id, target: "hub-infra", version: w.deploy0, since, item: id });
+    expect(await readNextHold(w.product.id)).toEqual({ kind: "holds", key: expect.any(String), sha: expect.any(String), items: [item("2026-12-25T00:05:00.000Z", first.id)] });
+    forgetKept();
+    expect(await releaseWaitOf(first)).toEqual({ since: "2026-12-25T00:05:00.000Z", promotion: { repo: expect.any(String), sha: expect.any(String), rung: "production" } });
+    // The ops manager withdraws it and stores the same delivery again the next day: the new item dates from its own first held tick.
+    await db.withdrawDeferredQuestion(first.id, "stored again after the sitting");
+    expect(await releaseWaitOf(first)).toBeNull();
+    const second = await w.item(w.infra);
+    await w.stamp("2026-12-26T17:58:00.000Z");
+    forgetKept();
+    expect((await readNextHold(w.product.id)) as { items?: unknown }).toMatchObject({ kind: "holds", items: [item("2026-12-26T17:58:00.000Z", second.id)] });
+    expect((await releaseWaitOf(second))?.since).toBe("2026-12-26T17:58:00.000Z");
+    // Answered: the kept reading drops, so even a pane read with the item as it stood before says nothing.
+    await db.answerDeferredQuestion(second.id, ["Accept"], null);
+    expect(await releaseWaitOf(second)).toBeNull();
+    expect((await readNextHold(w.product.id)) as object).not.toHaveProperty("items");
+  });
+
+  it("names the soaking-again hold's items too", async () => {
+    forgetKept();
+    const w = await held();
+    const q = await w.item(w.infra);
+    await w.stamp("2026-12-25T00:05:00.000Z");
+    soak.again = "2026-12-24T09:00:00.000Z";
+    expect(await readNextHold(w.product.id)).toMatchObject({ kind: "soaking-again", items: [{ item: q.id, since: "2026-12-25T00:05:00.000Z" }] });
+  });
+
+  it("stamps nothing for another target, for a promotion held for a person, or while anything but items holds it", async () => {
+    forgetKept();
+    const w = await held();
+    const q = await w.item(w.infra);
+    const subject = afkPromoteItemSubject(q.id, w.deploy0);
+    await w.stamp("2026-12-25T00:05:00.000Z", "hub-infra");
+    expect(await db.opsWokenFor(w.product.id, "promote", subject)).toBe(false);
+    await db.updateDelivery(w.own.id, { judgement: `${HELD}: a delete` });
+    await w.stamp("2026-12-25T00:06:00.000Z");
+    expect(await db.opsWokenFor(w.product.id, "promote", subject)).toBe(false);
+    await db.updateDelivery(w.own.id, { judgement: null });
+    const running = await w.evaluated("fence", w.deploy0);
+    await db.updateDelivery(running.id, { state: "running", confirmedAt: new Date().toISOString() });
+    await w.stamp("2026-12-25T00:07:00.000Z");
+    expect(await db.opsWokenFor(w.product.id, "promote", subject)).toBe(false);
+    await db.updateDelivery(running.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    // An item live in its asker's conversation beside it has no stored id to stamp: nothing is said of either.
+    const fence = await w.evaluated("fence", w.deploy0);
+    const closeLive = openLiveItem(fence.id, { stop: new AbortController(), done: new Promise(() => {}) });
+    await w.stamp("2026-12-25T00:07:30.000Z");
+    expect(await db.opsWokenFor(w.product.id, "promote", subject)).toBe(false);
+    closeLive();
+    await db.updateDelivery(fence.id, { state: "superseded" });
+    await w.stamp("2026-12-25T00:08:00.000Z");
+    expect(await db.opsFirstWoken(w.product.id, "promote", [subject])).toEqual(new Map([[subject, "2026-12-25T00:08:00.000Z"]]));
   });
 });

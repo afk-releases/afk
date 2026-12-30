@@ -176,13 +176,6 @@ from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 20
 releases, and a release a `?v=` link opens past the page is in the page the
 route cut to hold it.
 From the `hub` delivery that carried AFK-12339's change at 20:00 UTC on 30 Nov 2026, the answer also carries, on each version that a place took or waits to take, what that place takes with it (`alsoTakes`, by rung): the versions newer than the one the place ran before it (or runs now, where it waits) and older than it, which the place never ran, each with its key, commit and todo count. From that delivery, each group carries its next release (`next`, keyed `next:<group>`): how many todos landed since its newest version on main of the repo that version is a commit of, and in the train's group the train's newest build (its commit, state, time and, where it failed or was interrupted, the first line of its output) and what keeps staging from taking it (`hold`): a delivery to staging under way, a release staging holds that the next step hasn't taken (`stagingHold`, mapped from its data, never its words), which from the `hub` delivery that carried AFK-12235's change at 20:00 UTC on 30 Nov 2026 reads `soaking-again`, with the re-soak's start, while afk soaks it again after a spell crossed its targets (`heldRelease` in `versions-read.ts`), or the ops manager's release hold with its own why, read in a keep of its own refreshed at most once a minute (`NEXT_HOLD_MS`) and absent while its first reading is under way. From that delivery, each group carries the todos of its newest moving version, its first 8 newest first (`RELEASE_TODOS_LISTED`: ref, title, kind, landed commit and time), which the list's keep watches by their refs alone (its `still`). From that delivery, `?versions=1&todos=<key>` answers one version's todos, or a next release's, from the landings the kept list holds, with one read of the store and no git (`releaseTodosNow`), and `?versions=1&v=<commit>` names the release the commit resolves to (`opened`, `resolveCommit`): a version's own commit, a delivery's version that carried one, a commit on main between two versions (the newer carried it, and the landing whose commit it is is `marked`), or one newer than the newest version (the next release), with every todo it carries and the page cut to hold it; a commit that is none of these is a 404. A version of the train's group, its todos and a release `?v=` opens in it reach only an Admin at All clients.
-Until 05:47 UTC on 2 Dec 2026 (AFK-12340), a version opened (`?v=<commit>`, which Overview's
-Releases card lines and Deployments' place panel link to) lay over the table's
-right side at desk and opened as a sheet on a phone: where it was on each rung;
-the gates of its move as Releases' places read judged them, with Override, and
-the move sheet (AFK-6197); what changed where; the todos it carried; and the
-journeys their criteria named. On a phone each version was a card with its
-rungs as a strip.
 From the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026 (AFK-11921's design
 ef4ec0e8), each release is a row that opens in place, a card on a phone, by a
 button with `aria-expanded` and no label, named by what it shows, each place's
@@ -198,7 +191,12 @@ open, leading with why), and its Staging cell *Not yet* over what holds staging,
 worded from `next.hold` (free; a delivery under way; a release held until
 ⟨the next rung⟩ takes or staging refuses it, with a re-soak's start; the ops
 manager's release hold; since 13:07 UTC on 23 Dec 2026 (AFK-14846),
-a Delivery item holding afk's prepare). The desk table has a column for
+a Delivery item holding afk's prepare). From the `hub` delivery that carries
+AFK-15253's change, a held release that stored Delivery items alone keep from
+the release target adds *which has waited since ⟨time⟩ on approval of ⟨target⟩
+⟨version⟩* (*and N more* for several), dated from afk's first stamp on each
+item at that release (`stampPromotionItems`), and an item holding afk's
+prepare reads *has waited since* too. The desk table has a column for
 the release (its build time under its name), its todos, and each rung where the
 product has a place, and no Built or *Where it stands* column; the Released chip
 shows only where a place takes a release. A place's cell says when the place

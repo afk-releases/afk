@@ -35,9 +35,9 @@
 
 # Debian 13 (trixie), by version and digest, the index for every platform
 # (AFK-4170, AFK-4080): bookworm's open findings have no fix there.
-ARG NODE_IMAGE=node:24.22.2-trixie@sha256:8c761eca2bf7eec965f946cf47b8090143cb41f45f2f8699af0cc0298d2d2d19
-ARG KIRO_NODE_IMAGE=node:24.22.2-bookworm@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413
-ARG NODE_SLIM_IMAGE=node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
+ARG NODE_IMAGE=node:24.24.0-trixie@sha256:d1ad65ef0c4244223de9fb5fb5752cf756231585484fd1de67e1d66e156ca4c5
+ARG KIRO_NODE_IMAGE=node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+ARG NODE_SLIM_IMAGE=node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
 # agent-sandbox's release manifest, at the pin deploy/integration/chart's
 # values name (AFK-5995): integration's sandbox-install Job copies it from

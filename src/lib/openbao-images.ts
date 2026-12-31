@@ -2,7 +2,7 @@
 
 /** The images OpenBao runs on every hub, by digest (AFK-14146): its server, the chart's only workload, and the snapshot and restore jobs' python. */
 export const OPENBAO_IMAGES: string[] = [
-  "quay.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9",
+  "quay.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908",
   "python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5",
 ];
 

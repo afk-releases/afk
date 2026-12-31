@@ -10,7 +10,7 @@
 # refuses one whose sha256 isn't the pin's, so a build never carries a k3s
 # the pin didn't name. Built for the platforms the pin gives a checksum.
 
-ARG NODE_IMAGE=node:24.22.2-bookworm@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413
+ARG NODE_IMAGE=node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
 ARG BUSYBOX_IMAGE=busybox:1.37-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478
 
 FROM ${NODE_IMAGE} AS k3s

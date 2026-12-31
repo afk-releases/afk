@@ -15,7 +15,7 @@
 
 # Debian 13 (trixie), by version and digest, the index for every platform
 # (AFK-4170, AFK-4080): bookworm's open findings have no fix there.
-ARG NODE_SLIM_IMAGE=node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446
+ARG NODE_SLIM_IMAGE=node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
 # node-pty, compiled for this platform: it ships no Linux prebuild.
 FROM ${NODE_SLIM_IMAGE} AS pty
@@ -46,7 +46,7 @@ ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.4
 ARG HELM_VERSION=v4.3.3
 ARG KUBELOGIN_VERSION=v0.2.22
-ARG OPENBAO_VERSION=2.7.3
+ARG OPENBAO_VERSION=2.7.4
 # The oldest az, gh and Terraform the apt step may install: each the release
 # that cleared the monitor's findings (AFK-4169). The build fails below any of
 # them, and raising one rebuilds the apt step rather than reusing its cache.

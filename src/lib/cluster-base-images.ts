@@ -2,7 +2,7 @@
 
 /** The versions deploy/cluster-base/install.sh pinned when this list was made. */
 export const CLUSTER_BASE_PINS: Record<string, string> = {
-  CERT_MANAGER_VERSION: "v1.21.3",
+  CERT_MANAGER_VERSION: "v1.21.4",
   CNPG_CHART_VERSION: "0.29.2",
   BARMAN_CLOUD_CHART_VERSION: "0.9.0",
   EXTERNAL_SECRETS_CHART_VERSION: "2.15.0",
@@ -22,11 +22,11 @@ export const CLUSTER_BASE_IMAGES: string[] = [
   "ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:6404a416718bd7aad943c67a25a7bb20d0558b43edfeab0bf167f013ca435882",
   "ghcr.io/external-secrets/external-secrets:v2.15.0@sha256:6888f243e5f8f7592c6d7fae2a5547c9e33531441b47b53807b9093b25a00e31",
   "mcr.microsoft.com/azure-cli:2.93.0-azurelinux4.0@sha256:cfbaa870e82545a693ad7ad5fad0c746607a61609541ef896fc229333d02fa98",
-  "quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7",
-  "quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f",
-  "quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc",
-  "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1",
-  "quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
+  "quay.io/jetstack/cert-manager-acmesolver:v1.21.4@sha256:f057492e8473fdb09018bd534fa293dfe554356a90a0e753b3bdd3b680a7c3fa",
+  "quay.io/jetstack/cert-manager-cainjector:v1.21.4@sha256:453ca3e493397081a3331ae22109eda02c37cda0f6798d6117c2645f3127f520",
+  "quay.io/jetstack/cert-manager-controller:v1.21.4@sha256:797e6681925f16de9db1661c1aa59404ee47588e0a0a2ab2223a5747bc81a287",
+  "quay.io/jetstack/cert-manager-startupapicheck:v1.21.4@sha256:a8da9ba6a5c154c29c63d3724958ca59a08f450b04fbc6d6dbe770b451644e4b",
+  "quay.io/jetstack/cert-manager-webhook:v1.21.4@sha256:28d1af89de94754473c10924624a9089cf6eaaf5881e119ec2ea89a53ce71924",
   "registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.13@sha256:28496b7eae1e878f19e66e268906da2b1d029701ef684ac3bd6514f124a3715d",
 ];
 

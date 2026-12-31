@@ -1,10 +1,10 @@
 [
-  { "name": "cert-manager-v1.21.3.tgz", "url": "oci://quay.io/jetstack/charts/cert-manager:v1.21.3", "sha256": "9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17" },
+  { "name": "cert-manager-v1.21.4.tgz", "url": "oci://quay.io/jetstack/charts/cert-manager:v1.21.4", "sha256": "5c5c7bc9ef81192ea5b4e3f32cf5d1524557d39c26b86ef4f3ebd96429750ae2" },
   { "name": "cloudnative-pg-0.29.2.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.29.2/cloudnative-pg-0.29.2.tgz", "sha256": "9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655960" },
   { "name": "plugin-barman-cloud-0.9.0.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/plugin-barman-cloud-v0.9.0/plugin-barman-cloud-0.9.0.tgz", "sha256": "7fb78e89f25c18737e5649ae3c5e840065052f89757d541eaf310a1706ebd7dd" },
   { "name": "external-secrets-2.15.0.tgz", "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz", "sha256": "ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d" },
   { "name": "sandbox-with-extensions-v1.0.13.yaml", "url": "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.13/sandbox-with-extensions.yaml", "sha256": "3d474efa7e5b5dae38e912d72ee1da9168ca5accf4c4dd3b029de320c48d7a25" },
   { "name": "gateway-crds-helm-v1.9.5.tgz", "url": "oci://docker.io/envoyproxy/gateway-crds-helm:v1.9.5", "sha256": "7bc3fb6f134e9d8094ad4b74297aafaec1d114314c998268b105032c1739f700" },
   { "name": "gateway-helm-v1.9.5.tgz", "url": "oci://docker.io/envoyproxy/gateway-helm:v1.9.5", "sha256": "3bbfce55e8c9440554159029e763e27b209044105d33d68d6d99512cb4f087d2" },
-  { "name": "openbao-0.30.8.tgz", "url": "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.8/openbao-0.30.8.tgz", "sha256": "a1a202d6300de36b3be9d924d52ba7dd24c6a1c7cd5b660b9bbda975f725f02b" }
+  { "name": "openbao-0.30.9.tgz", "url": "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.9/openbao-0.30.9.tgz", "sha256": "02663a5937d32ed7ac30d1979c7c33104a0d4802d6148cda9c7bdb8b187b6bf1" }
 ]

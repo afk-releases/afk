@@ -17,7 +17,7 @@ import { bundleTree } from "./cluster-base-tree.fixture";
 const dir = mkdtempSync(path.join(tmpdir(), "cluster-base-sources-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const CERT_MANAGER = "cert-manager-v1.21.3.tgz";
+const CERT_MANAGER = "cert-manager-v1.21.4.tgz";
 const LB = "aws-load-balancer-controller-3.6.2.tgz";
 const AUTOSCALER = "cluster-autoscaler-9.59.0.tgz";
 
@@ -96,7 +96,7 @@ describe("the bundle's charts and manifest, each by sha256 (AFK-14793)", () => {
     expect(a.status, a.stderr).toBe(0);
     const releases = parseInstallOutput(a.stdout).blocks.flatMap((x) => (x.release ? [x.release] : []));
     expect(releases.map((x) => [x.name, x.chart, x.version])).toEqual([
-      ["cert-manager", CERT_MANAGER, "v1.21.3"],
+      ["cert-manager", CERT_MANAGER, "v1.21.4"],
       ["cnpg", "cloudnative-pg-0.29.2.tgz", "0.29.2"],
       ["barman-cloud", "plugin-barman-cloud-0.9.0.tgz", "0.9.0"],
       ["external-secrets", "external-secrets-2.15.0.tgz", "2.15.0"],

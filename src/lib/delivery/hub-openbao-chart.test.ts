@@ -17,8 +17,8 @@ import { hubTree } from "./cluster-base-tree.fixture";
 const dir = mkdtempSync(path.join(tmpdir(), "hub-openbao-chart-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const CHART = "openbao-0.30.8.tgz";
-const URL = "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.8/openbao-0.30.8.tgz";
+const CHART = "openbao-0.30.9.tgz";
+const URL = "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.9/openbao-0.30.9.tgz";
 const AZURE = "AFK_TENANT_ID=tenant\nAFK_OPENBAO_CLIENT_ID=client\nAFK_KEY_VAULT=vault\nAFK_SNAPSHOT_ACCOUNT=acct\nAFK_SNAPSHOT_CONTAINER=c\nAFK_SNAPSHOT_PREFIX=p\n";
 const DOWN = "AFK_CLOUD=aws\nAFK_OPENBAO_KMS_KEY_ID=key-id\nAFK_AWS_REGION=eu-west-2\nAFK_HUB_DOWN=1\n";
 
@@ -50,7 +50,7 @@ function install(o: { mode?: "diff" | "apply"; hubEnv?: string; charts?: boolean
     `while [ "$1" = --kube-context ]; do shift 2; done
 for a in "$@"; do case "$a" in *.tgz) [ -f "$a" ] || { echo "helm: no chart $a here" >&2; exit 1; } ;; esac; done
 case "$*" in
-  *server-statefulset.yaml*) printf 'kind: StatefulSet\\nspec:\\n  template:\\n    spec:\\n      containers:\\n        - name: openbao\\n          image: "quay.io/openbao/openbao:2.7.3"\\n          resources:\\n            limits:\\n              memory: 256Mi\\n  volumeClaimTemplates:\\n    - metadata:\\n        name: data\\n      spec:\\n        resources:\\n          requests:\\n            storage: 2Gi\\n' ;;
+  *server-statefulset.yaml*) printf 'kind: StatefulSet\\nspec:\\n  template:\\n    spec:\\n      containers:\\n        - name: openbao\\n          image: "quay.io/openbao/openbao:2.7.4"\\n          resources:\\n            limits:\\n              memory: 256Mi\\n  volumeClaimTemplates:\\n    - metadata:\\n        name: data\\n      spec:\\n        resources:\\n          requests:\\n            storage: 2Gi\\n' ;;
   template*) printf 'apiVersion: v1\\nkind: ConfigMap\\nmetadata:\\n  name: %s\\n' "$2" ;;
 esac
 `,
@@ -90,7 +90,7 @@ describe("the hub's OpenBao chart, by sha256 (AFK-14803)", () => {
     expect(named.length).toBe(3);
     for (const c of named) {
       expect(c).toContain(` openbao ${CHART} `);
-      expect(c).toContain(" --version 0.30.8 ");
+      expect(c).toContain(" --version 0.30.9 ");
     }
   });
 
@@ -99,7 +99,7 @@ describe("the hub's OpenBao chart, by sha256 (AFK-14803)", () => {
     const b = install();
     expect(a.status, a.stderr).toBe(0);
     const release = parseInstallOutput(a.stdout).blocks.find((x) => x.release?.name === "openbao")!.release!;
-    expect([release.chart, release.version]).toEqual([CHART, "0.30.8"]);
+    expect([release.chart, release.version]).toEqual([CHART, "0.30.9"]);
     // Each run's tree is its own, so the afk-hub chart's path is read past it.
     expect(b.stdout.split(b.at).join("<run>")).toBe(a.stdout.split(a.at).join("<run>"));
   });
@@ -116,7 +116,7 @@ describe("the hub's OpenBao chart, by sha256 (AFK-14803)", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls.some((c) => / repo (add|update) /.test(c))).toBe(false);
     const release = parseInstallOutput(r.stdout).blocks.find((x) => x.release?.name === "openbao")!.release!;
-    expect([release.chart, release.version]).toEqual([CHART, "0.30.8"]);
+    expect([release.chart, release.version]).toEqual([CHART, "0.30.9"]);
   });
 
   it.each([

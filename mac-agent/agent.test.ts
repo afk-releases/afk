@@ -18,8 +18,7 @@ import {
   macCommonName,
   renewDue,
   p12ExportArgs,
-  fetchIssuer,
-  issuerUrl,
+  issuerLine,
   makeP12,
   readProfilePlist,
   withFetchCredential,
@@ -1240,133 +1239,53 @@ describe("a signing job's .p12 and its identity's issuer (AFK-859, AFK-11379)", 
     }
   });
 
-  /** A CA, a leaf it issued naming `aia` as its issuer's address, and a CA of the same name that issued nothing. */
-  function chain(dir: string, aia: string) {
+  /** A CA, a leaf it issued, and a CA of the same name that issued nothing, each as PEM in `dir`. */
+  function chain(dir: string) {
     const ext = path.join(dir, "ext.cnf");
-    writeFileSync(ext, `[ca]\nbasicConstraints=critical,CA:true\nkeyUsage=keyCertSign\n[leaf]\nbasicConstraints=CA:false\nauthorityInfoAccess=caIssuers;URI:${aia}\n`);
-    const ca = (name: string) => {
-      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, `${name}.key`), "-out", path.join(dir, `${name}.pem`), "-days", "1", "-subj", "/CN=Fixture WWDR CA", "-extensions", "ca", "-config", ext, "-set_serial", "1"], { stdio: "ignore", env: { ...process.env, OPENSSL_CONF: ext } });
-    };
-    ca("ca");
-    ca("impostor");
-    execFileSync("openssl", ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, "leaf.key"), "-out", path.join(dir, "leaf.csr"), "-subj", "/CN=Apple Development: Fixture (ABCDE12345)"], { stdio: "ignore", env: { ...process.env, OPENSSL_CONF: ext } });
+    writeFileSync(ext, "[ca]\nbasicConstraints=critical,CA:true\nkeyUsage=keyCertSign\n[leaf]\nbasicConstraints=CA:false\n");
+    const env = { ...process.env, OPENSSL_CONF: ext };
+    for (const name of ["ca", "impostor"]) {
+      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, `${name}.key`), "-out", path.join(dir, `${name}.pem`), "-days", "1", "-subj", "/OU=G3/CN=Fixture WWDR CA", "-extensions", "ca", "-config", ext, "-set_serial", "1"], { stdio: "ignore", env });
+    }
+    execFileSync("openssl", ["req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(dir, "leaf.key"), "-out", path.join(dir, "leaf.csr"), "-subj", "/CN=Apple Development: Fixture (ABCDE12345)"], { stdio: "ignore", env });
     execFileSync("openssl", ["x509", "-req", "-in", path.join(dir, "leaf.csr"), "-CA", path.join(dir, "ca.pem"), "-CAkey", path.join(dir, "ca.key"), "-set_serial", "2", "-days", "1", "-extfile", ext, "-extensions", "leaf", "-out", path.join(dir, "leaf.pem")], { stdio: "ignore" });
-    const read = (name: string) => new X509Certificate(readFileSync(path.join(dir, `${name}.pem`)));
-    return { ca: read("ca"), impostor: read("impostor"), leaf: read("leaf") };
+    const read = (name: string) => readFileSync(path.join(dir, name), "utf8");
+    return { ca: read("ca.pem"), impostor: read("impostor.pem"), leaf: read("leaf.pem"), key: read("leaf.key") };
   }
 
-  function serving(cert: X509Certificate, asked: string[]): typeof fetch {
-    return (async (url: string | URL | Request) => {
-      asked.push(String(url));
-      return new Response(new Uint8Array(cert.raw));
-    }) as typeof fetch;
-  }
-
-  it.skipIf(!openssl)("is fetched from the address the certificate names, and taken where it signed the certificate", async () => {
+  it.skipIf(!openssl)("says the System keychain holds the identity's issuer only where a CA there signed its certificate", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
     try {
-      const { ca, leaf } = chain(dir, "http://certs.apple.com/wwdrg3.der");
-      expect(issuerUrl(leaf)).toBe("http://certs.apple.com/wwdrg3.der");
-      const asked: string[] = [];
-      const issuer = await fetchIssuer(leaf, serving(ca, asked));
-      expect(asked).toEqual(["http://certs.apple.com/wwdrg3.der"]);
-      expect(issuer?.fingerprint256).toBe(ca.fingerprint256);
+      const { ca, impostor, leaf } = chain(dir);
+      const unreadable = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+      expect(issuerLine(leaf, unreadable + impostor + ca)).toBe("▸ the identity's issuer is in this Mac's System keychain (OU=G3, CN=Fixture WWDR CA)\n");
+      // The issuer's name on another key, the leaf itself, and a keychain that couldn't be read.
+      for (const held of [impostor, leaf, unreadable, ""]) {
+        expect(issuerLine(leaf, held)).toMatch(/lacks the identity's issuer \(OU=G3, CN=Fixture WWDR CA\).*setup-mac-host\.sh again/);
+      }
+      // A self-signed identity needs none.
+      expect(issuerLine(ca, "")).toBeNull();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it.skipIf(!openssl)("is refused where what was fetched has the issuer's name but didn't sign the certificate", async () => {
+  it.skipIf(!openssl)("makes the .p12 of the identity, its key and password files gone after, and says whether this Mac holds the issuer", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
     try {
-      const { impostor, leaf } = chain(dir, "http://certs.apple.com/wwdrg3.der");
-      await expect(fetchIssuer(leaf, serving(impostor, []))).rejects.toThrow(/is not the certificate that issued/);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it.skipIf(!openssl)("is never fetched from an address off apple.com, nor for a self-signed identity", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
-    try {
-      const { ca, leaf } = chain(dir, "http://certs.apple.com.example.net/wwdrg3.der");
-      expect(issuerUrl(leaf)).toBeNull();
-      const asked: string[] = [];
-      await expect(fetchIssuer(leaf, serving(ca, asked))).rejects.toThrow(/no apple\.com address/);
-      expect(await fetchIssuer(ca, serving(ca, asked))).toBeNull();
-      expect(asked).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  /** The certificates a .p12 made by makeP12 holds, read with the password it handed back. */
-  function certsIn(dir: string, p12: string, password: string): string {
-    const pass = path.join(dir, "read-pass");
-    writeFileSync(pass, password, { mode: 0o600 });
-    return execFileSync("openssl", ["pkcs12", "-in", p12, "-passin", `file:${pass}`, "-nokeys"], { encoding: "utf8" });
-  }
-
-  it.skipIf(!openssl)("is made into the job's .p12 by makeP12, its key and password files gone after", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
-    try {
-      const { ca } = chain(dir, "http://certs.apple.com/wwdrg3.der");
+      const { leaf, key } = chain(dir);
       const work = path.join(dir, "work");
       mkdirSync(work);
+      const p12 = path.join(work, "id.p12");
       const said: string[] = [];
-      const m = { key: readFileSync(path.join(dir, "leaf.key"), "utf8"), certificate: readFileSync(path.join(dir, "leaf.pem"), "utf8"), profiles: [] };
-      const password = await makeP12(work, m, path.join(work, "id.p12"), { say: (s) => said.push(s), get: serving(ca, []) });
-      expect(certsIn(dir, path.join(work, "id.p12"), password).match(/BEGIN CERTIFICATE/g)).toHaveLength(2);
-      expect(readdirSync(work).sort()).toEqual(["cert.pem", "id.p12", "issuer.pem"]);
-      expect(said).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it.skipIf(!openssl)("left out where it can't be had, which the job's log says, and the .p12 still holds the identity", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
-    try {
-      const { impostor } = chain(dir, "http://certs.apple.com/wwdrg3.der");
-      const m = { key: readFileSync(path.join(dir, "leaf.key"), "utf8"), certificate: readFileSync(path.join(dir, "leaf.pem"), "utf8"), profiles: [] };
-      const refusing = (async () => new Response("no", { status: 404 })) as typeof fetch;
-      const failing = (async () => {
-        throw new Error("getaddrinfo ENOTFOUND certs.apple.com");
-      }) as typeof fetch;
-      for (const [get, why] of [
-        [refusing, /http:\/\/certs\.apple\.com\/wwdrg3\.der answered 404/],
-        [failing, /ENOTFOUND/],
-        [serving(impostor, []), /is not the certificate that issued/],
-      ] as const) {
-        const work = mkdtempSync(path.join(dir, "work-"));
-        const said: string[] = [];
-        const password = await makeP12(work, m, path.join(work, "id.p12"), { say: (s) => said.push(s), get });
-        const certs = certsIn(dir, path.join(work, "id.p12"), password);
-        // The identity alone, and the key and password files gone.
-        expect({ certs: certs.match(/BEGIN CERTIFICATE/g)?.length, identity: certs.includes("Apple Development: Fixture"), files: readdirSync(work).sort() }).toEqual({
-          certs: 1,
-          identity: true,
-          files: ["cert.pem", "id.p12"],
-        });
-        expect(said).toEqual([expect.stringMatching(why)]);
-        expect(said[0]).toContain("codesign builds its chain from this Mac's own keychains");
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it.skipIf(!openssl)("goes into the .p12 beside the identity, so the job's keychain imports it", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "afk-issuer-"));
-    try {
-      chain(dir, "http://certs.apple.com/wwdrg3.der");
-      const pass = path.join(dir, "p12-pass");
-      writeFileSync(pass, "p12-password-0123456789abcdef", { mode: 0o600 });
-      const p12 = path.join(dir, "id.p12");
-      execFileSync("openssl", p12ExportArgs({ key: path.join(dir, "leaf.key"), cert: path.join(dir, "leaf.pem"), p12, pass, issuer: path.join(dir, "ca.pem") }), { stdio: "ignore" });
+      const password = await makeP12(work, { key, certificate: leaf, profiles: [] }, p12, (s) => said.push(s));
+      // No Mac's System keychain holds the fixture's.
+      expect(said).toEqual([expect.stringMatching(/lacks the identity's issuer \(OU=G3, CN=Fixture WWDR CA\)/)]);
+      expect(readdirSync(work).sort()).toEqual(["cert.pem", "id.p12"]);
+      const pass = path.join(dir, "read-pass");
+      writeFileSync(pass, password, { mode: 0o600 });
       const certs = execFileSync("openssl", ["pkcs12", "-in", p12, "-passin", `file:${pass}`, "-nokeys"], { encoding: "utf8" });
-      expect(certs.match(/BEGIN CERTIFICATE/g)).toHaveLength(2);
-      expect(certs).toContain("Fixture WWDR CA");
+      expect(certs).toContain("Apple Development: Fixture");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -146,6 +146,72 @@ describe("setup-mac-host.sh finding Tart", () => {
   });
 });
 
+// codesign, run as a user that never logs in, finds an identity's issuer in the
+// System keychain alone (AFK-11379), so the host setup puts Apple's there. The
+// section runs as written, with a stand-in `security` whose keychain is a file
+// of sha256 lines, as `find-certificate -Z` prints them.
+describe("setup-mac-host.sh putting Apple's intermediates in the System keychain", () => {
+  const host = readFileSync(path.join(__dirname, "setup-mac-host.sh"), "utf8");
+  const helpers = host.slice(host.indexOf("\nLEFT=0\n"), host.indexOf("\n# ── node, root's"));
+  const certs = host.slice(host.indexOf("WWDR_CERTS=("), host.indexOf('LEASE_RUN_ENTRY="'));
+  const section = host.slice(host.indexOf("# ── Apple's intermediates, for codesign"), host.indexOf("# ── sudoers"));
+  const repo = path.join(__dirname, "..");
+
+  function setup(held: string[], { check = 0, here = repo, refuses = false } = {}) {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-host-wwdr-"));
+    try {
+      const keychain = path.join(dir, "keychain");
+      writeFileSync(keychain, held.map((h) => `SHA-256 hash: ${h}\n`).join(""));
+      const add = refuses ? "exit 1" : `openssl x509 -in "$4" -outform DER | shasum -a 256 | cut -d' ' -f1 | tr 'a-f' 'A-F' | sed 's/^/SHA-256 hash: /' >>"${keychain}"`;
+      writeFileSync(path.join(dir, "security"), `#!/bin/bash\ncase "$1" in find-certificate) cat "${keychain}" ;; add-certificates) ${add} ;; esac\n`, { mode: 0o755 });
+      const out = execFileSync("bash", ["-c", `set -euo pipefail; HERE="$1"; CHECK=${check}\n${helpers}\n${certs}\n${section}\necho "left $LEFT"`, "-", here], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+      });
+      return { lines: out.trim().split("\n"), held: [...readFileSync(keychain, "utf8").matchAll(/hash: (\w+)/g)].map((m) => m[1]) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const pins = [...certs.matchAll(/"(G\d) ([0-9A-F]{64})"/g)].map((m) => ({ gen: m[1], sha: m[2] }));
+
+  it("adds each one the keychain lacks, from the repo's own copy, and lists nothing to do after", () => {
+    expect(pins.map((p) => p.gen)).toEqual(["G2", "G3", "G4", "G5", "G6"]);
+    const g3 = pins[1].sha;
+    const ran = setup([g3]);
+    expect(ran.held.sort()).toEqual(pins.map((p) => p.sha).sort());
+    expect(ran.lines).toContain("✓ Apple's WWDR intermediate G3 in the System keychain");
+    expect(ran.lines.at(-1)).toBe("left 0");
+    // What the upkeep's --check reads: no "· would" line once they are in.
+    expect(setup(ran.held, { check: 1 }).lines.filter((l) => l.startsWith("· would"))).toEqual([]);
+  });
+
+  it("changes nothing under --check, and says what it would add", () => {
+    const ran = setup([], { check: 1 });
+    expect(ran.held).toEqual([]);
+    expect(ran.lines.filter((l) => l.startsWith("· would add"))).toHaveLength(5);
+  });
+
+  it("adds none that fails its checksum, and leaves the setup unfinished", () => {
+    const here = mkdtempSync(path.join(tmpdir(), "afk-host-wwdr-here-"));
+    try {
+      execFileSync("mkdir", ["-p", path.join(here, "mac-agent", "apple-wwdr")]);
+      const g3 = readFileSync(path.join(repo, "mac-agent", "apple-wwdr", "G3.cer"));
+      for (const { gen } of pins) writeFileSync(path.join(here, "mac-agent", "apple-wwdr", `${gen}.cer`), g3);
+      const ran = setup([], { here });
+      expect(ran.held).toEqual([pins[1].sha]);
+      expect(ran.lines.at(-1)).toBe("left 1");
+    } finally {
+      rmSync(here, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the setup unfinished where the keychain takes none", () => {
+    expect(setup([], { refuses: true }).lines.at(-1)).toBe("left 1");
+  });
+});
+
 // A root-helper host joins a hub as setup-mac.sh's Mac does (AFK-2201): the
 // code and a certificate request go to the door, and the key and the
 // certificate it buys are kept in one mode-600 file where the agent looks.

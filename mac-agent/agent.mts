@@ -809,92 +809,58 @@ export async function withFetchCredential<T>(
   }
 }
 
-/**
- * openssl's arguments for a signing job's .p12: the password read from
- * `pass`, never named itself, and the certificate's issuer from `issuer`
- * where there is one, which the keychain imports beside it.
- */
-export function p12ExportArgs(files: { key: string; cert: string; p12: string; pass: string; issuer?: string | null }): string[] {
-  const chain = files.issuer ? ["-certfile", files.issuer] : [];
-  return ["pkcs12", "-export", "-inkey", files.key, "-in", files.cert, ...chain, "-out", files.p12, "-passout", `file:${files.pass}`];
+/** openssl's arguments for a signing job's .p12: the password read from `pass`, never named itself. */
+export function p12ExportArgs(files: { key: string; cert: string; p12: string; pass: string }): string[] {
+  return ["pkcs12", "-export", "-inkey", files.key, "-in", files.cert, "-out", files.p12, "-passout", `file:${files.pass}`];
 }
 
-/** Where a certificate's issuer is published: its "CA Issuers" address, on an apple.com host alone. */
-export function issuerUrl(cert: X509Certificate): string | null {
-  const m = /CA Issuers - URI:(\S+)/.exec(cert.infoAccess ?? "");
-  if (!m) return null;
-  let url: URL;
+/** Whether `issuer`, as PEM, is a CA that signed `cert`: its name alone is not enough. */
+function signedBy(cert: X509Certificate, issuer: string): boolean {
   try {
-    url = new URL(m[1]);
+    const ca = new X509Certificate(issuer);
+    return ca.ca && cert.checkIssued(ca) && cert.verify(ca.publicKey);
   } catch {
-    return null;
+    // One node can't read is not the issuer codesign needs either.
+    return false;
   }
-  if (!/^https?:$/.test(url.protocol) || !/(^|\.)apple\.com$/.test(url.hostname)) return null;
-  return url.href;
 }
 
-/** Whether `issuer` is a CA that signed `cert`: its name alone is not enough. */
-function signedBy(cert: X509Certificate, issuer: X509Certificate): boolean {
-  if (!issuer.ca) return false;
-  if (!cert.checkIssued(issuer)) return false;
-  return cert.verify(issuer.publicKey);
-}
-
-/** What `url` answered, as the certificate that issued `cert`, or refused. */
-function readIssuer(cert: X509Certificate, url: string, bytes: Buffer): X509Certificate {
-  let issuer: X509Certificate;
-  try {
-    issuer = new X509Certificate(bytes);
-  } catch {
-    throw new Error(`${url} answered no certificate`);
-  }
-  if (!signedBy(cert, issuer)) throw new Error(`${url} is not the certificate that issued this identity's`);
-  return issuer;
-}
+const SYSTEM_KEYCHAIN = "/Library/Keychains/System.keychain";
 
 /**
- * The certificate that issued a signing identity's, Apple's WWDR
- * intermediate for a real one (AFK-11379): without it on the search list,
- * codesign can't build the chain to Apple's root, and fails with
- * errSecInternalComponent, on a Mac whose keychains don't hold it already,
- * as a VM host's never do. Fetched from the address the certificate names,
- * and taken only where it is a CA that signed the certificate, so where it
- * came from can't change what is trusted. Null for a self-signed one.
+ * What a signing job's log says of its identity's issuer, Apple's WWDR
+ * intermediate for a real one (AFK-11379), against `held`, the System
+ * keychain's certificates as PEM. For a user that never logs in, codesign
+ * builds the chain to Apple's root from that keychain alone, whatever the
+ * job's own holds, and fails without it: errSecInternalComponent. Only root
+ * writes there, so setup-mac-host.sh puts Apple's in. Null for a self-signed
+ * identity, which needs none.
  */
-export async function fetchIssuer(cert: X509Certificate, get: typeof fetch = fetch): Promise<X509Certificate | null> {
+export function issuerLine(certificate: string, held: string): string | null {
+  const cert = new X509Certificate(pemCertificate(certificate));
   if (cert.checkIssued(cert)) return null;
-  const url = issuerUrl(cert);
-  if (!url) throw new Error("its certificate names no apple.com address for its issuer");
-  // How long the signing job waits before it goes on without the issuer: a
-  // certificate of a few KB from Apple answers in well under a second, so
-  // 30 s only passes for a Mac that can't reach certs.apple.com at all,
-  // which then signs as it did before AFK-11379.
-  const res = await get(url, { signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  return readIssuer(cert, url, Buffer.from(await res.arrayBuffer()));
+  const name = cert.issuer.split("\n").join(", ");
+  const certs = held.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
+  if (certs.some((c) => signedBy(cert, c))) return `▸ the identity's issuer is in this Mac's System keychain (${name})\n`;
+  return `▸ this Mac's System keychain lacks the identity's issuer (${name}), so codesign may find no chain to Apple's root: on a dedicated host, run scripts/setup-mac-host.sh again\n`;
 }
 
-/** The identity's issuer as PEM in `dir`, for its .p12; where it can't be fetched, said, and signing goes on with what the Mac holds. */
-async function writeIssuer(dir: string, certificate: string, say: (s: string) => void, get: typeof fetch): Promise<string | null> {
-  try {
-    const issuer = await fetchIssuer(new X509Certificate(pemCertificate(certificate)), get);
-    if (!issuer) return null;
-    const at = path.join(dir, "issuer.pem");
-    writeFileSync(at, issuer.toString(), { mode: 0o600 });
-    return at;
-  } catch (e) {
-    say(`▸ the signing identity's issuer wasn't fetched (${(e as Error).message}): codesign builds its chain from this Mac's own keychains\n`);
-    return null;
-  }
+/** Say whether this Mac holds the identity's issuer; the signing goes on either way, since a logged-in user's login keychain may hold it. */
+async function sayIssuer(certificate: string, say: (s: string) => void): Promise<void> {
+  const held = await run("/usr/bin/security", ["find-certificate", "-a", "-p", SYSTEM_KEYCHAIN]).catch(() => "");
+  const line = issuerLine(certificate, held);
+  if (line) say(line);
 }
 
 /**
- * A job's identity as a .p12 at `p12`, with its issuer, made in `dir` from
- * the key and certificate written there and deleted again. The password
- * reaches openssl in a file beside the key, never its environment or argv,
- * where ps -E would print it (AFK-859); it is handed back for the import.
+ * A job's identity as a .p12 at `p12`, made in `dir` from the key and
+ * certificate written there and deleted again. The password reaches openssl
+ * in a file beside the key, never its environment or argv, where ps -E would
+ * print it (AFK-859); it is handed back for the import. The job's log is told
+ * first whether this Mac holds the identity's issuer.
  */
-export async function makeP12(dir: string, m: SigningMaterial, p12: string, line: { say: (s: string) => void; get?: typeof fetch }): Promise<string> {
+export async function makeP12(dir: string, m: SigningMaterial, p12: string, say: (s: string) => void): Promise<string> {
+  await sayIssuer(m.certificate, say);
   const key = path.join(dir, "key.pem");
   const cert = path.join(dir, "cert.pem");
   writeFileSync(key, m.key.endsWith("\n") ? m.key : `${m.key}\n`, { mode: 0o600 });
@@ -903,8 +869,7 @@ export async function makeP12(dir: string, m: SigningMaterial, p12: string, line
   const pass = path.join(dir, "p12-pass");
   writeFileSync(pass, password, { mode: 0o600 });
   try {
-    const issuer = await writeIssuer(dir, m.certificate, line.say, line.get ?? fetch);
-    await run("/usr/bin/openssl", p12ExportArgs({ key, cert, p12, pass, issuer }));
+    await run("/usr/bin/openssl", p12ExportArgs({ key, cert, p12, pass }));
   } finally {
     rmSync(pass, { force: true });
     rmSync(key, { force: true });
@@ -6249,7 +6214,7 @@ async function openSigning(jobId: string, m: SigningMaterial, say: (s: string) =
   try {
     const p12 = path.join(dir, "id.p12");
     const keychainPassword = randomBytes(24).toString("hex");
-    const p12Password = await makeP12(dir, m, p12, { say });
+    const p12Password = await makeP12(dir, m, p12, say);
     await runWith(
       "/usr/bin/security",
       ["-i"],
@@ -6421,7 +6386,7 @@ async function openSigningAs(user: LeaseUser, jobId: string, m: SigningMaterial,
   try {
     const p12 = path.join(give, "id.p12");
     const keychainPassword = randomBytes(24).toString("hex");
-    const p12Password = await makeP12(dir, m, p12, { say });
+    const p12Password = await makeP12(dir, m, p12, say);
     chmodSync(p12, 0o644);
     const profiles: { file: string; uuid: string }[] = [];
     for (const [i, profile] of m.profiles.entries()) {

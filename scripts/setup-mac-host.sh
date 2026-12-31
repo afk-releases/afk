@@ -69,6 +69,10 @@
 #     Tart is FSL-1.1, so it is the admin's
 #     to install, from its release tarball checked against TART_SHA256 (the tap's formula fails on current
 #     Homebrew, AFK-2504), and never part of afk.
+#   - Apple's WWDR intermediates (mac-agent/apple-wwdr/, checked against
+#     their sha256) in the System keychain, with no trust setting of their
+#     own: codesign, run as a user that never logs in, builds an identity's
+#     chain to Apple's root from there alone (AFK-11379).
 #   - /etc/sudoers.d/afk-agent: afk-agent may run xcrun, the pinned
 #     companion and lease-run as a member of `afk-lease`, and nothing else, with no
 #     password and umask 007 so what a lease user makes in its staging
@@ -208,6 +212,15 @@ FFPROBE_URL="https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_${FF
 FFMPEG_DIR="$TOOLS/ffmpeg-$FFMPEG_VERSION"
 SHARP_VERSION="0.35.5"
 SHARP_DIR="$TOOLS/sharp-$SHARP_VERSION"
+# Apple's Worldwide Developer Relations intermediates that have not expired, from
+# https://www.apple.com/certificateauthority/, each by its sha256: one of them issued every signing identity.
+WWDR_CERTS=(
+  "G2 9ED4B3B88C6A339CF1387895BDA9CA6EA31A6B5CE9EDF7511845923B0C8AC94C"
+  "G3 DCF21878C77F4198E4B4614F03D696D89C66C66008D4244E1B99161AAC91601F"
+  "G4 EA4757885538DD8CB59FF4556F676087D83C85E70902C122E42C0808B5BCE14C"
+  "G5 53FD008278E5A595FE1E908AE9C5E5675F26243264A5A6438C023E3CE2870760"
+  "G6 BDD4ED6E74691F0C2BFD01BE0296197AF1379E0418E2D300EFA9C3BEF642CA30"
+)
 LEASE_RUN_ENTRY="$TOOLS/lease-run.mts"
 LEASE_RUN="$TOOLS/lease-run"
 
@@ -847,6 +860,24 @@ for dir in /var/db/afk-mac-helper:700 /Users/Shared/afk-leases:711; do
     ok "$path"
   elif would "make $path, root's, mode $mode"; then
     install -d -o root -g wheel -m "$mode" "$path"
+  fi
+done
+
+# ── Apple's intermediates, for codesign (AFK-11379) ─────────────────────────
+SYSTEM_KEYCHAIN="/Library/Keychains/System.keychain"
+wwdr_held() { security find-certificate -a -Z "$SYSTEM_KEYCHAIN" 2>/dev/null | grep -F "SHA-256 hash: $1" >/dev/null; }
+for cert in "${WWDR_CERTS[@]}"; do
+  gen="${cert%% *}"; want="${cert##* }"
+  if wwdr_held "$want"; then
+    ok "Apple's WWDR intermediate $gen in the System keychain"
+  elif would "add Apple's WWDR intermediate $gen to the System keychain"; then
+    file="$HERE/mac-agent/apple-wwdr/$gen.cer"
+    sum=$(/usr/bin/openssl x509 -in "$file" -outform DER 2>/dev/null | shasum -a 256 | cut -d' ' -f1 | tr 'a-f' 'A-F' || true)
+    if [[ "$sum" != "$want" ]]; then
+      waiting "$file failed its checksum ($sum), so it was not added"
+    elif ! security add-certificates -k "$SYSTEM_KEYCHAIN" "$file" || ! wwdr_held "$want"; then
+      waiting "Apple's WWDR intermediate $gen did not reach the System keychain, and a build signed by it fails"
+    fi
   fi
 done
 

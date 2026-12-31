@@ -9248,6 +9248,29 @@
   "mac-agent/agent.test.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
+  "mac-agent/apple-wwdr": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "mac-agent/apple-wwdr/*": [
+   "scripts/check-reach.test.ts",
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "mac-agent/apple-wwdr/G2.cer": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "mac-agent/apple-wwdr/G3.cer": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "mac-agent/apple-wwdr/G4.cer": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "mac-agent/apple-wwdr/G5.cer": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "mac-agent/apple-wwdr/G6.cer": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
   "mac-agent/build-users.test.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],

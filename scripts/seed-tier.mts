@@ -102,24 +102,24 @@
  *   counts (src/lib/real-board.ts, AFK-2035), as the route budgets' own
  *   units, 150 of them, each shape stopping at `SEEDED`, REAL less the
  *   larger of 5% and 20 (AFK-2159, so a proof's own todos and cards raise no
- *   board-size row): about 280 Activity cards, Inbox items with each kind of
+ *   board-size row): about 340 Activity cards, Inbox items with each kind of
  *   item at the real board's size, an epic of 180 members each filed by a
- *   session of its own, a todo 40 need; then 5,510 closed and 902 open todos
- *   on the stand-in with real-length bodies in bulk, 2,750 needs in short
- *   chains (the real board's deepest was 15), 130 epics and 550
+ *   session of its own, a todo 40 need; then todos in bulk with real-length
+ *   bodies until the stand-in holds 8,360 closed and 902 open, 3,450 needs in
+ *   short chains (the real board's deepest was 15), 150 epics and 550
  *   explorations; and open todos on a neighbour product until the board holds
  *   SEEDED's 1,520. Its units carry the real board's week of spend (AFK-3082):
- *   about 20,000 rows over the seven days before the seed, on the stand-in's
+ *   about 33,000 rows over the seven days before the seed, on the stand-in's
  *   Dos, Verifies, roles and explorations, with stamps and shares, so a
  *   statement through the spend seam costs here what it costs there.
- *   It holds the hub's order too (AFK-8490): 20 placed rows and 274 of 331
+ *   It holds the hub's order too (AFK-8490): 20 placed rows and 251 of 317
  *   todos in upkeep's order startable, 29 Activity cards on an install wait,
- *   24 landings landed on them and 14 days of the lander's record, so the
+ *   26 landings landed on them and 14 days of the lander's record, so the
  *   schedule projects what the hub's does, held by a weekly spend ceiling of
  *   $0 that the sweep starts and revives nothing under.
  *   Beside them its
  *   seven chains over 900 commits (AFK-1672) and Other's two health URLs that
- *   answer nothing, so a Do's proof here is a proof at size. About two minutes
+ *   answer nothing, so a Do's proof here is a proof at size. Under three minutes
  *   to seed; `AFK_TIER_SCALE=small` keeps the shapes at a few rows each, as
  *   the suite's seed test runs it.
  * - **Code health's records** (AFK-11279) over six weeks: landings with their
@@ -3838,20 +3838,25 @@ console.log(
 {
   const small = process.env.AFK_TIER_SCALE === "small";
   const { SEEDED, unitsForReal, boardProduct, addUnits } = await import("../src/lib/real-board");
-  // The real board's bulk shapes, read with query_history at 01:08 UTC on 29 Nov 2026 (AFK-10769), across every
-  // product: 3,354 needs, 254 of them between open todos and 501 from 197 open todos onto closed ones, 655
-  // explorations and 134 epics. Held at what the board holds, since what grows with them is a read's cost.
-  const BULK = { needs: 3400, chained: 260, onClosed: 510, waiting: 200, epics: 140, explorations: 660 };
-  // The hub's order on afk (AFK-8490), read with query_history at 21:06 to 21:51 UTC on 20 Nov 2026 and again at
-  // 01:09 UTC on 29 Nov 2026 (AFK-10769), each held at the more of the two, since the order falls as well as grows:
+  // The real board's bulk shapes, read with query_history at 01:08 UTC on 29 Nov 2026 (AFK-10769) and again at
+  // 02:26 UTC on 31 Dec 2026 (AFK-15288), across every product: 3,866 needs (3,354 on 29 Nov), 254 of them between
+  // open todos on 29 Nov (243 on 31 Dec) and 501 from 197 open todos onto closed ones (398 from 138), 699
+  // explorations (655) and 146 epics (134). Each is held at the more of the two, since needs between open work fall as
+  // well as grow, and a read's cost grows with them: a smaller seed would make the reads easier than the hub's have been.
+  const BULK = { needs: 3900, chained: 260, onClosed: 510, waiting: 200, epics: 150, explorations: 700 };
+  // The hub's order on afk (AFK-8490), read with query_history at 21:06 to 21:51 UTC on 20 Nov 2026 and at 01:09 UTC
+  // on 29 Nov 2026 (AFK-10769), each held at the most read, since the order falls as well as grows. Read again at
+  // 02:27 UTC on 31 Dec 2026 (AFK-15288), in a holiday fortnight, it held less of each, so none moved: 10 placed rows
+  // holding open work of 107, 51 todos in upkeep's order and 9 startable, one recorded wait, 7 landings landing now,
+  // and 292 landings on afk at 4.45 minutes and 21 on afk-deploy at 0.58, over 282 todos. What the figures were read as:
   // 77 placed rows, 20 of them holding open work (94 and 10 on 29 Nov); 331 todos in upkeep's order, 274 of them
   // startable (287 and 214); 29 recorded install or delivery waits (19 Nov's, the most read; 3 on 29 Nov); 26
   // landings in what the schedule reads as landing now (29 Nov's: 24 landed on open Activity todos and 2 running);
   // and a lander record over the 14 days to 29 Nov of 1,604 landings on afk at a mean of 7.37 minutes over its last
   // 100, with no restart recorded since the lander's restart step went (AFK-10549), and 103 on afk-deploy at 0.69
-  // (108 to 20 Nov), over 1,553 todos closed done with a Do. Held at what the board holds, as BULK is; the placed
-  // rows are the units' own (`startablePlaced`). SEEDED's open todos leave 255 of upkeep's 274 startable, past
-  // the 214 the hub holds, since SEEDED's raised sessions let 52 units' asks and trust todos in, not 36 (AFK-10769).
+  // (108 to 20 Nov), over 1,553 todos closed done with a Do. Held at the most read, as BULK is; the placed
+  // rows are the units' own (`startablePlaced`). SEEDED's open todos leave 251 of upkeep's 274 startable, past
+  // the 214 the hub held on 29 Nov, since SEEDED's raised sessions let 52 units' asks and trust todos in, not 36 (AFK-10769).
   const ORDER = small
     ? { placed: 2, upkeep: 6, startable: 5, waits: 3, landed: 2, doneWithDo: 4, lander: [{ repo: "afk", landings: 5, minutes: 9.27, restartS: 1.2 }, { repo: "afk-deploy", landings: 1, minutes: 0.82, restartS: 0 }] }
     : { placed: 20, upkeep: 331, startable: 274, waits: 29, landed: 26, doneWithDo: 1553, lander: [{ repo: "afk", landings: 1604, minutes: 7.37, restartS: 0 }, { repo: "afk-deploy", landings: 108, minutes: 0.69, restartS: 0 }] };

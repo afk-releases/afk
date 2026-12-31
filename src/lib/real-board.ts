@@ -33,8 +33,8 @@ export const REAL = {
   openTodos: 1600,
   /** Open todos on one product, its Todos' open half (afk's 497; 645 on 11 Nov 2026, and the largest held 296 on 23 Oct). */
   productOpenTodos: 950,
-  /** Closed todos on one product (afk's 6,078 at 00:57 UTC on 29 Nov 2026; 4,060 on 18 Nov, about 183 a day since), which the Todos tab pages. */
-  productClosedTodos: 8700,
+  /** Closed todos on one product (afk's 7,911 at 02:26 UTC on 31 Dec 2026; 6,078 on 29 Nov, about 57 a day since), which the Todos tab pages. */
+  productClosedTodos: 8800,
   /**
    * Cards on Activity, which falls as well as grows, so it is raised from its
    * highest (rule 2.26): 311 at 13:59 UTC on 26 Nov 2026, the board-size
@@ -95,10 +95,10 @@ export const REAL = {
   /**
    * One role's sessions on one product, which its tab pages by 20, counted by
    * the tab's own filter (product altitude, the product's id, the role's job
-   * as `mode`): 1,411, afk's, at 00:57 UTC on 29 Nov 2026 (971 on 18 Nov,
-   * about 40 a day since).
+   * as `mode`): 2,001, afk's ops manager's, at 02:26 UTC on 31 Dec 2026
+   * (1,411 on 29 Nov, about 18 a day since).
    */
-  roleSessions: 2000,
+  roleSessions: 2300,
   /**
    * Open vulnerability findings on one product, which the Security lead's
    * card counts and a tab on the release before reads a page of (AFK-3567):
@@ -139,8 +139,12 @@ export const Q3 = {
    * 1,202 on 13 Nov 2026, 55.5% (the tech lead's reading, AFK-8789), so 4,440 (471 of 1,009, 46.7%, today).
    */
   productOpenTodos: 4500,
-  /** Q3's 22,000 todos less open at the largest product's highest share in the 14 days before: afk's 4,449 of 5,516 closed today, 80.7%, so 17,745. */
-  productClosedTodos: 17800,
+  /**
+   * Q3's 22,000 todos less open at the largest product's highest share in the
+   * 14 days before: afk's 7,911 of 9,092 closed at 02:26 UTC on 31 Dec 2026,
+   * 87.0%, the fortnight's highest (86.5% on 17 Dec), so 19,142.
+   */
+  productClosedTodos: 19200,
   /**
    * Grows with sessions working in an hour, 300 to 127, read from its highest
    * in the 14 days to 29 Nov 2026 since it falls as well as grows (rule
@@ -167,8 +171,13 @@ export const Q3 = {
   liveExplorations: REAL.liveExplorations,
   /** Grows with todos, 30,000 to 6,525: afk's largest epic's 134, so 616. */
   epicMembers: 650,
-  /** Grows with open todos, 8,000 to 1,009: afk's 78 rows, so 618. */
-  roadmapRows: 650,
+  /**
+   * Grows with todos, 30,000 to 9,833 at 02:26 UTC on 31 Dec 2026: afk's 108
+   * rows, so 330. Not with open todos, since a row stays once its work closes:
+   * from 20 Nov the rows went from 78 to 108 and all todos from 6,525 to
+   * 9,833, while open todos fell from 1,009 to 737 (AFK-15288).
+   */
+  roadmapRows: 350,
   /** Nothing Q3 names grows it. */
   rangeCommits: REAL.rangeCommits,
   /** Grows with todos, 30,000 to 6,525: 35, so 161. */
@@ -191,8 +200,8 @@ export const Q3 = {
   clients: REAL.clients,
   /** Nothing Q3 names grows it. */
   accounts: REAL.accounts,
-  /** Grows with open todos, 8,000 to 1,009: 39 epics with an open member, so 309. */
-  liveEpics: 350,
+  /** Grows with open todos, 8,000 to 737 at 02:26 UTC on 31 Dec 2026: 35 epics with an open member, so 380. */
+  liveEpics: 400,
   /**
    * Grows with sessions working in an hour, 300 to 127, read from its highest
    * in the 14 days to 29 Nov 2026 since its seven days' window falls as well
@@ -204,8 +213,8 @@ export const Q3 = {
   spentTodos: 1400,
   /** Nothing Q3 names grows it. */
   sessionTouches: REAL.sessionTouches,
-  /** Grows with sessions, 70,000 to 14,746: afk's ops manager's 1,099, so 5,217. */
-  roleSessions: 5300,
+  /** Grows with sessions, 70,000 to 24,748 at 02:26 UTC on 31 Dec 2026: afk's ops manager's 2,001, so 5,660. */
+  roleSessions: 5700,
   /** Nothing Q3 names grows it. */
   productOpenFindings: REAL.productOpenFindings,
 } satisfies Record<RealCount, number>;
@@ -217,14 +226,15 @@ export const Q3 = {
  * every proof. Each count keeps the larger of 5% and 20 free, so a proof
  * filing ten todos into one epic, all needing one todo, and putting up five
  * cards stays under it; `SEEDED` still holds more than the real board did
- * on 29 Nov 2026 (1,520 open todos to its 1,009, 8,265 closed on one product
- * to 6,078, 180 epic members to 134, 40 needed-by to 35), so a proof on the
+ * on 31 Dec 2026 (1,520 open todos to its 737, 8,360 closed on one product
+ * to 7,911, 180 epic members to 134, 40 needed-by to 35), so a proof on the
  * tier is still one at its size, while the route budgets and the reading
  * keep to `REAL`. The tier's units stop short of three of `SEEDED`'s counts,
  * since one product's open todos set how many there are (`unitsForReal`):
  * its 341 cards pass the board's highest, 311, but its 112 sessions with a
  * stored card are short of the board's highest 141, which live processes,
- * none on a tier, make up, and one role's 450 sessions of afk's 1,411.
+ * none on a tier, make up, and one role's 450 sessions are short of the
+ * 2,001 afk's ops manager held on 31 Dec 2026.
  */
 export const TIER_MARGIN = { share: 0.05, atLeast: 20 };
 
@@ -410,7 +420,10 @@ export const WEEK_OF_CODE_HEALTH = {
  * them a classifier's with no session, and 10,429 on 3,790 sessions. Of those:
  * 5,841 on 1,043 Dos; 1,511 on 1,491 Verifies; and 4,588 on 2,747 roles and
  * explorations at product altitude, 771 stamped with the todo a turn served
- * and 463 shared, over 2,216 shares.
+ * and 463 shared, over 2,216 shares. Kept at that week when read again at
+ * 02:27 UTC on 31 Dec 2026 (AFK-15288): a holiday week's 2,582 rows, 1,591 of
+ * them a classifier's, since a smaller week here would make the tier's spend
+ * reads easier than the hub's have been.
  * The pace's spend statement reads every row of the week through the spend
  * seam (`spendTodos`), so it costs what they cost: AFK-1945's form took
  * 2.6 to 5 s over them, where a board of a turn a unit read it in 31 ms.

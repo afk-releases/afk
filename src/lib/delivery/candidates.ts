@@ -289,8 +289,9 @@ export type StepEvidence = (product: Product, step: { target: string; version: s
  * `preparedHubHold`), never due or stalled, so the ops manager is woken for
  * it once the press has gone, and not before. So is a step that would be due
  * but that `heldAgainst` refuses the ops manager's evaluation of (AFK-7776):
- * a delivery or a Delivery item on a mate in its cluster, or a tool's call on
- * it. A due step carries `rearmedAt`, when the last such hold ended, so its
+ * a delivery or a Delivery item on a mate in its cluster, bar a
+ * terraform-job's that waits on a person's answer (`personsWaitHolds`), or a
+ * tool's call on it. A due step carries `rearmedAt`, when the last such hold ended, so its
  * Promote is woken once more after each.
  */
 export async function promotions(product: Product, evidence: StepEvidence, now = Date.now()): Promise<{ due: Promotion[]; stalled: Promotion[]; held: HeldPromotion[] }> {

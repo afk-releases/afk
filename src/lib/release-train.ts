@@ -725,7 +725,7 @@ export async function prepareRelease(buildId: string, who: Requester, opts: { he
   const ctx = await releaseContext();
   if (build.productId !== ctx.product.id) throw new Error("that release is another product's");
   // Whatever would refuse the evaluation refuses the prepare first, before it supersedes or writes anything (AFK-4489): a
-  // running delivery, a tool's call, and a card on the hub or on a mate in its cluster (AFK-2419). A card on a release
+  // running delivery, a tool's call, and a card on the hub or on a mate in its cluster that holds it (AFK-2419, `personsWaitHolds`). A card on a release
   // prepared before isn't read, since the prepare supersedes that evaluation, and its card with it.
   const { prepareHold } = await import("./proposed-deliveries-prepare");
   const held = await prepareHold(ctx.product, ctx.targetName, build.id, who);

@@ -1036,7 +1036,7 @@ async function heldOnTarget(c: ConfirmRead, d: Delivery): Promise<boolean> {
   // Never beside a delivery or a tool's call on its target, or a delivery into its cluster (`target-holds.ts`), and never for an evaluation
   // already on the user's card, or a question naming it, by any session of the role (AFK-2784, AFK-4844): its answer goes to whichever session
   // hears it, which makes the identical call. Its own evaluation is what it confirms. Nor beside a card on a mate in its cluster, which its
-  // confirming call would be held by (AFK-2419): it falls due once that card is answered, since it was never marked woken.
+  // confirming call would be held by (AFK-2419), as `holds` lists it: it falls due once that card is answered, since it was never marked woken.
   const standing = await holds(c.product, d.target, { running: c.running });
   if (standing.some((h) => h.why === "delivery" || h.why === "tool") || heldByMateCard(standing, OPS_MANAGER, d.target, d.id)) return true;
   if (await ownCardHolds(c.product, d, standing)) return true;
@@ -1063,8 +1063,9 @@ async function waitsOnAsker(c: ConfirmRead, d: Delivery): Promise<boolean> {
  * Whether an evaluation is already being confirmed or is with the user
  * (AFK-4844): a confirming call under way on it, or a card or a question
  * naming it standing (`holds`' `card`), whose answer goes to the session
- * that asked, or a card on a mate in its cluster, which would hold its
- * confirming call (AFK-2419), or its evaluator still mid-turn within its
+ * that asked, or a card on a mate in its cluster that would hold its
+ * confirming call (AFK-2419), as a terraform-job's waiting on a person's
+ * answer doesn't (`personsWaitHolds`), or its evaluator still mid-turn within its
  * grace (`waitsOnEvaluator`, AFK-8574), or a question the role has out
  * about it (`questionHolds`, AFK-7555). What the Promote wake passes over, as
  * `confirmDue` does.

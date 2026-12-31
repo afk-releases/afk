@@ -208,8 +208,9 @@ export interface AfkPrepare {
  * hold keeps the build back as it keeps the prepare wake (`holdsBuild`,
  * `pastTheHold`), and so do a prepare under way, a hold on the release
  * target, whatever would refuse the prepare at its start (`prepareHold`,
- * AFK-9992), a Delivery item on a mate in its cluster among them, and the
- * session that prepared the release before having it in hand
+ * AFK-9992), a Delivery item on a mate in its cluster among them, bar a
+ * terraform-job's that waits on a person's answer (`personsWaitHolds`), and
+ * the session that prepared the release before having it in hand
  * (`preparerHolds`). Where unanswered Delivery items alone keep the build
  * back, each one's delivery is stamped the first time (`afkItemSubject`,
  * AFK-14846): the time the next release's hold names.
@@ -443,7 +444,8 @@ export async function afkPrepareFailed(build: Pick<ReleaseBuild, "id" | "deliver
  * `prepareRelease` reads it at its start and again where its evaluation
  * throws (AFK-9992), and `afkPrepareDue` before afk tries a build: a
  * running delivery, a tool's call, or a card on the release target or on a
- * mate in its cluster (AFK-2419), less the card on a release prepared
+ * mate in its cluster (AFK-2419), bar a terraform-job's that waits on a
+ * person's answer (`personsWaitHolds`), less the card on a release prepared
  * before, which the prepare supersedes. Null where nothing does.
  */
 export async function prepareHold(product: Pick<Product, "id">, targetName: string, buildId: string, who: DeliveryAsker, standing?: Hold[]): Promise<Hold | null> {

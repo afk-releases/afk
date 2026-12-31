@@ -312,7 +312,7 @@ describe("the range gate", () => {
       const d = await evaluateDelivery(w.product, "stg", v, { sessionId: session.id, job: "ops_manager" }, ASK);
       const accept = { taken: 0 };
       const tool = deliveryTools({ productId: w.product.id, sessionId: session.id, approve: async () => (accept.taken++, { approved: true }) }).find((t) => t.name === "deliver") as TextTool;
-      expect(tool.description).toMatch(/`held` where a card on another target in its cluster stands, or where every unmet line of its evidence is one a wait lifts \(a range review reading, a soak counting\), naming them: nothing ran, the delivery stays evaluated and an Accept on its card stays unspent, so make the identical call again once they're met/);
+      expect(tool.description).toMatch(/`held` where a card on another target in its cluster holds it, or where every unmet line of its evidence is one a wait lifts \(a range review reading, a soak counting\), naming them: nothing ran, the delivery stays evaluated and an Accept on its card stays unspent, so make the identical call again once they're met/);
 
       const said = await tool.run({ delivery: d.id, change_set: d.changeText, what: "to stg" } as never);
       expect(said).toMatch(/Nothing ran, and delivery \S+ stays evaluated: stg's evidence waits on range review: .*an Accept on its card stays for that call\./);

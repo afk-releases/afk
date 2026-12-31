@@ -83,8 +83,9 @@ of what an event means.
   the tail (31 Dec 2026). A tail is rows and nothing else. A fold begun
   part-way can't say what the model, an open question or the agenda is, so
   those, the message box and the live relay wait for the state frame. It
-  carries no `id:`, so a reconnect after it still asks from the top. A row's id
-  is its event's seq, so each row keeps its id at the swap, a timeline row is
+  carries no `id:`, so a reconnect after it still asks from the top. Rows
+  take their ids from the seq of the event that made them, so each row has the
+  same id on both sides of the swap, a timeline row is
   keyed by that id alone, and virtua's `shift` holds the place being read as
   the earlier rows join in front.*
 - **A fold or the events, by how far behind the viewer is** (`FOLD_ABOVE`,

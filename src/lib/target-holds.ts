@@ -32,7 +32,9 @@ export type { Hold, HoldWhy } from "./target-holds-types";
  * target that acts in a cluster (`clusterOf`) is held by its mates there
  * too (AFK-2419): a running delivery to any of them, and a card standing
  * on any of them, since either moves or is about to move the cluster that
- * an evaluation of this one reads. The rest stay the target's own:
+ * an evaluation of this one reads. One wait holds no mate: a terraform-job
+ * evaluation's on a person's answer holds no helm or kubernetes target
+ * (`personsWaitHolds`, AFK-15276). The rest stay the target's own:
  *
  * - **delivery**: a delivery to the target, or to a mate in its cluster, is running;
  * - **tool**: a declared tool's call is running on it as its step (a
@@ -106,11 +108,26 @@ export function holdScope(productId: string, target: Pick<DeliveryTarget, "name"
   return cluster ? `${productId}/cluster:${cluster}` : `${productId}/${target.name}`;
 }
 
-/** The other targets of the product in `target`'s cluster, by name; none where it names no cluster. */
-async function matesOf(productId: string, target: DeliveryTarget | null): Promise<string[]> {
+/**
+ * Whether an evaluation of `waiting` that waits on a person's answer, an
+ * unanswered Delivery item or a Question naming it, holds `target` in its
+ * cluster (AFK-15276). A terraform-job's holds no helm or kubernetes
+ * target: it can stand for days, and its own confirming call plans again at
+ * its turn and applies nothing where a mate moved what the plan reads
+ * (`drifted`). An accepted item and a role's verdict stand for minutes, and
+ * a drift would void a yes already given, so `holds` never asks this of
+ * them. Every other pair holds, a terraform-job target behind a helm item
+ * included, since an apply can move the cluster under a helm change set.
+ */
+export function personsWaitHolds(waiting: Pick<DeliveryTarget, "spec">, target: Pick<DeliveryTarget, "spec">): boolean {
+  return waiting.spec.kind !== "terraform-job" || target.spec.kind === "terraform-job";
+}
+
+/** The other targets of the product in `target`'s cluster; none where it names no cluster. */
+async function matesOf(productId: string, target: DeliveryTarget | null): Promise<DeliveryTarget[]> {
   if (!target || !clusterOf(target)) return [];
   const scope = holdScope(productId, target);
-  return (await listDeliveryTargets(productId)).filter((t) => t.name !== target.name && holdScope(productId, t) === scope).map((t) => t.name);
+  return (await listDeliveryTargets(productId)).filter((t) => t.name !== target.name && holdScope(productId, t) === scope);
 }
 
 export interface HoldsOptions {
@@ -165,6 +182,19 @@ async function canSpend(q: DeferredQuestion, on: StillOn): Promise<boolean> {
   return on(q.sessionId);
 }
 
+/**
+ * What an evaluation waits on that holds the target asked about: its card, or
+ * its item live in its asker's conversation, which holds as a stored one does
+ * (AFK-7403), since its call waits on the person off the target's queue. With
+ * `passing`, a wait on a person's answer holds nothing (`personsWaitHolds`,
+ * AFK-15276), and only an accepted card is left.
+ */
+async function waitOn(d: Delivery, on: StillOn, passing: boolean) {
+  const card = await carded(d, on);
+  if (passing && !card?.answeredAt) return { card: null, live: null };
+  return { card, live: card ? null : liveItemOn(d.id) };
+}
+
 /** The Delivery item a `card` hold waits on, unanswered (AFK-14846): stored, or live where no stored one is; none for an accepted item or a Question. */
 function itemOf(card: DeferredQuestion | null): Pick<Hold, "item"> {
   if (!card) return { item: { live: true } };
@@ -189,7 +219,8 @@ export async function holds(product: Pick<Product, "id">, targetName: string, op
   const now = opts.now ?? Date.now();
   const out: Hold[] = [];
   const target = await getDeliveryTarget(product.id, targetName);
-  const mates = await matesOf(product.id, target);
+  const inScope = await matesOf(product.id, target);
+  const mates = inScope.map((t) => t.name);
   // Where a mate holds it, the hold says so: the target asked about is idle, and its cluster is not.
   const inCluster = (name: string) => (name === targetName ? "" : ` in ${clusterOf(target!)}, the cluster ${targetName} acts in`);
 
@@ -217,9 +248,7 @@ export async function holds(product: Pick<Product, "id">, targetName: string, op
       out.push({ why: "card", target: d.target, by, until: null, id: d.id, version: d.version, says: `${asker(d)}'s evaluation of ${d.target} at ${short(d.version)}${cluster ? ` in ${cluster}` : ""} waits on ${whose} verdict, and anything applied to ${targetName} now ${moves} (delivery ${d.id})` });
       continue;
     }
-    const card = await carded(d, on);
-    // A live card holds it as a stored one does (AFK-7403): its call waits on the person off the target's queue.
-    const live = !card && liveItemOn(d.id);
+    const { card, live } = await waitOn(d, on, inScope.some((t) => t.name === d.target && !personsWaitHolds(t, target!)));
     if (card || live) {
       // An accepted card waits on its identical call, not on the user (AFK-2784).
       const waits = !card

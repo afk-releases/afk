@@ -8,6 +8,7 @@ import type { Product } from "../domain/products";
 import type { DeliveryTarget } from "../domain/releases";
 import { releasePrep, releaseTarget } from "../release-target";
 import { cardsDelivery } from "../stored-card";
+import { CARD_ANSWERS, type DeferredQuestion } from "../domain/cards";
 import { trainBuilds } from "../store/bound/release-builds";
 import { listToolCalls } from "../store/bound/tools";
 import type { HoldWhy } from "../target-holds-types";
@@ -374,11 +375,12 @@ export async function stepRecord(productId: string, target: string, version: str
  * When each delivery to one of `mates` that held the step ended since
  * `since` (AFK-8983): only what ended after a promotion stood can rearm it,
  * so the read asks for that alone, and only one that held the step re-arms
- * it (`heldTheStep`, AFK-9048).
+ * it (`heldTheStep`, AFK-9048). A mate whose wait on a person's answer
+ * leaves the step alone is named in `passing` too (`personsWaitHolds`).
  */
-export async function matesEndedSince(productId: string, mates: string[], since: string): Promise<string[]> {
+export async function matesEndedSince(productId: string, mates: string[], since: string, passing: string[] = []): Promise<string[]> {
   const out: string[] = [];
-  for (const mate of mates) for (const d of await listDeliveries(productId, { target: mate, state: [...ENDED], finishedSince: since, limit: null })) if (d.finishedAt && (await heldTheStep(d))) out.push(d.finishedAt);
+  for (const mate of mates) for (const d of await listDeliveries(productId, { target: mate, state: [...ENDED], finishedSince: since, limit: null })) if (d.finishedAt && (await heldTheStep(d, passing.includes(mate)))) out.push(d.finishedAt);
   return out;
 }
 
@@ -388,14 +390,20 @@ export async function matesEndedSince(productId: string, mates: string[], since:
  * exactly it, or a stored question named it, before it ended, whatever the
  * item's answer. A failed, refused or superseded evaluation with neither
  * held nothing, so its end re-arms nothing. A live item that was never
- * stored leaves no row, and goes uncounted.
+ * stored leaves no row, and goes uncounted. With `passing`, its wait on a
+ * person's answer held nothing (AFK-15276), so of those only an accepted
+ * item counts.
  */
-export async function heldTheStep(d: Delivery): Promise<boolean> {
+export async function heldTheStep(d: Delivery, passing = false): Promise<boolean> {
   if (d.confirmedAt) return true;
   if (!d.finishedAt) return false;
   const { namesDelivery } = await import("../target-holds");
-  return (await deliveryAsksStored(d.productId, { id: d.id, target: d.target, createdAt: d.createdAt, finishedAt: d.finishedAt })).some((q) => (q.card ? cardsDelivery(q.card, d) : namesDelivery(q, d)));
+  const asks = (await deliveryAsksStored(d.productId, { id: d.id, target: d.target, createdAt: d.createdAt, finishedAt: d.finishedAt })).filter((q) => (q.card ? cardsDelivery(q.card, d) : namesDelivery(q, d)));
+  return asks.some((q) => !passing || acceptedItem(q));
 }
+
+/** Whether a stored ask is a Delivery item a person accepted, never a Question. */
+const acceptedItem = (q: DeferredQuestion): boolean => !!q.card && (q.labels ?? []).includes(CARD_ANSWERS.accept);
 
 /** When each tool call on `step` ended since `since` (AFK-8983), as `matesEndedSince` reads deliveries. */
 export async function callsEndedSince(productId: string, step: string, since: string): Promise<string[]> {
@@ -420,7 +428,7 @@ async function rearmedAt(product: Product, p: Promotion, targets: DeliveryTarget
   const target = targets.find((t) => t.name === p.target);
   const pressed = await pressedHub(product);
   if (pressed && waitsForPress(target, p.version, pressed)) after(pressed.finishedAt);
-  const [{ clusterOf }, { readTargetHold }] = await Promise.all([import("../target-holds"), import("../release-hold")]);
+  const [{ clusterOf, personsWaitHolds }, { readTargetHold }] = await Promise.all([import("../target-holds"), import("../release-hold")]);
   // A hold the role lifted keeps its row, so its lift counts as long as the step is due at a version taken before it.
   const left = await readTargetHold(product.id, p.target);
   if (left?.lifted) after(left.lifted.at);
@@ -428,7 +436,7 @@ async function rearmedAt(product: Product, p: Promotion, targets: DeliveryTarget
     if (end === "delivery") {
       const cluster = target ? clusterOf(target) : null;
       const mates = cluster ? targets.filter((t) => t.name !== p.target && clusterOf(t) === cluster) : [];
-      for (const at of await matesEndedSince(product.id, mates.map((m) => m.name), p.since)) after(at);
+      for (const at of await matesEndedSince(product.id, mates.map((m) => m.name), p.since, mates.filter((m) => !personsWaitHolds(m, target!)).map((m) => m.name))) after(at);
     } else if (end === "tool") {
       for (const at of await callsEndedSince(product.id, p.target, p.since)) after(at);
     }

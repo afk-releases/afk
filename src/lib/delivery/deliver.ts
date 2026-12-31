@@ -864,7 +864,8 @@ function meetDeliveryWaits(): void {
  * target names one (`holdScope`, AFK-2419): a second waits for the first,
  * and then finds the target moved under it. A card standing on a mate in
  * its cluster holds it, at the call and again at its turn, leaving it
- * evaluated (`heldByMateCard`).
+ * evaluated (`heldByMateCard`), bar a terraform-job's that waits on a
+ * person's answer beside a helm or kubernetes target (`personsWaitHolds`).
  */
 export async function confirmDelivery(
   product: Product,

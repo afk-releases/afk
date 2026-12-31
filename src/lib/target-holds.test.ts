@@ -289,6 +289,66 @@ describe("who holds a target in a cluster (AFK-2419)", () => {
     expect(await w.read("hub-bundle")).toMatchObject([{ why: "card", target: "hub", id: d.id }]);
   });
 
+  describe("behind a terraform-job evaluation that waits (AFK-15276)", () => {
+    /** The cluster with a kubernetes target afk syncs into it and a second root that changes it, and hub-infra evaluated by the ops manager. */
+    async function infra() {
+      const w = await cluster();
+      await db.putDeliveryTarget(w.product.id, "app", { kind: "kubernetes", pointer: { repo: "deploy", branch: "prd" }, sync: { by: "afk", context: "devsquad", path: "app", credential: null }, registry: null, config: null, migrations: null, health: null } as unknown as DeliveryTarget["spec"]);
+      await db.putDeliveryTarget(w.product.id, "pools", { ...TF, directory: "pools", cluster: "devsquad" });
+      const d = await w.evaluated("hub-infra", "s-ops", "ops_manager");
+      /** Each target `d` holds, by the hold's kind. */
+      const held = async () => {
+        const out: Record<string, string[]> = {};
+        for (const t of ["hub", "hub-bundle", "app", "pools", "hub-infra"]) out[t] = (await w.read(t)).map((h) => h.why);
+        return out;
+      };
+      return { ...w, d, held };
+    }
+    const PASSED = { hub: [], "hub-bundle": [], app: [], pools: ["card"], "hub-infra": ["card"] };
+    const HELD = { hub: ["card"], "hub-bundle": ["card"], app: ["card"], pools: ["card"], "hub-infra": ["card"] };
+
+    it("holds no helm or kubernetes mate on an unanswered item, stored or live, and still holds another root and itself", async () => {
+      const w = await infra();
+      const q = await w.card(w.d);
+      expect(await w.held()).toEqual(PASSED);
+      await db.withdrawDeferredQuestion(q.id, "taken back");
+      const { openLiveItem } = await import("./live-delivery-items");
+      const close = openLiveItem(w.d.id, { stop: new AbortController(), done: new Promise(() => {}) });
+      try {
+        expect(await w.held()).toEqual(PASSED);
+      } finally {
+        close();
+      }
+    });
+
+    it("holds no helm or kubernetes mate on a Question naming it", async () => {
+      const w = await infra();
+      await db.deferQuestion({ productId: w.product.id, todoId: null, sessionId: "s-ops", question: `May I deliver ${w.d.id.slice(0, 8)}?`, options: [{ label: "Yes" }, { label: "No" }] });
+      expect(await w.held()).toEqual(PASSED);
+    });
+
+    it("holds every mate once its item is accepted, until the Accept is spent", async () => {
+      const w = await infra();
+      const q = await w.card(w.d);
+      await db.answerDeferredQuestion(q.id, ["Accept"], null);
+      expect(await w.held()).toEqual(HELD);
+      expect(await w.read("hub")).toMatchObject([{ why: "card", target: "hub-infra", accepted: true, id: w.d.id }]);
+    });
+
+    it("holds every mate while it waits on a role's verdict", async () => {
+      const w = await infra();
+      const { askDeliveryVerdict } = await import("./store/bound/delivery-verdicts");
+      await askDeliveryVerdict({ productId: w.product.id, target: "hub-infra", version: SHA, deliveryId: w.d.id, judge: "ops_manager", digest: "d1", lines: ["a destroy"], askerJob: "ops_manager", askerSessionId: null });
+      expect(await w.held()).toEqual(HELD);
+    });
+
+    it("holds every mate while it runs", async () => {
+      const w = await infra();
+      await db.updateDelivery(w.d.id, { state: "running" });
+      expect((await w.read("hub")).map((h) => [h.why, h.target])).toEqual([["delivery", "hub-infra"]]);
+    });
+  });
+
   it("keeps tool calls, uncarded evaluations, landings and the lander's grace to their own target", async () => {
     const w = await cluster();
     await db.recordToolCall({ productId: w.product.id, tool: "terraform-plan", step: "hub-infra", args: {}, command: ["plan"], sessionId: "s-ops", job: "ops_manager", state: "running" });

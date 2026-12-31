@@ -227,7 +227,8 @@ describe("a delivery to a terraform-job target (AFK-906)", () => {
    * succeeded or failed), target and delivery label, its log, and the saved
    * plan's Secret. `perContext` keeps each context's cluster under a
    * directory of its own, and writes each Job made, by context and mode, to
-   * `order` across them; a context holding `slow` applies only once the test removes it.
+   * `order` across them; a context holding `slow` applies only once the test removes it,
+   * and one holding `moved` plans another change.
    * A Job's start time reads the test's clock, which `pnpm test:moved-clock`
    * moves ahead of the script's `date` (AFK-9371).
    */
@@ -278,7 +279,8 @@ case "$1 $2" in
         while [ -f "$S/slow" ]; do sleep 0.05; done
         [ -f "$S/saved" ] || exit 1; touch "$S/applied"; echo "Apply complete! Resources: 0 added, 1 changed, 0 destroyed."
         echo 'AFK-OUTPUTS: [{"name":"zone_name","value":"hub.example.com"},{"name":"admin_key","sensitive":true}]' ;;
-      *) if [ -f "$S/applied" ]; then echo 'AFK-CHANGES: []'; else
+      *) if [ -f "$S/applied" ]; then echo 'AFK-CHANGES: []'; elif [ -f "$S/moved" ]; then
+           echo 'AFK-CHANGES: [{"address":"module.aks.azurerm_kubernetes_cluster.this","type":"azurerm_kubernetes_cluster","actions":["update"],"changed":["node_count"]}]'; else
            echo 'AFK-CHANGES: [{"address":"module.aks.azurerm_kubernetes_cluster.this","type":"azurerm_kubernetes_cluster","actions":["update"],"changed":["sku_tier"]}]'; fi
          if [ "$mode" = save ] && [ -f "$S/expected" ]; then cat "$S/expected"; fi
          if [ "$mode" = save ] && [ ! -f "$S/mismatch" ]; then touch "$S/saved"; fi ;;
@@ -626,6 +628,36 @@ esac
       await db.spendDeferredClaim(q.id, "holder", async () => null);
       const b2 = await evaluateDelivery(w.product, "infra-b", "main", DO, w.world2);
       expect((await confirmDelivery(w.product, b2.id, { changeSet: b2.changeText, what: "b" }, DO, undefined, { world: w.world2 })).state).toBe("delivered");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, GIT_HEAVY_BOUND);
+
+  it("ends an accepted item's confirming call drifted, evaluated afresh and applying nothing, where a mate moved what its plan reads (AFK-15276)", async () => {
+    const w = await oneCluster();
+    try {
+      const a = await evaluateDelivery(w.product, "infra-a", "main", OPS, w.world2);
+      expect(a.changeText).toContain("sku_tier");
+      const q = await db.deferQuestion({
+        productId: w.product.id,
+        todoId: null,
+        sessionId: OPS.sessionId,
+        question: `Deliver ${a.version.slice(0, 7)} to infra-a`,
+        options: [{ label: "Accept" }, { label: "Decline" }],
+        card: { tool: "mcp__harness__delivery", proposal: { kind: "delivery", product: w.product.name, target: "infra-a", version: a.version, changeSet: a.changeText, what: "a" } },
+      });
+      // As a helm mate's delivery made while the item waited can leave it: the root's plan now reads the cluster otherwise.
+      writeFileSync(path.join(w.state, "ctx-a", "moved"), "");
+      await db.answerDeferredQuestion(q.id, ["Accept"], null);
+      const out = await confirmDelivery(w.product, a.id, { changeSet: a.changeText, what: "a" }, OPS, async () => ({ approved: true }), { world: w.world2 });
+      expect(out.state).toBe("drifted");
+      expect(out.delivery).toMatchObject({ id: a.id, state: "superseded", judgement: expect.stringContaining("the target moved after it was evaluated") });
+      const fresh = (out as { fresh: { id: string; state: string; changeText: string } }).fresh;
+      expect(fresh).toMatchObject({ state: "evaluated", changeText: expect.stringContaining("node_count") });
+      expect(fresh.id).not.toBe(a.id);
+      // Its evaluation's save, the turn's plan and the fresh evaluation's save: no apply was ever made.
+      expect(w.order()).toEqual(["ctx-a save", "ctx-a plan", "ctx-a save"]);
+      expect(existsSync(path.join(w.state, "ctx-a", "applied"))).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }

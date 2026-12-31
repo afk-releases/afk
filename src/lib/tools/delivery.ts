@@ -111,6 +111,7 @@ async function noteOf(product: Product, outcome: { state: "stored" | "held"; del
 /**
  * A stored Delivery item's note, telling its asker where the item holds afk's
  * own prepare (AFK-14846): on the release target or a mate in its cluster,
+ * bar a terraform-job, whose item holds no helm target (AFK-15276),
  * while it stands afk prepares no new release.
  */
 export async function withReleaseHeld(product: Product, target: string, stored: string): Promise<string> {

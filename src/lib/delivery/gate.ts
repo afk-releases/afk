@@ -1166,7 +1166,9 @@ const refuse = (why: string, killSwitch = false): DeliveryRefusal => (killSwitch
  * `sameAsker`'s: the same session, or a role such as the ops manager again
  * in a later wake (AFK-2784), and that rule is the target's own card's
  * alone: a card on a mate holds every asker, since what the evaluation
- * starts would move the cluster under it. A person's own press, Install
+ * starts would move the cluster under it. `holds` lists none for a
+ * terraform-job mate that waits on a person's answer where the target is
+ * helm or kubernetes (`personsWaitHolds`, AFK-15276). A person's own press, Install
  * now's, is the user's and goes over a card. A landing, the lander's grace
  * and an evaluation with no card hold only the ops manager's wakes, never
  * an evaluation.

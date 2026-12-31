@@ -890,6 +890,55 @@ describe("a prepared hub release holds the Promotes that wait for its press (AFK
     expect(await bundle()).toMatchObject({ rearmedAt: answered });
   });
 
+  it("re-arms hub-bundle on a hub-infra delivery only where it ran or its item was accepted, never on a wait nobody answered (AFK-15276)", async () => {
+    const w = await onHub();
+    await db.putDeliveryTarget(w.product.id, "hub-infra", { kind: "terraform-job", repo: "deploy", directory: "terraform", context: "colima", cluster: "colima", namespace: "afk-terraform", credential: null, health: null });
+    const { sha } = await w.landDeploy({ "hub/values.yaml": "release: g" });
+    await w.delivered("stg-hub-bundle", sha, new Date(Date.now() - 3_600_000).toISOString());
+    const bundle = async () => (await promotions(w.product, noLines)).due.find((p) => p.target === "hub-bundle");
+    /** A hub-infra evaluation put to a person by an item, or by a Question naming it. */
+    const asked = async (item: boolean) => {
+      const d = await w.evaluated("hub-infra", sha);
+      const q = await db.deferQuestion({
+        productId: w.product.id,
+        todoId: null,
+        sessionId: d.sessionId!,
+        question: item ? `Deliver ${sha.slice(0, 7)} to hub-infra` : `Shall I confirm delivery ${d.id.slice(0, 8)} on hub-infra?`,
+        options: [{ label: "Accept" }, { label: "Decline" }],
+        ...(item ? { card: { tool: "mcp__harness__delivery", proposal: { kind: "delivery" as const, product: "afk", target: "hub-infra", version: sha, changeSet: d.changeText, what: "a change" } } } : {}),
+      });
+      return { d, q };
+    };
+    let ms = 0;
+    const end = async (id: string, state: "declined" | "superseded" | "delivered") => {
+      const at = new Date(Date.now() + ++ms * 10).toISOString();
+      await db.updateDelivery(id, { state, finishedAt: at, ...(state === "delivered" ? { confirmedAt: at } : {}) });
+      return at;
+    };
+    // Unanswered, the item leaves the step due, so its end is news to nobody: declined, withdrawn or a Question alike.
+    const declined = await asked(true);
+    expect(await bundle()).toMatchObject({ rearmedAt: null });
+    await db.answerDeferredQuestion(declined.q.id, ["Decline"], null);
+    await end(declined.d.id, "declined");
+    const withdrawn = await asked(true);
+    await db.withdrawDeferredQuestion(withdrawn.q.id, "taken back");
+    await end(withdrawn.d.id, "superseded");
+    const named = await asked(false);
+    await db.answerDeferredQuestion(named.q.id, ["Accept"], null);
+    await end(named.d.id, "superseded");
+    expect(await bundle()).toMatchObject({ rearmedAt: null });
+    // Accepted, it held the step until it ended, though it never ran.
+    const accepted = await asked(true);
+    await db.answerDeferredQuestion(accepted.q.id, ["Accept"], null);
+    expect(await bundle()).toBeUndefined();
+    const spent = await end(accepted.d.id, "superseded");
+    expect(await bundle()).toMatchObject({ rearmedAt: spent });
+    // One that ran held it as any delivery in the cluster does.
+    const ran = await w.evaluated("hub-infra", sha);
+    const over = await end(ran.id, "delivered");
+    expect(await bundle()).toMatchObject({ rearmedAt: over });
+  });
+
   it("leaves hub-bundle under the ops manager's hold on it while a mate delivers, wakes it once when the hold lifts, and keeps another target's hold apart (AFK-9048)", async () => {
     const w = await onHub();
     const { sha } = await w.landDeploy({ "hub/values.yaml": "release: g" });

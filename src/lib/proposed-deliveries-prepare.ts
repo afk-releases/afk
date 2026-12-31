@@ -400,7 +400,7 @@ async function supersedes(a: AfkPrepareRead, taken: IncidentPast[], p: IncidentP
 async function afkPrepareHeld(a: AfkPrepareRead, pick: AfkPicked): Promise<boolean> {
   const standing = await holds(a.product, a.train.target);
   if (standing.some(holdsPrepare)) return true;
-  // A Delivery item on a mate holds it until it is answered.
+  // A Delivery item on a mate holds it until it is answered, bar one on a terraform-job (AFK-15276).
   const held = pick.built ? await prepareHolds(a.product, { target: a.train.target, buildId: pick.built.id, who: AFK_PROMOTION, standing }) : [];
   if (held.length) {
     await stampItems(a.opts, held);

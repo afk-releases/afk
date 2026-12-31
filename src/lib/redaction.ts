@@ -37,6 +37,12 @@ import { KEY_CHARS, keyShapesProblem, type KeyShape } from "./domain/click-op-pl
 export interface PatternRule {
   id: string;
   re: RegExp;
+  /**
+   * Literals one of which every match holds, in any case where `re` ignores
+   * case, so a string holding none of a set's is passed over with one test
+   * (`mightMatch`, AFK-15279). A rule that names none runs on every string.
+   */
+  needs?: readonly string[];
   /** What it reads as: fixed, or from the match (a Stripe key's mode). */
   label: string | ((match: string) => string);
   /** The capture group that is the secret, where the match carries context around it. */
@@ -74,65 +80,70 @@ function readBasic(secret: string): { label: string; tailOf: string } | null {
  * common prefix (AKIA, AIza, SG., ao[ar]) keeps the bare `\b`, since encoded prose could carry it.
  */
 export const PATTERNS: PatternRule[] = [
-  { id: "private-key", re: /-----BEGIN[ A-Z0-9]*PRIVATE KEY( BLOCK)?-----[\s\S]*?(?:-----END[ A-Z0-9]*PRIVATE KEY( BLOCK)?-----|$)/g, label: "private key", tail: false },
-  { id: "aws-access-key", re: /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b/g, label: "AWS access key" },
+  { id: "private-key", needs: ["-----BEGIN"], re: /-----BEGIN[ A-Z0-9]*PRIVATE KEY( BLOCK)?-----[\s\S]*?(?:-----END[ A-Z0-9]*PRIVATE KEY( BLOCK)?-----|$)/g, label: "private key", tail: false },
+  { id: "aws-access-key", needs: ["A3T", "AKIA", "ASIA", "ABIA", "ACCA"], re: /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b/g, label: "AWS access key" },
   {
     id: "aws-secret-key",
+    needs: ["aws"],
     re: /(aws.{0,20}?(?:secret|key).{0,20}?['"=:\s]{1,4})([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi,
     label: "AWS secret key",
     group: 2,
   },
-  { id: "github-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))gh[pousr]_[A-Za-z0-9]{36,255}\b/g, label: "GitHub token" },
-  { id: "github-pat", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))github_pat_[A-Za-z0-9_]{60,255}\b/g, label: "GitHub token" },
-  { id: "gitlab-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))glpat-[A-Za-z0-9_-]{20,}\b/g, label: "GitLab token" },
+  { id: "github-token", needs: ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))gh[pousr]_[A-Za-z0-9]{36,255}\b/g, label: "GitHub token" },
+  { id: "github-pat", needs: ["github_pat_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))github_pat_[A-Za-z0-9_]{60,255}\b/g, label: "GitHub token" },
+  { id: "gitlab-token", needs: ["glpat-"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))glpat-[A-Za-z0-9_-]{20,}\b/g, label: "GitLab token" },
   {
     id: "stripe-key",
+    needs: ["sk_live_", "sk_test_", "rk_live_", "rk_test_"],
     re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,247}\b/g,
     label: (m) => `stripe ${m.startsWith("rk_") ? "restricted" : m.includes("_live_") ? "live" : "test"} key`,
   },
-  { id: "stripe-webhook-secret", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))whsec_[A-Za-z0-9+/]{24,}={0,2}/g, label: "stripe webhook secret" },
-  { id: "slack-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))xox[abeoprs]-[A-Za-z0-9-]{10,250}\b/g, label: "Slack token" },
-  { id: "slack-webhook", re: /https:\/\/hooks\.slack\.com\/(?:services|workflows)\/[A-Za-z0-9+/]{40,}/g, label: "Slack webhook" },
-  { id: "anthropic-key", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{20,}/g, label: "Anthropic key" },
-  { id: "openai-key", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,}/g, label: "OpenAI key" },
-  { id: "google-api-key", re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g, label: "Google API key" },
+  { id: "stripe-webhook-secret", needs: ["whsec_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))whsec_[A-Za-z0-9+/]{24,}={0,2}/g, label: "stripe webhook secret" },
+  { id: "slack-token", needs: ["xox"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))xox[abeoprs]-[A-Za-z0-9-]{10,250}\b/g, label: "Slack token" },
+  { id: "slack-webhook", needs: ["https://hooks.slack.com/"], re: /https:\/\/hooks\.slack\.com\/(?:services|workflows)\/[A-Za-z0-9+/]{40,}/g, label: "Slack webhook" },
+  { id: "anthropic-key", needs: ["sk-ant-"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{20,}/g, label: "Anthropic key" },
+  { id: "openai-key", needs: ["T3BlbkFJ"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))sk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,}/g, label: "OpenAI key" },
+  { id: "google-api-key", needs: ["AIza"], re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g, label: "Google API key" },
   // Google's OAuth values (AFK-11666, AFK-11904): the authorization code its sign-in page hands back (`4/0…`), which a
   // person pastes for a click op's run, an access token (`ya29.…`) and a refresh token (`1//0…`).
-  { id: "google-auth-code", re: /(?:(?<![A-Za-z0-9_/-])|(?<=%[0-9A-Fa-f]{2}))4\/0[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, label: "Google sign-in code" },
-  { id: "google-oauth-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))(?:ya29\.|1\/\/0)[A-Za-z0-9_-]{20,}/g, label: (m) => (m.startsWith("ya29") ? "Google access token" : "Google refresh token") },
-  { id: "npm-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))npm_[A-Za-z0-9]{36}\b/g, label: "npm token" },
-  { id: "npmrc-auth", re: /(_auth(?:Token)?\s*=\s*)([^\s"'\\]{8,})/g, label: "npm token", group: 2 },
-  { id: "sendgrid-key", re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, label: "SendGrid key" },
+  { id: "google-auth-code", needs: ["4/0"], re: /(?:(?<![A-Za-z0-9_/-])|(?<=%[0-9A-Fa-f]{2}))4\/0[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g, label: "Google sign-in code" },
+  { id: "google-oauth-token", needs: ["ya29.", "1//0"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))(?:ya29\.|1\/\/0)[A-Za-z0-9_-]{20,}/g, label: (m) => (m.startsWith("ya29") ? "Google access token" : "Google refresh token") },
+  { id: "npm-token", needs: ["npm_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))npm_[A-Za-z0-9]{36}\b/g, label: "npm token" },
+  { id: "npmrc-auth", needs: ["_auth"], re: /(_auth(?:Token)?\s*=\s*)([^\s"'\\]{8,})/g, label: "npm token", group: 2 },
+  { id: "sendgrid-key", needs: ["SG."], re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, label: "SendGrid key" },
   // Vercel's prefixed tokens (AFK-6275): an integration's (vci_), a person's (vcp_), an app's access and refresh tokens (vca_, vcr_) and an API key (vck_).
-  { id: "vercel-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))vc[ipakr]_[A-Za-z0-9]{24,}\b/g, label: "Vercel token" },
+  { id: "vercel-token", needs: ["vci_", "vcp_", "vca_", "vck_", "vcr_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))vc[ipakr]_[A-Za-z0-9]{24,}\b/g, label: "Vercel token" },
   // A Kiro seat's API key (AFK-6738): kiro-cli sends it as `Authorization: Bearer ksk_…` on every call.
-  { id: "kiro-key", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))ksk_[A-Za-z0-9_-]{20,}/g, label: "Kiro key" },
+  { id: "kiro-key", needs: ["ksk_"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))ksk_[A-Za-z0-9_-]{20,}/g, label: "Kiro key" },
   // A Kiro sign-in's tokens from IAM Identity Center (AFK-8027, the Security lead's term 4.4): the hour's access token
   // (`aoa…`) and the refresh token (`aor…`), each base64 and often a `:`-joined signature. Its client secret is a JWT.
   {
     id: "identity-center-token",
+    needs: ["aoa", "aor"],
     re: /\bao[ar][A-Za-z0-9+/=_-]{32,}(?::[A-Za-z0-9+/=_-]{16,})?/g,
     label: (m) => (m.startsWith("aor") ? "Identity Center refresh token" : "Identity Center access token"),
   },
-  { id: "vault-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))hv[sb]\.[A-Za-z0-9_-]{24,}/g, label: "OpenBao token" },
-  { id: "afk-gateway-token", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))afkgw[12]\.[A-Za-z0-9_.-]{16,}\.[0-9a-f]{32,}\b/g, label: "afk gateway token" },
+  { id: "vault-token", needs: ["hvs.", "hvb."], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))hv[sb]\.[A-Za-z0-9_-]{24,}/g, label: "OpenBao token" },
+  { id: "afk-gateway-token", needs: ["afkgw"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))afkgw[12]\.[A-Za-z0-9_.-]{16,}\.[0-9a-f]{32,}\b/g, label: "afk gateway token" },
   // A fenced build's step credential at the cell agent's step forwarder (AFK-10183), which a RUN step that prints its env shows.
-  { id: "afk-step-credential", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))afkst1\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, label: "afk step credential" },
-  { id: "azure-storage-key", re: /(AccountKey=)([A-Za-z0-9+/]{86}==)/g, label: "Azure storage key", group: 2 },
+  { id: "afk-step-credential", needs: ["afkst1."], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))afkst1\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g, label: "afk step credential" },
+  { id: "azure-storage-key", needs: ["AccountKey="], re: /(AccountKey=)([A-Za-z0-9+/]{86}==)/g, label: "Azure storage key", group: 2 },
   // An Entra app's client secret, as the Azure portal shows it once (AFK-10225): three characters, a digit, then `Q~`, after gitleaks.
-  { id: "azure-client-secret", re: /(?:(?<![A-Za-z0-9_~.-])|(?<=%[0-9A-Fa-f]{2}))[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])/g, label: "Azure client secret" },
+  { id: "azure-client-secret", needs: ["Q~"], re: /(?:(?<![A-Za-z0-9_~.-])|(?<=%[0-9A-Fa-f]{2}))[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])/g, label: "Azure client secret" },
   {
     id: "url-password",
+    needs: ["://"],
     re: /(\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/"'`<>]{1,100}:)([^\s@/"'`<>]{3,200})(@[^\s"'`<>]+)/gi,
     label: "password",
     group: 2,
   },
-  { id: "jwt", re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, label: "JWT" },
+  { id: "jwt", needs: ["eyJ"], re: /(?:\b|(?<=%[0-9A-Fa-f]{2}))eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, label: "JWT" },
   // The Authorization header's prefix, shared by basic-auth and authorization-bearer, puts a quote or backslash between
   // any two runs of whitespace (AFK-7998): two runs either side of an optional quote backtracked quadratically on a long
   // run of spaces, and capping them would miss pretty-printed JSON, whose value sits on the next line.
   {
     id: "basic-auth",
+    needs: ["authorization"],
     re: /(\b(?:proxy-)?authorization\\?["']?\s*[:=]\s*(?:(?:\\["']?|["'])\s*)?basic\s+)([A-Za-z0-9+/]{8,}={0,2})(?![A-Za-z0-9+/=])/gi,
     label: "basic auth credential",
     group: 2,
@@ -142,11 +153,12 @@ export const PATTERNS: PatternRule[] = [
   // shorter than a bare bearer, where the header says it is one. A placeholder ($TOKEN, ${…}, <token>) stays.
   {
     id: "authorization-bearer",
+    needs: ["authorization"],
     re: /(\b(?:proxy-)?authorization\\?["']?\s*[:=]\s*(?:(?:\\["']?|["'])\s*)?bearer\s+)((?![$<{[%])[^\s"'`\\]{8,})/gi,
     label: "bearer token",
     group: 2,
   },
-  { id: "bearer", re: /(\b[Bb]earer\s+)([A-Za-z0-9._~+/-]{24,}=*)/g, label: "bearer token", group: 2 },
+  { id: "bearer", needs: ["Bearer", "bearer"], re: /(\b[Bb]earer\s+)([A-Za-z0-9._~+/-]{24,}=*)/g, label: "bearer token", group: 2 },
 ];
 
 /** One secret afk issued, and what it reads as once it is out. */
@@ -159,6 +171,27 @@ export interface Rules {
   exact: Map<string, string>;
   /** One alternation of every exact secret, longest first; null with none. */
   matcher: RegExp | null;
+  /** Whether a string holds anything one of `patterns` needs; null where one of them names nothing it needs, so every string is read. */
+  might: RegExp | null;
+}
+
+/** `literal` as an expression's source, each letter in either case where `anyCase`. */
+function literalSource(literal: string, anyCase: boolean): string {
+  const source = escape(literal);
+  return anyCase ? source.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`) : source;
+}
+
+/**
+ * One expression that finds any literal the patterns need (AFK-15279), or
+ * null where one of them names none. Most strings in a transcript hold none
+ * (71 of a seeded exploration's 71,289 did), and running each pattern over
+ * each of them was most of what a cold fold cost. Neither global nor
+ * sticky, so a test of it keeps nothing for the next.
+ */
+function mightMatch(patterns: readonly PatternRule[]): RegExp | null {
+  if (!patterns.every((p) => p.needs?.length)) return null;
+  const sources = patterns.flatMap((p) => p.needs!.map((n) => literalSource(n, p.re.ignoreCase)));
+  return sources.length > 0 ? new RegExp([...new Set(sources)].join("|")) : null;
 }
 
 /** The shortest value taken as a secret: below this, an exact match takes words out. */
@@ -181,7 +214,11 @@ const WALK = "encoded bytes whole (AFK-12822)";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 function encodedBytes(o: Record<string, unknown>, k: string): boolean {
   const v = o[k];
-  if (typeof v !== "string" || !BASE64.test(v)) return false;
+  return typeof v === "string" && holdsBytes(o, k) && BASE64.test(v);
+}
+
+/** Whether `o` is a shape whose `k` is encoded bytes, read before the value is, which may be long. */
+function holdsBytes(o: Record<string, unknown>, k: string): boolean {
   if (k === "data") return o.type === "base64" || (o.type === "image" && typeof o.mimeType === "string");
   if (k === "blob") return typeof o.mimeType === "string";
   return k === "base64" && typeof o.kiro_file === "string";
@@ -213,7 +250,12 @@ export function makeRules(exact: ExactSecret[], patterns: PatternRule[] = PATTER
   const version = sha(
     [WALK, ...patterns.map((p) => `${p.id}:${p.re.source}/${p.re.flags}:${p.group ?? 0}`), ...keys.map(sha).sort()].join("\n"),
   ).slice(0, 16);
-  return { version, patterns, exact: map, matcher };
+  return { version, patterns, exact: map, matcher, might: mightMatch(patterns) };
+}
+
+/** Whether any of the patterns could match in `text`: true wherever one of them names nothing it needs. */
+function mayMatch(text: string, rules: Rules): boolean {
+  return !rules.might || rules.might.test(text);
 }
 
 /** One string with the rules applied, and how many secrets it gave up. */
@@ -227,7 +269,8 @@ export function redactText(text: string, rules: Rules, opts: { patterns?: boolea
       return placeholder(rules.exact.get(m) ?? "secret", m);
     });
   }
-  if (opts.patterns !== false) {
+  // Asked of the text the exact matches left, since a placeholder's own words can be what a pattern needs.
+  if (opts.patterns !== false && mayMatch(out, rules)) {
     for (const rule of rules.patterns) {
       rule.re.lastIndex = 0;
       out = out.replace(rule.re, (...args: unknown[]) => {
@@ -278,13 +321,15 @@ export function redactValue<T>(value: T, rules: Rules, opts: { patterns?: boolea
 /** `o` with `walk` applied to each value but encoded bytes: a new object where anything changed, `o` where nothing did. */
 function walkEntries(o: Record<string, unknown>, walk: (v: unknown) => unknown): Record<string, unknown> {
   let changed = false;
-  const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(o)) {
+  const entries = Object.entries(o);
+  for (const entry of entries) {
+    const [k, x] = entry;
     const y = encodedBytes(o, k) ? x : walk(x);
-    if (y !== x) changed = true;
-    out[k] = y;
+    if (y === x) continue;
+    changed = true;
+    entry[1] = y;
   }
-  return changed ? out : o;
+  return changed ? Object.fromEntries(entries) : o;
 }
 
 /**

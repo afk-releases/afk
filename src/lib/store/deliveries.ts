@@ -115,6 +115,12 @@ export interface EvaluatedDelivery {
   evidence?: EvidenceItem[];
 }
 
+/** What a refusal writes where nothing was evaluated: whose try at which version, and why it was refused. */
+export interface RefusedDelivery extends Pick<EvaluatedDelivery, "productId" | "target" | "version" | "changeText" | "job"> {
+  what: string;
+  judgement: string;
+}
+
 /** How a delivery moves on: its state, and whatever the step adds. */
 export interface DeliveryPatch {
   state?: DeliveryState;
@@ -149,6 +155,39 @@ function deliverReachOf(spec: DeliveryTargetSpec | null): { tool: "vercel" | "gi
   return null;
 }
 
+/** The two writes that put a delivery on the record: an evaluation, and a try refused before one. */
+function deliveryRecords(db: PgDb, deliveryRow: (id: string) => Promise<DeliveryRow | undefined>, siemDelivery: (d: Delivery) => Promise<void>) {
+  const insert = async (d: EvaluatedDelivery & { state: DeliveryState; at: string; what: string | null; judgement: string | null; finishedAt: string | null }): Promise<Delivery> => {
+    const id = randomUUID();
+    await db.prepare(
+      `INSERT INTO deliveries (id, product_id, target, version, state, changes, change_text, pins, session_id, job, evidence, created_at, what, judgement, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, d.productId, d.target, d.version, d.state, JSON.stringify(d.changes), d.changeText, JSON.stringify(d.pins), d.sessionId, d.job, JSON.stringify(d.evidence ?? []), d.at, d.what, d.judgement, d.finishedAt);
+    return toDelivery((await deliveryRow(id))!);
+  };
+  return {
+    async recordEvaluation(input: EvaluatedDelivery): Promise<Delivery> {
+      const at = now();
+      await db.prepare("UPDATE deliveries SET state = 'superseded', finished_at = ? WHERE product_id = ? AND target = ? AND state = 'evaluated'").run(
+        at, input.productId, input.target,
+      );
+      return await insert({ ...input, state: "evaluated", at, what: null, judgement: null, finishedAt: null });
+    },
+
+    /**
+     * A try refused before anything was evaluated, on the record as a
+     * delivery already `refused` (AFK-15292). It writes that row alone: an
+     * evaluation standing on the target, and the Delivery item on it, stay
+     * as they were, where `recordEvaluation` would supersede it.
+     */
+    async recordRefusal(tried: RefusedDelivery, at: string = now()): Promise<Delivery> {
+      const d = await insert({ ...tried, changes: [], pins: {}, sessionId: null, state: "refused", at, finishedAt: at });
+      await siemDelivery(d);
+      return d;
+    },
+  };
+}
+
 /**
  * Delivery targets and deliveries (AFK-636, ADR 0064). A target is one row
  * per product and name, written only once the user has accepted it on a
@@ -166,6 +205,8 @@ export function makeDeliveries(db: PgDb) {
     return db.inTransaction() ? await read() : await keptRows(db.generations, JSON.stringify([sql, args]), read);
   };
   const deliveryRow = async (id: string) => (await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(id)) as DeliveryRow | undefined;
+  /** A delivery's record for the SIEM export, sent as each change of its state is written (AFK-1061). */
+  const siemDelivery = (d: Delivery) => siem({ stream: "delivery", sessionId: d.sessionId, productId: d.productId, record: { ...d } });
   async function putDeliveryTarget(productId: string, name: string, spec: DeliveryTargetSpec): Promise<DeliveryTarget> {
     await refuseUnmanagedById(db, productId, "delivers it anywhere");
     const at = now();
@@ -280,18 +321,7 @@ export function makeDeliveries(db: PgDb) {
       return await db.transaction(async () => await dropTarget(productId, name))();
     },
 
-    async recordEvaluation(input: EvaluatedDelivery): Promise<Delivery> {
-      const at = now();
-      const id = randomUUID();
-      await db.prepare("UPDATE deliveries SET state = 'superseded', finished_at = ? WHERE product_id = ? AND target = ? AND state = 'evaluated'").run(
-        at, input.productId, input.target,
-      );
-      await db.prepare(
-        `INSERT INTO deliveries (id, product_id, target, version, state, changes, change_text, pins, session_id, job, evidence, created_at)
-         VALUES (?, ?, ?, ?, 'evaluated', ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, input.productId, input.target, input.version, JSON.stringify(input.changes), input.changeText, JSON.stringify(input.pins), input.sessionId, input.job, JSON.stringify(input.evidence ?? []), at);
-      return toDelivery((await deliveryRow(id))!);
-    },
+    ...deliveryRecords(db, deliveryRow, siemDelivery),
 
     async getDelivery(id: string): Promise<Delivery | null> {
       const r = await deliveryRow(id);
@@ -326,10 +356,7 @@ export function makeDeliveries(db: PgDb) {
       );
       if (opts.from && wrote.changes === 0) return null;
       const d = toDelivery((await deliveryRow(id))!);
-      // Each change of a delivery's state, as it is written (AFK-1061).
-      if (patch.state && patch.state !== r.state) {
-        await siem({ stream: "delivery", sessionId: d.sessionId, productId: d.productId, record: { ...d } });
-      }
+      if (patch.state && patch.state !== r.state) await siemDelivery(d);
       return d;
     },
 

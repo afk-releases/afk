@@ -58,7 +58,7 @@ const LINES = ["stg-hub", "hub", "hub-bundle", "acme-cell-fence"].map((t) => `de
 
 describe("afk's promotions past a Delivery item on hub-infra (AFK-15276)", () => {
   /** Staging runs `held`, hub's own evaluation at it stands with its lines met, and an item for `carded` waits on a person. */
-  async function board(carded: "hub-infra" | "tools") {
+  async function board(carded: "hub-infra" | "hub-bundle" | "tools") {
     const w = await world();
     process.env.AFK_RELEASE_TARGET = `${w.product.slug}/hub`;
     const put = async (name: string, script: string, staging = false) => {
@@ -142,6 +142,21 @@ describe("afk's promotions past a Delivery item on hub-infra (AFK-15276)", () =>
     for (let i = 0; i < 2; i++) await w.tick();
     expect((await db.getDelivery(w.hub.id))!.state).toBe("evaluated");
     expect(w.prepared()).toBe("");
+    expect(await w.stateAt("acme-cell-fence", w.held)).toBeNull();
+  });
+
+  it("leaves an item on the step's own target standing where its promotion at a newer version is refused, and counts the try (AFK-15292)", async () => {
+    const w = await board("hub-bundle");
+    // The second tick falls inside the gap after the first's try, so it tries nothing.
+    for (let i = 0; i < 2; i++) {
+      await w.tick();
+      expect(await db.getDelivery(w.d.id)).toEqual(w.d);
+      expect(await db.getDeferredQuestion(w.item.id)).toMatchObject({ answeredAt: null, withdrawnAt: null });
+      expect(await db.listDeliveries(w.product.id, { target: "hub-bundle", version: w.held, limit: null })).toMatchObject([
+        { state: "refused", job: "afk_promotion", what: expect.stringMatching(/^afk's promotion: hub-bundle at /), judgement: expect.stringContaining("an evaluation now would void it") },
+      ]);
+    }
+    // Still standing, the item holds its mates in the cluster.
     expect(await w.stateAt("acme-cell-fence", w.held)).toBeNull();
   });
 });

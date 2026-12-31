@@ -840,12 +840,10 @@ describe("a staging fence's restage afk stops trying (AFK-11802)", () => {
   const stale: StaleStagingFence = { target: "stg-cell-fence", version: "c49d46f".padEnd(40, "0"), why: "stg-cell-fence's candidate c49d46f rendered afk-cell 0.3.377, and stg-hub names afk-cell 0.3.382 now" };
   const TIP = "f00dfeed0123456789";
 
-  /** afk's promotion over the same store, its restage refused at evaluate as a hold met after the read would refuse it, recorded as `recordRefusal` records one. */
+  /** afk's promotion over the same store, its restage refused at evaluate as a hold met after the read would refuse it, recorded by the store's `recordRefusal` at the test's clock. */
   function promoter(s: typeof store, world: OpsWakeSweepWorld, restage: StaleStagingFence[], clock: { now: number }): PromoteWorld {
-    const refuse = async (product: { id: string }, target: string, version: string, what: string, why: string) => {
-      const d = await s.recordEvaluation({ productId: product.id, target, version, changes: [], changeText: "(not evaluated: afk's promotion was refused first)", pins: {}, sessionId: null, job: AFK_PROMOTION_JOB });
-      return (await s.updateDelivery(d.id, { state: "refused", what, judgement: why, finishedAt: new Date(clock.now).toISOString() }))!;
-    };
+    const refuse = (product: { id: string }, target: string, version: string, what: string, why: string) =>
+      s.recordRefusal({ productId: product.id, target, version, changeText: "(not evaluated: afk's promotion was refused first)", job: AFK_PROMOTION_JOB, what, judgement: why }, new Date(clock.now).toISOString());
     const none = async () => [];
     return {
       policy: (p) => readOpsPolicy(p.id, world),

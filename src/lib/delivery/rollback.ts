@@ -203,10 +203,8 @@ export async function platformRollbackWorld(): Promise<RollbackWorld> {
     evaluate: (product, target, version, who) => deliver.evaluateDelivery(product, target, version, who),
     // Its delivery runs on past the sweep's tick; the record says how it ends.
     confirm: (product, id, carried, who) => deliver.confirmDelivery(product, id, carried, who, undefined, { waitMs: 2_000 }),
-    recordRefusal: async (product, target, version, what, why) => {
-      const d = await deliveries.recordEvaluation({ productId: product.id, target, version, changes: [], changeText: "(not evaluated: afk's rollback was refused first)", pins: {}, sessionId: null, job: AFK_ROLLBACK_JOB });
-      return (await deliveries.updateDelivery(d.id, { state: "refused", what, judgement: why, finishedAt: new Date().toISOString() }))!;
-    },
+    recordRefusal: (product, target, version, what, why) =>
+      deliveries.recordRefusal({ productId: product.id, target, version, changeText: "(not evaluated: afk's rollback was refused first)", job: AFK_ROLLBACK_JOB, what, judgement: why }),
     refuseEvaluation: async (id, what, why) => {
       await deliveries.updateDelivery(id, { state: "refused", what, judgement: why, finishedAt: new Date().toISOString() }, { from: "evaluated" });
     },

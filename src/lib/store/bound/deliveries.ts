@@ -13,6 +13,7 @@ export const {
   removeDeliveryTarget,
   writeTargetsIf,
   recordEvaluation,
+  recordRefusal,
   getDelivery,
   updateDelivery,
   markDeliveryHeld,

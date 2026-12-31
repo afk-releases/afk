@@ -514,10 +514,8 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
       await deliveries.updateDelivery(id, { state: "refused", judgement, finishedAt: new Date().toISOString() });
     },
     tellStuck: async (product, d, line, why) => (await import("./promote-stuck")).tellStuckPromotion(product, d, { line, why }),
-    recordRefusal: async (product, target, version, what, why) => {
-      const d = await deliveries.recordEvaluation({ productId: product.id, target, version, changes: [], changeText: "(not evaluated: afk's promotion was refused first)", pins: {}, sessionId: null, job: AFK_PROMOTION_JOB });
-      return (await deliveries.updateDelivery(d.id, { state: "refused", what, judgement: why, finishedAt: new Date().toISOString() }))!;
-    },
+    recordRefusal: (product, target, version, what, why) =>
+      deliveries.recordRefusal({ productId: product.id, target, version, changeText: "(not evaluated: afk's promotion was refused first)", job: AFK_PROMOTION_JOB, what, judgement: why }),
     stopped: async () => (await import("../kill-switch")).killSwitchRefusal("A delivery"),
     held: async (product, target, version, schedule) => {
       const { afkHeld, storeAfkHoldWorld } = await import("./afk-holds");

@@ -73,7 +73,8 @@ of what an event means.
   still stands.*
 - **A long session's newest rows go ahead of its fold** (AFK-15279). *From the
   `hub` delivery that carries AFK-15279's change, a page opening from the top a
-  session past `FOLD_ABOVE` events, whose fold isn't kept, is first sent a
+  session past `FOLD_ABOVE` events, whose fold isn't kept under the redaction
+  rules as they are then (`foldKept`), is first sent a
   `tail` event: the rows that the last 300 events fold to on their own
   (`tailOf`, `TAIL_EVENTS`), redacted, slimmed and cut as the fold's rows are.
   The one state frame still follows with the whole conversation and replaces

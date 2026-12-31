@@ -84,9 +84,9 @@ just types. 2.1.296 withholds the Artifact tool from an SDK host unless
 `CLAUDE_CODE_ARTIFACT` is set (`sdk_default_off`), so `sessionEnv` sets it. It
 also makes `/design` the user's command alone, so a session draws from the
 Design Artifact type that `Artifact` `quickstart` (`intent: "design"`) names.
-`tsc` and both suites were clean on the bump. The deny strings were not
+The deny strings were not
 re-diffed against an extension bundle this time. Re-checked live on a scratch
-server, on the default account (Dev Squad Ltd): `init` reported 2.1.296 in
+server: `init` reported 2.1.296 in
 `auto`, the Artifact tool was there and quickstart found the Design type,
 `rate_limit_event` arrived, the catalogue served Opus 5.5 as before, and one
 session's `SendMessage` reached a peer, which answered.
@@ -101,10 +101,10 @@ without the variable, and `false` takes all four away. The entrypoint spoof
 stays, for the reasons `sessionEnv`'s comment gives, none of them the Artifact
 tool.
 
-From the `hub` delivery that carries AFK-15171's change, sessions run CLI
-2.1.358 with the models, compaction and forks of 2.1.296 pinned back
-(its record). From the `hub`
-delivery that carries AFK-15175's change, `opus` is Opus 5.6.
+Since the `hub` delivery that carried AFK-15171 and AFK-15175 at 00:18 UTC on
+31 Dec 2026, sessions run CLI 2.1.358 with 2.1.296's models, compaction and
+forks pinned back (its record),
+but `opus` is Opus 5.6.
 
 One thing this bump surfaced that the CLI-upgrade mechanism above doesn't
 cover: the picker reaching *this repo's dev run* (`localhost:2351`, restarted
@@ -381,7 +381,8 @@ wait for the user to tell you how to proceed."*, with
 `tool_result_meta[].non_execution_kind: "cancelled"` and no
 `permission_decision`. No person did anything. Read in 2.1.296's binary, one
 function picks the text: `permission-stop` has its own, and `interrupt` says
-"Nothing refused it" only behind the server-side flag `tengu_fizzy_grove`.
+"Nothing refused it" only behind the server-side flag `tengu_fizzy_grove`
+(2.1.358 also takes `CLAUDE_CODE_FIZZY_GROVE=1`, which afk sets).
 Every other cause gets that sentence, and the cancel is written on an
 already-aborted turn, so no PostToolUse(Failure) hook runs and PostToolBatch
 hooks are cancelled. So `phantom-cancel.ts` recognises that exact text and kind

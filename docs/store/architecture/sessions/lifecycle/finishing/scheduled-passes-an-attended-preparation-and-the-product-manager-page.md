@@ -61,7 +61,7 @@ the session (`endsOnStamp`, which reads the pass off the first prompt with
 `scheduledPassOf`), its stamping turn, and every turn after it (an answer's
 revive, a peer's message), ends with the turn whatever the rest says
 (`session_ended` `{ by: "finished", stamped: true }`), unless the user is in
-that turn or, from the `hub` delivery that carries AFK-15176's change, a
+that turn or, from the `hub` delivery that carried AFK-15176's change at 00:18 UTC on 31 Dec 2026, a
 subagent the pass launched is still live (`SubagentKeep` in
 `subagent-keep.ts`: the turn its report starts decides again, and the end
 goes ahead at `WAITING_CEILING_MS` from the first end put off). That ending withdraws nothing, so its Inbox

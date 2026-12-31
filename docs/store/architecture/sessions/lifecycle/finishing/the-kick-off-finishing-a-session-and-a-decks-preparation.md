@@ -43,7 +43,7 @@ first sitting always was, so the stage, Start, Finish, End and
 **A `finished` verdict ends the session, ten minutes later** — every job but a
 Do (`endsOnFinish`), and, from the `hub` delivery that carried AFK-11406's
 change at 09:23 UTC on 28 Nov 2026, but a click op's driver whose run is live, which its idle end signs
-out and ends five minutes after its turn instead ([A click op's driver](../a-click-ops-driver.md)). From the `hub` delivery that carries AFK-15176's change, a role's finish hold is put off while a subagent or workflow it launched is still live (`SubagentKeep` in `subagent-keep.ts`), until the turn its report starts, or `WAITING_CEILING_MS` from the first end put off. Until AFK-1955 a `product_manager` session whose current
+out and ends five minutes after its turn instead ([A click op's driver](../a-click-ops-driver.md)). From the `hub` delivery that carried AFK-15176's change at 00:18 UTC on 31 Dec 2026, a role's finish hold is put off while a subagent or workflow it launched is still live (`SubagentKeep` in `subagent-keep.ts`), until the turn its report starts, or `WAITING_CEILING_MS` from the first end put off. Until AFK-1955 a `product_manager` session whose current
 deck still had an unanswered slide was excluded too (AFK-380), waiting for a
 day's sitting. A kick-off keeps no session alive: each input reaches the live
 product manager or wakes one with the sitting's rules (below). A preparation

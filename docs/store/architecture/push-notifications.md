@@ -62,7 +62,7 @@ and when a window closes.
   sees, never whom an item pushes: a push still goes only to its addressees,
   an assignee among them. A stored
   question's item is its asker's (`questions:<todoId>` for a Do,
-  `questions:<sessionId>` otherwise, or, from the `hub` delivery that carries AFK-14540's change, the item a re-placed question joined, below), and its appearance is its newest open
+  `questions:<sessionId>` otherwise, or, from the `hub` delivery that carried AFK-14540's change at 00:18 UTC on 31 Dec 2026, the item a re-placed question joined, below), and its appearance is its newest open
   question's arrival, so **a new batch from the same asker pushes again**,
   and an older batch left open after the newer one is answered does not.
 - **A minute's worth is one push.** The first unpushed item opens a
@@ -140,7 +140,7 @@ and when a window closes.
   another session of the same role, on the same product, withdrew within the
   minute with words naming one of its ids, or a prefix of 8 characters or
   more ("Re-placed as 33d12d81"), once that item has left. From the `hub`
-  delivery that carries AFK-14540's change, while that item still lists
+  delivery that carried AFK-14540's change at 00:18 UTC on 31 Dec 2026, while that item still lists
   another question, the withdrawal moves the re-placed question, with its
   batch, into that item instead: `withdraw_questions` calls `joinReplaced`
   (`inbox-replaces.ts`), which writes the item's key into the question's

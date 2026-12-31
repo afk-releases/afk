@@ -55,7 +55,7 @@ restart takes the process at once, since the grace was armed in the last
 server's memory. A runner spawned before AFK-2366 does not say it.
 
 **A role's own end waits for a subagent it launched** (AFK-15176). From the
-`hub` delivery that carries AFK-15176's change, three ends of a role's
+`hub` delivery that carried AFK-15176's change at 00:18 UTC on 31 Dec 2026, three ends of a role's
 session are put off while a `local_agent` or `local_workflow` task of its own
 is live (`liveSubagents` in `rest-verdict.ts`, ambient ones left out): a
 route that woke it letting go (`endIfReleased` in `reach-run.ts`), a scheduled

@@ -80,7 +80,7 @@ of what an event means.
   The one state frame still follows with the whole conversation and replaces
   them. The time to read, fold and send the whole grows with the session, while
   the tail is one short read: on a copy, ten first openings of the seeded
-  10,000-event exploration took 1,416 to 1,928 ms on main and 108 to 222 ms with
+  10,000-event exploration took 1,416 to 1,928 ms on main and 131 to 230 ms with
   the tail (31 Dec 2026). A tail is rows and nothing else. A fold begun
   part-way can't say what the model, an open question or the agenda is, so
   those, the message box and the live relay wait for the state frame. It

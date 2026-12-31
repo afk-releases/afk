@@ -2,7 +2,7 @@ import { answerRefusal, ownerOfSessionId } from "@/lib/owners";
 import { listClients } from "@/lib/store/bound/clients";
 import { getTodo, listProductNames } from "@/lib/store/bound/products";
 import { countSessionEventsSince, explorationStandings, getSession, listSessionEvents } from "@/lib/store/bound/sessions";
-import { foldJsonParts, foldOf, type FoldRead } from "@/lib/fold-cache";
+import { foldJsonParts, foldKept, foldOf, tailOf, type FoldRead } from "@/lib/fold-cache";
 import { redactEvent, redactEvents } from "@/lib/redact-read";
 import { slimEvent, slimEvents } from "@/lib/slim-event";
 import { currentRules, rulesNow } from "@/lib/redaction-rules";
@@ -21,7 +21,7 @@ import { scopeOfSession } from "@/lib/scope-of";
 import { meets, roleIn, ROLE_NAME, type Sight } from "@/lib/sight";
 import { fromAnotherSite } from "@/lib/sign-in";
 import { isAutomated } from "@/lib/automated";
-import type { SessionState } from "@/lib/transcript";
+import type { SessionState, SessionTail } from "@/lib/transcript";
 import { log } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * SSE transcript stream: one `state` frame with the conversation as it stands
- * at ?from=<seq>, then live events from whichever process carries the
+ * at ?from=<seq> (a long session's newest rows ahead of it, AFK-15279), then live events from whichever process carries the
  * session — following it across a revive or an adoption (AFK-758), rather
  * than staying bound to the one it found at connect.
  *
@@ -87,6 +87,58 @@ type Params = { params: Promise<{ id: string }> };
  */
 const FOLD_ABOVE = 500;
 
+/** The state frame's data, and the seq it leaves the viewer on. */
+interface StateFrame {
+  seq: number;
+  data: string | AsyncIterable<string>;
+}
+
+/** The events since `from` as the state frame. */
+async function deltaState(id: string, from: number): Promise<StateFrame> {
+  const events = redactEvents(slimEvents(await listSessionEvents(id, from)), await currentRules());
+  const delta: SessionState = {
+    kind: "delta",
+    seq: events.length > 0 ? events[events.length - 1].seq : from,
+    events,
+  };
+  return { seq: delta.seq, data: JSON.stringify(delta) };
+}
+
+/** The whole conversation's fold as the state frame. */
+async function foldState({ id, status }: HarnessSession): Promise<StateFrame> {
+  const fold = await foldOf(id);
+  const head: Omit<Extract<SessionState, { kind: "snapshot" }>, "snapshot"> = {
+    kind: "snapshot",
+    seq: fold.seq,
+    status,
+  };
+  return { seq: fold.seq, data: snapshotFrame(JSON.stringify(head), fold) };
+}
+
+/** Whether a viewer at `from` is sent the fold rather than the events since. */
+async function farBehind(id: string, from: number): Promise<boolean> {
+  return (await countSessionEventsSince(id, from)) > FOLD_ABOVE;
+}
+
+/**
+ * A long session's newest rows as a `tail` frame (AFK-15279), or null where
+ * there are none to send ahead. For a page with nothing yet, opening a
+ * session with no kept fold to serve (`foldKept`): its whole log has still to be read and
+ * folded, and then sent, and all three grow with the session, where the
+ * newest rows take one short read. A failure is said in the log alone, since
+ * the state frame brings the same rows.
+ */
+async function tailFrame(id: string): Promise<string | null> {
+  try {
+    if (await foldKept(id)) return null;
+    const tail: SessionTail = { items: await tailOf(id) };
+    return tail.items.length > 0 ? `event: tail\ndata: ${JSON.stringify(tail)}\n\n` : null;
+  } catch (e) {
+    log.warn("sessions/stream", `could not send the newest rows of ${id} ahead of the transcript`, e);
+    return null;
+  }
+}
+
 /**
  * The conversation as it stands at `from`: the events since, when there are
  * few, or the fold of the whole thing when there are many.
@@ -114,35 +166,25 @@ const FOLD_ABOVE = 500;
  * rest pass through `redactEvent` here. Each is slimmed first (`slimEvent`,
  * AFK-3672): no picture's bytes, and no `tool_use_result`, since the browser
  * reads neither and one design's stills made a first frame of 8.4 MB.
+ *
+ * A page opening a long session whose fold isn't kept is sent its newest
+ * rows ahead of that frame (`tailFrame`, AFK-15279). Answers the seq the
+ * state frame leaves the viewer on, or null where the stream closed part-way.
  */
-async function stateAt(
-  id: string,
-  from: number,
-  status: SessionStatus,
-): Promise<{ seq: number; data: string | AsyncIterable<string> }> {
-  if (await countSessionEventsSince(id, from) <= FOLD_ABOVE) {
-    const events = redactEvents(slimEvents(await listSessionEvents(id, from)), await currentRules());
-    const delta: SessionState = {
-      kind: "delta",
-      seq: events.length > 0 ? events[events.length - 1].seq : from,
-      events,
-    };
-    return { seq: delta.seq, data: JSON.stringify(delta) };
-  }
-  const fold = await foldOf(id);
-  const head: Omit<Extract<SessionState, { kind: "snapshot" }>, "snapshot"> = {
-    kind: "snapshot",
-    seq: fold.seq,
-    status,
-  };
-  return { seq: fold.seq, data: snapshotFrame(JSON.stringify(head), fold) };
+async function catchUp(record: HarnessSession, from: number, frame: (text: string) => void, closed: () => boolean): Promise<number | null> {
+  const fold = await farBehind(record.id, from);
+  const tail = fold && from === 0 ? await tailFrame(record.id) : null;
+  if (closed()) return null;
+  if (tail) frame(tail);
+  const state = fold ? await foldState(record) : await deltaState(record.id, from);
+  return (await writeState(state, frame, closed)) ? state.seq : null;
 }
 
 /**
  * Write the state frame: whole, or a long session's fold in pieces as it is
  * made (AFK-11490). False where the stream closed part-way.
  */
-async function writeState(state: { seq: number; data: string | AsyncIterable<string> }, frame: (text: string) => void, closed: () => boolean): Promise<boolean> {
+async function writeState(state: StateFrame, frame: (text: string) => void, closed: () => boolean): Promise<boolean> {
   const pieces = typeof state.data === "string" ? [state.data] : state.data;
   frame(`id: ${state.seq}\nevent: state\ndata: `);
   for await (const piece of pieces) {
@@ -202,7 +244,7 @@ export async function GET(req: Request, { params }: Params) {
       const frame = (text: string) => controller.enqueue(encoder.encode(text));
 
       // Listening before the catch-up is read (AFK-654): an event written
-      // while `stateAt` awaits the store would otherwise be in neither the
+      // while `catchUp` awaits the store would otherwise be in neither the
       // catch-up nor the relay. What arrives meanwhile is held, and relayed
       // after the state frame where the catch-up did not cover it.
       // One that has already ended is no process (AFK-2309): it stays in the
@@ -329,9 +371,9 @@ export async function GET(req: Request, { params }: Params) {
 
       // The catch-up, whole, before anything live. Its `id:` is what a
       // reconnect comes back with, so a fold is never served twice.
-      const state = await stateAt(id, from, record.status);
-      relayed = state.seq;
-      if (!(await writeState(state, frame, () => closed))) return;
+      const caughtUp = await catchUp(record, from, frame, () => closed);
+      if (caughtUp === null) return;
+      relayed = caughtUp;
       // What this reader may do here (AFK-1039): a Viewer's box is a line instead.
       await sayReader();
       // Read before anyone is told who is here, so `detached` follows the

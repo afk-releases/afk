@@ -15,11 +15,11 @@ const FRAME_MS = 16;
 const SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
 
 /** A transcript as the panel draws it: a row for each id it is handed, carrying that id, in a scroller. */
-function Panel({ sessionId, loading = false, rows, mounted, atEnd = true, idless = false }: { sessionId: string; loading?: boolean; rows: number; mounted: string[]; atEnd?: boolean; idless?: boolean }) {
+function Panel({ sessionId, loading = false, partial = false, rows, mounted, atEnd = true, idless = false }: { sessionId: string; loading?: boolean; partial?: boolean; rows: number; mounted: string[]; atEnd?: boolean; idless?: boolean }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const items = Array.from({ length: rows }, (_, i) => (i === rows - 1 && idless ? {} : { id: `i${i}` }));
-  usePageWaits({ sessionId, loading, items, scrollerRef, inputRef });
+  usePageWaits({ sessionId, loading, partial, items, scrollerRef, inputRef });
   return (
     <div>
       <div
@@ -114,6 +114,29 @@ describe("usePageWaits: an opening", () => {
     expect(r.waits).toEqual([{ measure: "open", band: "over-2000", ms: [expect.any(Number)] }]);
     expect(r.waits[0].ms[0]).toBeGreaterThanOrEqual(600);
     expect(r.waits[0].ms[0]).toBeLessThanOrEqual(600 + FRAME_MS * 3);
+  });
+
+  it("ends at a long session's newest rows, and is reported in the band of the whole once that has come (AFK-15279)", () => {
+    const { rerender } = render(<Panel sessionId="s1" loading rows={0} mounted={[]} />);
+    advance(100);
+    rerender(<Panel sessionId="s1" loading partial rows={60} mounted={ids(50, 60)} />);
+    // Drawn, and nothing said yet of a transcript still on its way.
+    advance(900);
+    expect(reports()).toEqual([]);
+    rerender(<Panel sessionId="s1" rows={3000} mounted={ids(2960, 3000)} />);
+    advance(FRAME_MS * 4);
+    expect(reports().map((r) => r.waits)).toEqual([[{ measure: "open", band: "over-2000", ms: [expect.any(Number)] }]]);
+    expect(reports()[0].waits[0].ms[0]).toBeGreaterThanOrEqual(100 + FRAME_MS);
+    expect(reports()[0].waits[0].ms[0]).toBeLessThanOrEqual(100 + FRAME_MS * 3);
+  });
+
+  it("goes on to the whole transcript's newest row where that comes before the first rows are drawn", () => {
+    const { rerender } = render(<Panel sessionId="s1" loading partial rows={60} mounted={[]} />);
+    advance(200);
+    rerender(<Panel sessionId="s1" rows={600} mounted={ids(590, 600)} />);
+    advance(FRAME_MS * 4);
+    expect(reports().map((r) => r.waits)).toEqual([[{ measure: "open", band: "500-2000", ms: [expect.any(Number)] }]]);
+    expect(reports()[0].waits[0].ms[0]).toBeGreaterThanOrEqual(200);
   });
 
   it("waits for the scroller to reach its end", () => {

@@ -2578,6 +2578,23 @@ export function makeSessions(db: PgDb, identity: Identity) {
     return rows.map((r) => ({ seq: Number(r.seq), sessionId, type: r.type, payload: r.payload, createdAt: r.created_at }));
   }
 
+  /**
+   * A session's last `limit` events, in seq order, each payload as
+   * `sessionEventRows` gives it (AFK-15279): what a long session's page
+   * shows while the whole log is still being folded.
+   *
+   * The session is bound as a range and ordered first, so only
+   * `idx_events_session` gives the order. Bound as equal, Postgres drops it
+   * from the order and may walk every session's events back by `seq` until
+   * it has met enough of this one's, which the scan guard refuses.
+   */
+  async function sessionTailRows(sessionId: string, limit: number): Promise<SessionEventRow[]> {
+    const rows = (await db
+      .prepare(`SELECT seq, type, ${SLIM_PAYLOAD_SQL} AS payload, created_at FROM session_events, ${WHOLE_PAYLOAD_SQL} WHERE session_id >= ? AND session_id <= ? ORDER BY session_id DESC, seq DESC LIMIT ?`)
+      .all(sessionId, sessionId, limit)) as { seq: number | string; type: string; payload: string; created_at: string }[];
+    return rows.reverse().map((r) => ({ seq: Number(r.seq), sessionId, type: r.type, payload: r.payload, createdAt: r.created_at }));
+  }
+
   /** One event of this session's log, by its seq: null where the seq is another session's or none (AFK-3594). */
   async function sessionEventAt(sessionId: string, seq: number): Promise<SessionEvent | null> {
     const r = (await db.prepare("SELECT * FROM session_events WHERE seq = ? AND session_id = ?").get(seq, sessionId)) as
@@ -4083,6 +4100,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     appendRunnerDelivery,
     listSessionEvents,
     sessionEventRows,
+    sessionTailRows,
     sessionEventAt,
     sessionEventKinds,
     listOriginAnswerEvents,

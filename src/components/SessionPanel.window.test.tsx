@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SessionPanel from "./SessionPanel";
 import { stubViewport } from "./test-viewport";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
+import { Transcript } from "@/lib/transcript";
 
 class FakeEventSource {
   static last: FakeEventSource;
@@ -29,7 +30,10 @@ class FakeEventSource {
   }
   state(events: SessionEvent[]) {
     const frame = { kind: "delta", seq: events.at(-1)?.seq ?? 0, events };
-    for (const fn of this.listeners.get("state") ?? []) fn({ data: JSON.stringify(frame) } as MessageEvent);
+    this.named("state", frame);
+  }
+  named(type: string, data: unknown) {
+    for (const fn of this.listeners.get(type) ?? []) fn({ data: JSON.stringify(data) } as MessageEvent);
   }
 }
 
@@ -187,6 +191,105 @@ describe("the transcript, windowed", () => {
     await scrollTo(0);
     expect(screen.getByText("message 0")).toBeTruthy();
     expect(screen.queryByText("reply 99")).toBeNull();
+  });
+});
+
+describe("a long session's newest rows, until its transcript comes (AFK-15279)", () => {
+  /** One turn of `calls` calls, each a thinking block, a reply and a Bash call, so one stretch of the timeline. */
+  function oneTurn(calls: number): SessionEvent[] {
+    const [status, prompt, ask, ...rest] = transcript(calls);
+    return [status, prompt, ask, ...rest.filter((e) => e.type !== "user_input")];
+  }
+  const agenda = (seq: number): SessionEvent =>
+    event(seq, "sdk", { type: "assistant", message: { content: [{ type: "tool_use", id: "agenda", name: "mcp__harness__set_agenda", input: { decisions: [{ decision: "Which way in" }] } }] } });
+  /** The rows the events after `from` fold to alone, as the server sends them. */
+  function tailOf(events: SessionEvent[], from: number) {
+    const t = new Transcript();
+    for (const e of events.slice(from)) t.apply(e);
+    return { items: t.items };
+  }
+  const visible = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-row]")!;
+
+  it("stay the elements they were, opened as they were and where they were, once earlier rows join their stretch", async () => {
+    const events = oneTurn(200);
+    render(<SessionPanel sessionId="s1" />);
+    await settle();
+    scrollable(scroller());
+    act(() => FakeEventSource.last.named("tail", tailOf(events, events.length - 60)));
+    await settle();
+    // Opened at the newest row, and only it and those before it are here.
+    expect(screen.getByText("reply 199")).toBeTruthy();
+    expect(screen.queryByText("Loading transcript…")).toBeNull();
+
+    // A person scrolls up, and opens a call's OUT.
+    const end = scroller().scrollHeight;
+    await scrollTo(end - 800 - 1_000);
+    const top = scroller().scrollTop;
+    const row = screen.getAllByTitle("Click to expand")[2].closest<HTMLElement>("[data-row]")!;
+    fireEvent.click(row.querySelector('[title="Click to expand"]')!);
+    const id = row.getAttribute("data-row");
+    const fromEnd = scroller().scrollHeight - top;
+
+    act(() => FakeEventSource.last.state(events));
+    await settle();
+    expect(scroller().scrollHeight).toBeGreaterThan(end * 2);
+    expect(document.querySelector(`[data-row="${id}"]`)).toBe(row);
+    expect(row.querySelector('[title="Click to collapse"]')).not.toBeNull();
+    expect(scroller().scrollHeight - scroller().scrollTop).toBe(fromEnd);
+    // The rest is above.
+    await scrollTo(0);
+    expect(screen.getByText("reply 0")).toBeTruthy();
+  });
+
+  it("leave a view at the end at the end", async () => {
+    const events = oneTurn(200);
+    render(<SessionPanel sessionId="s1" />);
+    await settle();
+    scrollable(scroller());
+    act(() => FakeEventSource.last.named("tail", tailOf(events, events.length - 60)));
+    await settle();
+    const newest = visible("reply 199");
+    act(() => FakeEventSource.last.state(events));
+    await settle();
+    expect(visible("reply 199")).toBe(newest);
+    expect(scroller().scrollTop).toBe(scroller().scrollHeight - 800);
+  });
+
+  it("say nothing else of the session: no agenda and no message box before its transcript", async () => {
+    const events = [...oneTurn(60)];
+    events.push(agenda(events.at(-1)!.seq + 1));
+    render(<SessionPanel sessionId="s1" />);
+    await settle();
+    scrollable(scroller());
+    act(() => FakeEventSource.last.named("tail", tailOf(events, events.length - 60)));
+    await settle();
+    expect(screen.getByText("reply 59")).toBeTruthy();
+    expect(document.querySelector("textarea")).toBeNull();
+    // The strip's count, not the call's own row in the transcript.
+    const strips = () => screen.queryAllByText("0 of ~1").filter((e) => !e.closest("[data-row]"));
+    expect(strips()).toEqual([]);
+    act(() => FakeEventSource.last.state(events));
+    await settle();
+    expect(document.querySelector("textarea")).not.toBeNull();
+    expect(strips()).toHaveLength(1);
+  });
+});
+
+describe("a row a person can press, among a long session's newest", () => {
+  it("offers its press only once the whole transcript has come (AFK-15279)", async () => {
+    const answered = { kind: "origin_answer", id: "7", origin: "AFK-9", question: { question: "Which way?", options: [{ label: "This" }, { label: "That" }] }, answer: "This", why: null, overridden: null };
+    const t = new Transcript();
+    t.items = [answered as never];
+    render(<SessionPanel sessionId="s1" />);
+    await settle();
+    scrollable(scroller());
+    act(() => FakeEventSource.last.named("tail", { items: [answered] }));
+    await settle();
+    expect(screen.getByText("This")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Override" })).toBeNull();
+    act(() => FakeEventSource.last.named("state", { kind: "snapshot", seq: 7, status: "running", snapshot: t.snapshot() }));
+    await settle();
+    expect(screen.getByRole("button", { name: "Override" })).toBeTruthy();
   });
 });
 

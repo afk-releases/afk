@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Virtualizer } from "virtua";
 import Markdown from "./Markdown";
 import { heldLine } from "@/lib/held-line";
@@ -52,7 +52,8 @@ type DrawnRow =
 function drawnRows(groups: RowGroup[]): DrawnRow[] {
   return groups.flatMap((g): DrawnRow[] =>
     g.group === true
-      ? g.items.map((item, i) => ({ group: true, key: `${g.key}.${item.id ?? i}`, item, first: i === 0, last: i === g.items.length - 1 }))
+      ? // By the row's own id, never its stretch's, which changes as earlier rows join it at the front (AFK-15279).
+        g.items.map((item, i) => ({ group: true, key: item.id === undefined ? `${g.key}.${i}` : `t${item.id}`, item, first: i === 0, last: i === g.items.length - 1 }))
       : [g],
   );
 }
@@ -75,6 +76,7 @@ export function TranscriptRows({
   active,
   authorise,
   live,
+  partial = false,
   scope,
   startAgain,
 }: {
@@ -84,6 +86,8 @@ export function TranscriptRows({
   active: boolean;
   authorise: AuthoriseChannel;
   live: boolean;
+  /** Only the newest rows, the rest on their way (AFK-15279): read, with nothing to press until all have come. */
+  partial?: boolean;
   scope: RoleScope | null;
   startAgain: (() => Promise<string | null>) | null;
 }) {
@@ -93,11 +97,12 @@ export function TranscriptRows({
   // One for each session shown.
   const rowsOpen = useMemo(() => new Map<string, boolean>(), [sessionId]);
   const rows = useMemo(() => drawnRows(groups), [groups]);
+  const grewAbove = useGrewAbove(rows);
   return (
     <div ref={listRef}>
       <RowsOpen.Provider value={rowsOpen}>
         {/* One for each session, so another's rows take none of its measures. */}
-        <Virtualizer key={sessionId} data={rows} scrollRef={scrollerRef} startMargin={startMargin}>
+        <Virtualizer key={sessionId} data={rows} shift={grewAbove} scrollRef={scrollerRef} startMargin={startMargin}>
           {(g) =>
             g.group === "run" ? (
               <PeopleRun key={g.key} items={g.items} stamp={g.stamp} sessionId={sessionId} />
@@ -115,7 +120,7 @@ export function TranscriptRows({
             ) : (
               // In a box of no layout of its own, so a row that draws nothing still carries its id (AFK-14906).
               <div key={g.key} className="contents" data-row={g.item.id}>
-                <SoloRow item={g.item} live={live} sessionId={sessionId} scope={scope} startAgain={startAgain} />
+                <SoloRow item={g.item} live={live && !partial} sessionId={sessionId} scope={scope} startAgain={partial ? null : startAgain} />
               </div>
             )
           }
@@ -123,6 +128,21 @@ export function TranscriptRows({
       </RowsOpen.Provider>
     </div>
   );
+}
+
+/**
+ * Whether the render in hand put rows in front of those last drawn, as the
+ * whole transcript does to a long session's newest rows (AFK-15279), so
+ * virtua holds the place being read by its distance from the end. Judged by
+ * the row that was first: still there, and no longer first.
+ */
+function useGrewAbove(rows: DrawnRow[]): boolean {
+  const first = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    first.current = rows[0]?.key ?? null;
+  }, [rows]);
+  const was = first.current;
+  return was !== null && rows[0]?.key !== was && rows.some((r) => r.key === was);
 }
 
 const TimelineRow = memo(function TimelineRow({
@@ -358,7 +378,7 @@ function DroppedAnswersRow({ item }: { item: Extract<Item, { kind: "dropped_answ
 type UserItem = Extract<Item, { kind: "user" }>;
 type AnswerItem = Extract<Item, { kind: "answer" }>;
 /** A row of a person's run: something they said, or their answer to a question (AFK-1323). */
-type RunItem = UserItem | AnswerItem;
+export type RunItem = UserItem | AnswerItem;
 
 /** Where a run's row was given, other than here (AFK-1323). */
 export function whereOf(item: RunItem): AnswerItem["where"] {

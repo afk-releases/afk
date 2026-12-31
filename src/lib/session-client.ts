@@ -8,7 +8,7 @@ import type { HereView, SessionReader } from "./domain/delivery-chains";
 import type { EffortLevel } from "./domain/effort";
 import type { SessionStatus } from "./domain/sessions";
 import type { AttachmentUpload } from "./attachments";
-import { Transcript, type Item, type SessionState } from "./transcript";
+import { Transcript, type Item, type SessionState, type SessionTail } from "./transcript";
 import { useIdle } from "./idle-client";
 import { checkBuild, checksBuild, useBehindBuild } from "./build-client";
 import { failureLine } from "./client-data";
@@ -100,6 +100,13 @@ const reopenAfter = (fails: number) => Math.min(REOPEN_MAX_MS, REOPEN_FIRST_MS *
 
 export interface LiveSessionView {
   items: Item[];
+  /**
+   * A long session's newest rows, sent ahead of its transcript (AFK-15279):
+   * what the panel draws until the first `state` frame brings `items`, and
+   * empty from then on. Only for drawing: whatever reads the conversation
+   * reads `items`, which hold nothing part-way.
+   */
+  tail?: readonly Item[];
   /**
    * `Transcript.version` as of `items`: it moves on every event but a
    * streamed delta. A scan over `items` that reads nothing a delta changes
@@ -281,8 +288,47 @@ function sameUsage(a: Transcript["usage"], b: Transcript["usage"]): boolean {
   return a.totalTokens === b.totalTokens && a.contextWindow === b.contextWindow && a.maxOutputTokens === b.maxOutputTokens;
 }
 
+/**
+ * Whether this document is actually on screen. The transcript stream is
+ * gated on it, which is what makes an open stream mean "someone is looking
+ * at this session" — the signal `notifySessionBlocked` uses to decide
+ * whether a blocked session is worth pushing to your phone.
+ */
+function useVisible(): boolean {
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const onVisibility = () => setVisible(document.visibilityState === "visible");
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  return visible;
+}
+
+/** The statuses of a session at work. */
+const WORKING: ReadonlySet<SessionStatus> = new Set(["running", "starting", "compacting"]);
+
+/** Where a live session's compaction is: `LiveSessionView.compaction`. */
+function compactionOf(status: SessionStatus, queued: boolean, asked: boolean): LiveSessionView["compaction"] {
+  if (status === "compacting") return "running";
+  if (queued) return "queued";
+  return asked ? "asked" : null;
+}
+
+const NO_ROWS: readonly Item[] = [];
+
+/** Hand `take` each `name` frame's data as it parses, and pass over one that doesn't. */
+function onFrame<T>(es: EventSource, name: string, take: (data: T) => void): void {
+  es.addEventListener(name, (e) => {
+    try {
+      take(JSON.parse((e as MessageEvent).data) as T);
+    } catch {}
+  });
+}
+
 export function useLiveSession(sessionId: string, writer: Writer): LiveSessionView {
   const [items, setItems] = useState<Item[]>([]);
+  const [tail, setTail] = useState(NO_ROWS);
   const [itemsVersion, setItemsVersion] = useState(0);
   const [status, setStatus] = useState<SessionStatus>("starting");
   const [model, setModel] = useState<string | null>(null);
@@ -322,11 +368,7 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
   const at = reader?.scope ?? null;
   const sender = useCallback((method: string, route: string): Sender | null => writer(method, `/api/sessions/${sessionId}/${route}`, at), [writer, sessionId, at]);
   const steers = sender("POST", "message") !== null;
-  // Whether this document is actually on screen. The transcript stream is
-  // gated on it, which is what makes an open stream mean "someone is looking
-  // at this session" — the signal `notifySessionBlocked` uses to decide
-  // whether a blocked session is worth pushing to your phone.
-  const [visible, setVisible] = useState(true);
+  const visible = useVisible();
   // And whether anybody is using it (AFK-3107): an idle page's stream says
   // so, and is relayed live without counting as anyone watching. Its first
   // input reopens the stream unmarked, which is a look, as being shown is.
@@ -343,13 +385,6 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
   const failsRef = useRef(0);
   /** The transcript and version `itemsVersion` last counted. */
   const seenRef = useRef({ transcript: transcriptRef.current, version: 0, n: 0 });
-
-  useEffect(() => {
-    const onVisibility = () => setVisible(document.visibilityState === "visible");
-    onVisibility();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, []);
 
   useEffect(() => {
     // No stream while hidden: the view isn't rendering anything, and holding
@@ -463,6 +498,11 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
         sync(effortMoved);
       };
 
+      // A long session's newest rows, ahead of the frame below, for a page showing nothing yet (AFK-15279).
+      onFrame<SessionTail>(es, "tail", (t) => {
+        if (!heardRef.current) setTail(t.items);
+      });
+
       // The conversation as it stands, in one frame, before anything live
       // (AFK-139). A fold when the server judged us far enough behind to want
       // one, the events themselves when we were not.
@@ -484,6 +524,7 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
         }
         heardRef.current = true;
         setHeard(true);
+        setTail(NO_ROWS);
         failsRef.current = 0;
         setFailure(null);
         setLoading(false);
@@ -535,17 +576,9 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
         if (!resumable) es.close();
       });
       // Who has it open now (AFK-1038), whole each time it changes.
-      es.addEventListener("here", (e) => {
-        try {
-          setHere(JSON.parse((e as MessageEvent).data) as HereView[]);
-        } catch {}
-      });
+      onFrame<HereView[]>(es, "here", setHere);
       // What you may do here (AFK-1039): whether you steer it.
-      es.addEventListener("reader", (e) => {
-        try {
-          setReader(JSON.parse((e as MessageEvent).data) as SessionReader);
-        } catch {}
-      });
+      onFrame<SessionReader>(es, "reader", setReader);
       // A process carries the session now: a revive, or an adoption after an
       // install. Its events follow on this same stream.
       es.addEventListener("attached", () => {
@@ -889,8 +922,7 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
   // still its default `starting` then, and for good where the first open
   // fails, so a session read as working would draw a turn and Stop for any
   // session, an ended one included.
-  const busy =
-    heard && !detached && (status === "running" || status === "starting" || status === "compacting");
+  const busy = heard && !detached && WORKING.has(status);
   const live = !detached && status !== "ended" && status !== "error";
   const active = busy || (heard && !detached && status === "awaiting_permission");
 
@@ -918,13 +950,13 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
   // A queue on a session that is gone can no longer be answered — the same
   // rule the pending permission follows, and for the same reason.
   const grill = live && grillState !== goneGrill ? grillState : null;
-  const compaction =
-    live && status === "compacting" ? "running" : live && compactQueued ? "queued" : live && compactAsked ? "asked" : null;
+  const compaction = live ? compactionOf(status, compactQueued, compactAsked) : null;
 
   // One object while nothing in it moved, so a host that re-renders for its
   // own reasons hands the panel the view it already drew.
-  return useMemo(() => ({
+  const view: LiveSessionView = {
     items,
+    tail,
     itemsVersion,
     status,
     model,
@@ -964,48 +996,9 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
     answerQuestion,
     declineQuestions,
     steers,
-  }), [
-    items,
-    itemsVersion,
-    status,
-    model,
-    engine,
-    startedOn,
-    models,
-    kiro,
-    selectedModel,
-    effort,
-    contextRemaining,
-    compaction,
-    usage,
-    redactions,
-    here,
-    reader,
-    loading,
-    heard,
-    failure,
-    effortKnown,
-    detached,
-    resumable,
-    unresumable,
-    busy,
-    live,
-    active,
-    pendingPermission,
-    grill,
-    send,
-    startAgain,
-    interrupt,
-    compact,
-    stopping,
-    pressLine,
-    changeModel,
-    changeEffort,
-    resolvePermission,
-    answerQuestion,
-    declineQuestions,
-    steers,
-  ]);
+  };
+  // The same view while nothing in it moved.
+  return useMemo(() => view, Object.values(view));
 }
 
 /**

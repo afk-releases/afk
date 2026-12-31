@@ -1,9 +1,11 @@
 import { EventEmitter } from "node:events";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { createGunzip } from "node:zlib";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { appendSessionEvent, createSession, setSessionCliId, setSessionOwner, setSessionStatus } from "@/lib/store/bound/sessions";
 import { setOwnerOfSession } from "@/lib/owners";
 import { signInPerson } from "@/lib/store/bound/people";
@@ -11,6 +13,10 @@ import { hereNow } from "@/lib/here-now";
 import { PERSON_HEADER } from "@/lib/sign-in";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
 import type { SessionState } from "@/lib/transcript";
+import { seedTranscript } from "@/lib/hub-seed-long-exploration";
+import { connection } from "@/lib/store/bound/connection";
+import { forgetRules } from "@/lib/redaction-rules";
+import { SECRETS_DIR } from "@/lib/repo-path";
 import { GET } from "./route";
 
 const require = createRequire(import.meta.url);
@@ -36,6 +42,16 @@ async function seeded(n: number): Promise<string> {
   }
   return session.id;
 }
+
+/** What the read of a session's newest rows fails with, where a test has it fail. */
+const tailFault = vi.hoisted(() => ({ message: null as string | null }));
+vi.mock("@/lib/store/bound/sessions", async (original) => {
+  const real = await original<typeof import("@/lib/store/bound/sessions")>();
+  return {
+    ...real,
+    sessionTailRows: (id: string, limit: number) => (tailFault.message ? Promise.reject(new Error(tailFault.message)) : real.sessionTailRows(id, limit)),
+  };
+});
 
 /**
  * The stream as a browser that takes gzip gets it (AFK-14905): GET's
@@ -219,6 +235,69 @@ function heavy(value: unknown): boolean {
   return json.includes("iVBORw0KGgo") || json.includes("tool_use_result");
 }
 
+describe("a long session's newest rows, ahead of its transcript (AFK-15279)", () => {
+  /** A session of `n` people's messages and then the agent's reply, which prints a key. */
+  async function replied(n: number): Promise<string> {
+    const id = await seeded(0);
+    await seedTranscript(connection.db, id, Array.from({ length: n }, (_, i) => ({ type: "user_input" as const, payload: { text: `turn ${i}` } })), new Date());
+    await appendSessionEvent(id, "sdk", { type: "assistant", message: { content: [{ type: "text", text: `the key is ${["ksk", "_", "Fk3QmZp9wB7xLr2Tn8Vc", "Yd4H"].join("")}` }] } });
+    return id;
+  }
+  const events = (sent: { event: string }[]) => sent.map((f) => f.event);
+
+  it("go in a frame of their own before the state frame, which still carries the whole", async () => {
+    const id = await replied(600);
+    const [tail, first] = await frames(id);
+    expect(tail).toMatchObject({ event: "tail", data: { items: [{ kind: "text", text: "the key is [redacted: Kiro key …Yd4H]" }] } });
+    // No seq on it: a reconnect from here still asks for the conversation from the top.
+    expect(tail.id).toBeUndefined();
+    expect(first.event).toBe("state");
+    expect(first.data.snapshot.items).toHaveLength(601);
+    // Each row is the one the snapshot carries, id included.
+    expect(first.data.snapshot.items.slice(-1)).toEqual(tail.data.items);
+  });
+
+  it("are not sent where the fold is kept, where few events are owed, or to a viewer with some already", async () => {
+    const kept = await replied(600);
+    await frames(kept);
+    expect(events(await frames(kept))[0]).toBe("state");
+    expect(events(await frames(await replied(3)))[0]).toBe("state");
+    const { id: seq } = (await frames(await replied(3)))[0];
+    expect(Number(seq)).toBeGreaterThan(0);
+    expect(events(await frames(await replied(1_201), 1))[0]).toBe("state");
+  });
+
+  it("go ahead again once the redaction rules have moved, since the kept fold is then made again from the top", async () => {
+    const id = await replied(600);
+    await frames(id);
+    expect(events(await frames(id))[0]).toBe("state");
+    // A secret afk holds from now on: a new version of the rules.
+    const file = path.join(SECRETS_DIR, `stream-route-test-${crypto.randomUUID()}`);
+    mkdirSync(SECRETS_DIR, { recursive: true });
+    writeFileSync(file, `held-later-${crypto.randomUUID()}`);
+    try {
+      forgetRules();
+      expect(events(await frames(id)).slice(0, 2)).toEqual(["tail", "state"]);
+      expect(events(await frames(id))[0]).toBe("state");
+    } finally {
+      rmSync(file, { force: true });
+      forgetRules();
+    }
+  });
+
+  it("are left out where they can't be read, and the state frame comes as ever", async () => {
+    const id = await replied(600);
+    tailFault.message = "the read was cancelled";
+    try {
+      const sent = await frames(id);
+      expect(events(sent)[0]).toBe("state");
+      expect(sent[0].data.snapshot.items).toHaveLength(601);
+    } finally {
+      tailFault.message = null;
+    }
+  });
+});
+
 describe("a picture in the stream (AFK-3672)", () => {
   it("sends a delta frame with no picture's bytes and no tool_use_result", async () => {
     const id = await seeded(3);
@@ -241,7 +320,10 @@ describe("a picture in the stream (AFK-3672)", () => {
       message: { content: [{ type: "tool_use", id: "d1", name: "mcp__harness__read_design", input: { design: "x" } }] },
     });
     await appendSessionEvent(id, "sdk", designResult());
-    const [first] = await frames(id);
+    // The call's row goes ahead of the snapshot (AFK-15279), as light as it is there.
+    const [ahead, first] = await frames(id);
+    expect(ahead.event).toBe("tail");
+    expect(heavy(ahead.data)).toBe(false);
     expect(first.data.kind).toBe("snapshot");
     expect(heavy(first.data)).toBe(false);
     const tool = (first.data as Extract<SessionState, { kind: "snapshot" }>).snapshot.items.find((i) => i.kind === "tool");

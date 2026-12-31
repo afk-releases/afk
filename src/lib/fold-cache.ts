@@ -1,8 +1,10 @@
 import { getHeapStatistics } from "node:v8";
 import { performance } from "node:perf_hooks";
-import type { SessionEvent } from "@/lib/domain/chrome-status";
-import { sessionEventRows } from "@/lib/store/bound/sessions";
+import type { SessionEvent, SessionEventRow } from "@/lib/domain/chrome-status";
+import { sessionEventRows, sessionTailRows } from "@/lib/store/bound/sessions";
 import { redactEvent } from "@/lib/redact-read";
+import { log } from "@/lib/log";
+import type { Rules } from "@/lib/redaction";
 import { currentRules } from "@/lib/redaction-rules";
 import { slimEvent } from "@/lib/slim-event";
 import { readsWholeResult, resultText, Transcript, type Item } from "@/lib/transcript";
@@ -30,7 +32,8 @@ import { readsWholeResult, resultText, Transcript, type Item } from "@/lib/trans
  * and a delta of one session fold the same items.
  *
  * Read a page of the log at a time and applied between turns of the
- * thread, as the snapshot's JSON is written (AFK-11490). The read leaves
+ * thread, as the snapshot's JSON is written (AFK-11490), the next page read
+ * while one is applied (AFK-15279). The read leaves
  * each SDK user message's pictures and `tool_use_result` in the store
  * (`sessionEventRows`, AFK-14905), and `slimEvent` still reads every event
  * it takes, as the one say on what a browser is sent.
@@ -169,8 +172,9 @@ cache.maxBytes ??= foldBytesOf();
  * How many events one store read takes (AFK-11490): a session of 21,186
  * events held 225 MB of payload, so a page of this many is about 2.7 MB at
  * that session's mean and 127 MB at its largest event, 495 KB, though no
- * page of it came near that. Each page is read, then parsed and applied an
- * event at a time between turns of the thread.
+ * page of it came near that. A fold holds up to two pages at once, the one
+ * it parses and applies an event at a time between turns of the thread and
+ * the one it reads ahead (AFK-15279).
  */
 export const FOLD_PAGE = 256;
 
@@ -227,17 +231,58 @@ export function foldOf(sessionId: string): Promise<FoldRead> {
   return turn;
 }
 
+function emptyFold(rules: Rules): Fold {
+  return { transcript: new Transcript(), seq: 0, rules: rules.version, bytes: 0, held: [], from: 0, heldChars: 0, cuts: new Map() };
+}
+
+/**
+ * How many of a session's newest events `tailOf` folds (AFK-15279): a few
+ * screens of rows, since a seeded 10,000 events fold to about 2,100, read in
+ * one page.
+ */
+export const TAIL_EVENTS = 300;
+
+/** This session's kept fold where it can be served, made under the rules as they are now; null where the log is folded again from the top. */
+function servable(sessionId: string, rules: Rules): Fold | null {
+  const kept = cache.folds.get(sessionId);
+  return kept?.rules === rules.version ? kept : null;
+}
+
+/** Whether a viewer is served this session's kept fold, only what was written since it being read. */
+export async function foldKept(sessionId: string): Promise<boolean> {
+  return servable(sessionId, await currentRules()) !== null;
+}
+
+/**
+ * The rows of a session's newest events, folded apart from the rest and
+ * kept nowhere (AFK-15279): what its page draws while the whole log is
+ * folded, which takes longer the longer the session. Redacted, slimmed and
+ * cut as the fold's rows are, and each under the id the fold gives it, since
+ * a row's id is its event's seq. Only rows: a fold begun part-way knows
+ * nothing certain of the model, an open question or a result whose call it
+ * never saw. A run of people's messages at its head may have begun earlier,
+ * so it is left to the fold rather than drawn cut.
+ */
+export async function tailOf(sessionId: string): Promise<readonly Item[]> {
+  const pass: Pass = { rules: await currentRules(), budget: cache.resultChars ?? foldResultCharsOf() };
+  const fold = emptyFold(pass.rules);
+  const spent: Spent = { events: 0, readMs: 0, redactMs: 0 };
+  for (const row of await sessionTailRows(sessionId, TAIL_EVENTS)) applyRow(fold, row, pass, spent);
+  const { items } = fold.transcript;
+  const whole = items.findIndex((i) => i.kind !== "user" && i.kind !== "answer");
+  return whole < 0 ? [] : items.slice(whole);
+}
+
 async function extend(sessionId: string): Promise<FoldRead> {
   const rules = await currentRules();
-  const kept = cache.folds.get(sessionId);
-  const fold: Fold =
-    kept && kept.rules === rules.version
-      ? kept
-      : { transcript: new Transcript(), seq: 0, rules: rules.version, bytes: 0, held: [], from: 0, heldChars: 0, cuts: new Map() };
+  const fold = servable(sessionId, rules) ?? emptyFold(rules);
   const was = fold.bytes;
+  const cold = fold.seq === 0;
+  const began = performance.now();
   // Counted whether or not every page is read: a read that throws part-way leaves the fold moved as far as it got.
   try {
-    await extendBy(sessionId, fold, rules);
+    const spent = await extendBy(sessionId, fold, rules);
+    if (cold && spent.events > FOLD_PAGE) log.info("fold-cache", coldFoldLine(sessionId, spent, performance.now() - began));
   } finally {
     remember(sessionId, fold, was);
   }
@@ -245,26 +290,79 @@ async function extend(sessionId: string): Promise<FoldRead> {
   return { seq: fold.seq, items: items.slice(), rest: JSON.stringify(rest), cuts: fold.cuts };
 }
 
-/** Apply to `fold` every event its session has written since its seq, a page at a time, letting the thread go between slices. */
-async function extendBy(sessionId: string, fold: Fold, rules: Awaited<ReturnType<typeof currentRules>>): Promise<void> {
-  const breathe = slicer(cache.sliceMs ?? FOLD_SLICE_MS);
-  const budget = cache.resultChars ?? foldResultCharsOf();
-  for (;;) {
-    const rows = await sessionEventRows(sessionId, fold.seq, FOLD_PAGE);
+/** What an extension did: the events it applied, how long it waited on the store and how long it redacted. */
+interface Spent {
+  events: number;
+  readMs: number;
+  redactMs: number;
+}
+
+/** What an extension folds under: the redaction rules, and the characters of results it holds at their heads. */
+interface Pass {
+  rules: Rules;
+  budget: number;
+}
+
+/** The log's line on a fold made from the top past one page (AFK-15279): what a session's first opening waited on. */
+function coldFoldLine(sessionId: string, spent: Spent, ms: number): string {
+  return `folded ${sessionId} from the top: ${spent.events} events in ${Math.round(ms)} ms, ${Math.round(spent.readMs)} ms of it waiting on the store and ${Math.round(spent.redactMs)} ms redacting`;
+}
+
+/**
+ * Ask the store for the page of `sessionId`'s log after `fromSeq`. A page
+ * asked for ahead may fail while the page before it is still being applied,
+ * or after that threw, so its failure is caught here too: whoever awaits the
+ * page still meets it, and nobody awaiting it is no unhandled rejection.
+ */
+function readPage(sessionId: string, fromSeq: number): Promise<SessionEventRow[]> {
+  const read = async () => {
     cache.reads += 1;
+    return sessionEventRows(sessionId, fromSeq, FOLD_PAGE);
+  };
+  const page = read();
+  page.catch(() => {});
+  return page;
+}
+
+/**
+ * Apply to `fold` every event its session has written since its seq, a page
+ * at a time, letting the thread go between slices. The page after a full one
+ * is asked for before that one is applied (AFK-15279), so the store reads
+ * while this folds; never more than one ahead, and `fold.seq` moves only as
+ * events are applied, so a read that fails leaves the fold where it got to.
+ */
+async function extendBy(sessionId: string, fold: Fold, rules: Rules): Promise<Spent> {
+  const breathe = slicer(cache.sliceMs ?? FOLD_SLICE_MS);
+  const pass: Pass = { rules, budget: cache.resultChars ?? foldResultCharsOf() };
+  const spent: Spent = { events: 0, readMs: 0, redactMs: 0 };
+  let ahead: Promise<SessionEventRow[]> | null = readPage(sessionId, fold.seq);
+  while (ahead) {
+    const asked = performance.now();
+    const rows: SessionEventRow[] = await ahead;
+    spent.readMs += performance.now() - asked;
+    ahead = rows.length < FOLD_PAGE ? null : readPage(sessionId, rows[rows.length - 1].seq);
     for (const row of rows) {
-      const event: SessionEvent = { ...row, payload: JSON.parse(row.payload) };
-      // The read has already cut what this does on most rows (AFK-14905), but this decides it.
-      const read = redactEvent(slimEvent(event), rules);
-      const cut = cutResults(fold, read);
-      fold.transcript.apply(read);
-      fold.seq = row.seq;
-      fold.bytes = Math.max(0, fold.bytes + (row.payload.length - cut - shrinkOldest(fold, budget)) * 2);
+      applyRow(fold, row, pass, spent);
       const pause = breathe();
       if (pause) await pause;
     }
-    if (rows.length < FOLD_PAGE) return;
   }
+  return spent;
+}
+
+/** Apply one stored event to `fold`, as the redaction rules now read it, counting it and its redaction in `spent`. */
+function applyRow(fold: Fold, row: SessionEventRow, { rules, budget }: Pass, spent: Spent): void {
+  const event: SessionEvent = { ...row, payload: JSON.parse(row.payload) };
+  // The read has already cut what this does on most rows (AFK-14905), but this decides it.
+  const slim = slimEvent(event);
+  const redacting = performance.now();
+  const read = redactEvent(slim, rules);
+  spent.redactMs += performance.now() - redacting;
+  const cut = cutResults(fold, read);
+  fold.transcript.apply(read);
+  fold.seq = row.seq;
+  fold.bytes = Math.max(0, fold.bytes + (row.payload.length - cut - shrinkOldest(fold, budget)) * 2);
+  spent.events += 1;
 }
 
 /**

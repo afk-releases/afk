@@ -708,6 +708,44 @@ describe("the state frame", () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it("holds a long session's newest rows apart until its transcript comes, reading nothing else off them (AFK-15279)", () => {
+    const { result } = renderHook(() => useLiveSession("s1", everyWrite));
+    const ask = { kind: "permission", id: "9", requestId: "r1", toolName: "Bash", input: {}, resolved: null };
+    act(() => {
+      FakeEventSource.last.emitNamed("tail", { items: [{ kind: "text", id: "8", text: "just now" }, ask] });
+    });
+    expect(result.current.tail).toEqual([{ kind: "text", id: "8", text: "just now" }, ask]);
+    // Still loading: nothing that reads the conversation has any of it.
+    expect(result.current).toMatchObject({ items: [], loading: true, heard: false, status: "starting", pendingPermission: null });
+
+    act(() => {
+      FakeEventSource.last.emitNamed("state", fold());
+    });
+    expect(result.current).toMatchObject({ tail: [], items: [{ kind: "user", text: "four hours ago" }], loading: false, heard: true });
+
+    // One that comes to a page with its transcript adds nothing.
+    act(() => {
+      FakeEventSource.last.emitNamed("tail", { items: [ask] });
+    });
+    expect(result.current.tail).toEqual([]);
+  });
+
+  it("opens from the top again where the stream drops after the newest rows and before the transcript", async () => {
+    renderHook(() => useLiveSession("s1", everyWrite));
+    act(() => {
+      FakeEventSource.last.emitNamed("tail", { items: [{ kind: "text", id: "8", text: "just now" }] });
+    });
+    await act(async () => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(FakeEventSource.last.url).toBe("/api/sessions/s1/stream?from=0");
+  });
+
   it("goes on folding from where the server left off", () => {
     const { result } = renderHook(() => useLiveSession("s1", everyWrite));
     act(() => {

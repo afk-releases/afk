@@ -124,46 +124,55 @@ function drawn(scroller: HTMLElement, newest: string | null): boolean {
   return atEnd(scroller);
 }
 
+/** What the panel shows now, for what outlives a render: how many rows, and the newest one's id. */
+interface Shown {
+  rows: number;
+  newest: string | null;
+}
+
+/** An opening being timed: `ms` once its newest row is drawn. */
+interface Opening {
+  sessionId: string;
+  start: number;
+  hides: number;
+  /** nothing more to look for: drawn, or given up on */
+  done: boolean;
+  ms: number | null;
+}
+
+/** Record an opening once it is drawn and its rows are all there to count: its band is the whole transcript's. */
+function settleOpening(o: Opening, whole: boolean, rows: number) {
+  if (!whole || o.ms === null) return;
+  record("open", bandOf(rows), o.ms, o.hides);
+  o.ms = null;
+}
+
 /**
- * Times a session's page for the person reading it (AFK-14906):
- * - **an opening**, from the panel's first render for a session to the first
- *   frame where the newest item's row, found by its id, is in the DOM and the
- *   transcript's scroller is at its end, so it holds however the rows are
- *   drawn. Once per session the panel shows: a new session starts the clock
- *   again.
- * - **each key in the message box**, from its keydown to the frame after it,
- *   or the duration Event Timing gives that key where the browser reports one
- *   (only for an event of 16 ms or more, so a quicker key keeps its frame's
- *   reading).
+ * Times the opening. `ready` once there are rows to look for, and `whole`
+ * once they are all there (AFK-15279): a long session's newest come first,
+ * which is when a person can read it, and the rest a moment later.
  */
-export function usePageWaits({
+function useOpening({
   sessionId,
-  loading,
-  items,
+  ready,
+  whole,
+  now,
   scrollerRef,
-  inputRef,
 }: {
   sessionId: string;
-  loading: boolean;
-  /** The transcript's items: their count is its band, and the last one's id finds the newest row. */
-  items: readonly { id?: string }[];
+  ready: boolean;
+  whole: boolean;
+  now: RefObject<Shown>;
   scrollerRef: RefObject<HTMLElement | null>;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const rows = items.length;
-  // Read by the listeners and the frame loop, which outlive a render.
-  const now = useRef({ rows, newest: null as string | null });
-  now.current = { rows, newest: items[rows - 1]?.id ?? null };
-
   // The clock starts at the first render for a session, before its rows mount.
-  const opening = useRef<{ sessionId: string; start: number; hides: number; done: boolean } | null>(null);
+  const opening = useRef<Opening | null>(null);
   if (opening.current?.sessionId !== sessionId) {
-    opening.current = { sessionId, start: performance.now(), hides, done: false };
+    opening.current = { sessionId, start: performance.now(), hides, done: false, ms: null };
   }
+  const wholeNow = useRef(whole);
+  wholeNow.current = whole;
 
-  useEffect(listen, []);
-
-  const ready = !loading && rows > 0;
   useEffect(() => {
     // Set in the render for this session, before any effect runs.
     const o = opening.current!;
@@ -184,14 +193,58 @@ export function usePageWaits({
         return;
       }
       o.done = true;
-      cancel = afterFrame(() => record("open", bandOf(now.current.rows), performance.now() - o.start, o.hides));
+      cancel = afterFrame(() => {
+        o.ms = performance.now() - o.start;
+        settleOpening(o, wholeNow.current, now.current.rows);
+      });
     };
     frame = requestAnimationFrame(check);
     return () => {
       cancelAnimationFrame(frame);
       cancel();
     };
-  }, [ready, sessionId, scrollerRef]);
+  }, [ready, sessionId, now, scrollerRef]);
+
+  useEffect(() => settleOpening(opening.current!, whole, now.current.rows), [whole, now]);
+}
+
+/**
+ * Times a session's page for the person reading it (AFK-14906):
+ * - **an opening**, from the panel's first render for a session to the first
+ *   frame where the newest item's row, found by its id, is in the DOM and the
+ *   transcript's scroller is at its end, so it holds however the rows are
+ *   drawn. Once per session the panel shows: a new session starts the clock
+ *   again. A long session's newest rows come ahead of the rest (`partial`,
+ *   AFK-15279): they end it, and its band waits for the whole transcript.
+ * - **each key in the message box**, from its keydown to the frame after it,
+ *   or the duration Event Timing gives that key where the browser reports one
+ *   (only for an event of 16 ms or more, so a quicker key keeps its frame's
+ *   reading).
+ */
+export function usePageWaits({
+  sessionId,
+  loading,
+  partial = false,
+  items,
+  scrollerRef,
+  inputRef,
+}: {
+  sessionId: string;
+  loading: boolean;
+  /** Whether `items` are only the newest rows, the whole transcript still on its way. */
+  partial?: boolean;
+  /** The transcript's items: their count is its band, and the last one's id finds the newest row. */
+  items: readonly { id?: string }[];
+  scrollerRef: RefObject<HTMLElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const rows = items.length;
+  // Read by the listeners and the frame loop, which outlive a render.
+  const now = useRef<Shown>({ rows, newest: null });
+  now.current = { rows, newest: items[rows - 1]?.id ?? null };
+
+  useOpening({ sessionId, ready: rows > 0 && (partial || !loading), whole: !partial, now, scrollerRef });
+  useEffect(listen, []);
 
   useEffect(() => {
     type Key = { at: number; timed: boolean; hides: number; band: PageWaitBand; ms: number | null; done: ReturnType<typeof setTimeout> | null; cancel: () => void };

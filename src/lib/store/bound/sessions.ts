@@ -82,6 +82,7 @@ export const {
   appendRunnerDelivery,
   listSessionEvents,
   sessionEventRows,
+  sessionTailRows,
   sessionEventAt,
   sessionEventKinds,
   listOriginAnswerEvents,

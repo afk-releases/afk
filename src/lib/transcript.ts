@@ -1957,12 +1957,22 @@ export interface OpenForward {
  * carry the seq they leave the viewer on, which is where the live relay
  * behind them picks up.
  *
- * Only the fold carries `status` — see `stateAt` in the stream route for why
+ * Only the fold carries `status` — see `catchUp` in the stream route for why
  * a delta must not.
  */
 export type SessionState =
   | { kind: "delta"; seq: number; events: SessionEvent[] }
   | { kind: "snapshot"; seq: number; status: SessionStatus; snapshot: TranscriptSnapshot };
+
+/**
+ * The stream's `tail` frame (AFK-15279): a long session's newest rows, sent
+ * ahead of its snapshot while the server is still folding the log, for a
+ * page with nothing on screen to draw meanwhile. The snapshot replaces them.
+ * It carries no seq, so a reconnect after it starts from the top as before.
+ */
+export interface SessionTail {
+  items: readonly Item[];
+}
 
 /* ---------- rendering helpers ---------- */
 

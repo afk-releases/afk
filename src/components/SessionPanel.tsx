@@ -56,7 +56,7 @@ import {
   opensOpen,
 } from "./QuestionCard";
 import { type AuthoriseChannel } from "./SessionToolRows";
-import { TranscriptRows, whereOf, type RowGroup } from "./SessionTimelineRows";
+import { TranscriptRows, whereOf, type RowGroup, type RunItem } from "./SessionTimelineRows";
 
 export { ResearchOutput, WikiOutput } from "./SessionToolRows";
 
@@ -347,6 +347,82 @@ function OwnStreamPanel(props: SessionPanelProps) {
   return <SessionPanelView {...props} live={live} />;
 }
 
+/** Whether a run of people's messages takes `item`, `said` next after `lastSaid`: given in the same place, and carrying the run on. */
+function runTakes(run: RunItem[], lastSaid: Said | null, item: RunItem, said: Said): boolean {
+  if (!lastSaid || whereOf(run[run.length - 1]) !== whereOf(item)) return false;
+  return continuesRun(lastSaid, said);
+}
+
+/**
+ * The session's agenda while its questioning goes on, or null. Read back out
+ * of the transcript rather than held anywhere: the strip is as current as
+ * the last `set_agenda` call, which is what makes it survive a replay and a
+ * revive with no state to rebuild. Gone once the questioning is over — a
+ * grill that has ended is not something to go on looking at through three
+ * hours of building. The rule is `agendaIsLive`, and everything that reads
+ * an agenda reads this, so the strip, the card's header position and its
+ * submit label all agree.
+ */
+function useLiveAgenda(items: Item[], itemsVersion: number, active: boolean): Agenda | null {
+  // Keyed on the version rather than `items`, which is new every streamed
+  // frame: no delta touches a `set_agenda` call (AFK-730).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const agenda = useMemo(() => agendaFrom(items), [itemsVersion]);
+  return agenda && agendaIsLive(agenda, active) ? agenda : null;
+}
+
+/** The rows a panel draws, grouped: a long session's newest alone (`partial`), until its first `state` frame brings them all (AFK-15279). */
+function useDrawnRows({ heard, items, tail }: LiveSessionView): { shown: readonly Item[]; partial: boolean; groups: RowGroup[] } {
+  const ahead = heard || items.length > 0 ? null : tail;
+  const partial = !!ahead?.length;
+  const shown = partial ? ahead! : items;
+  const groups = useMemo(() => rowGroups(shown), [shown]);
+  return { shown, partial, groups };
+}
+
+/** The items the agent's timeline draws, one stretch at a time. */
+const TIMELINE: ReadonlySet<Item["kind"]> = new Set(["text", "thinking", "tool"]);
+
+/**
+ * Group consecutive assistant/tool/thinking rows so the timeline connector
+ * joins them and clips at the group edges, like the extension. Keyed by
+ * each row's id, so a row keeps its place, and its own state, as rows
+ * around it are replaced.
+ *
+ * People's messages run together (AFK-1038): one person's, with nothing
+ * between and no gap, are one stack of bubbles; a gap earns a time. Their
+ * answers to the session's questions are their words too (AFK-1323), and
+ * run with them, except where answers given elsewhere start or stop:
+ * the run says beneath it where they were given.
+ */
+function rowGroups(items: readonly Item[]): RowGroup[] {
+  const out: RowGroup[] = [];
+  let lastSaid: Said | null = null;
+  let lastStamp: string | null = null;
+  const say = (item: RunItem, key: string) => {
+    const last = out[out.length - 1];
+    const said: Said = { personId: item.person?.id ?? null, at: item.at ?? null };
+    const gap = gapBetween(lastSaid, said);
+    const stamp = gap && said.at ? stampText(said.at, lastStamp) : null;
+    if (stamp) lastStamp = said.at;
+    if (last?.group === "run" && runTakes(last.items, lastSaid, item, said)) last.items.push(item);
+    else out.push({ group: "run", key: `r${key}`, items: [item], stamp });
+    lastSaid = said;
+  };
+  const work = (item: Item, key: string) => {
+    const last = out[out.length - 1];
+    if (last?.group === true) last.items.push(item);
+    else out.push({ group: true, key: `g${key}`, items: [item] });
+  };
+  items.forEach((item, idx) => {
+    const key = item.id ?? String(idx);
+    if (item.kind === "user" || item.kind === "answer") say(item, key);
+    else if (TIMELINE.has(item.kind)) work(item, key);
+    else out.push({ group: false, key: `s${key}`, item });
+  });
+  return out;
+}
+
 function SessionPanelView({
   sessionId,
   onRevived,
@@ -391,6 +467,7 @@ function SessionPanelView({
     answerQuestion,
     declineQuestions,
   } = liveView;
+  const { shown, partial, groups } = useDrawnRows(liveView);
 
   const [sendError, setSendError] = useState<string | null>(null);
   /**
@@ -436,7 +513,7 @@ function SessionPanelView({
    * transcript that is already on screen, and announcing it there would be a
    * banner over work you can already read.
    */
-  const waiting = useDelayed(loading && items.length === 0);
+  const waiting = useDelayed(loading && shown.length === 0);
 
   /**
    * The stored cards (AFK-588): questions, commands and proposals this
@@ -588,7 +665,7 @@ function SessionPanelView({
     if (!pinnedRef.current || personScrolling()) return;
     const el = scrollerRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [items, status, pendingPermission]);
+  }, [shown, status, pendingPermission]);
 
   // Both ends of the pin move. The content grows under it (streaming text,
   // markdown and mermaid rendering late, images) — and the scroller itself
@@ -701,7 +778,7 @@ function SessionPanelView({
   };
 
   // How long this page keeps its reader waiting (AFK-14906): an opening, and each key in the box.
-  usePageWaits({ sessionId, loading, items, scrollerRef, inputRef });
+  usePageWaits({ sessionId, loading, partial, items: shown, scrollerRef, inputRef });
   // A message on its way (AFK-4707): Send reads Sending… and locks until afk
   // answers. The ref is the lock itself, set before React redraws, so an Enter
   // pressed in the same frame as the click still finds it.
@@ -744,20 +821,7 @@ function SessionPanelView({
     if (res.revived) onRevived?.();
   }
 
-  /**
-   * Read back out of the transcript rather than held anywhere: the strip is
-   * as current as the last `set_agenda` call, which is what makes it survive
-   * a replay and a revive with no state to rebuild.
-   */
-  // Keyed on the version rather than `items`, which is new every streamed
-  // frame: no delta touches a `set_agenda` call (AFK-730).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const agenda = useMemo(() => agendaFrom(items), [itemsVersion]);
-  /** Gone once the questioning is over — a grill that has ended is not
-      something to go on looking at through three hours of building. The rule
-      is `agendaIsLive`, and everything that reads an agenda reads this, so
-      the strip, the card's header position and its submit label all agree. */
-  const liveAgenda = agenda && agendaIsLive(agenda, active) ? agenda : null;
+  const liveAgenda = useLiveAgenda(items, itemsVersion, active);
 
   /**
    * The strip's view of an `ask_questions` grill: settled rows are the real
@@ -886,39 +950,6 @@ function SessionPanelView({
       if (cycleHistory(1)) e.preventDefault();
     }
   }
-
-  // Group consecutive assistant/tool/thinking rows so the timeline connector
-  // joins them and clips at the group edges, like the extension. Keyed by
-  // each row's id, so a row keeps its place, and its own state, as rows
-  // around it are replaced.
-  const groups = useMemo(() => {
-    const out: RowGroup[] = [];
-    // People's messages run together (AFK-1038): one person's, with nothing
-    // between and no gap, are one stack of bubbles; a gap earns a time. Their
-    // answers to the session's questions are their words too (AFK-1323), and
-    // run with them, except where answers given elsewhere start or stop:
-    // the run says beneath it where they were given.
-    let lastSaid: Said | null = null;
-    let lastStamp: string | null = null;
-    items.forEach((item, idx) => {
-      const key = item.id ?? String(idx);
-      const timeline = item.kind === "text" || item.kind === "thinking" || item.kind === "tool";
-      const last = out[out.length - 1];
-      if (item.kind === "user" || item.kind === "answer") {
-        const said: Said = { personId: item.person?.id ?? null, at: item.at ?? null };
-        const gap = gapBetween(lastSaid, said);
-        const stamp = gap && said.at ? stampText(said.at, lastStamp) : null;
-        if (stamp) lastStamp = said.at;
-        const sameWhere = last?.group === "run" && whereOf(last.items[last.items.length - 1]) === whereOf(item);
-        if (last?.group === "run" && lastSaid && sameWhere && continuesRun(lastSaid, said)) last.items.push(item);
-        else out.push({ group: "run", key: `r${key}`, items: [item], stamp });
-        lastSaid = said;
-      } else if (timeline && last?.group === true) last.items.push(item);
-      else if (timeline) out.push({ group: true, key: `g${key}`, items: [item] });
-      else out.push({ group: false, key: `s${key}`, item });
-    });
-    return out;
-  }, [items]);
 
   // An open card owns the bottom of the panel on its own — a card and a
   // composer competing for a phone's last 250px is what this whole change is
@@ -1212,7 +1243,7 @@ function SessionPanelView({
               </p>
             )}
             {/* Override is a Member's (AFK-1267): a Viewer reads the origin's answer. */}
-            <TranscriptRows groups={groups} scrollerRef={scrollerRef} sessionId={sessionId} active={active} authorise={authorise} live={live && !viewer} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
+            <TranscriptRows groups={groups} scrollerRef={scrollerRef} sessionId={sessionId} active={active} authorise={authorise} live={live && !viewer} partial={partial} scope={liveView.reader?.scope ?? null} startAgain={readOnly || viewer ? null : startAgain} />
             {busy && !slot.parked && <WorkingRow compaction={compaction} engine={engine} />}
           </div>
         </ScrollRegion>

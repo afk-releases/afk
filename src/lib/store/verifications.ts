@@ -109,15 +109,13 @@ export function makeVerifications(db: PgDb) {
       messagesId: string;
       round: number;
       proof: string;
-      /** The Do's criteria map (AFK-10641); none where the todo has no numbered criteria. */
-      criteria?: VerifyCriterion[];
       disputes: VerifyDispute[];
       rulings: VerifyRuling[];
     }): Promise<Verification> {
       const id = randomUUID();
       await db.prepare(
-        `INSERT INTO verifications (id, product_id, todo_id, do_session_id, repo_name, branch, head_sha, patch_id, messages_id, round, state, proof, criteria, disputes, rulings)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?::jsonb, ?::jsonb, ?::jsonb)`,
+        `INSERT INTO verifications (id, product_id, todo_id, do_session_id, repo_name, branch, head_sha, patch_id, messages_id, round, state, proof, disputes, rulings)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?::jsonb, ?::jsonb)`,
       ).run(
         id,
         input.productId,
@@ -130,7 +128,6 @@ export function makeVerifications(db: PgDb) {
         input.messagesId,
         input.round,
         input.proof,
-        JSON.stringify(input.criteria ?? []),
         JSON.stringify(input.disputes),
         JSON.stringify(input.rulings),
       );

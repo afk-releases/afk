@@ -756,18 +756,14 @@ describe("documents naming what the branch removes, before the round (AFK-12959)
 describe("the gates that need no pod, before any pod starts (AFK-14079)", () => {
   readRuns();
 
-  it("starts no scan or code-health pod, and records no run of either, where the criteria map refuses the ask; then starts both once it fits", async () => {
+  it("opens the round of a todo with numbered criteria on its proof alone (AFK-15346), starting one scan and one code-health pod", async () => {
     const w = await world();
     await db.setTodoAcceptance(null, w.todo.id, "1. The a file says a.\n2. It says nothing else.");
     const head = pushFiles(w, "The a function says a", { "a.ts": "export function a() {\n  return \"a\";\n}\n" });
     const before = [place.scans.length, place.reads];
-    const refused = await ask(w);
-    expect(refused).toMatch(new RegExp(`^${w.todo.ref}'s acceptance criteria are numbered \\(1, 2\\)`));
-    expect({ pods: [place.scans.length, place.reads], run: await db.branchCheckRunAt(w.product.id, "app", "code-health", head), ended: await ended(w) }).toEqual({ pods: before, run: null, ended: ["refused: criteria"] });
-
-    const criteria = [1, 2].map((n) => ({ n, shownBy: `a.test.ts: case ${n}`, atBase: "failed: no a.txt at the base" }));
-    const asked = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", criteria }, runs.scan, runs.health);
+    const asked = await ask(w);
     if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification).toMatchObject({ round: 1, criteria: [] });
     expect([place.scans.length, place.reads]).toEqual([before[0] + 1, before[1] + 1]);
     expect(await db.branchCheckRunAt(w.product.id, "app", "code-health", head)).toMatchObject({ sha: head });
   });

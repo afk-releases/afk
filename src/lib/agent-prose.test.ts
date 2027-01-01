@@ -1298,7 +1298,10 @@ describe("the context budget", () => {
 
      1695 → 1700 with AFK-12958: do-todo's step 7 has a Do break each
      branch it added, one at a time, before it asks for a Verify, and name
-     what it broke and the case that failed (about 40 words). */
+     what it broke and the case that failed (about 40 words).
+
+     1700 holds with AFK-15346, which takes AFK-10641's words out of
+     do-todo: it falls to 1,660, but improve-ux and verify sit at 1,700. */
   it("keeps every skill document under 1700 words", () => {
     const sprawling: string[] = [];
     for (const { path, text } of skillDocs()) {

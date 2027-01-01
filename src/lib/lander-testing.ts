@@ -653,12 +653,8 @@ export async function verifyRound(
   ask: { disputes?: { finding: string; why: string }[]; rulings?: import("./domain/chrome-status").RulingAsk[] } = {},
 ) {
   const { askVerify, recordVerify } = await import("./verify");
-  const { criteriaNumbers } = await import("./criteria-map");
-  const { criteriaOfTodos } = await import("./store/bound/journeys");
   const fresh = (await storeProducts.getTodo(todo.id))!;
-  // A todo with numbered criteria asks with a map of them, as a Do must (AFK-10641).
-  const criteria = criteriaNumbers((await criteriaOfTodos([fresh.ref])).get(fresh.ref) ?? null).map((n) => ({ n, shownBy: "the tests it touches", atBase: "failed at the base" }));
-  const asked = await askVerify(product, fresh, doSessionId, { repo: "app", branch, proof: "ran the tests it touches", ...(criteria.length ? { criteria } : {}), ...ask }, secretsOfBranch, codeHealthOfBranch);
+  const asked = await askVerify(product, fresh, doSessionId, { repo: "app", branch, proof: "ran the tests it touches", ...ask }, secretsOfBranch, codeHealthOfBranch);
   if (typeof asked === "string") throw new Error(asked);
   await storeProducts.setTodoWait(BY_PLATFORM, fresh.id, { on: asked.wait, why: "its Verify" });
   const verify = await storeSessions.createSession("product", product.id, "Verify", "verify");

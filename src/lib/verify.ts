@@ -20,9 +20,7 @@ import { placeFor, tail, type CheckOutcome } from "./check-place";
 import { bareOf } from "./delivery/verdicts";
 import { verifyRulesBlock } from "./policies";
 import { type ClauseRule, clauseNotesRefusal, unmetRules } from "./minor-notes";
-import { criteriaOfTodos } from "./store/bound/journeys";
-import { criteriaMapRefusal } from "./criteria-map";
-import type { RulingAsk, Verification, VerifyCriterion, VerifyDispute, VerifyFinding } from "./domain/chrome-status";
+import type { RulingAsk, Verification, VerifyDispute, VerifyFinding } from "./domain/chrome-status";
 import type { Product, ProductRepo } from "./domain/products";
 import type { UnexplainedCounts, VerifyAskOutcome, VerifyGate } from "./domain/verify-asks";
 import { type Todo, type TodoWait, type VerificationOutcome } from "./domain/todos";
@@ -100,7 +98,7 @@ export async function askVerify(
   product: Product,
   todo: Todo,
   doSessionId: string,
-  input: { repo: string; branch: string; proof: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[]; disputes?: VerifyDispute[]; rulings?: RulingAsk[] },
+  input: { repo: string; branch: string; proof: string; uncovered?: UncoveredCase[]; disputes?: VerifyDispute[]; rulings?: RulingAsk[] },
   scan: BranchScan,
   health: BranchScan,
   tests?: TestTimesScan,
@@ -164,7 +162,6 @@ async function roundOf(
     messagesId: change.messagesId,
     round: next.round,
     proof: input.proof.slice(0, PROOF_MAX),
-    criteria: input.criteria ?? [],
     disputes,
     rulings: next.rulings,
   });
@@ -246,12 +243,12 @@ async function beforeTheRound(
   head: string,
   base: string,
   runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan; settled: () => Promise<Settled | null> },
-  asked: { branch: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[] },
+  asked: { branch: string; uncovered?: UncoveredCase[] },
 ): Promise<Refused | { notice?: string; settled?: Settled }> {
   const main = await mainRefOf(git);
   if (!main) return refusedBy([{ gate: "main_unread", words: MAIN_UNREAD }]);
   const named = removedNamed(product, todo, { git, base, head });
-  const first = await podlessGates({ product, todo, repo, git, main, base, head }, asked.criteria);
+  const first = await podlessGates({ product, todo, repo, git, main, base, head });
   if (first.why.length > 0) return refusedBy(first.why);
   const settled = await runs.settled();
   if (settled) {
@@ -266,8 +263,7 @@ async function beforeTheRound(
 }
 
 /**
- * The gates before the round that run no pod: the Do's criteria map against
- * the todo's numbered criteria (AFK-10641); the subject cap (AFK-2218);
+ * The gates before the round that run no pod: the subject cap (AFK-2218);
  * where main's `.afk/commits.yaml` declares it, each subject ending with the
  * todo's ref, and each written as a statement, never a command (AFK-4572);
  * on a public repo, the guard's names and identifiers (AFK-3174), and on a
@@ -284,12 +280,10 @@ async function beforeTheRound(
  * copies of the cap and the guard, the backstop for a landing no Verify
  * gates.
  */
-async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRepo; git: string; main: string; base: string; head: string }, criteria: VerifyCriterion[] | undefined) {
+async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRepo; git: string; main: string; base: string; head: string }) {
   const { product, todo, repo, git, main, base, head } = at;
   const ref = todo.ref;
   const why: Refusal[] = [];
-  const unmapped = criteriaMapRefusal(ref, (await criteriaOfTodos([ref])).get(ref) ?? null, criteria);
-  if (unmapped) why.push({ gate: "criteria", words: unmapped });
   const ahead = docsAhead(product, todo, repo, git, base, head);
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });

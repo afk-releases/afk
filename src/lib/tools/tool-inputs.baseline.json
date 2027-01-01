@@ -17354,36 +17354,6 @@
                 "minLength": 1,
                 "maxLength": 20000
               },
-              "criteria": {
-                "maxItems": 50,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "n": {
-                      "type": "integer",
-                      "minimum": 1,
-                      "maximum": 9007199254740991
-                    },
-                    "shownBy": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2000
-                    },
-                    "atBase": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 2000
-                    }
-                  },
-                  "required": [
-                    "n",
-                    "shownBy",
-                    "atBase"
-                  ],
-                  "additionalProperties": false
-                }
-              },
               "uncovered": {
                 "maxItems": 30,
                 "type": "array",

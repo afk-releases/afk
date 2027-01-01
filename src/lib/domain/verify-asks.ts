@@ -4,7 +4,7 @@
  * (`src/lib/verify.ts`), which Metrics' Code health section counts.
  */
 
-/** Each gate before a round, by the short name its refusal is recorded under. */
+/** Each gate before a round, by the short name its refusal is recorded under. `criteria` is the criteria map's, which refused asks until AFK-15346, and whose records stay. */
 export type VerifyGate =
   | "criteria"
   | "subject_length"

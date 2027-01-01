@@ -1583,8 +1583,8 @@ export interface VerifyDispute {
 /**
  * One entry of a Do's criteria map (AFK-10641): a numbered acceptance
  * criterion, what shows it, and what those cases did on the merge base's
- * code. The round keeps it as data; the Verify's brief leaves it out, since
- * an eval run showed the Do's claims pulling verdicts.
+ * code. Rounds asked before AFK-15346 took the map off the ask keep theirs,
+ * which the change record shows and the Verify's brief leaves out.
  */
 export interface VerifyCriterion {
   n: number;
@@ -1647,7 +1647,7 @@ export interface Verification {
   sessionId: string | null;
   /** The Do's own record of what it ran and what it saw. */
   proof: string;
-  /** The Do's criteria map (AFK-10641), in its words: empty where the todo has no numbered criteria, or on a round asked before the map. */
+  /** The Do's criteria map (AFK-10641), in its words: empty on a round asked without one, as every round is since AFK-15346. */
   criteria: VerifyCriterion[];
   disputes: VerifyDispute[];
   rulings: VerifyRuling[];

@@ -260,6 +260,21 @@ describe("the record of changes", () => {
     expect(html).not.toContain("Sam Gone");
   });
 
+  it("shows the criteria map a round was asked with before AFK-15346, in the criteria's order, and none on a round without one", async () => {
+    const w = await world();
+    const a = await w.land("AFK-2 Take orders");
+    await w.land("AFK-3 Refund orders");
+    // As a round the ask still took a map for wrote it: no ask writes one now.
+    const map = [2, 1].map((n) => ({ n, shownBy: `orders.test.ts: case ${n}`, atBase: `case ${n} failed` }));
+    await connection.db.prepare("UPDATE verifications SET criteria = ?::jsonb WHERE id = ?").run(JSON.stringify(map), a.verification);
+    const r = await changeRecord(w.product, monthWindow(null), TAKEN);
+    expect(r.changes.map((c) => c.verify.rounds[0].criteria)).toEqual([map, []]);
+    const html = changeRecordHtml(r);
+    expect(html.match(/<p>Its criteria map:<\/p><pre>[^<]*<\/pre>/g)).toEqual([
+      "<p>Its criteria map:</p><pre>1. shown by: orders.test.ts: case 1 — at the base: case 1 failed\n2. shown by: orders.test.ts: case 2 — at the base: case 2 failed</pre>",
+    ]);
+  });
+
   it("renders a page that escapes every value and lets nothing run", async () => {
     const w = await world();
     await w.land("AFK-2 Take orders");

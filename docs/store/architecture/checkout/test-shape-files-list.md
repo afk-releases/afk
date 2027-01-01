@@ -157,7 +157,6 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/app/api/products/[id]/releases/cold.test.ts` | 0.030 | edge (store) | *when touched* |
 | `src/lib/gateway/read-use.test.ts` | 0.030 | calls (2) | *when touched* |
 | `src/lib/delivery/source.test.ts` | 0.030 | edge (store, git); loads (lander) | *when touched* |
-| `src/lib/verify-criteria-map.test.ts` | 0.030 | edge (store, git) | *when touched* |
 | `src/lib/order-horizon.test.ts` | 0.030 | edge (store) | *when touched* |
 | `src/lib/cells/toolchains.test.ts` | 0.029 | calls (29) | *when touched* |
 | `src/lib/peer-messages-saved.test.ts` | 0.029 | loads (session-manager) | *when touched* |

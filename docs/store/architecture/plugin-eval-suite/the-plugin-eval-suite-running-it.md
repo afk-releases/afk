@@ -272,9 +272,32 @@ everything spent up to it. `-j 4` is not in the committed script: four full
 `claude` children share one rate limit, which is a choice about the machine
 rather than about the suite. At `-j 1` the same sweep is about six hours.
 
-**Keep the sandboxes when you may need to explain a score.** `--keep-temp` is
-on `eval:pilot` and not on `eval`, so a full sweep's traces are gone when it
-finishes. Every diagnosis in the section above came from a pilot's kept
+**The runs' workspaces sit under the home, never `/tmp`** (AFK-15357). At a
+commit carrying AFK-15357, the wrapper makes `~/.afk-eval-<random>` and hands
+it to the CLI as `TMPDIR`, where the CLI puts each run's workspace, and
+removes it after. The CLI's sandbox denies writes to `/tmp`, and by 2.1.309
+that denial covers a workspace inside `/tmp` too: on 1 Jan 2027, on 2.1.309,
+2.1.323, 2.1.326, 2.1.345, 2.1.346 and 2.1.358, a run under `/tmp` could write
+nothing, while on 2.1.358 one under the home, `/work` or `/cache` could, and
+on 2.1.296 a whole case under `/tmp` passed. A session that can't write can't
+clone, so it writes that on its todo and ends its turn, and its report reads
+`error: null`.
+
+**Each run's ending is printed.** At a commit carrying AFK-15357, the wrapper
+passes `--keep-temp` on every run and, once the cost is posted, prints one
+line a run from its trace (`src/lib/eval-endings.ts`): the model, the turns,
+how it stopped, how many results said the file system is read-only, the last
+three calls and the last message. Failed runs come first, and the lines are
+bounded to fit the tail `run_eval` hands back. Where a case scores low on
+every grader past the clone, read these first.
+
+**An eval runs the CLI's own default model,** never the one afk's sessions are
+pinned to: the wrapper drops the provider variables and no case names a model,
+so on 2.1.358 a run's model is `claude-sonnet-5-6`. `--model` names another.
+
+**Keep the sandboxes when you may need to explain a score.** `eval:pilot`, or
+`--keep-temp` of your own, leaves them after the run, and the wrapper says
+where; a full sweep's whole traces are gone when it finishes. Every diagnosis in the section above came from a pilot's kept
 `out/trace.jsonl`; a grader that fails 0/3 in a sweep cannot be told from a
 rubric that is too strict without one.
 

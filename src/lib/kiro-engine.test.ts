@@ -8,6 +8,7 @@ import { Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachmentBlock } from "./attachments";
 import { acpCanUseToolFor, refusalHooks, scheduledPassGuarded } from "./guardrails/approval";
+import { KIRO_LINE } from "./guardrails/runner-kill";
 import { SCHEDULED_PASS_TASK } from "./guardrails/scheduled-pass";
 import type { AcpHookTable } from "./guardrails/acp-hooks";
 import { MEMORY_INDEX, MEMORY_WRITE_MATCHER, withMemorySync, type Exchange } from "./memory-sync";
@@ -159,6 +160,21 @@ describe("a Kiro session over ACP", () => {
     expect(result.modelUsage).toEqual({ "claude-opus-5.5": { costUSD: expect.closeTo(0.1, 6), provider: "kiro" } });
     expect(result.is_error).toBe(false);
     expect(result.result).toBe("Done.");
+  });
+
+  it("starts kiro-cli on the command line the deny list reads a pkill against (AFK-15351)", async () => {
+    const { home, cwd } = place();
+    const started: string[] = [];
+    const real = scripted();
+    await drive({
+      options: { cwd, env: { HOME: home, PATH: process.env.PATH ?? "" }, systemPrompt: script([[{ say: "ok" }]]) },
+      turns: ["go"],
+      spawn: (command, args, o) => {
+        started.push([command, ...args].join(" "));
+        return real(command, args, o);
+      },
+    });
+    expect(started.map((line) => `/opt/afk/bin/${line}`)).toEqual([KIRO_LINE]);
   });
 
   it("begins each prompt's request with Claude Code's `requesting` status, between its init and its result (AFK-9960)", async () => {

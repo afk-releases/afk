@@ -200,7 +200,7 @@ export function acpCanUseToolFor(spec: { disallowedTools?: readonly string[]; on
  * script), which routes straight past a hook on the edit tools. Recorded
  * rather than closed; see AFK-353.
  */
-export function refusalHooks(session: { productId(): Promise<string | null> }, inCell = sessionsInCells()): HookCallbackMatcher[] {
+export function refusalHooks(session: { productId(): Promise<string | null>; name?: string }, inCell = sessionsInCells()): HookCallbackMatcher[] {
   return [
     {
       matcher: CHECKOUT_GUARD_MATCHER,
@@ -232,6 +232,6 @@ export function refusalHooks(session: { productId(): Promise<string | null> }, i
     },
     // In a cell nothing asks before a call, so afk's deny list refuses what
     // the pod doesn't stop (AFK-1008, `deny-list.ts`).
-    ...(inCell ? denyListHooks(POD_ROOTS) : []),
+    ...(inCell ? denyListHooks({ ...POD_ROOTS, name: session.name }) : []),
   ];
 }

@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { HookCallbackMatcher, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { isAfkToolCall } from "./afk-tool-call";
+import { COMMAND_POINTS, type Judging, killFedByPgrep, reachesRunner, substitutionsOpened } from "./runner-kill";
 
 /**
  * afk's deny list (AFK-1008, ADR 0098): what a session in a cell is refused
@@ -14,8 +15,10 @@ import { isAfkToolCall } from "./afk-tool-call";
  *    `find … -delete` with nothing to pick what it deletes) whose target is its working directory, a directory
  *    above it, its scratch root, its HOME or `/`, or every entry in one of
  *    them (`rm -rf ./*`).
- * 2. **Killing its runner:** `kill` of pid 1, 0 or -1, or `pkill`/`killall`
- *    of node or claude, which the runner and its CLI are.
+ * 2. **Killing its runner:** `kill` of pid 1, 0 or -1, `pkill`/`killall` of
+ *    node or claude, which the runner and its CLI are, or a `pkill`, a
+ *    `killall`, or a `kill` fed by a `pgrep`, that matches pid 1, the runner
+ *    or the CLI by name or by command line (AFK-15351, `runner-kill.ts`).
  *
  * Short on purpose, as AFK-870 settled at AFK-1008's grilling: git's resets
  * and cleans are routine in a Do, and afk's remote already fences a push.
@@ -26,10 +29,15 @@ import { isAfkToolCall } from "./afk-tool-call";
  * transcript are still there to recover from.
  */
 
-/** The roots a session in a cell must not delete: its HOME and its scratch directory (`cells/pod-boot.ts`). */
+/**
+ * What the list knows of a session in a cell: the roots it must not delete,
+ * its HOME and its scratch directory (`cells/pod-boot.ts`), and its name,
+ * which is on its CLI's command line (`session-name.ts`).
+ */
 export interface DenyRoots {
   home: string;
   scratch: string;
+  name?: string;
 }
 
 /** A cell pod's HOME and scratch directory, as its boot sets them (`POD.home`, `AFK_SCRATCH` in `cells/pod-boot.ts`). */
@@ -47,7 +55,7 @@ export const DENY_LIST_MATCHER = `^(${DENY_LIST_TOOLS.join("|")})$`;
 const SEPARATORS = new Set([";", "&", "|", "&&", "||", "(", ")", "\n"]);
 const PREFIXES = new Set(["command", "exec", "nohup", "time", "env", "sudo", "builtin", "xargs", "timeout", "nice", "stdbuf", "ionice"]);
 /** A prefix's short options that take a value as the next word (`sudo -u root`, `timeout -s KILL`, `nice -n 5`). */
-const PREFIX_SHORT_VALUES: Record<string, string> = { sudo: "CDghprtTuU", env: "CSu", timeout: "ks", nice: "n", stdbuf: "eio", ionice: "cn" };
+const PREFIX_SHORT_VALUES: Record<string, string> = { sudo: "CDghprtTuU", env: "CSu", timeout: "ks", nice: "n", stdbuf: "eio", ionice: "cn", xargs: "adEILnPs" };
 /** A prefix's long options that take a value as the next word where no `=` joins it. */
 const PREFIX_LONG_VALUES: Record<string, string[]> = {
   sudo: ["--chdir", "--close-from", "--group", "--host", "--prompt", "--role", "--type", "--user", "--other-user", "--command-timeout"],
@@ -56,6 +64,7 @@ const PREFIX_LONG_VALUES: Record<string, string[]> = {
   nice: ["--adjustment"],
   stdbuf: ["--error", "--input", "--output"],
   ionice: ["--class", "--classdata"],
+  xargs: ["--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars"],
 };
 /** Operands a prefix takes before its command: `timeout`'s duration. */
 const PREFIX_OPERANDS: Record<string, number> = { timeout: 1 };
@@ -238,44 +247,78 @@ function killsRunner(cmd: string, args: string[]): string | null {
   return named ? `${cmd} ${named} would kill the session's runner and its CLI, which run as node` : null;
 }
 
+/** Why a recursive delete is refused, or null where it takes nothing the session stands in. `words` is the command as written. */
+function deleteRefusal(words: string[], [cmd, ...args]: string[], cwd: string, roots: DenyRoots): string | null {
+  const targets = cmd === "rm" ? rmTargets(args) : cmd === "find" ? findTargets(args) : [];
+  for (const raw of targets) {
+    const resolved = resolveTarget(raw, cwd, roots);
+    const what = resolved && protectedBy(resolved.path, cwd, roots);
+    if (what) {
+      return (
+        `afk's deny list refused this: \`${words.join(" ")}\` would delete ${resolved.contents ? "everything in " : ""}${what} (${resolved.path}), ` +
+        "and the session's work with it. Delete what you mean by name, or cd out of a clone before removing it."
+      );
+    }
+  }
+  return null;
+}
+
+const KILL_INSTEAD = "Stop the process you mean by its pid, kept from `$!` when you start it, or start it under `timeout` so that it ends by itself.";
+
+/** Why a command that would stop the session's runner is refused, or null. */
+function killRefusal(words: string[], [cmd, ...args]: string[], judging: Judging): string | null {
+  const byName = cmd === "pkill" || cmd === "killall";
+  if (cmd !== "kill" && !byName) return null;
+  const why = killsRunner(cmd, args);
+  if (why) return `afk's deny list refused this: ${why}. ${KILL_INSTEAD}`;
+  const what = byName ? reachesRunner(cmd, args, judging) : null;
+  return what && `afk's deny list refused this: \`${words.join(" ")}\` also matches ${what}, and would end this session. ${KILL_INSTEAD}`;
+}
+
+/** What one Bash command is judged with: where it runs, what it must not delete, and how deep in `bash -c` strings it is. */
+interface Place extends Judging {
+  cwd: string;
+  roots: DenyRoots;
+  depth: number;
+}
+
+/** Why one simple command is refused, or null. A shell's `-c` string is read as a command line of its own. */
+function commandRefusal(words: string[], at: Place): string | null {
+  const [cmd0, ...args] = stripPrefixes(words);
+  if (!cmd0) return null;
+  const cmd = path.posix.basename(cmd0);
+  if (SHELLS.has(cmd) && at.depth < 3) {
+    const c = args.indexOf("-c");
+    if (c === -1 || !args[c + 1]) return null;
+    at.depth++;
+    const inner = lineRefusal(args[c + 1], at);
+    at.depth--;
+    return inner;
+  }
+  return deleteRefusal(words, [cmd, ...args], at.cwd, at.roots) ?? killRefusal(words, [cmd, ...args], at);
+}
+
+/** Why a command line is refused, or null. */
+function lineRefusal(line: string, at: Place): string | null {
+  if (isAfkToolCall(line)) return null;
+  for (const words of simpleCommands(line)) {
+    const why = commandRefusal(words, at);
+    if (why) return why;
+  }
+  // Only a line that names `pgrep` is split a second time, its substitutions opened.
+  const fed = line.includes("pgrep") && killFedByPgrep(simpleCommands(substitutionsOpened(line)), stripPrefixes, at);
+  if (!fed) return null;
+  return `afk's deny list refused this: its \`pgrep\` also matches ${fed}, and its \`kill\` may be fed by it, which would end this session. ${KILL_INSTEAD}`;
+}
+
 /**
  * Why a Bash command is refused by afk's deny list, or null where it isn't.
  * `cwd` is the session's working directory as its hook is told it. An
  * `afk-tool` call is let through unread (AFK-7505): it runs nothing else,
  * and its heredoc's lines are a tool's input, never commands.
  */
-export function denyListVerdict(command: string, cwd: string, roots: DenyRoots, depth = 0): string | null {
-  if (isAfkToolCall(command)) return null;
-  for (const words of simpleCommands(command)) {
-    const [cmd0, ...args] = stripPrefixes(words);
-    if (!cmd0) continue;
-    const cmd = path.posix.basename(cmd0);
-    if (SHELLS.has(cmd) && depth < 3) {
-      const c = args.indexOf("-c");
-      if (c !== -1 && args[c + 1]) {
-        const inner = denyListVerdict(args[c + 1], cwd, roots, depth + 1);
-        if (inner) return inner;
-      }
-      continue;
-    }
-    const targets = cmd === "rm" ? rmTargets(args) : cmd === "find" ? findTargets(args) : [];
-    for (const raw of targets) {
-      const resolved = resolveTarget(raw, cwd, roots);
-      if (!resolved) continue;
-      const what = protectedBy(resolved.path, cwd, roots);
-      if (what) {
-        return (
-          `afk's deny list refused this: \`${words.join(" ")}\` would delete ${resolved.contents ? "everything in " : ""}${what} (${resolved.path}), ` +
-          "and the session's work with it. Delete what you mean by name, or cd out of a clone before removing it."
-        );
-      }
-    }
-    if (cmd === "kill" || cmd === "pkill" || cmd === "killall") {
-      const why = killsRunner(cmd, args);
-      if (why) return `afk's deny list refused this: ${why}. Stop the process you mean by its pid.`;
-    }
-  }
-  return null;
+export function denyListVerdict(command: string, cwd: string, roots: DenyRoots): string | null {
+  return lineRefusal(command, { cwd, roots, depth: 0, name: roots.name, pointsLeft: COMMAND_POINTS });
 }
 
 /** The PreToolUse hook that applies the deny list, for a session in a cell. */

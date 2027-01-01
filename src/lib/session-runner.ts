@@ -1088,7 +1088,7 @@ export class SessionRunner {
             },
             // What refuses a call is guardrail code (AFK-1004): the checkout
             // guard, in `guardrails/approval.ts`.
-            ...refusalHooks({ productId: () => this.session.productId() }),
+            ...refusalHooks({ productId: () => this.session.productId(), name: spec.name }),
             // A Do's first edit waits for a question on its todo (AFK-9117).
             ...(spec.route?.asker === "do"
               ? planHoldHooks(async () => {

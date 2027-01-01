@@ -704,6 +704,10 @@ describe("a session on an account that names its provider", () => {
       await session.start({ text: "do the thing" });
       expect(cli.options).toMatchObject({ permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true });
       expect(await bashDenials(cli, "rm -rf .")).toEqual([expect.stringMatching(/^afk's deny list refused this/)]);
+      // Its own name is on its CLI's command line, so a pkill of it is refused too (AFK-15351).
+      const name = String(cli.options.extraArgs?.name);
+      expect(name).toMatch(/\w/);
+      expect(await bashDenials(cli, `pkill -f '${name}'`)).toEqual([expect.stringMatching(/also matches its CLI/)]);
       cli.push({ ...initMessage("cli-1"), apiKeySource: "none", permissionMode: "bypassPermissions", model: "eu.anthropic.claude-sonnet-4-6" } as SDKMessage);
       expect(await until(() => session.status === "running")).toBe(true);
       expect(await payloads(id, "error")).toEqual([]);

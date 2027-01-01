@@ -16,8 +16,10 @@ import { afterAll, expect, vi } from "vitest";
  * doesn't name a reason for (AFK-2804).
  */
 export async function expectAccessible(container: Element, view: string): Promise<void> {
-  // axe schedules its own work on timers, which a test's fake clock holds.
+  // axe schedules its own work on timers, which a test's fake clock holds, so
+  // the clock is real while it runs, then fake again at the date the test had.
   const faked = vi.isFakeTimers();
+  const now = vi.getMockedSystemTime() ?? undefined;
   if (faked) vi.useRealTimers();
   const results = await axe
     .run(container, {
@@ -28,7 +30,7 @@ export async function expectAccessible(container: Element, view: string): Promis
       iframes: false,
     })
     .finally(() => {
-      if (faked) vi.useFakeTimers();
+      if (faked) vi.useFakeTimers({ now });
     });
   // A view is its component's name, a state optionally after a space: the baseline is the component's.
   const component = view.split(" ")[0];

@@ -4,7 +4,7 @@
 // name or role, and passes one that keeps them.
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./test-a11y";
 
 afterEach(cleanup);
@@ -46,5 +46,18 @@ describe("expectAccessible", () => {
   it("fails a field with no label", async () => {
     render(<input type="text" />);
     await expect(expectAccessible(document.body, "Fixture")).rejects.toThrow(/label/);
+  });
+
+  it("leaves a date a test pinned as it found it (AFK-15325)", async () => {
+    const pinned = new Date(2020, 10, 17, 12, 0);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(pinned);
+    try {
+      render(<button type="button">Go</button>);
+      await expectAccessible(document.body, "Fixture");
+      expect(new Date()).toEqual(pinned);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

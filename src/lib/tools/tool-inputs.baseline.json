@@ -6346,6 +6346,11 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "runtime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
           "another": {
             "type": "boolean"
           },

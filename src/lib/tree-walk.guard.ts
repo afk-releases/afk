@@ -19,7 +19,7 @@ export interface TreeReader {
   read: (file: string, text: string, source: () => ts.SourceFile) => void;
 }
 
-// Each guard file adds its reader as it loads, before any case runs.
+// Each guard file adds its reader as it loads, before the walk's hook or any case runs.
 const walk: { readers: TreeReader[]; walked: boolean; failed?: unknown } = { readers: [], walked: false };
 
 /** Add a guard's reader to the walk. */
@@ -29,9 +29,11 @@ export function onTree(reader: TreeReader): void {
 }
 
 /**
- * Walk the tree for every guard that joined, once a run: the first call
- * reads, and every later one returns at once, or throws what stopped the
- * walk, so no guard passes on a part of its files.
+ * Walk the tree for every guard that joined, once a run. The first call
+ * reads: `tree-guards.test.ts` makes it in a `beforeAll`, where a read that
+ * throws fails the file and vitest runs none of its cases. Every later call,
+ * such as each guard's own in its case, returns at once, or throws what
+ * stopped the walk, so no guard passes on a part of its files.
  */
 export function walkTree(): void {
   if (walk.walked) {

@@ -6,7 +6,7 @@
  * tree for its reads across modules, which a shared walk would hold with
  * parent nodes too.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "./async-surface.guard";
 import "./computed-loads.guard";
 import "./console-calls.guard";
@@ -15,6 +15,18 @@ import "./esbuild-calls.guard";
 import "./guard-files.guard";
 import "./screen-its.guard";
 import "./thread-hold.guard";
+import { walkTree } from "./tree-walk.guard";
+
+/**
+ * The walk runs here, outside every case, so no case pays for the guards'
+ * parse under the 15 s testTimeout (AFK-15324). A read that stops it fails
+ * the file in this hook, naming the error, and vitest runs none of the cases.
+ *
+ * The limit: on 2 CPUs beside a cold typecheck, route-budgets.test.ts and 8
+ * busy loops the walk took about 78 s, and a Verify's pod read 52.9 s
+ * (AFK-15279), both past the 30 s hookTimeout.
+ */
+beforeAll(walkTree, 120_000);
 
 describe("the shared walk (AFK-12880)", () => {
   it("throws at every later ask once a guard's read stops it, so no guard passes on part of its files", async () => {

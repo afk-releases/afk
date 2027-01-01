@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { parseModule } from "./guardrails/imports";
 
 /**
@@ -688,8 +688,18 @@ describe("module-level state in server code (rule 2.15)", () => {
   const tests = files.filter((f) => /\.test\.(ts|tsx|mts)$/.test(f));
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, string>;
 
+  // The tree is parsed here, outside every case, so no case pays for it under
+  // the 15 s testTimeout (AFK-15324). The limit is tree-guards.test.ts's: on
+  // 2 CPUs beside a cold typecheck, route-budgets.test.ts and 8 busy loops
+  // the parse took about 21 s, near the 30 s hookTimeout, and it grows with
+  // the tree.
+  let found: Finding[];
+  beforeAll(() => {
+    found = findings(files, tests);
+  }, 120_000);
+
   it("is on globalThis with a two-copies test, or listed with why each bundle's copy is harmless", () => {
-    expect(baselineFaults(findings(files, tests), baseline), HOW).toEqual([]);
+    expect(baselineFaults(found, baseline), HOW).toEqual([]);
   });
 
   it("keeps the list sorted, one entry a line, so a change to it is a one-line diff", () => {

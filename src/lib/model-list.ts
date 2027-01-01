@@ -49,11 +49,14 @@ export async function listModels(given?: Account): Promise<ModelInfo[]> {
 
 /**
  * Warm All clients' catalogue once, off any look: a leader's first look
- * otherwise waits for the CLI (AFK-4109).
+ * otherwise waits for the CLI (AFK-4109). `onAsked` is called once the CLI
+ * has been asked, before it answers (AFK-15132): only for a fetch this call
+ * starts. Where it joins a look's fetch, or asks no CLI, as for a Kiro
+ * account or a catalogue already held, the caller has this promise's end.
  */
-export async function warmModels(): Promise<void> {
+export async function warmModels(onAsked?: () => void): Promise<void> {
   const account = await catalogueAccount();
-  if (!memoOf(account.id)) await refresh(account);
+  if (!memoOf(account.id)) await refresh(account, onAsked);
 }
 
 function recentlyFailed(accountId: string, now: number): boolean {
@@ -61,16 +64,16 @@ function recentlyFailed(accountId: string, now: number): boolean {
 }
 
 /** The account's one fetch in flight, started where none is. */
-function refresh(account: Account): Promise<ModelInfo[]> {
+function refresh(account: Account, onAsked?: () => void): Promise<ModelInfo[]> {
   let pending = fetches.get(account.id);
   if (!pending) {
-    pending = fetchModels(account).finally(() => fetches.delete(account.id));
+    pending = fetchModels(account, onAsked).finally(() => fetches.delete(account.id));
     fetches.set(account.id, pending);
   }
   return pending;
 }
 
-async function fetchModels(account: Account): Promise<ModelInfo[]> {
+async function fetchModels(account: Account, onAsked?: () => void): Promise<ModelInfo[]> {
   const stale = () => memoOf(account.id)?.models ?? [];
   if (account.provider === "kiro") return await fetchSeat(account, stale);
   let q: Query;
@@ -95,6 +98,7 @@ async function fetchModels(account: Account): Promise<ModelInfo[]> {
     failedAt.set(account.id, Date.now());
     return stale();
   }
+  onAsked?.();
   try {
     const models = await q.supportedModels();
     if (models.length === 0) throw new Error("the CLI listed no models");

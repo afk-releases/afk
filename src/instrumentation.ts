@@ -71,6 +71,7 @@
  * still boot, answer its health check and show you why. Each is tried on its
  * own, so one failing never stops the others.
  */
+import { catalogueFirst } from "@/lib/catalogue-first";
 import { relayExecFile } from "@/lib/exec-relay";
 import { log, routeConsole } from "@/lib/log";
 import { quietReports } from "@/lib/quiet-report";
@@ -249,11 +250,18 @@ async function warmFirst(): Promise<void> {
  * Overview's minute, read once the warm-up has ended and off any look
  * (AFK-5423), so the first look after a boot waits on no six-week read. On a
  * single server it would otherwise run beside the warm-up and slow its first
- * requests. Started at once, since a delay only widens the time in which a
- * look starts the computation itself.
+ * requests.
+ *
+ * It and the cells' schedule wait first for the model catalogue's CLI to be
+ * asked, `CATALOGUE_FIRST_MS` at most (`lib/catalogue-first.ts`, AFK-15132),
+ * so on a board on PGlite that ask goes out before their reads take the
+ * thread, rather than under the first page after them. A hub's leader waits
+ * the same, though its store is another process and its reads hold no file
+ * read back: a look in that wait starts the computation itself, as one
+ * before the warm-up's end does, and the minute's start joins it.
  */
 async function startOverviewMinuteOnce(): Promise<void> {
-  void warmCatalogueOnce();
+  await catalogueFirst(warmCatalogueOnce);
   // The cells' schedule too (AFK-5094): Activity's Up next waits on it where none is kept.
   void startScheduleOnce();
   try {
@@ -268,13 +276,13 @@ async function startOverviewMinuteOnce(): Promise<void> {
 /**
  * The pickers' model catalogue, fetched once off any look (AFK-4109), so a
  * new leader's first look at the composer or Settings › Models doesn't wait
- * for the CLI's spawn. Started beside Overview's minute, once the warm-up has
- * ended. Logged, never thrown.
+ * for the CLI's spawn. Started once the warm-up has ended, ahead of
+ * Overview's minute, which waits for `onAsked`. Logged, never thrown.
  */
-async function warmCatalogueOnce(): Promise<void> {
+async function warmCatalogueOnce(onAsked: () => void): Promise<void> {
   try {
     const { warmModels } = await import("./lib/model-list");
-    await warmModels();
+    await warmModels(onAsked);
   } catch (e) {
     log.error("boot", "the model catalogue was not warmed", e);
   }
@@ -282,7 +290,7 @@ async function warmCatalogueOnce(): Promise<void> {
 
 /**
  * The kept cells' schedule's first reading (AFK-5094), off any look, once
- * the warm-up has ended: through the keep's own flight, so the first look at
+ * the warm-up has ended and the catalogue's CLI has been asked: through the keep's own flight, so the first look at
  * Activity, pace or a milestone joins it rather than starting its own.
  */
 async function startScheduleOnce(): Promise<void> {

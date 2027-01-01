@@ -26,7 +26,8 @@ import type { ScheduleAge } from "./domain/route-contracts";
  * - **Refreshed by a look**, never by a clock: each route calls
  *   `freshenSchedule` outside its own memo, which starts one refresh where
  *   the reading is outdated and never waits for it. The leader starts the
- *   first once its warm-up has ended (`instrumentation.ts`), off any look.
+ *   first once its warm-up has ended and the model catalogue's CLI has been
+ *   asked, or a second later (`instrumentation.ts`), off any look.
  * - **A refresh that settles bumps its generation**, the one "table" a
  *   memoised route stands on, and nudges where something it read had moved,
  *   or where only time began it and what a page draws from it moved

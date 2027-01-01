@@ -118,7 +118,6 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
   classifyPeerTurn: vi.fn(async () => null),
 }));
 
-
 /**
  * The hold (AFK-613): while the user has control of a session's browser,
  * its `mcp__playwright__*` calls wait in a `PreToolUse` hook, and only Hand
@@ -253,10 +252,14 @@ describe("screen control", () => {
   });
 });
 
+/** The session each scripted CLI of {@link scriptedLives} was made for, by its id. */
+const madeFor = new WeakMap<ScriptedCli, string>();
+
 /** Has each session the manager starts run a scripted CLI of its own, kept in `clis`. */
 function scriptedLives(clis: ScriptedCli[]): void {
   sessionManager.liveSession = (id) => {
     const cli = new ScriptedCli();
+    madeFor.set(cli, id);
     clis.push(cli);
     return new LiveSession(id, async () => testSpec(), {
       query: (params) => {
@@ -1347,6 +1350,9 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       Object.assign(LOST_REVIVE_WAIT, bound);
     });
 
+    /** The CLIs made for this session alone, since a late revive of another case's adds its own to `clis`. */
+    const clisOf = (id: string) => clis.filter((c) => madeFor.get(c) === id);
+
     /** An exploration whose filed todo has closed, adopted mid-turn, whose pod is preempted: lost, and its revive waiting. */
     async function aLostExploration() {
       const product = await createProduct(`An exploration's product ${++n}`, { clientId: PERSONAL_CLIENT_ID });
@@ -1358,16 +1364,24 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       await sessionRevives.podEnded(preemptedEnd(row.id), preemptedMove(row.id));
       expect(link.died).toBe(true);
       expect(await until(() => live.status === "error" && isReviving(row.id))).toBe(true);
-      return { product, row, filed, base: clis.length };
+      return { product, row, filed, base: clisOf(row.id).length };
     }
 
-    const promptsOf = () => clis.flatMap((c) => c.prompts);
+    const promptsOf = (id: string) => clisOf(id).flatMap((c) => c.prompts);
     const moveAt = (prompts: string[]) => prompts.findIndex((p) => p.includes("The pod your session ran in went") && p.includes(CUT_OFF_CALL));
-    /** The revived session's turn on the words of the move, ended. */
+    /**
+     * The revived session's turn on the words of the move, ended: read from
+     * the stored idle after its `runner_lost`, since what waits on the revive
+     * can set the live status running again between two looks (AFK-12478).
+     */
     async function moveTurnEnds(id: string) {
-      expect(await until(() => moveAt(promptsOf()) >= 0, 5000)).toBe(true);
-      clis.at(-1)!.push(resultMessage());
-      expect(await until(() => liveSessions.get(id)?.status === "idle", 5000)).toBe(true);
+      const tookMove = () => clisOf(id).find((c) => moveAt(c.prompts) >= 0);
+      expect(await until(() => !!tookMove(), 5000)).toBe(true);
+      tookMove()!.push(resultMessage());
+      expect(await until(async () => {
+        const events = await listSessionEvents(id);
+        return events.slice(events.findLastIndex((e) => e.type === "runner_lost")).some((e) => e.type === "status" && (e.payload as { status: string }).status === "idle");
+      }, 5000)).toBe(true);
     }
 
     it("puts a work review back for the sweep's next tick, which tells it after the words of the move", async () => {
@@ -1377,7 +1391,7 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       expect(await filerReach.reviewWork({ sessionId: row.id }, (why) => { undone.push(why); })).toBe(true);
       expect(undone).toHaveLength(1);
       expect(undone[0]).toContain("is still being revived after its runner was lost");
-      expect(clis).toHaveLength(base);
+      expect(clisOf(row.id)).toHaveLength(base);
       expect(await payloads(row.id, "work_review")).toEqual([]);
 
       await moveTurnEnds(row.id);
@@ -1386,7 +1400,7 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       expect(await until(async () => (await payloads(row.id, "work_review")).length === 1, 5000)).toBe(true);
       expect(await payloads(row.id, "work_review")).toEqual([{ revived: false }]);
       expect(await revivals(row.id)).toHaveLength(1);
-      expect(clis).toHaveLength(base + 1);
+      expect(clisOf(row.id)).toHaveLength(base + 1);
       expect(undone).toHaveLength(1);
       const events = (await listSessionEvents(row.id)).map((e) => e.type);
       expect(events.lastIndexOf("runner_lost")).toBeLessThan(events.indexOf("work_review"));
@@ -1397,11 +1411,11 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       const routed = questionRoutes.routeToOrigin("do-1", filed.id, [{ question: "Which table?", options: [{ label: "A", recommended: true }, { label: "B" }] }] as never);
       await moveTurnEnds(row.id);
       expect(await routed).toMatchObject({ reached: { sessionId: row.id } });
-      expect(await until(() => promptsOf().some((p) => p.includes("Which table?")), 5000)).toBe(true);
-      const prompts = promptsOf();
+      expect(await until(() => promptsOf(row.id).some((p) => p.includes("Which table?")), 5000)).toBe(true);
+      const prompts = promptsOf(row.id);
       expect(moveAt(prompts)).toBeLessThan(prompts.findIndex((p) => p.includes("Which table?")));
       expect(await revivals(row.id)).toHaveLength(1);
-      expect(clis).toHaveLength(base + 1);
+      expect(clisOf(row.id)).toHaveLength(base + 1);
     });
 
     it("plans as before once the revive is still pending past the bound, or the caller's deadline", async () => {
@@ -1419,7 +1433,8 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
         });
         expect(Date.now() - started).toBeLessThan(2000);
         expect(Object.keys(reached)).toEqual(["woke", "fresh"]);
-        expect(clis).toHaveLength(base + 1);
+        expect(clisOf(row.id)).toHaveLength(base + 1);
+        // Left pending: its next try finds the session `reach` brought back live, and leaves it, so it starts no CLI.
         expect(isReviving(row.id)).toBe(true);
       }
     });

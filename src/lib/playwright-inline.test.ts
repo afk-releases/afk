@@ -298,7 +298,8 @@ describe("a driver's answers, withheld while a person has its screen (AFK-10221,
       for (let i = 0; i < 200 && lines.length < n; i++) await new Promise((r) => setTimeout(r, 25));
     };
     child.stdin.write(`${call("browser_wait_for", { time: 1 }, 1)}\n`);
-    await new Promise((r) => setTimeout(r, 200));
+    // The call is in flight once the server has heard it: the proxy and the server each boot a Node first, past any fixed wait on busy CPUs.
+    for (let i = 0; i < 400 && !existsSync(heard); i++) await new Promise((r) => setTimeout(r, 25));
     setWithheld(mark, true);
     await until(1);
     child.stdin.write(`${call("browser_type", { ref: "e3", text: "x" }, 2)}\n`);

@@ -622,11 +622,17 @@ describe("files past a guard's old size bound (AFK-8985)", () => {
     const dir = repoWith(Object.fromEntries(Array.from({ length: 16 }, (_, f) => [`env/${f}.yaml`, body(f)])));
     const before = heldReads.files;
     let on = true;
-    let last = performance.now();
+    // The thread's own CPU time, which a pod held at its CPU limit for the rest of a 100 ms period adds nothing to (@types/node doesn't declare it yet).
+    const cpuMs = () => {
+      const u = (process as NodeJS.Process & { threadCpuUsage(): NodeJS.CpuUsage }).threadCpuUsage();
+      return (u.user + u.system) / 1000;
+    };
+    let last = cpuMs();
     let longest = 0;
     const spin = () => {
-      longest = Math.max(longest, performance.now() - last);
-      last = performance.now();
+      const now = cpuMs();
+      longest = Math.max(longest, now - last);
+      last = now;
       if (on) setImmediate(spin);
     };
     setImmediate(spin);

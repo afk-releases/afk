@@ -307,7 +307,6 @@ export function makeDeferredQuestions(db: PgDb) {
   const toldToStmt = db.prepare(
     `SELECT ${COLUMNS} FROM deferred_questions
       WHERE todo_id = ? AND told_to = ? AND answered_at IS NOT NULL AND told_at IS NOT NULL
-      AND held_for IS NULL
       ORDER BY answered_at, rowid`,
   );
   const openForSessionStmt = db.prepare(
@@ -724,8 +723,9 @@ export function makeDeferredQuestions(db: PgDb) {
 
   /**
    * This todo's answered questions told to the session `to`, oldest first
-   * (AFK-15345): one with no `heardAt` is in a message that session has not
-   * read yet. One settled without telling (`markDeferredSpent`), or told to
+   * (AFK-15345), the user's and a role's or origin's alike (`heldFor`): one
+   * of the user's with no `heardAt` is in a message that session has not
+   * read yet, and a held one is as `unread-answers.ts` reads it. One settled without telling (`markDeferredSpent`), or told to
    * an earlier Do on the todo, is left out.
    */
   async function deferredAnswersToldTo(todoId: string, to: string): Promise<DeferredQuestion[]> {

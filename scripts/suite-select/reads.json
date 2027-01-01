@@ -2008,6 +2008,7 @@
   "src/lib/tools/tool.test.ts",
   "src/lib/tools/voice.test.ts",
   "src/lib/tools/wait-inputs.test.ts",
+  "src/lib/tools/wait-role.test.ts",
   "src/lib/tools/wait-sitting.test.ts",
   "src/lib/tools/wiki.test.ts",
   "src/lib/tools/window-instant.test.ts",
@@ -4417,6 +4418,7 @@
   "src/lib/tools/tool.test.ts",
   "src/lib/tools/voice.test.ts",
   "src/lib/tools/wait-inputs.test.ts",
+  "src/lib/tools/wait-role.test.ts",
   "src/lib/tools/wait-sitting.test.ts",
   "src/lib/tools/wiki.test.ts",
   "src/lib/tools/window-instant.test.ts",
@@ -17619,6 +17621,7 @@
    "src/lib/tools/tool.test.ts",
    "src/lib/tools/voice.test.ts",
    "src/lib/tools/wait-inputs.test.ts",
+   "src/lib/tools/wait-role.test.ts",
    "src/lib/tools/wait-sitting.test.ts",
    "src/lib/tools/wiki.test.ts",
    "src/lib/tools/window-instant.test.ts",
@@ -17897,6 +17900,9 @@
   ],
   "src/lib/tools/__snapshots__/wait-inputs.test.ts.snap": [
    "src/lib/tools/wait-inputs.test.ts"
+  ],
+  "src/lib/tools/__snapshots__/wait-role.test.ts.snap": [
+   "src/lib/tools/wait-role.test.ts"
   ],
   "src/lib/tools/__snapshots__/wait-sitting.test.ts.snap": [
    "src/lib/tools/wait-sitting.test.ts"

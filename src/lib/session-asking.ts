@@ -54,6 +54,7 @@ import {
   emptyGrill,
   forward as forwardGrill,
   GO_AHEAD_CHECK,
+  keptForNextCall,
   sentBackToAsker,
   grillView,
   routable,
@@ -1496,6 +1497,11 @@ export class SessionAsking {
   /** The questions out with `routedTo`, head first: what the route-loop sweep times the route by (AFK-10277). */
   get routedQuestions(): readonly string[] {
     return this.grill.routed?.questions ?? [];
+  }
+
+  /** What a role or origin settled that this session's next `ask_questions` call returns (AFK-15354). */
+  get keptForNextCall(): readonly string[] {
+    return keptForNextCall(this.grill);
   }
 
   /**

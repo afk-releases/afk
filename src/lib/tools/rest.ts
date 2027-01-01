@@ -181,7 +181,7 @@ export function restTools({ productId, sessionId, todoId: attached }: Seat, hook
           return JSON.stringify({ waiting: true, on, running: true, notice: KEPT_RUNNING_LINE });
         }
         await setTodoWait(bySession(sessionId), todoId, { on, why: why.trim() });
-        await input.written?.(on);
+        await input.written?.(on, { sessionId, todoId });
         hooks.finish();
         return JSON.stringify({ waiting: true, on, ...(notice ? { notice } : {}) });
       },

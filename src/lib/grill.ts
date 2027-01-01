@@ -257,6 +257,20 @@ export function sentBackToAsker(state: GrillState): SentBack[] {
   return out;
 }
 
+/**
+ * The questions a role or origin settled while no call was parked
+ * (AFK-15354), so what came of each waits for the next `ask_questions`: an
+ * answer past the one its call returned, or a forward that goes back to the
+ * asker. The user's own answers are left out, and so is a forward another
+ * holder has taken on.
+ */
+export function keptForNextCall(state: GrillState): string[] {
+  if (state.requestId) return [];
+  const answered = state.records.filter((r) => r.answeredBy).map((r) => r.question);
+  const sentOn = state.routed ? [] : sentBackToAsker(state).map((q) => q.question);
+  return [...answered, ...sentOn];
+}
+
 /** The public face of the state: null once there is nothing to answer. */
 export function grillView(state: GrillState): GrillView | null {
   if (state.queue.length === 0) return null;

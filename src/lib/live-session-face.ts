@@ -155,6 +155,8 @@ export interface LiveSessionFace {
   readonly bornAt: number;
   readonly routedTo: string | null;
   readonly routedQuestions: readonly string[];
+  /** The questions a role or origin answered whose answers wait for its next `ask_questions` call (AFK-15354). */
+  readonly keptForNextCall: readonly string[];
   keptFrom(holderId: string): Promise<void>;
   wakeForRoute(): Promise<void>;
   holdIfFinished(): Promise<void>;

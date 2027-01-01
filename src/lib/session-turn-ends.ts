@@ -26,7 +26,7 @@ import { type BackgroundTask, PEER_RUBRIC, type PeerMessage, REST_MODEL, REST_RU
 import type { OneTurnFor } from "./one-turn";
 import { type FactsNeeded, SessionAtRest } from "./session-at-rest";
 import { currentDeckForProduct, listSlidesForDeck, settleAssemblyOnRest } from "./store/bound/decks";
-import { deferredAnswersToldTo, openDeferredQuestionsFor, openDeferredQuestionsOfSession } from "./store/bound/deferred-questions";
+import { openDeferredQuestionsFor, openDeferredQuestionsOfSession } from "./store/bound/deferred-questions";
 import { unheardDoMessagesOf } from "./store/bound/do-messages";
 import { getProduct, getTodo, setTodoRest, setTodoWait } from "./store/bound/products";
 import { BY_PLATFORM } from "./domain/todos";
@@ -35,6 +35,7 @@ import { firstPromptBySession, getSession, holdsTakenFinding, lastTurnSaidNothin
 import { recordClassifierSpend } from "./store/bound/spend";
 import { QUESTIONS_TOOL } from "./transcript";
 import { LIMITED_EVENT } from "./usage-limit";
+import { hasUnreadAnswer } from "./unread-answers";
 import { roundOfSession } from "./verify-round-of";
 import { VERIFY_IDLE_END, VERIFY_IDLE_MS } from "./verify-idle";
 import { DRIVER_IDLE_MS } from "./driver-idle";
@@ -613,8 +614,9 @@ export class SessionTurnEnds {
   }
 
   /**
-   * Whether this Do's turn ended with an answer of the user's told to it and
-   * not yet read (AFK-15345), so neither floor parks it on what else it has
+   * Whether this Do's turn ended with an answer told to it in a message and
+   * not yet read, the user's (AFK-15345) or a role's or origin's
+   * (AFK-15354), so neither floor parks it on what else it has
    * out: its input stays open for the turn that reads the answer, and that
    * turn's end parks it. Where no turn begins within {@link ANSWER_TURN_WAIT},
    * the floors park it then, and its revive tells the answer again.
@@ -622,7 +624,7 @@ export class SessionTurnEnds {
   private async holdsForAnswer(): Promise<boolean> {
     const record = await this.session.identity();
     if (!doOnTodo(record)) return false;
-    if (!(await deferredAnswersToldTo(record!.attachId, this.id)).some((q) => !q.heardAt)) return false;
+    if (!(await hasUnreadAnswer(record!.attachId, this.id))) return false;
     const from = this.session.turnsBegun;
     // Read now: once this turn's end is over, a person in it no longer counts.
     const present = this.session.addresseePresent;

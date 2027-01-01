@@ -342,6 +342,10 @@ export class LiveSession implements LiveSessionFace {
     return this.asking.routedQuestions;
   }
 
+  get keptForNextCall(): readonly string[] {
+    return this.asking.keptForNextCall;
+  }
+
   answerFromOrigin(...args: Parameters<SessionAsking["answerFromOrigin"]>): ReturnType<SessionAsking["answerFromOrigin"]> {
     return this.asking.answerFromOrigin(...args);
   }

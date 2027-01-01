@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { deferredAnswersToldTo, openDeferredQuestionsFor, untoldDeferredAnswersFor } from "../store/bound/deferred-questions";
+import { openDeferredQuestionsFor, untoldDeferredAnswersFor, untoldHeldAnswersFor } from "../store/bound/deferred-questions";
 import { newestLandingOf } from "../store/bound/landings";
-import { getProduct, getTodo } from "../store/bound/products";
+import { getProduct, getTodo, markAnswersDue } from "../store/bound/products";
 import { guardrailWaitFor } from "../guardrails/hold";
 import { healthNeverMet, readHealth } from "../health-wait";
 import { healthTickMet } from "../health-reads";
@@ -27,6 +27,8 @@ import { LISTED_RISE } from "../listed-times";
 import { SUITE_REACH_RISE } from "../suite-reach/words";
 import { callerFor } from "../reach";
 import { callerSees } from "../ref-sight";
+import { isDraftCard } from "../loose-end-drafts";
+import { heldUnread, userAnswersToldTo } from "../unread-answers";
 
 /**
  * Each of `wait_for`'s inputs as one record (AFK-2555): its field, its
@@ -85,7 +87,7 @@ export interface WaitInput<S extends z.ZodType = z.ZodType> {
   /** The wait it names, or a refusal thrown as an Error. */
   read: (value: NonNullable<z.output<S>>, ctx: WaitCtx) => Promise<WaitRead>;
   /** Run once the wait is written, for one that may have been met between the read and the write. */
-  written?: (on: TodoWait) => Promise<void>;
+  written?: (on: TodoWait, ctx: Pick<WaitCtx, "sessionId" | "todoId">) => Promise<void>;
 }
 
 function input<S extends z.ZodType>(r: WaitInput<S>): WaitInput<S> {
@@ -109,6 +111,8 @@ export const ANSWERS_READ =
 export const NOTHING_STORED_WAITS =
   "nothing you stored for the user still waits on them, and no answer is on its way to you: you stored nothing, or each question was withdrawn, settled with nothing to tell you, or answered to an earlier session on this todo — carry on now with your work";
 
+const namesOf = (rows: readonly DeferredQuestion[]) => rows.map((q) => JSON.stringify(q.header ?? q.question)).join(", ");
+
 /**
  * Refuses a wait on the user while an answer of theirs told to this Do is in
  * a message it has not read (AFK-15345): an engine takes a message sent
@@ -118,12 +122,39 @@ export const NOTHING_STORED_WAITS =
 function refuseUnread(told: readonly DeferredQuestion[], othersOpen: boolean): void {
   const unread = told.filter((q) => !q.heardAt);
   if (unread.length === 0) return;
-  const named = unread.map((q) => JSON.stringify(q.header ?? q.question)).join(", ");
+  const named = namesOf(unread);
   const rest = othersOpen ? " What else you stored still waits on them: once you have read this, wait for it then." : "";
   throw new Error(
     `the user has answered what you stored (${named}), and you have not read the answer yet: it is on its way to you as a message, which reaches you once this turn ends, if not before. End your turn now, with no wait. Don't go on with a pick of your own, and don't say nobody answered. If the answer is already above in this conversation, carry on with it.${rest}`,
   );
 }
+
+/** What `role` refuses with where nothing is held for this Do, and nothing it has yet to read was. */
+export const NOTHING_HELD = "none of your questions is held for a role — carry on now";
+
+/**
+ * Refuses a wait on a role, or on the session the questions sat with, while
+ * what it settled is in a message this Do has not read, or waits for its
+ * next `ask_questions` call (AFK-15354). Settled rather than answered: it
+ * may have sent the question on, or placed the command.
+ */
+async function refuseHeldUnread(todoId: string, sessionId: string, othersHeld: () => Promise<boolean>): Promise<void> {
+  const { unread, kept } = await heldUnread(todoId, sessionId);
+  if (unread.length > 0) {
+    const rest = (await othersHeld()) ? " What else is held still waits: once you have read this, wait for it then." : "";
+    throw new Error(
+      `what you had held for a role, or for the session that filed this todo, has been settled (${namesOf(unread)}), and you have not read what came of it yet: it is on its way to you as a message, which reaches you once this turn ends, if not before. End your turn now, with no wait. Don't go on with a pick of your own, and don't say nobody answered. If it is already above in this conversation, carry on with it.${rest}`,
+    );
+  }
+  if (kept.length > 0) {
+    throw new Error(
+      `what came of ${kept.map((q) => JSON.stringify(q)).join(", ")} is settled, and no message brings it: your next ask_questions call returns it at once. Call ask_questions again now with the questions you have left, word for word. Don't wait, and don't go on with a pick of your own.`,
+    );
+  }
+}
+
+/** What a role or origin has settled for this todo that no Do has been told. A drafted loose end holds nobody (AFK-1162). */
+const untoldHeld = async (todoId: string) => (await untoldHeldAnswersFor(todoId)).filter((q) => !isDraftCard(q));
 
 export const WAIT_INPUTS = {
   todo: input({
@@ -181,7 +212,7 @@ export const WAIT_INPUTS = {
     read: async (_, { todoId, sessionId }) => {
       // AFK-15345: an answer in a message this Do has yet to read comes first, whatever else is out.
       const open = await openDeferredQuestionsFor(todoId);
-      refuseUnread(await deferredAnswersToldTo(todoId, sessionId), open.length > 0);
+      refuseUnread(await userAnswersToldTo(todoId, sessionId), open.length > 0);
       // AFK-528: the answer revives it, so a wait with nothing out is no wait.
       // An answer held out of a session finishing is still to come, and opens the next.
       if (open.length === 0 && (await untoldDeferredAnswersFor(todoId)).length === 0) {
@@ -189,7 +220,7 @@ export const WAIT_INPUTS = {
         const held = await guardrailWaitFor(todoId);
         if (held) return { on: held };
         // Read again: an answer told since the first read is in neither read between.
-        const told = await deferredAnswersToldTo(todoId, sessionId);
+        const told = await userAnswersToldTo(todoId, sessionId);
         refuseUnread(told, false);
         throw new Error(told.length > 0 ? ANSWERS_READ : NOTHING_STORED_WAITS);
       }
@@ -215,13 +246,29 @@ export const WAIT_INPUTS = {
     writes: ["role", "origin"],
     recheck: false,
     met: false,
-    read: async (_, { todoId }) => {
+    read: async (_, { todoId, sessionId }) => {
       // AFK-555: the role's answer revives it, so a wait with nothing held is no wait.
       // AFK-589: held for the origin it sat with, the wait names that origin.
-      const { heldAnswers } = await import("../held-answers");
+      const { heldAnswers, heldWaitOf } = await import("../held-answers");
+      const othersHeld = async () => (await heldAnswers.heldWait(todoId)) !== null;
+      // Settled and not yet told (AFK-15354), as a lost runner leaves it: told now, so the turn after this one reads it.
+      if ((await untoldHeld(todoId)).length > 0) {
+        const { answerDelivery } = await import("../answer-delivery");
+        await answerDelivery.deliverHeldAnswers(todoId);
+      }
+      await refuseHeldUnread(todoId, sessionId, othersHeld);
       const held = await heldAnswers.heldWait(todoId);
-      if (!held) throw new Error("none of your questions is held for a role — carry on now");
-      return { on: held };
+      if (held) return { on: held };
+      // Settled since the reads above: told by now, or stamped due once the wait is written.
+      const untold = await untoldHeld(todoId);
+      await refuseHeldUnread(todoId, sessionId, othersHeld);
+      if (untold.length > 0) return { on: await heldWaitOf(untold) };
+      throw new Error(NOTHING_HELD);
+    },
+    // Settled between the read and the write, or never told (AFK-15354): writing
+    // the wait cleared any due stamp, so it goes back and the sweep revives the Do.
+    written: async (on, { todoId, sessionId }) => {
+      if ((await untoldHeld(todoId)).length > 0 || (await heldUnread(todoId, sessionId)).unread.length > 0) await markAnswersDue(todoId, on);
     },
   }),
   delivery: input({

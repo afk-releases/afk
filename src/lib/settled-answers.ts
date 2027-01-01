@@ -8,6 +8,7 @@ import { heldSettledOfSession } from "./store/bound/deferred-questions";
 import { getProduct } from "./store/bound/products";
 import { callToldSince, getSession, keptAnswersFor, lastTurnBegun, lostAnswersFor } from "./store/bound/sessions";
 import type { AskQuestionSpec, OriginAnswerItem } from "./question-types";
+import { toldIntoCall } from "./unread-answers";
 
 /**
  * What one holder already settled of a call asked again (AFK-7558): the
@@ -51,7 +52,7 @@ export async function settledFor(askerId: string, questions: AskQuestionSpec[], 
     // A held command's forward placed it for the user (AFK-7220): not an answer.
     if (!texts.includes(row.question) || row.command) continue;
     if (await heard(row)) continue;
-    if (row.answeredAt && Date.parse(row.answeredAt) <= (since.get(row.question) ?? -1)) held.delete(row.question);
+    if (toldIntoCall(row, since)) held.delete(row.question);
     else held.set(row.question, row);
   }
   /** Whether the record says the asker heard it: heard, or, told by the release before and naming no session, told before the asker last began a turn. */

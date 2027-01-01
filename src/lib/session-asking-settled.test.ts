@@ -17,11 +17,13 @@ import { sessionManager } from "@/lib/session-manager";
 import { sessionRevives } from "@/lib/session-revives";
 import { sessionStarts } from "@/lib/session-starts";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
-import { heldQuestionsFor, heldSettledOfSession } from "@/lib/store/bound/deferred-questions";
+import { heldQuestionsFor, heldSettledOfSession, settleHeldQuestion } from "@/lib/store/bound/deferred-questions";
 import { createProduct, setProductRole } from "@/lib/store/bound/products";
 import { appendSessionEvent, createSession, getSession, setSessionCliId, setSessionStatus, listSessionsFor } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
+import { NOTHING_HELD, WAIT_INPUTS } from "@/lib/tools/wait-inputs";
+import { hasUnreadAnswer } from "@/lib/unread-answers";
 import { ScriptedCli, testSpec, doRouteOf, drain, initMessage, until, payloads, requestBegins, running } from "./session-manager-testing";
 
 vi.mock("@/lib/push", async (real) => ({
@@ -101,7 +103,7 @@ describe("a batch asked again after the Do's runner was lost", () => {
   }
 
   /** The UX manager on and live, and a Do on a todo nobody filed, its batch out with the UX manager. */
-  async function outWithTheRole() {
+  async function outWithTheRole(ask: object = ASK) {
     const product = await createProduct(`A product whose Do asks again ${++n}`, { clientId: PERSONAL_CLIENT_ID });
     await setProductRole(product.id, "ux_manager", true);
     const uxRow = await createSession("product", product.id, "A role", "ux_manager");
@@ -115,7 +117,7 @@ describe("a batch asked again after the Do's runner was lost", () => {
     const before = new LiveSession(askerRow.id, async () => await doSpec(askerRow.id, todo), { query: cli.fn });
     live.set(askerRow.id, before);
     await running(cli, before);
-    const call = before.askQuestions(ASK as never);
+    const call = before.askQuestions(ask as never);
     await drain();
     expect(await until(() => before.routedTo === uxRow.id)).toBe(true);
     const uxRows = async () => (await listSessionsFor("product", product.id)).filter((s) => s.job === "ux_manager").map((s) => s.id);
@@ -143,10 +145,10 @@ describe("a batch asked again after the Do's runner was lost", () => {
   }
 
   /** The bound run on what the live Do has out: held for the role, as in the incident AFK-7558 records. */
-  async function heldWhileLive(world: Awaited<ReturnType<typeof outWithTheRole>>) {
+  async function heldWhileLive(world: Awaited<ReturnType<typeof outWithTheRole>>, asked = [QUESTION.question]) {
     expect(await world.before.parkStaleRoute(world.uxRow.id, Date.now() + ROUTE_PARK_MS)).toBe(true);
-    expect(JSON.parse(await world.call).held).toEqual([QUESTION.question]);
-    expect((await heldQuestionsFor(world.todo.id)).map((q) => q.deliveredTo)).toEqual([world.uxRow.id]);
+    expect(JSON.parse(await world.call).held).toEqual(asked);
+    expect((await heldQuestionsFor(world.todo.id)).map((q) => q.deliveredTo)).toEqual(asked.map(() => world.uxRow.id));
   }
 
   it("returns what the role settled of the held batch once its holder has ended, starting nobody", async () => {
@@ -267,6 +269,87 @@ describe("a batch asked again after the Do's runner was lost", () => {
     expect(await after.askQuestions(ASK as never)).toContain("Columns");
     expect(await payloads(world.uxRow.id, "questions_routed")).toHaveLength(1);
     expect(await payloads(world.askerRow.id, "settled_answers_returned")).toHaveLength(1);
+  });
+
+  /* AFK-15354. These calls name no id, as a Kiro session's never do, so what
+     one returned stays unheard in the store until the next turn. */
+  describe("and what wait_for({ role: true }) then says", () => {
+    const SECOND = { question: "Wide or narrow?", header: "Width", kind: "ux", options: [{ label: "Wide", recommended: true }, { label: "Narrow" }] };
+    const PAIR = { questions: [QUESTION, SECOND], remaining_estimate: 0 };
+    const WIDE = { question: SECOND.question, labels: ["Wide"], why: "room to read" };
+    const waits = async (world: Awaited<ReturnType<typeof outWithTheRole>>) =>
+      await WAIT_INPUTS.role
+        .read(true, { productId: world.todo.productId, sessionId: world.askerRow.id, todoId: world.todo.id, self: null, recheckOn: undefined, args: {} })
+        .then(() => "waits", (e: Error) => e.message);
+    const unread = async (world: Awaited<ReturnType<typeof outWithTheRole>>) => await hasUnreadAnswer(world.todo.id, world.askerRow.id);
+    const unheard = async (world: Awaited<ReturnType<typeof outWithTheRole>>) =>
+      (await heldSettledOfSession(world.askerRow.id)).filter((q) => q.toldAt && !q.heardAt).map((q) => q.question);
+
+    /** What the wait says, and whether a turn's end would be held for an answer. */
+    const reads = async (world: Awaited<ReturnType<typeof outWithTheRole>>) => ({ says: await waits(world), unread: await unread(world) });
+    const askSecond = { questions: [SECOND], remaining_estimate: 0 } as never;
+
+    /** The batch held, its runner lost, and `items` given either before the revive, for the call asked again to claim, or after it, in a message. */
+    async function settledFor(ask: typeof PAIR, items: object[], how: "claimed" | "message") {
+      const world = await outWithTheRole(ask);
+      await heldWhileLive(world, ask.questions.map((q) => q.question));
+      await lost(world.before, world.askerRow.id);
+      const settle = async () => await heldAnswers.answerFromOrigin(world.uxRow.id, world.todo.ref, items as never);
+      if (how === "claimed") await settle();
+      const after = await revived(world.askerRow.id, world.before);
+      if (how === "message") {
+        await settle();
+        expect(await until(async () => (await heldSettledOfSession(world.askerRow.id)).every((q) => q.toldAt !== null))).toBe(true);
+      }
+      return { ...world, after };
+    }
+
+    for (const how of ["claimed", "message"] as const) {
+      it(`says nothing is on its way once the call returned the answer, ${how === "claimed" ? "which no message has" : "which a message has too"}`, async () => {
+        const world = await settledFor(ASK as typeof PAIR, ANSWER, how);
+        if (how === "message") expect(await waits(world)).toContain('has been settled ("Layout"), and you have not read');
+        expect(await world.after.askQuestions(ASK as never)).toContain("Columns");
+        expect({ ...(await reads(world)), unheard: await unheard(world) }).toEqual({ says: NOTHING_HELD, unread: false, unheard: [QUESTION.question] });
+      });
+    }
+
+    it("sends the Do back to ask_questions for a second answer the call kept and no message has", async () => {
+      const world = await settledFor(PAIR, [...ANSWER, WIDE], "claimed");
+      const first = await world.after.askQuestions(PAIR as never);
+      expect(JSON.parse(first).answers.map((a: { question: string }) => a.question)).toEqual([QUESTION.question]);
+      expect(await reads(world)).toEqual({
+        says: 'what came of "Wide or narrow?" is settled, and no message brings it: your next ask_questions call returns it at once. Call ask_questions again now with the questions you have left, word for word. Don\'t wait, and don\'t go on with a pick of your own.',
+        unread: false,
+      });
+      const second = await world.after.askQuestions(askSecond);
+      expect(second).toContain("room to read");
+      expect(await waits(world)).toBe(NOTHING_HELD);
+    });
+
+    it("says a second answer the call kept is on its way where a message has it", async () => {
+      const world = await settledFor(PAIR, [...ANSWER, WIDE], "message");
+      expect(await world.after.askQuestions(PAIR as never)).toContain("Columns");
+      // The second alone is named: the first came back from the call.
+      expect(await reads(world)).toEqual({ says: expect.stringContaining('has been settled ("Width"), and you have not read'), unread: true });
+    });
+
+    it("sends the Do back to ask_questions for a second question the role sent on", async () => {
+      const world = await settledFor(PAIR, [...ANSWER, { question: SECOND.question, forward: true, why: "the user's taste" }], "claimed");
+      expect(await world.after.askQuestions(PAIR as never)).toContain("Columns");
+      expect(await waits(world)).toContain('what came of "Wide or narrow?" is settled, and no message brings it');
+      const second = JSON.parse(await world.after.askQuestions(askSecond));
+      expect(second.sentOn).toMatchObject([{ question: SECOND.question }]);
+      expect(await waits(world)).toBe(NOTHING_HELD);
+    });
+
+    it("tells a live Do what was settled and never told, rather than parking it", async () => {
+      const world = await outWithTheRole();
+      await heldWhileLive(world);
+      const [q] = await heldQuestionsFor(world.todo.id);
+      await settleHeldQuestion(q.id, { labels: ["Columns"], typed: null, by: "the UX manager", why: "columns compare better", forwarded: false });
+      expect(await waits(world)).toContain('has been settled ("Layout"), and you have not read');
+      expect(await unheard(world)).toEqual([QUESTION.question]);
+    });
   });
 
   it("returns a role's forward of a held question as its forward, for the Do to ask the user", async () => {

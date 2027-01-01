@@ -14,7 +14,7 @@ import { LiveSession } from "@/lib/live-session";
 import { liveSessions } from "@/lib/live-sessions";
 import { ANSWER_TURN_WAIT } from "@/lib/session-turn-ends";
 import { createProduct, getTodo, setTodoOnActivity } from "@/lib/store/bound/products";
-import { answerDeferredQuestion, deferQuestion, holdQuestion } from "@/lib/store/bound/deferred-questions";
+import { answerDeferredQuestion, deferQuestion, holdQuestion, settleHeldQuestion } from "@/lib/store/bound/deferred-questions";
 import { createSession, setSessionCliId } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
@@ -46,8 +46,8 @@ afterEach(() => {
   for (const id of added.splice(0)) liveSessions.live.delete(id);
 });
 
-/** A live Do mid-turn, told the answer to one question, with another still out: with the user, or held for a role. */
-async function toldWithAnother(out: "user" | "role") {
+/** A live Do mid-turn, told the answer to one question, the user's or a role's, with another still out: with the user, or held for a role. */
+async function toldWithAnother(out: "user" | "role", from: "user" | "role" = "user") {
   const product = await createProduct(`Unread ${++n}`, { clientId: PERSONAL_CLIENT_ID });
   const todo = await createTodo(product.id, "The work", BY_HUMAN);
   await setTodoOnActivity(BY_PLATFORM, todo.id, true);
@@ -67,21 +67,26 @@ async function toldWithAnother(out: "user" | "role") {
   expect(await until(() => session.status === "running")).toBe(true);
 
   const common = { productId: product.id, todoId: todo.id, sessionId: row.id, options: OPTIONS };
-  const a = await deferQuestion({ ...common, question: "Ship it?" });
+  const a = from === "user" ? await deferQuestion({ ...common, question: "Ship it?" }) : await holdQuestion({ ...common, question: "Ship it?", heldFor: "ops_manager" });
   if (out === "user") await deferQuestion({ ...common, question: "And the docs?" });
   else await holdQuestion({ ...common, question: "And the docs?", heldFor: "ops_manager" });
-  await answerDeferredQuestion(a.id, ["Yes"], null);
-  expect(await answerDelivery.deliverSittingAnswers(todo.id)).toBe(true);
+  if (from === "user") {
+    await answerDeferredQuestion(a.id, ["Yes"], null);
+    expect(await answerDelivery.deliverSittingAnswers(todo.id)).toBe(true);
+  } else {
+    await settleHeldQuestion(a.id, { labels: ["Yes"], typed: null, by: "the ops manager", why: "covered", forwarded: false });
+    expect(await answerDelivery.deliverHeldAnswers(todo.id)).toBe(true);
+  }
   expect(await until(() => cli.prompts.some((p) => p.includes("Ship it?")))).toBe(true);
   return { todo, row, cli, session };
 }
 
 const waitOn = async (todoId: string) => (await getTodo(todoId))?.waitOn ?? null;
 
-describe("a turn that ends with an answer unread (AFK-15345)", () => {
-  for (const [out, kind] of [["user", "card"], ["role", "role"]] as const) {
-    it(`leaves the Do running for the turn that reads it, which then parks it on what is out with the ${out}`, async () => {
-      const d = await toldWithAnother(out);
+describe("a turn that ends with an answer unread (AFK-15345, AFK-15354)", () => {
+  for (const [out, kind, from] of [["user", "card", "user"], ["role", "role", "user"], ["user", "card", "role"], ["role", "role", "role"]] as const) {
+    it(`leaves the Do running for the turn that reads the ${from}'s answer, which then parks it on what is out with the ${out}`, async () => {
+      const d = await toldWithAnother(out, from);
       d.cli.push(resultMessage());
       expect(await until(() => d.session.status === "idle")).toBe(true);
       // Past the floors, which write their wait within this where nothing keeps them back.
@@ -95,6 +100,7 @@ describe("a turn that ends with an answer unread (AFK-15345)", () => {
       expect(await waitOn(d.todo.id)).toMatchObject({ kind });
     });
 
+    if (from === "role") continue;
     it(`parks the Do on what is out with the ${out} where the answer starts no turn within its wait`, async () => {
       ANSWER_TURN_WAIT.ms = 200;
       const d = await toldWithAnother(out);

@@ -11,6 +11,7 @@ import { awaitJob, askMac, lineOf, onEnded, onLeased, stopJob, submit } from "./
 import { expectMacStream } from "./mac-service/streams";
 import { leaseUp, type LeaseSpec, type MacJob, type MacJobNeeds } from "./mac-service/types";
 import { relayOf } from "./mac-service/job-reach";
+import { runtimeMatches } from "./mac-service/placement";
 import { ptyPort } from "./pty-state";
 import { appiumSocketPath, appiumUrl, deviceSocketPath, idbSocketDir, inspectorSocketPath, leaseEndpoints, leaseSocketPath, simEnv, simSetPath, simSocketPath } from "./sim-sockets";
 import { log } from "./log";
@@ -76,6 +77,8 @@ interface SimState {
   udid: string;
   /** What the strip calls it: its device type's name, "iPhone 16". */
   name: string;
+  /** The iOS it is on, "iOS 26.5", where its Mac's agent said. */
+  runtime?: string;
   /** In points, portrait, as taps are sent: 393×852 for an iPhone 16. */
   size: { w: number; h: number };
   /** The socket afk listens on for its companion (`leaseSocketPath`); null where afk cannot reach one (the suite). */
@@ -131,6 +134,8 @@ export interface OpenedSimulator {
   lease: string;
   udid: string;
   name: string;
+  /** The iOS it is on, "iOS 26.5", where its Mac's agent said. */
+  runtime?: string;
   mac: string | null;
   /** A socket tunnelled to the lease's companion, for `idb --companion`. */
   companion: string | null;
@@ -175,6 +180,41 @@ export function keptDevices(jobs: MacJob[]): MacJob[] {
   return newest ? [newest] : [];
 }
 
+/** Refuse a device that isn't on the iOS a call names, in words (AFK-15312). */
+function refuseOtherRuntime(name: string, runtime: unknown, want: string | undefined): void {
+  if (!want) return;
+  const [platform = "", version = ""] = typeof runtime === "string" ? runtime.split(" ") : [];
+  if (platform && runtimeMatches({ platform, version }, want)) return;
+  const on = platform ? `is on ${String(runtime)}, not ${want}` : `may not be on ${want}: its Mac didn't say which iOS it is on`;
+  throw new Error(`your simulator ${name} ${on}. Pass another: true for one beside it on ${want}, or fresh: true to start over with it, naming a device_type`);
+}
+
+/** What a session asks of `openSimulator`. */
+interface SimulatorAsk {
+  from?: string;
+  deviceType?: string;
+  /** The iOS its device must be on, "iOS 27" (AFK-15312). */
+  runtime?: string;
+  fresh?: boolean;
+  another?: boolean;
+  appium?: boolean;
+}
+type Opened = OpenedSimulator | { queued: true; job: string; line: string };
+
+/** The lease the session has, up or on its way, refused where it isn't what the call names; null where it has none. */
+async function leaseHeld(sessionId: string, opts: SimulatorAsk): Promise<Opened | null> {
+  const up = leasesOf(sessionId).at(-1);
+  if (up) {
+    if (opts.appium && !up.appium) throw new Error("your simulator was leased without Appium: pass another: true for one beside it with Appium, or fresh: true to start over with it");
+    refuseOtherRuntime(up.name, up.runtime, opts.runtime);
+    return opened(up, true);
+  }
+  // A device given back is its Mac's until it is shut down: leased again once it is (AFK-5199).
+  const jobs = await afterStops(sessionId, await macJobsOfSession(sessionId));
+  const waiting = jobs.filter((j) => j.kind === "simulator" && !LEASE_ENDED.has(j.state) && !j.stopRequestedAt).at(-1);
+  return waiting ? settle(sessionId, waiting.id, false, opts.runtime) : null;
+}
+
 /**
  * Give the session a simulator, booted and in its screens. With nothing
  * named, or a device kept from before a rest, it is that one again;
@@ -183,28 +223,21 @@ export function keptDevices(jobs: MacJob[]): MacJob[] {
  * first; `fresh` throws the newest away and makes a new one. Holds while no
  * slot is free; refused at once where no Mac could ever take it.
  */
-export async function openSimulator(
-  sessionId: string,
-  opts: { from?: string; deviceType?: string; fresh?: boolean; another?: boolean; appium?: boolean },
-): Promise<OpenedSimulator | { queued: true; job: string; line: string }> {
+export async function openSimulator(sessionId: string, opts: SimulatorAsk): Promise<Opened> {
   await hydrate(sessionId);
-  let jobs = await macJobsOfSession(sessionId);
-  refuseBesideRelay(jobs, opts.another);
+  refuseBesideRelay(await macJobsOfSession(sessionId), opts.another);
+  let kept: MacJob | null = null;
   if (opts.fresh) {
     const newest = leasesOf(sessionId).at(-1);
     if (newest) await closeSimulator(sessionId, newest.leaseId, { discard: true });
   } else if (!opts.another) {
-    const up = leasesOf(sessionId).at(-1);
-    if (up && opts.appium && !up.appium) throw new Error("your simulator was leased without Appium: pass another: true for one beside it with Appium, or fresh: true to start over with it");
-    if (up) return opened(up, true);
-    // A device given back is its Mac's until it is shut down: leased again once it is (AFK-5199).
-    jobs = await afterStops(sessionId, jobs);
-    const waiting = jobs.filter((j) => j.kind === "simulator" && !LEASE_ENDED.has(j.state) && !j.stopRequestedAt).at(-1);
-    if (waiting) return settle(sessionId, waiting.id, false);
+    const held = await leaseHeld(sessionId, opts);
+    if (held) return held;
+    kept = keptDevice(await macJobsOfSession(sessionId));
+    if (kept) refuseOtherRuntime(String(kept.result?.name ?? "kept from before"), kept.result?.runtime, opts.runtime);
   }
-  const kept = opts.fresh || opts.another ? null : keptDevice(jobs);
-  const job = await requestLease(sessionId, { from: opts.from, deviceType: opts.deviceType, kept, appium: opts.appium });
-  return settle(sessionId, job.id, !!kept);
+  const job = await requestLease(sessionId, { from: opts.from, deviceType: opts.deviceType, runtime: opts.runtime, kept, appium: opts.appium });
+  return settle(sessionId, job.id, !!kept, opts.runtime);
 }
 
 /**
@@ -219,47 +252,40 @@ function refuseBesideRelay(jobs: MacJob[], another: boolean | undefined): void {
   }
 }
 
+/** Which device a lease is for: what its Mac needs, what its agent makes, and what the Macs card calls it. */
+function deviceAsked(sessionId: string, opts: SimulatorAsk, kept: MacJob | null): { spec: LeaseSpec; needs: MacJobNeeds; name: string } {
+  const own = { sessionId, localSet: simSetPath(sessionId) };
+  if (kept) {
+    const r = kept.result!;
+    return { spec: { ...own, resume: r.udid as string, set: (r.set as string | undefined) ?? null }, needs: { mac: kept.macId ?? undefined }, name: String(r.name ?? "device") };
+  }
+  if (opts.from) return { spec: { ...own, from: opts.from }, needs: { device: opts.from }, name: opts.from };
+  if (opts.deviceType) return { spec: { ...own, deviceType: opts.deviceType }, needs: { deviceType: opts.deviceType }, name: opts.deviceType };
+  throw new Error("name a device to clone (from) or a device type for a fresh one (device_type)");
+}
+
 /**
  * Queue a lease for a session and return its job at once: a kept device
  * again, a clone of `from`, or a fresh `deviceType`. `open_simulator` holds
  * on it; a script (`/api/macs/jobs`) waits on it itself. Either way, once it
  * is leased it is the session's, in its screens and behind its relay.
  */
-export async function requestLease(
-  sessionId: string,
-  opts: { from?: string; deviceType?: string; kept?: MacJob | null; appium?: boolean },
-): Promise<MacJob> {
+export async function requestLease(sessionId: string, opts: SimulatorAsk & { kept?: MacJob | null }): Promise<MacJob> {
   const kept = opts.kept ?? null;
+  const { spec, needs, name } = deviceAsked(sessionId, opts, kept);
   // A device kept from before keeps its Appium, as it keeps its apps.
-  const appium = opts.appium || (kept?.spec.appium === true) ? { appium: true } : {};
-  let spec: LeaseSpec;
-  let needs: MacJobNeeds;
-  let label: string;
-  if (kept) {
-    spec = { sessionId, resume: kept.result!.udid as string, set: (kept.result!.set as string | undefined) ?? null, localSet: simSetPath(sessionId), ...appium };
-    needs = { mac: kept.macId ?? undefined };
-    label = `Simulator · ${String(kept.result!.name ?? "device")}`;
-  } else if (opts.from) {
-    spec = { sessionId, from: opts.from, localSet: simSetPath(sessionId), ...appium };
-    needs = { device: opts.from };
-    label = `Simulator · ${opts.from}`;
-  } else if (opts.deviceType) {
-    spec = { sessionId, deviceType: opts.deviceType, localSet: simSetPath(sessionId), ...appium };
-    needs = { deviceType: opts.deviceType };
-    label = `Simulator · ${opts.deviceType}`;
-  } else {
-    throw new Error("name a device to clone (from) or a device type for a fresh one (device_type)");
-  }
+  if (opts.appium || kept?.spec.appium === true) spec.appium = true;
+  if (opts.runtime) spec.runtime = needs.runtime = opts.runtime;
   const jobs = await macJobsOfSession(sessionId);
   const prefer = leasesOf(sessionId).at(-1)?.macId ?? jobs.filter((j) => j.kind === "simulator" && j.macId).at(-1)?.macId;
   if (prefer && !needs.mac) needs.preferMac = prefer;
-  if (spec.appium) label += " · Appium";
+  const label = ["Simulator", name, opts.runtime, spec.appium ? "Appium" : undefined].filter(Boolean).join(" · ");
   // The service's work, never a calling session's (AFK-7504).
   return outsideCall(() => submit({ kind: "simulator", sessionId, label, needs, spec }));
 }
 
 /** Wait for a lease to boot, or to give up holding, and say which. */
-async function settle(sessionId: string, jobId: string, kept: boolean): Promise<OpenedSimulator | { queued: true; job: string; line: string }> {
+async function settle(sessionId: string, jobId: string, kept: boolean, runtime?: string): Promise<Opened> {
   // No longer than a shell call may, for a call through afk-tool (AFK-7504).
   const job = await awaitJob(jobId, (j) => j.state === "leased" || LEASE_ENDED.has(j.state), commandHold(LEASE_HOLD_MS));
   if (!job) throw new Error("the lease vanished");
@@ -269,6 +295,8 @@ async function settle(sessionId: string, jobId: string, kept: boolean): Promise<
   if (job.state !== "leased") throw new Error(job.error ?? `the lease ended ${job.state}`);
   if (!leaseUp(job)) throw new Error("the lease was given back as it came up");
   const view = await register(sessionId, job);
+  // One that was already on its way, or that an agent from before `runtime` made on its own default.
+  refuseOtherRuntime(view.name, view.runtime, runtime);
   return opened(view, kept);
 }
 
@@ -277,6 +305,7 @@ function opened(s: SimState, kept: boolean): OpenedSimulator {
     lease: s.leaseId,
     udid: s.udid,
     name: s.name,
+    runtime: s.runtime,
     mac: s.macId,
     companion: s.companion,
     inspector: s.inspector,
@@ -379,6 +408,7 @@ async function register(sessionId: string, job: MacJob): Promise<SimState> {
     macId: job.macId,
     udid: String(r.udid ?? ""),
     name: String(r.name ?? job.label.replace(/^Simulator · /, "")),
+    runtime: r.runtime as string | undefined,
     size: sims.get(job.id)?.size ?? { w: 0, h: 0 },
     companion,
     inspector,
@@ -407,6 +437,7 @@ export function registerSimulator(
     macId?: string | null;
     udid: string;
     name: string;
+    runtime?: string;
     size: { w: number; h: number };
     companion?: string | null;
     inspector?: string | null;
@@ -424,6 +455,7 @@ export function registerSimulator(
     macId: device.macId ?? null,
     udid: device.udid,
     name: device.name,
+    runtime: device.runtime,
     size: device.size,
     companion: device.companion ?? null,
     inspector: device.inspector ?? null,

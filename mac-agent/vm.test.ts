@@ -221,6 +221,14 @@ describe("a build in a VM (AFK-1682)", () => {
     expect(tart.split("\n").filter((l) => l.startsWith("exec -i")).every((l) => l === "exec -i afk-job-job-vm-0001 /bin/bash -s")).toBe(true);
   });
 
+  it.skipIf(!hasGit)("runs a build that names no Xcode in the image of the host's selected one, with a newer image beside it (AFK-15312)", async () => {
+    const { a, reports } = newAgent(repo());
+    a.vm!.images.unshift({ name: "afk-xcode-27.2", xcode: "27.2" });
+    a.xcodes = ["27.2", "26.5"].map((version) => ({ version, path: `/Applications/Xcode-${version}.app`, selected: version === "26.5" }));
+    await a.build(job("job-vm-0027"));
+    expect(reports.at(-1)).toMatchObject({ state: "done", result: { vm: { image: "afk-xcode-26.5" } } });
+  });
+
   it.skipIf(!hasGit)("deletes the VM when a step fails, and builds a signed build unsigned in it", async () => {
     const { a, reports } = newAgent(repo());
     await a.build(job("job-vm-0002", { steps: ["exit 3"], signing: { source: "working", envVar: "X" } }));
@@ -775,11 +783,24 @@ describe("links in what a VM brings out (AFK-1682)", () => {
 });
 
 describe("the VM host's pieces (AFK-1682)", () => {
-  it("picks the image with the job's Xcode, else the newest, and offers every image to placement, the host's own Xcode's too (AFK-5063)", () => {
+  it("picks the image with the job's Xcode, else its Mac's default one's, never a newer major's unasked, and offers every image to placement, the host's own Xcode's too (AFK-5063)", () => {
     const images = [{ name: "afk-xcode-26.5", xcode: "26.5" }, { name: "afk-xcode-26.10", xcode: "26.10" }];
-    expect(agent.imageFor(images, "26.5")?.name).toBe("afk-xcode-26.5");
-    expect(agent.imageFor(images, undefined)?.name).toBe("afk-xcode-26.10");
-    expect(agent.imageFor(images, "27")).toBeNull();
+    // The rented Mac once it has 27 beside 26 (AFK-15312), as its runner lists them.
+    const both = ["26.4.1", "26.5", "27", "27.2"].map((xcode) => ({ name: `afk-xcode-${xcode}`, xcode }));
+    const picked = (of: typeof images, want: string | undefined, own: string | null) => agent.imageFor(of, want, own)?.xcode ?? null;
+    expect({
+      named: picked(images, "26.5", null),
+      newest: picked(images, undefined, null),
+      missing: picked(images, "27", "26.5"),
+      unnamed: picked(both, undefined, "26.5"),
+      major: picked(both, "26", "26.5"),
+      older: picked(both, "26.4.1", "26.5"),
+      newer: picked(both, "27", "26.5"),
+      ownOlder: picked(both, undefined, "26.4.1"),
+      // A default with no image of its own: the newest of its major, else the newest there is.
+      ownMajor: picked(both, undefined, "26.6"),
+      noneOfMajor: picked(both, undefined, "25.1"),
+    }).toEqual({ named: "26.5", newest: "26.10", missing: null, unnamed: "26.5", major: "26.5", older: "26.4.1", newer: "27.2", ownOlder: "26.4.1", ownMajor: "26.5", noneOfMajor: "27.2" });
     expect(agent.withImages([{ version: "26.5", path: "/Applications/Xcode.app", selected: true }], images)).toEqual([
       { version: "26.5", path: "/Applications/Xcode.app", selected: true },
       { version: "26.5", path: "tart:afk-xcode-26.5", selected: false },

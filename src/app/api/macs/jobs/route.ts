@@ -10,10 +10,14 @@ import { requestTill } from "@/lib/mac-service/tills";
 
 export const dynamic = "force-dynamic";
 
+/** A name a script gave, or nothing where it gave none. */
+const named = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+
 /**
  * The Mac service's API for a session's scripts (AFK-646): queue a build or
  * a test, as `mac_build` and `mac_test` do, or a simulator lease (`kind:
- * "simulator"` with `deviceType` or `from`, and `appium: true` for an Appium
+ * "simulator"` with `deviceType` or `from`, `runtime` for an iOS other than
+ * the Mac's default (`"iOS 27"`; AFK-15312), and `appium: true` for an Appium
  * endpoint bound to it; AFK-695), as an Appium run needs one, with
  * the session's own runner token as the bearer, the one its git config
  * already carries, or a printer (`kind: "printer"`, with `printer` where the
@@ -45,18 +49,19 @@ export async function POST(req: Request) {
   if (!kind) return refused(400, "kind is build, test, simulator, printer or till");
   try {
     if (kind === "till") {
-      const lease = await requestTill(sessionId, typeof b.till === "string" ? b.till : undefined);
+      const lease = await requestTill(sessionId, named(b.till));
       return NextResponse.json(await jobReport(lease, 60, waitAgainOverHttp(lease.id)), { status: 202 });
     }
     if (kind === "printer") {
-      const lease = await requestPrinter(sessionId, typeof b.printer === "string" ? b.printer : undefined);
+      const lease = await requestPrinter(sessionId, named(b.printer));
       return NextResponse.json(await jobReport(lease, 60, waitAgainOverHttp(lease.id)), { status: 202 });
     }
     if (kind === "simulator") {
       ensureScreen(sessionId);
       const lease = await requestLease(sessionId, {
-        from: typeof b.from === "string" ? b.from : undefined,
-        deviceType: typeof b.deviceType === "string" ? b.deviceType : undefined,
+        from: named(b.from),
+        deviceType: named(b.deviceType),
+        runtime: named(b.runtime),
         appium: b.appium === true,
       });
       return NextResponse.json(await jobReport(lease, 60, waitAgainOverHttp(lease.id)), { status: 202 });

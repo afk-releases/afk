@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -219,6 +219,53 @@ describe("the host's upkeep (AFK-2892)", () => {
     expect(existsSync(path.join(state, "failed"))).toBe(false);
     expect(result()).toMatchObject({ commit: b, ok: false, retry: true });
     expect(result()?.lines.join("\n")).toContain("still ran after 0 minutes of draining");
+  });
+
+  it("leaves a drain it did not write alone, and does nothing under it, until that drain is five hours old (AFK-15312)", async () => {
+    setUp(a);
+    writeFileSync(hub, b.slice(0, 12));
+    writeFileSync(idleFile, b);
+    writeFileSync(drainFile, `${a}\n`);
+    // Aged from the time the disk gave it, which is the clock the script's `find` reads.
+    const written = statSync(drainFile).mtimeMs;
+    const aged = (minutes: number) => utimesSync(drainFile, new Date(written), new Date(written - minutes * 60_000));
+    aged(295);
+    expect(await upkeep()).toContain("a drain this upkeep did not write stands");
+    expect(read(drainFile)).toBe(a);
+    expect(runs()).toEqual([]);
+    aged(305);
+    expect(await upkeep()).toContain("clearing a drain this upkeep did not write");
+    expect(existsSync(drainFile)).toBe(false);
+    expect(read(path.join(state, "installed"))).toBe(b);
+  });
+
+  it("leaves a drain written by hand while it was looking, and moves nothing under it", async () => {
+    setUp(a);
+    writeFileSync(hub, b.slice(0, 12));
+    writeFileSync(idleFile, b);
+    // A root window drains the Mac while the upkeep fetches main: after its first look, before it drains.
+    const ssh = path.join(bin, "ssh");
+    const github = readFileSync(ssh, "utf8");
+    writeFileSync(ssh, github.replace("#!/bin/bash\n", `#!/bin/bash\necho by-hand > "${drainFile}"\n`));
+    try {
+      expect(await upkeep()).toContain("came while it looked");
+    } finally {
+      writeFileSync(ssh, github);
+    }
+    expect({ drain: read(drainFile), marked: existsSync(path.join(state, "draining")), installed: read(path.join(state, "installed")) }).toEqual({ drain: "by-hand", marked: false, installed: a });
+    expect(runs().filter((r) => !r.startsWith("run --check "))).toEqual([]);
+  });
+
+  it("clears its own drain that a killed run left, and goes on with its run", async () => {
+    setUp(a);
+    writeFileSync(hub, b.slice(0, 12));
+    writeFileSync(idleFile, b);
+    writeFileSync(drainFile, `${b}\n`);
+    writeFileSync(path.join(state, "draining"), `${b}\n`);
+    await upkeep();
+    expect(existsSync(drainFile)).toBe(false);
+    expect(existsSync(path.join(state, "draining"))).toBe(false);
+    expect(read(path.join(state, "installed"))).toBe(b);
   });
 
   it("marks a commit whose setup fails, cuts what looks like a key from its lines, and never tries it again", async () => {

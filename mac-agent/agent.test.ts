@@ -756,6 +756,30 @@ describe("a recording across afk restarting (AFK-928)", async () => {
     }
   });
 
+  it("sends a lease the lib_TestingInterop.dylib of the Xcode of its iOS (AFK-15312)", async () => {
+    const w = await world();
+    try {
+      w.agent.xcodes = ["26.5", "27.2"].map((version) => {
+        const at = path.join(w.dir, `Xcode-${version}.app`);
+        const lib = path.join(at, "Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib");
+        mkdirSync(lib, { recursive: true });
+        writeFileSync(path.join(lib, "lib_TestingInterop.dylib"), `of ${version}`);
+        return { version, path: at, selected: version === "26.5" };
+      });
+      const sent = async (runtime: string) => {
+        w.agent.jobs.get("lease-0001")!.runtime = runtime;
+        const at = `/mac-stream/${runtime.replace(" ", "-")}`;
+        await w.agent.send({ jobId: "lease-0001", what: "testing-interop", path: at, port: w.port });
+        const c = await w.conn(at);
+        await c.closed;
+        return Buffer.concat(c.bytes).toString();
+      };
+      expect([await sent("iOS 26.5"), await sent("iOS 27.2")]).toEqual(["of 26.5", "of 27.2"]);
+    } finally {
+      w.done();
+    }
+  });
+
   it("keeps recording while afk is away, and hands the whole clip to afk's next process", () =>
     withXcrun(async () => {
       const w = await world();

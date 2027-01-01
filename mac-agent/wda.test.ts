@@ -17,7 +17,7 @@ process.env.AFK_HOME = path.join(root, "agent-home");
 process.env.AFK_MAC_LEASE_POOL = "0";
 
 const agent = await import("./agent.mts");
-const { Agent, WdaWatch, bootOf, wdaProblem, wdaProbeType, offered, WDA_FAILED, WDA_REPROBE_MS, WDA_RETRY_MS, WDA_PROBE_SESSION } = agent;
+const { Agent, WdaWatch, bootOf, wdaProblem, wdaProbeDevice, offered, WDA_FAILED, WDA_REPROBE_MS, WDA_RETRY_MS, WDA_PROBE_SESSION } = agent;
 
 /** A Mac whose setup declares the root helper, and whose helper and lease-run answered: one with none takes no build or lease (AFK-9550). */
 function asHelperMac(a: InstanceType<typeof agent.Agent>): void {
@@ -57,18 +57,22 @@ function probing(work: string, boot: string | null = BOOT, say: (string | null |
 const freshWork = () => mkdtempSync(path.join(root, "mac-"));
 
 describe("what the agent learns of WebDriverAgent", () => {
-  it("probes on an iPhone the newest iOS runtime runs, never simctl's last-listed type", () => {
+  it("probes on an iPhone the iOS a lease gets by default runs, never simctl's last-listed type", () => {
     // a824f20d's hello on 17 Nov 2026: Xcode 26.5 lists device types newest first, and iOS 26.5 can't run an iPhone 6s Plus.
     const listed = ["iPad Pro 13-inch (M5)", "iPhone 17 Pro", "iPhone 17 Pro Max", "iPhone 16e", "iPhone 11", "iPhone Xs", "iPhone 6s Plus"];
     const supports = (...names: string[]) => names.map((name) => ({ name }));
-    const ios26 = { platform: "iOS", version: "26.5", isAvailable: true, supportedDeviceTypes: supports("iPhone 11", "iPhone 16e", "iPhone 17 Pro Max", "iPhone 17 Pro", "iPad Pro 13-inch (M5)") };
-    expect(wdaProbeType([ios26], listed)).toBe("iPhone 17 Pro");
-    const ios18 = { platform: "iOS", version: "18.6", isAvailable: true, supportedDeviceTypes: supports("iPhone Xs", "iPhone 11") };
-    expect(wdaProbeType([ios18, ios26], listed)).toBe("iPhone 17 Pro");
-    expect(wdaProbeType([{ ...ios26, version: "26.10" }, { ...ios18, version: "26.9" }], listed)).toBe("iPhone 17 Pro");
-    expect(wdaProbeType([{ ...ios26, isAvailable: false }, ios18], listed)).toBe("iPhone 11");
-    expect(wdaProbeType([{ ...ios26, platform: "watchOS" }], listed)).toBeNull();
-    expect(wdaProbeType([], listed)).toBeNull();
+    const ios26 = { platform: "iOS", version: "26.5", identifier: "iOS-26-5", isAvailable: true, supportedDeviceTypes: supports("iPhone 11", "iPhone 16e", "iPhone 17 Pro Max", "iPhone 17 Pro", "iPad Pro 13-inch (M5)") };
+    const ios18 = { platform: "iOS", version: "18.6", identifier: "iOS-18-6", isAvailable: true, supportedDeviceTypes: supports("iPhone Xs", "iPhone 11") };
+    const on26 = { type: "iPhone 17 Pro", runtime: "iOS-26-5" };
+    expect(wdaProbeDevice([ios26], listed, null)).toEqual(on26);
+    expect(wdaProbeDevice([ios18, ios26], listed, null)).toEqual(on26);
+    expect(wdaProbeDevice([{ ...ios26, version: "26.10" }, { ...ios18, version: "26.9" }], listed, null)).toEqual(on26);
+    expect(wdaProbeDevice([{ ...ios26, isAvailable: false }, ios18], listed, null)).toEqual({ type: "iPhone 11", runtime: "iOS-18-6" });
+    expect(wdaProbeDevice([{ ...ios26, platform: "watchOS" }], listed, null)).toBeNull();
+    expect(wdaProbeDevice([], listed, null)).toBeNull();
+    // iOS 27 beside it (AFK-15312): the probe stays on the default Xcode's iOS, as leases do.
+    const ios27 = { ...ios26, version: "27.2", identifier: "iOS-27-2" };
+    expect(wdaProbeDevice([ios26, ios27], listed, "26.5")).toEqual(on26);
   });
 
   it("reads this boot from kern.boottime, as macOS prints it", () => {

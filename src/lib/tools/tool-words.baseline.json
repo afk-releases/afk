@@ -4757,6 +4757,7 @@
           "The answer has the log's tail and, when done, the scheme's own .app (for a UI test bundle, the runner) and the bundle id; install it on a leased simulator with install_app, or fetch it (`node mac.mjs fetch <job> app <dir>`). ",
           "The app's path is on the Mac that built it, not yours. ",
           "A build no Mac in the pool can take (an Xcode nobody has) is refused at once, and the refusal lists what the pool has. ",
+          "A build that names no `xcode` runs with the Mac's default Xcode, the one selected on it, and a newer one added beside it changes nothing until you name it. ",
           "For a physical till, build for the device with `signing` naming the working credential that holds the product's development signing: the Mac imports it into a keychain of the build's own and deletes it when the build ends, so no Mac stores an identity and you never hold it; then install_app on your till lease."
         ],
         "$.repo": [
@@ -4784,7 +4785,7 @@
           "More xcodebuild arguments"
         ],
         "$.xcode": [
-          "An Xcode version the Mac must have, e.g. 26.3"
+          "The Xcode to build with, e.g. 27 or 26.3; unnamed, the Mac's default one"
         ],
         "$.signing": [
           "A device build's development signing: the working credential that holds it, by variable name (e.g. DEV_SIGNING). ",
@@ -4838,7 +4839,7 @@
       "words": {
         "": [
           "Run tests at a commit on afk's Mac service: `xcodebuild build-for-testing` then `test-without-building` with your scheme and destination, or `swift test` in the Swift package you name. ",
-          "As mac_build: fetched from afk's remote, `steps` first, held up to 20 minutes, then a job for mac_job. ",
+          "As mac_build: fetched from afk's remote, the Mac's default Xcode unless `xcode` names one, `steps` first, held up to 20 minutes, then a job for mac_job. ",
           "`env` is the run's environment, which reaches the test runner as TEST_RUNNER_<NAME> is passed (an XCUITest reads it from ProcessInfo and can hand it to the app it launches). ",
           "A server you run reaches the tests wherever their Mac is: name the port it listens on in `reach`, and the Mac listens for it where the job runs (its own loopback, or the host's side of a VM's bridge) and tells the job that address as `SESSION_HOST`, so `env` takes `http://${SESSION_HOST}:${SESSION_PORT_<port>}` (both filled in on the Mac), never 127.0.0.1 or localhost:<port>, which a job in a VM can't reach the server on. ",
           "The run stores a result bundle: the answer's `xcresult` is where to fetch it, a .tar.gz, with your runner token as the bearer (`node mac.mjs fetch <job> xcresult <dir>`)."
@@ -4868,7 +4869,7 @@
           "More xcodebuild arguments"
         ],
         "$.xcode": [
-          "An Xcode version the Mac must have, e.g. 26.3"
+          "The Xcode to build with, e.g. 27 or 26.3; unnamed, the Mac's default one"
         ],
         "$.swift_package": [
           "A Swift package directory, relative to the repo, to run swift test in"
@@ -5214,6 +5215,7 @@
           "Lease an iOS simulator from afk's Mac service, booted and shown in your session's screens. ",
           "This is how a session gets a simulator; never `open -a Simulator`, never boot a shared one. ",
           "Name a device to clone with `from` (a udid or a name of a shut-down device on the Mac; a clone comes with the installed apps and their data), or a device type with `device_type` (\"iPhone 17\") for a fresh one, onto which you install your build (install_app). ",
+          "A fresh device is on the iOS of the default Xcode there, or the newest that runs its type where that one can't, unless `runtime` names another (\"iOS 27\"); a device you already have, or a `from`, on another iOS than the one named is refused, and the answer's `runtime` is the iOS you got. ",
           "Your lease is yours until you close it or your session ends: a rest or a park gives it back and leaves the device on the Mac, and your first `idb` or `simctl` call after a revive leases it again with everything on it (as does calling this again, whatever you pass). ",
           "Calling it again returns the device you have; `another: true` leases a second one beside it, with a screen of its own; `fresh: true` throws your newest away and starts over. ",
           "While every simulator slot is taken the call blocks until one frees, up to 20 minutes, then hands back a job to wait on with mac_job; a device no Mac in the pool can make is refused at once. ",
@@ -5229,6 +5231,9 @@
         ],
         "$.device_type": [
           "A device type for a fresh device, e.g. iPhone 17"
+        ],
+        "$.runtime": [
+          "The iOS it must be on, e.g. iOS 27"
         ],
         "$.another": [
           "true: lease a second device beside the one you have, from `from` or `device_type`"

@@ -16,7 +16,7 @@
 //   node /tmp/mac.mjs reach <lease job|udid> <port>       let a lease reach a port on this machine
 //                                                         (AFK-896), wherever its Mac is: prints
 //                                                         the url to hand the app, on its Mac
-//   node /tmp/mac.mjs lease <device type> | --from <device>
+//   node /tmp/mac.mjs lease <device type> | --from <device> [--runtime <iOS 27>]
 //                                                         a simulator lease (AFK-996), waiting until
 //                                                         it is up: prints the lease, with its udid
 //   node /tmp/mac.mjs close <lease job|udid> [--discard]  give it back, kept on its Mac, or deleted
@@ -140,10 +140,12 @@ if (command === 'install') {
   if (!lease || !port) fail('reach <lease job|udid> <port>')
   console.log(JSON.stringify(await result('POST', `/api/macs/jobs/${encodeURIComponent(lease)}/reach`, { port: Number(port) })))
 } else if (command === 'lease') {
+  const at = args.indexOf('--runtime')
+  const runtime = at < 0 ? undefined : args.splice(at).slice(1).join(' ')
   const from = args[0] === '--from' ? args[1] : undefined
   const deviceType = from ? undefined : args.join(' ')
-  if (!from && !deviceType) fail('lease <device type> | --from <device>')
-  let out = await json(await call('POST', '/api/macs/jobs', { kind: 'simulator', ...(from ? { from } : { deviceType }) }))
+  if ((!from && !deviceType) || runtime === '') fail('lease <device type> | --from <device> [--runtime <iOS 27>]')
+  let out = await json(await call('POST', '/api/macs/jobs', { kind: 'simulator', ...(from ? { from } : { deviceType }), ...(runtime ? { runtime } : {}) }))
   const id = out.job ?? out.id
   const until = Date.now() + 20 * 60_000
   while ((out.state === 'queued' || out.state === 'running') && Date.now() < until) out = await json(await call('GET', `/api/macs/jobs/${id}?wait=1`))
@@ -188,5 +190,5 @@ if (command === 'install') {
     else console.log(JSON.stringify(out))
   }
 } else {
-  fail('usage: mac.mjs install <build> <lease> | fetch <job> app|xcresult|log|testing-interop [dir] | job <job> | reach <lease> <port> | lease <device type> | close <lease> [--discard] | sim <lease> <op> …')
+  fail('usage: mac.mjs install <build> <lease> | fetch <job> app|xcresult|log|testing-interop [dir] | job <job> | reach <lease> <port> | lease <device type> [--runtime <iOS 27>] | close <lease> [--discard] | sim <lease> <op> …')
 }

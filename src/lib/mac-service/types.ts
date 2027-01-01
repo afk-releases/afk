@@ -392,6 +392,8 @@ export interface LeaseSpec {
   sessionId?: string;
   from?: string;
   deviceType?: string;
+  /** The iOS its device must be on, "iOS 27" (AFK-15312): a fresh one is made on it, and any other device on another is refused. */
+  runtime?: string;
   /** A kept device's udid, and the set it is in on its Mac. */
   resume?: string;
   set?: string | null;

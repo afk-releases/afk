@@ -24,7 +24,9 @@
 #      the hub places nothing new there, and once the agent runs nothing it
 #      names the same commit in its upkeep-idle file. No running job is
 #      touched: after an hour with jobs still running the drain is cleared,
-#      and the card says what it waited for;
+#      and the card says what it waited for. A drain it didn't write, a run by
+#      hand's, it leaves alone and does nothing under, until that drain is five
+#      hours old (AFK-15312);
 #   5. runs that commit's setup-mac-host.sh with those arguments, under env -i,
 #      which has passed where a --check after it lists no change, and records
 #      what it did in /var/run/afk-host-upkeep.json, root's in the
@@ -59,6 +61,10 @@ IDLE="${AFK_UPKEEP_IDLE:-$AGENT_HOME/.afk/mac-agent/upkeep-idle}"
 # How long a drain waits for the agent to run nothing, and how often it looks.
 DRAIN_WAIT_S="${AFK_UPKEEP_DRAIN_WAIT_S:-3600}"
 DRAIN_LOOK_S="${AFK_UPKEEP_DRAIN_LOOK_S:-20}"
+# The commit of the drain a run of this script wrote, beside its state: a drain with none is someone else's.
+OURS="$STATE/draining"
+# How old a drain it didn't write may grow: longer than a window by hand, and not for ever where one died.
+HAND_DRAIN_MIN=300
 
 say() { echo "$(date -u +%FT%TZ) $*"; }
 
@@ -88,7 +94,11 @@ print(json.dumps({"commit": sys.argv[1], "ok": sys.argv[2] == "1", "retry": sys.
   show_result
 }
 
-clear_drain() { rm -f "$DRAIN" "$STATE/door.pem"; }
+# Its own drain alone, one a killed run left included: a drain written by hand stays (AFK-15312).
+clear_drain() {
+  rm -f "$STATE/door.pem"
+  if [[ -f "$OURS" ]]; then rm -f "$DRAIN" "$OURS"; fi
+}
 trap clear_drain EXIT
 
 [[ "$(id -u)" -eq 0 || -n "${AFK_UPKEEP_TEST_BIN:-}" ]] || { echo "the host's upkeep runs as root" >&2; exit 2; }
@@ -97,6 +107,16 @@ if [[ ! -s "$INSTALLED" || ! -s "$KEY" || ! -s "$KNOWN" || ! -f "$ARGS" || ! -d 
   exit 0
 fi
 show_result
+clear_drain
+
+if [[ -e "$DRAIN" ]]; then
+  if [[ -z "$(find "$DRAIN" -maxdepth 0 -mmin "+$HAND_DRAIN_MIN")" ]]; then
+    say "a drain this upkeep did not write stands, so it does nothing until that is gone or $((HAND_DRAIN_MIN / 60)) hours old"
+    exit 0
+  fi
+  say "clearing a drain this upkeep did not write, over $((HAND_DRAIN_MIN / 60)) hours old"
+  rm -f "$DRAIN"
+fi
 
 # The arguments the last run by hand saved, one a line. A join is never one: it would trade a code.
 args=()
@@ -158,8 +178,14 @@ if ! changes "$log"; then
 fi
 
 # 4. The drain.
+# Taken only where none stands, in one step: one written by hand since the look above stays. Marked as this
+# run's after, so a run killed between the two leaves at worst a drain the five-hour bound clears.
+if ! (set -C; echo "$full" >"$DRAIN") 2>/dev/null; then
+  say "a drain this upkeep did not write came while it looked, so it moves nothing"
+  exit 0
+fi
+echo "$full" >"$OURS"
 say "draining for $full"
-echo "$full" >"$DRAIN"
 chmod 644 "$DRAIN"
 vms_running() {
   local tart

@@ -454,6 +454,20 @@ export function xcodeFor(xcodes: Xcode[], want: string | undefined): Xcode | nul
   return xcodes.find((x) => x.selected) ?? [...xcodes].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0] ?? null;
 }
 
+/** Newest first, by version. */
+const newestFirst = (a: string, b: string): number => b.localeCompare(a, undefined, { numeric: true });
+const majorOf = (version: string): string => version.split(".")[0];
+
+/**
+ * The Xcode whose iOS a lease is on (AFK-15312): this Mac's default one (`xcodeFor`) where
+ * it is of that major, else the newest that is, else the default.
+ */
+export function xcodeOfRuntime(xcodes: Xcode[], version: string | null): Xcode | null {
+  const own = xcodeFor(xcodes, undefined);
+  const of = xcodes.filter((x) => version && majorOf(x.version) === majorOf(version)).sort((a, b) => newestFirst(a.version, b.version));
+  return of.find((x) => x === own) ?? of[0] ?? own;
+}
+
 /** The ref a build's checkout is at: a commit as given, a branch under the cache's afk remote. */
 export function refToResolve(ref: string): string {
   const r = ref.trim();
@@ -1962,24 +1976,53 @@ export function wdaProblem(said: string, at: Date): string {
 }
 
 /** A simulator runtime as `simctl list runtimes -j` lists it, with the device types it can run. */
-export type SimRuntime = { platform?: string; version: string; isAvailable?: boolean; supportedDeviceTypes?: { name: string }[] };
+export type SimRuntime = { platform?: string; version: string; identifier: string; isAvailable?: boolean; supportedDeviceTypes?: { name: string }[] };
+
+/** The iOS runtimes that can be used, in the order a device that names none takes them: those of the default Xcode's major first, newest first (AFK-15312). */
+function iosRuntimes(runtimes: SimRuntime[], own: string | null): SimRuntime[] {
+  const home = (r: SimRuntime) => (own && majorOf(r.version) === majorOf(own) ? 0 : 1);
+  return runtimes
+    .filter((r) => r.isAvailable !== false && (r.platform ?? "iOS") === "iOS")
+    .sort((a, b) => home(a) - home(b) || newestFirst(a.version, b.version));
+}
+
+/** A runtime in words, "iOS 26.5". */
+const inWords = (r: SimRuntime): string => `${r.platform ?? "iOS"} ${r.version}`;
+
+/** Whether a runtime in words is the one asked for: "iOS 27.2" is "iOS 27", "27" and "iOS 27.2", as the hub's `runtimeMatches` reads it (lease-runtime-words.test.ts). */
+export function isRuntime(have: string, want: string): boolean {
+  const [, platform, version] = /^\s*(?:([A-Za-z]+)\s+)?(\S+)\s*$/.exec(want) ?? [];
+  const [on, at] = have.split(" ");
+  return !!version && (!platform || platform.toLowerCase() === on.toLowerCase()) && versionMatches(at ?? "", version);
+}
 
 /**
- * The device type a probe makes: the first iPhone in `deviceTypes`, the
- * hello's order, that the newest available iOS runtime can run. simctl lists
+ * The runtime a fresh device of `deviceType` is made on (AFK-15312): the one
+ * named, else one of `own`'s major, this Mac's default Xcode's, else the
+ * newest that runs the type. Refused in words where none does.
+ */
+export function runtimeFor(runtimes: SimRuntime[], deviceType: string, want: string | undefined, own: string | null): SimRuntime {
+  const all = iosRuntimes(runtimes, own);
+  const named = all.filter((r) => !want || isRuntime(inWords(r), want));
+  const has = all.map(inWords).join(", ") || "none";
+  if (named.length === 0) throw new Error(`this Mac has no ${want ?? "iOS"} runtime: it has ${has}`);
+  const type = deviceType.toLowerCase();
+  const runs = named.find((r) => r.supportedDeviceTypes?.some((t) => t.name.toLowerCase() === type) ?? true);
+  if (!runs) throw new Error(`${named.map(inWords).join(", ")} can't run an ${deviceType}: this Mac has ${has}`);
+  return runs;
+}
+
+/**
+ * The device a probe makes: the first iPhone in `deviceTypes`, the
+ * hello's order, that the runtime a lease gets by default can run, on that runtime. simctl lists
  * device types newest first on Xcode 26, so its last iPhone (an iPhone 6s
  * Plus on a824f20d) had no runtime there, and every probe failed at create.
  */
-export function wdaProbeType(runtimes: SimRuntime[], deviceTypes: string[]): string | null {
-  const ios = runtimes.filter((r) => r.isAvailable !== false && (r.platform ?? "iOS") === "iOS");
-  const newer = (a: string, b: string) => {
-    const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
-    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
-    return 0;
-  };
-  const newest = ios.sort((a, b) => newer(b.version, a.version))[0];
-  const runs = new Set((newest?.supportedDeviceTypes ?? []).map((t) => t.name));
-  return deviceTypes.find((x) => /^iPhone/.test(x) && runs.has(x)) ?? null;
+export function wdaProbeDevice(runtimes: SimRuntime[], deviceTypes: string[], own: string | null): { type: string; runtime: string } | null {
+  const runtime = iosRuntimes(runtimes, own)[0];
+  const runs = new Set((runtime?.supportedDeviceTypes ?? []).map((t) => t.name));
+  const type = deviceTypes.find((x) => /^iPhone/.test(x) && runs.has(x));
+  return type ? { type, runtime: runtime.identifier } : null;
 }
 
 /** What the agent holds of WebDriverAgent across its own restarts, in a file of its own. */
@@ -2009,10 +2052,15 @@ export class WdaWatch {
   }
 }
 
-/** The golden image a job builds in: the one carrying the Xcode it asks for, else the newest. */
-export function imageFor(images: VmImage[], want: string | undefined): VmImage | null {
-  if (want) return images.find((i) => versionMatches(i.xcode, want)) ?? null;
-  return [...images].sort((a, b) => b.xcode.localeCompare(a.xcode, undefined, { numeric: true }))[0] ?? null;
+/**
+ * The golden image a job builds in, of those carrying the Xcode it asks for, or of all where it asks for
+ * none: the one of `own`, this Mac's default Xcode (`xcodeFor`), else the newest of its major, else the
+ * newest (AFK-15312). So an image of a new major moves no build that doesn't name it.
+ */
+export function imageFor(images: VmImage[], want: string | undefined, own: string | null): VmImage | null {
+  const can = images.filter((i) => !want || versionMatches(i.xcode, want)).sort((a, b) => newestFirst(a.xcode, b.xcode));
+  const ofOwn = own ? (can.find((i) => versionMatches(i.xcode, own)) ?? can.find((i) => majorOf(i.xcode) === majorOf(own))) : undefined;
+  return ofOwn ?? can[0] ?? null;
 }
 
 /**
@@ -2299,6 +2347,89 @@ export function runtimeOf(json: string, udid: string): string | null {
   const parsed = JSON.parse(json) as { devices?: Record<string, Device[]> };
   for (const [runtime, devices] of Object.entries(parsed.devices ?? {})) if (devices.some((d) => d.udid === udid)) return runtime;
   return null;
+}
+
+/** The Xcodes in /Applications, and which of them xcode-select names. */
+async function installedXcodes(): Promise<Xcode[]> {
+  const selected = (await run("/usr/bin/xcode-select", ["-p"]).catch(() => "")).trim();
+  const xcodes: Xcode[] = [];
+  for (const app of readdirSync("/Applications").filter((a) => /^Xcode.*\.app$/.test(a))) {
+    const at = path.join("/Applications", app);
+    // Xcodes.app, xcodes' own window, matches the name and is no Xcode.
+    if (!existsSync(path.join(at, "Contents", "Developer"))) continue;
+    try {
+      const plist = path.join(at, "Contents", "Info.plist");
+      const version = (await run("/usr/bin/defaults", ["read", plist, "CFBundleShortVersionString"])).trim();
+      xcodes.push({ version, path: at, selected: selected.startsWith(at) });
+    } catch {
+      // Not an Xcode we can read.
+    }
+  }
+  return xcodes;
+}
+
+/** What `leaseDevice` runs simctl with: `sim` as the lease's user on its set, `simctl` as this agent on the default set. */
+export interface DeviceMaker {
+  set: string;
+  /** The lease runs as a lease user, which can't read this agent's default set. */
+  asUser: boolean;
+  sim: (args: string[], timeout?: number) => Promise<string>;
+  simctl: (args: string[], timeout?: number) => Promise<string>;
+  /** This Mac's default Xcode's version (`xcodeFor`), whose iOS a device that names none gets. */
+  own: string | null;
+}
+
+/** The device a lease got, and the iOS it is on in words, null where this Mac no longer has it. */
+interface LeasedDevice {
+  udid: string;
+  name: string;
+  runtime: string | null;
+  note: string | null;
+}
+
+/** The iOS a device is on, in words, refused where a lease names another (AFK-15312). */
+function runtimeHeld(runtimes: SimRuntime[], id: string | null, name: string, want: string | undefined): string | null {
+  const runtime = runtimes.filter((r) => r.identifier === id).map(inWords)[0] ?? null;
+  if (want && !isRuntime(runtime ?? "", want)) throw new Error(`${name} is on ${runtime ?? "an iOS this Mac no longer has"}, not ${want}: name a device_type for a fresh one on it`);
+  return runtime;
+}
+
+/** The device a lease had before, in its own set. */
+async function keptLeaseDevice(spec: LeaseSpec, m: DeviceMaker, runtimes: SimRuntime[]): Promise<LeasedDevice> {
+  const listed = await m.sim(["--set", m.set, "list", "devices", "-j"]);
+  const kept = parseDevices(listed).find((d) => d.udid === spec.resume);
+  if (!kept) throw new Error("the device kept from before is no longer on this Mac");
+  return { udid: kept.udid, name: kept.name, runtime: runtimeHeld(runtimes, runtimeOf(listed, kept.udid), kept.name, spec.runtime), note: null };
+}
+
+/** A device like `from`, one in this agent's default set: a clone, or for a lease user a fresh one of its type and iOS. */
+async function deviceLike(from: string, spec: LeaseSpec, m: DeviceMaker, runtimes: SimRuntime[]): Promise<LeasedDevice> {
+  const listed = await m.simctl(["list", "devices", "-j"]);
+  const source = pickSource(parseDevices(listed), from);
+  if (typeof source === "string") throw new Error(source);
+  const { udid, name, deviceTypeIdentifier: type } = source;
+  const id = runtimeOf(listed, udid);
+  const runtime = runtimeHeld(runtimes, id, name, spec.runtime);
+  if (!m.asUser) return { udid: (await m.simctl(["clone", udid, name, m.set], 180_000)).trim(), name, runtime, note: null };
+  // A lease user cannot read this agent's default set, so nothing is cloned across: a fresh device of the source's type and runtime (AFK-1005).
+  if (!type || !id) throw new Error(`${name}'s device type or runtime is unknown, so no device like it can be made`);
+  const made = (await m.sim(["--set", m.set, "create", name, type, id], 180_000)).trim();
+  return { udid: made, name, runtime, note: `${name} was made fresh, not cloned: this Mac's leases run as lease users, so none of ${name}'s data, apps or settings came across` };
+}
+
+/**
+ * A lease's device (AFK-15312): the one kept from before, one like `from`, or
+ * a fresh one of a type, and the iOS it is on. A kept device or a `from` on
+ * another iOS than the one named is refused before anything is made.
+ */
+export async function leaseDevice(spec: LeaseSpec, m: DeviceMaker): Promise<LeasedDevice> {
+  const runtimes = (JSON.parse(await m.simctl(["list", "runtimes", "-j"])) as { runtimes?: SimRuntime[] }).runtimes ?? [];
+  if (spec.resume) return keptLeaseDevice(spec, m, runtimes);
+  if (spec.from) return deviceLike(spec.from, spec, m, runtimes);
+  if (!spec.deviceType) throw new Error("a lease names a device to clone or a device type");
+  const runtime = runtimeFor(runtimes, spec.deviceType, spec.runtime, m.own);
+  const udid = (await m.sim(["--set", m.set, "create", spec.deviceType, spec.deviceType, runtime.identifier], 180_000)).trim();
+  return { udid, name: spec.deviceType, runtime: inWords(runtime), note: null };
 }
 
 /** A lease user, as the helper made it: the helper declares it (AFK-2014). */
@@ -2774,8 +2905,8 @@ export class Agent {
   wdaFailedAt = 0;
   private wdaTriedAt = 0;
   private wdaProbing: Promise<void> | null = null;
-  /** The device type a probe makes: an iPhone the newest iOS runtime runs (`wdaProbeType`). */
-  probeType: string | null = null;
+  /** The device a probe makes: an iPhone on the iOS a lease gets by default (`wdaProbeDevice`). */
+  probeDevice: { type: string; runtime: string } | null = null;
   /** One probe of WebDriverAgent: null where it started, else why not; a throw where nothing could be learnt. A field, so the suite can stand one in. */
   probeWda: () => Promise<string | null> = () => this.wdaProbeOnce();
   /** Each build slot's hold to its size running after its last build (AFK-2551): the next build in it waits for it to settle. */
@@ -2894,20 +3025,8 @@ export class Agent {
     // A role that can't run offers nothing, and says why, so placement sends it nothing (AFK-2550).
     const unready = this.unready();
     this.toldUnready = JSON.stringify(unready);
-    const selected = (await run("/usr/bin/xcode-select", ["-p"]).catch(() => "")).trim();
-    this.xcodes = [];
-    for (const app of readdirSync("/Applications").filter((a) => /^Xcode.*\.app$/.test(a))) {
-      const at = path.join("/Applications", app);
-      // Xcodes.app, xcodes' own window, matches the name and is no Xcode.
-      if (!existsSync(path.join(at, "Contents", "Developer"))) continue;
-      try {
-        const plist = path.join(at, "Contents", "Info.plist");
-        const version = (await run("/usr/bin/defaults", ["read", plist, "CFBundleShortVersionString"])).trim();
-        this.xcodes.push({ version, path: at, selected: selected.startsWith(at) });
-      } catch {
-        // Not an Xcode we can read.
-      }
-    }
+    // Put in place whole, so a job that starts meanwhile never reads its default from half a list (AFK-15312).
+    this.xcodes = await installedXcodes();
     let runtimes: { platform: string; version: string }[] = [];
     let deviceTypes: string[] = [];
     let devices: { udid: string; name: string; state: string }[] = [];
@@ -2916,7 +3035,7 @@ export class Agent {
       runtimes = (r.runtimes ?? []).filter((x) => x.isAvailable).map((x) => ({ platform: x.platform ?? "iOS", version: x.version }));
       const t = JSON.parse(await simctl(["list", "devicetypes", "-j"])) as { devicetypes?: { name: string; productFamily?: string }[] };
       deviceTypes = (t.devicetypes ?? []).filter((x) => /iPhone|iPad/.test(x.productFamily ?? x.name)).map((x) => x.name);
-      this.probeType = wdaProbeType((r.runtimes ?? []).filter((x) => x.isAvailable), deviceTypes);
+      this.probeDevice = wdaProbeDevice(r.runtimes ?? [], deviceTypes, this.ownXcode());
       devices = parseDevices(await simctl(["list", "devices", "-j"]))
         .filter((d) => d.isAvailable !== false)
         .map((d) => ({ udid: d.udid, name: d.name, state: d.state }));
@@ -3679,7 +3798,7 @@ export class Agent {
   }
 
   /**
-   * One probe: a fresh device of an iPhone the newest runtime runs, as a
+   * One probe: a fresh iPhone on the iOS a lease gets by default, as a
    * lease user held for no session of afk's, Appium on it as for a lease,
    * and one session asked
    * for with a generous WebDriverAgent timeout. Everything it made goes,
@@ -3689,7 +3808,7 @@ export class Agent {
    */
   async wdaProbeOnce(): Promise<string | null> {
     const users = this.leaseUsers;
-    if (!users || !this.probeType) throw new Error("no lease users, or no iPhone device type to probe on");
+    if (!users || !this.probeDevice) throw new Error("no lease users, or no iPhone device type to probe on");
     const user = await users.forSession(WDA_PROBE_SESSION);
     const set = path.join(user.home, "sims");
     const sim = (args: string[], timeout?: number) => simctlAs(user.name, args, timeout);
@@ -3697,7 +3816,7 @@ export class Agent {
     let appium: ChildProcess | null = null;
     let ports: { port: number; wda: number; mjpeg: number } | null = null;
     try {
-      udid = (await sim(["--set", set, "create", "afk WDA probe", this.probeType], 180_000)).trim();
+      udid = (await sim(["--set", set, "create", "afk WDA probe", this.probeDevice.type, this.probeDevice.runtime], 180_000)).trim();
       await sim(["--set", set, "boot", udid]);
       await sim(["--set", set, "bootstatus", udid, "-b"], 180_000);
       const up = await startAppium(udid, set, user.name, async (p) => {
@@ -4255,7 +4374,6 @@ export class Agent {
     let appium: ChildProcess | null = null;
     let appiumPorts: { port: number; wda: number; mjpeg: number } | null = null;
     let udid = "";
-    let note: string | null = null;
     // Its memory, read from the moment it is leased until it is given back (AFK-9846).
     let memory: MemoryWatch | null = null;
     // A lease user's companion binds in its staging directory, and this agent connects only to the socket pinned from it (AFK-2099).
@@ -4289,33 +4407,9 @@ export class Agent {
     this.jobs.set(job.id, { kind: "simulator", slot, stop, socket, sessionId, user: user?.name ?? null });
     try {
       const tools = user ? leaseTools() : await ensureIdbTools();
-      const inSet = parseDevices(await sim(["--set", set, "list", "devices", "-j"]));
-      let name: string;
-      if (spec.resume) {
-        const kept = inSet.find((d) => d.udid === spec.resume);
-        if (!kept) throw new Error("the device kept from before is no longer on this Mac");
-        udid = kept.udid;
-        name = kept.name;
-      } else if (spec.from) {
-        const listed = await simctl(["list", "devices", "-j"]);
-        const source = pickSource(parseDevices(listed), spec.from);
-        if (typeof source === "string") throw new Error(source);
-        if (user) {
-          // A lease user cannot read this agent's default set, so nothing is cloned across: a fresh device of the source's type and runtime (AFK-1005).
-          const runtime = runtimeOf(listed, source.udid);
-          if (!source.deviceTypeIdentifier || !runtime) throw new Error(`${source.name}'s device type or runtime is unknown, so no device like it can be made`);
-          udid = (await sim(["--set", set, "create", source.name, source.deviceTypeIdentifier, runtime], 180_000)).trim();
-          note = `${source.name} was made fresh, not cloned: this Mac's leases run as lease users, so none of ${source.name}'s data, apps or settings came across`;
-        } else {
-          udid = (await simctl(["clone", source.udid, source.name, set], 180_000)).trim();
-        }
-        name = source.name;
-      } else if (spec.deviceType) {
-        udid = (await sim(["--set", set, "create", spec.deviceType, spec.deviceType], 180_000)).trim();
-        name = spec.deviceType;
-      } else {
-        throw new Error("a lease names a device to clone or a device type");
-      }
+      const device = await leaseDevice(spec, { set, asUser: !!user, sim, simctl, own: this.ownXcode() });
+      udid = device.udid;
+      const { name, runtime, note } = device;
       await sim(["--set", set, "boot", udid]).catch((e: Error) => {
         if (!/current state: Booted/i.test(e.message)) throw e;
       });
@@ -4326,7 +4420,7 @@ export class Agent {
         if (this.jobs.has(job.id)) void stop();
       });
       const held = this.jobs.get(job.id);
-      if (held) Object.assign(held, { udid, set });
+      if (held) Object.assign(held, { udid, set, runtime });
       if (spec.appium) {
         // Appium dies with its lease, and its lease with it (AFK-695). As a lease user, it runs as that user too (AFK-1762).
         // As a lease user, its anchor lets this agent reach it, and it reach its WebDriverAgent and that agent's
@@ -4350,7 +4444,7 @@ export class Agent {
         });
       }
       const scale = await deviceScale(set, udid, user?.name).catch(() => null);
-      const result = { udid, name, set, ...(scale ? { scale } : {}), ...(spec.appium ? { appium: true } : {}), ...(user ? { leaseUser: user.name } : {}), ...(note ? { note } : {}) };
+      const result = { udid, name, set, ...(runtime ? { runtime } : {}), ...(scale ? { scale } : {}), ...(spec.appium ? { appium: true } : {}), ...(user ? { leaseUser: user.name } : {}), ...(note ? { note } : {}) };
       if (!(await this.reportLeased(job.id, result))) {
         // afk ended it while the report was on its way: give the device back.
         log(`lease ${job.id} ended in afk before its report landed; shutting ${name} down`);
@@ -4644,6 +4738,17 @@ export class Agent {
     return { tunnel: true };
   }
 
+  /** This Mac's default Xcode's version: what a job or a device that names none is given (AFK-15312). */
+  ownXcode(): string | null {
+    return xcodeFor(this.xcodes, undefined)?.version ?? null;
+  }
+
+  /** The developer directory of the Xcode of a lease's iOS, since an iOS 27 device runs Xcode 27's libraries (AFK-15312). */
+  private async developerOf(lease: Held): Promise<string> {
+    const xcode = xcodeOfRuntime(this.xcodes, lease.runtime?.split(" ")[1] ?? null);
+    return xcode ? path.join(xcode.path, "Contents", "Developer") : (await run("/usr/bin/xcode-select", ["-p"])).trim();
+  }
+
   /**
    * Send afk one file of a job's (AFK-695): a build's app, a test's result
    * bundle, a build's or test's whole log (AFK-8995), or, for a lease, its
@@ -4677,8 +4782,7 @@ export class Agent {
       void pump(source, ws, null);
       return { sending: path.basename(file), tar: false };
     } else if (args.what === "testing-interop") {
-      this.held(id);
-      const developer = (await run("/usr/bin/xcode-select", ["-p"])).trim();
+      const developer = await this.developerOf(this.held(id));
       file = path.join(developer, "Platforms", "iPhoneSimulator.platform", "Developer", "usr", "lib", "lib_TestingInterop.dylib");
       if (!existsSync(file)) throw new Error(`this Mac's Xcode (${developer}) has no lib_TestingInterop.dylib`);
     } else {
@@ -5596,7 +5700,7 @@ export class VmPlace implements BuildPlace {
     // A runner that came up since the last hello is used at once.
     if (a.vm?.problem) await a.refreshVms();
     if (a.vm?.problem) throw new Error(`this Mac builds in VMs, but ${a.vm.problem}`);
-    this.image = imageFor(a.vm?.images ?? [], job.needs?.xcode);
+    this.image = imageFor(a.vm?.images ?? [], job.needs?.xcode, a.ownXcode());
     if (!this.image) throw new Error(`no VM image here has Xcode ${job.needs?.xcode ?? "at all"}: ${(a.vm?.images ?? []).map((i) => i.name).join(", ") || "none"}`);
     this.xcode = this.image.xcode;
     // Its way out is its proxy alone, with the list the hub sent for its product (AFK-2502).
@@ -5832,6 +5936,8 @@ interface Held {
   socket?: string;
   udid?: string;
   set?: string;
+  /** The iOS a lease's device is on, "iOS 26.5". */
+  runtime?: string | null;
   appium?: number;
   /** Its screen recordings in progress and their turn watchers, each with the signal that stops it whole, stopped with it (AFK-695, AFK-2687). */
   recorders?: Map<ChildProcess, NodeJS.Signals>;

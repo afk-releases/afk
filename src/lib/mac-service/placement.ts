@@ -64,6 +64,12 @@ function parseRuntime(want: string): { platform: string | null; version: string 
   return m ? { platform: m[1], version: m[2] } : { platform: null, version: want.trim() };
 }
 
+/** Whether a Mac has the runtime asked for, or a device is on it: "iOS 27.2" is "iOS 27" and "27", and a blank is none. The agent's `isRuntime` must answer the same (mac-agent/lease-runtime-words.test.ts). */
+export function runtimeMatches(have: { platform: string; version: string }, want: string): boolean {
+  const r = parseRuntime(want);
+  return !!r.version && (!r.platform || have.platform.toLowerCase() === r.platform.toLowerCase()) && versionMatches(have.version, r.version);
+}
+
 /** What a Mac lacks for these needs, in words; empty where it has everything. Ignores whether it is online or busy. */
 export function lacks(mac: Mac, kind: MacJobKind, needs: MacJobNeeds): string[] {
   const missing: string[] = [];
@@ -71,13 +77,7 @@ export function lacks(mac: Mac, kind: MacJobKind, needs: MacJobNeeds): string[] 
   if (!mac.roles.includes(role)) missing.push(`the ${MAC_ROLE_NAMES[role]} role`);
   if (needs.mac && needs.mac !== mac.id && needs.mac.toLowerCase() !== mac.name.toLowerCase()) missing.push(`it is not ${needs.mac}`);
   if (needs.xcode && !mac.xcodes.some((x) => versionMatches(x.version, needs.xcode!))) missing.push(`Xcode ${needs.xcode}`);
-  if (needs.runtime) {
-    const r = parseRuntime(needs.runtime);
-    const has = mac.runtimes.some(
-      (x) => (!r.platform || x.platform.toLowerCase() === r.platform.toLowerCase()) && versionMatches(x.version, r.version),
-    );
-    if (!has) missing.push(`the ${needs.runtime} runtime`);
-  }
+  if (needs.runtime && !mac.runtimes.some((x) => runtimeMatches(x, needs.runtime!))) missing.push(`the ${needs.runtime} runtime`);
   if (needs.deviceType && !mac.deviceTypes.some((t) => t.toLowerCase() === needs.deviceType!.toLowerCase())) {
     missing.push(`the device type ${needs.deviceType}`);
   }

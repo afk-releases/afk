@@ -49,11 +49,11 @@ vi.mock("./store/bound/macs", async (original) => {
 
 const UDIDS = ["9A1F35C0-5D6B-4E1B-A0C1-0F6C2B9E7D11", "2C7E4F1A-8B3D-4C2E-9F10-6A5B4C3D2E12", "5E8D2B6C-1A4F-4D3E-8C21-7B6A5D4C3B13"];
 
-async function aMac(): Promise<string> {
+async function aMac(runtimes: { platform: string; version: string }[] = []): Promise<string> {
   listenForLeases();
   const { macId } = await join(mintJoinCode().code);
   const mac = { name: "M5", model: null, memoryGb: 48, host: "127.0.0.1", local: true, agentVersion: "test", buildSlots: 1, simSlots: 3, roles: MAC_ROLES.slice(), leaseUsers: false, unready: null };
-  await hello(macId, { ...mac, xcodes: [], runtimes: [], deviceTypes: ["iPhone 16"], devices: [], network: [] }, []);
+  await hello(macId, { ...mac, xcodes: [], runtimes, deviceTypes: ["iPhone 16"], devices: [], network: [] }, []);
   return macId;
 }
 
@@ -232,5 +232,43 @@ describe("a pod's pipe (AFK-5199)", () => {
       sidePort.close();
       await stopSimulator("s-pipe");
     }
+  });
+});
+
+describe("the iOS a session names for its simulator (AFK-15312)", () => {
+  it("goes with a new lease, which says the iOS it got, and one up or kept on another is refused in words", async () => {
+    const macId = await aMac([{ platform: "iOS", version: "26.5" }, { platform: "iOS", version: "27.2" }]);
+    const opening = openSimulator("s-ios", { deviceType: "iPhone 16", runtime: "iOS 27" });
+    const job = await vi.waitFor(async () => (await macJobsOfSession("s-ios")).find((j) => j.kind === "simulator") ?? Promise.reject(new Error("not asked yet")));
+    expect(job.spec.runtime).toBe("iOS 27");
+    expect(job.needs.runtime).toBe("iOS 27");
+    await poll(macId, 0);
+    await reportJob(macId, { jobId: job.id, state: "leased", result: { udid: UDIDS[0], name: "iPhone 16", runtime: "iOS 27.2" } });
+    expect(await opening).toMatchObject({ lease: job.id, runtime: "iOS 27.2" });
+
+    expect(await openSimulator("s-ios", { runtime: "27" })).toMatchObject({ lease: job.id });
+    await expect(openSimulator("s-ios", { runtime: "iOS 26" })).rejects.toThrow("your simulator iPhone 16 is on iOS 27.2, not iOS 26. Pass another: true");
+    await closeSimulator("s-ios", job.id);
+    await reportJob(macId, { jobId: job.id, state: "released" });
+    await expect(openSimulator("s-ios", { runtime: "iOS 26" })).rejects.toThrow("is on iOS 27.2, not iOS 26");
+    expect((await macJobsOfSession("s-ios")).filter((j) => j.kind === "simulator")).toHaveLength(1);
+  });
+
+  it("is never taken as met where the Mac's agent didn't say which it gave", async () => {
+    const macId = await aMac();
+    const old = await asked(macId, "s-old");
+    await up(macId, old, UDIDS[1]);
+    await expect(openSimulator("s-old", { runtime: "iOS 27" })).rejects.toThrow("may not be on iOS 27: its Mac didn't say");
+    await stopSimulator("s-old");
+
+    // Nor on a lease it asked for itself, which an agent from before `runtime` made on its own default.
+    const on31 = await aMac([{ platform: "iOS", version: "31.1" }]);
+    const opening = openSimulator("s-older", { deviceType: "iPhone 16", runtime: "iOS 31" });
+    void opening.catch(() => {});
+    const job = await vi.waitFor(async () => (await macJobsOfSession("s-older")).find((j) => j.kind === "simulator") ?? Promise.reject(new Error("not asked yet")));
+    await poll(on31, 0);
+    await reportJob(on31, { jobId: job.id, state: "leased", result: { udid: UDIDS[2], name: "iPhone 16" } });
+    await expect(opening).rejects.toThrow("may not be on iOS 31: its Mac didn't say");
+    await stopSimulator("s-older");
   });
 });

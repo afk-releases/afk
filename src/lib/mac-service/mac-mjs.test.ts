@@ -81,3 +81,26 @@ describe("mac.mjs on an act afk holds past a request", () => {
     expect(lost.stderr).toContain("whether it happened is unknown");
   });
 });
+
+/** A lease asked from a script, on the iOS it names (AFK-15312). */
+describe("mac.mjs lease", () => {
+  it("sends --runtime beside the device type or the device to clone", async () => {
+    const bodies: unknown[] = [];
+    server = createServer((req, res) => {
+      let said = "";
+      req.on("data", (d) => (said += d)).on("end", () => {
+        bodies.push(JSON.parse(said));
+        res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ job: "lease-1", state: "leased" }));
+      });
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const args of [["iPhone", "17", "--runtime", "iOS", "27"], ["--from", "Till", "--runtime", "iOS 27"], ["iPhone 17"]]) expect((await run(url, ["lease", ...args])).code).toBe(0);
+    expect(bodies).toEqual([
+      { kind: "simulator", deviceType: "iPhone 17", runtime: "iOS 27" },
+      { kind: "simulator", from: "Till", runtime: "iOS 27" },
+      { kind: "simulator", deviceType: "iPhone 17" },
+    ]);
+    expect((await run(url, ["lease", "iPhone 17", "--runtime"])).code).not.toBe(0);
+  });
+});

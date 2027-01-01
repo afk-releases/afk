@@ -9,7 +9,7 @@ Q8 of afk's Quality register is accessibility: WCAG 2.2 AA on afk's pages, contr
 `src/components/test-a11y.ts` exports `expectAccessible(container, view)`. It runs axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules under jsdom over what a render test drew, and fails on any violation not in `BASELINE`.
 - **What it holds:** what markup alone says. Every control and image has an accessible name, roles and ARIA are valid, fields are labelled, and lists and tables are well formed.
 - **What it can't hold:** what needs layout, since jsdom has none. `color-contrast`, `target-size` and `scrollable-region-focusable` are off, and frames aren't entered.
-- **Fake timers:** where a test runs a fake clock, the helper swaps in real timers for axe's run and puts the fake clock back.
+- **Fake timers:** where a test runs a fake clock, the helper swaps in real timers for axe's run and puts the fake clock back, at a commit carrying AFK-15325 at the date the test had pinned.
 
 **Every component is held, or named why not** (AFK-2804). `src/components/a11y-coverage.test.ts` reads every `.tsx` in `src/components/` and every directory under it, whatever its name (AFK-2810: a `.tsx` in a new subdirectory failed it). Each is held by a test of its own (`<Name>.test.tsx` or `<Name>.*.test.tsx`) calling it with the component's name, a state optionally after a space: `expectAccessible(document.body, "LandingRegion failed")`. Otherwise the file lists it:
 - `DRAWN_BY`: a held component draws it. The file checks that it reaches it through its imports and that none of its tests `vi.mock`s it. A component opening on a click counts only where that test opens it, which the file can't check: AFK-2804 chose the entries by reading which components each axe test drew.
@@ -18,7 +18,7 @@ Q8 of afk's Quality register is accessibility: WCAG 2.2 AA on afk's pages, contr
 
 `BASELINE` in `test-a11y.ts` names, per component, the axe rules it may still break in any state its tests draw, each with its todo. It is empty since AFK-2805 gave an epic's member rows their cells. An entry no test trips fails the file in an `afterAll`, so the fix removes its line. As the tech lead asked, a finding too big to fix with its test gets one todo per axe rule.
 
-`test-a11y.test.tsx` proves the helper fails a button with no name, a role that isn't one and a field with no label.
+`test-a11y.test.tsx` proves the helper fails a button with no name, a role that isn't one and a field with no label, and, at a commit carrying AFK-15325, that it leaves a pinned date as it found it.
 
 **No `Button` drops its floor** (AFK-10104). `src/components/button-floor.test.ts`, in the `guards` project, reads every `.tsx` under `src/components` and `src/app` through TypeScript's AST and fails, naming file and line, on a `Button` whose `className` holds a bare `h-auto` without `min-h-11`, which takes the primitive's `h-11` away below `lg`. A prefixed `lg:h-auto` passes, and a class string held in a variable isn't read.
 

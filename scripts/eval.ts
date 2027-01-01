@@ -19,7 +19,9 @@
  * again, which is the whole thing this was built to fix.
  *
  * What it adds at the end is the run's cost posted to the afk that spawned
- * it, or a reason it was not, and the generator's lines below.
+ * it, or a reason it was not, how each run ended, and the generator's lines
+ * below. It also puts the runs' workspaces under the home rather than /tmp,
+ * where the CLI's sandbox refuses their writes (AFK-15357).
  *
  * **And the suite it runs is this tree's** (AFK-5365). The case files'
  * briefings and the harness tools' descriptions are written from the code
@@ -81,6 +83,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { BY_COMMAND_EVAL_DIR, byCommandRun } from "../src/lib/eval-suite/by-command";
 import { prepareAfkTool } from "./eval-afk-tool.mjs";
+import { evalRuns } from "./eval-runs";
 import { readEvalReport } from "../src/lib/eval-report";
 import { caseDigests, casesAt, withDigests } from "../src/lib/eval-suite/digest";
 import { evalLaunch, generatedFirst, REFUSED_EXIT, SANDBOX_EXIT, sandboxGate, withoutOwnAblation } from "../src/lib/eval-token";
@@ -181,15 +184,17 @@ async function evaluate(
   const digests = caseDigests(process.cwd(), casesAt(process.cwd()));
   const startedAt = new Date();
   if (gate.scoresVoid) console.error(`[afk] ${VOID}`);
-  const code = await run("claude", args, env);
-  if (toolDir) rmSync(toolDir, { recursive: true, force: true });
-  if (gate.scoresVoid) {
-    writeFileSync(path.join(outputDir, "SCORES-VOID.txt"), `${VOID}\n`);
-    console.error(`[afk] ${VOID}`);
-  }
-  stampDigests(path.join(outputDir, "aggregate-result.json"), digests);
-  await record(path.join(outputDir, "aggregate-result.json"), startedAt, launch.credential, launch.cell, gate.scoresVoid);
-  return code;
+  const reportPath = path.join(outputDir, "aggregate-result.json");
+  const settle = async () => {
+    if (toolDir) rmSync(toolDir, { recursive: true, force: true });
+    if (gate.scoresVoid) {
+      writeFileSync(path.join(outputDir, "SCORES-VOID.txt"), `${VOID}\n`);
+      console.error(`[afk] ${VOID}`);
+    }
+    stampDigests(reportPath, digests);
+    await record(reportPath, startedAt, launch.credential, launch.cell, gate.scoresVoid);
+  };
+  return evalRuns({ home: homedir(), args, env, reportPath, start: (a, e) => run("claude", a, e), settle, say: (line) => console.log(line) });
 }
 
 /**

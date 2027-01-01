@@ -72,7 +72,7 @@ of what an event means.
   drives the route through Next's compression to hold this. One connection
   still stands.*
 - **A long session's newest rows go ahead of its fold** (AFK-15279). *From the
-  `hub` delivery that carries AFK-15279's change, a page opening from the top a
+  `hub` delivery that carried AFK-15279's change at 04:02 UTC on 1 Jan 2027, a page opening from the top a
   session past `FOLD_ABOVE` events, whose fold isn't kept under the redaction
   rules as they are then (`foldKept`), is first sent a
   `tail` event: the rows that the last 300 events fold to on their own
@@ -158,7 +158,7 @@ message's `tool_use_result` and its pictures' `source.data` in the store,
 cutting them in its statement, and `slimEvent` still reads what it takes,
 so the snapshot is the one a whole read makes. AFK-14150's 75.4 MB read
 12.2 MB that way, and the budget counts twice the text the read takes. From
-the `hub` delivery that carries AFK-15279's change, a fold asks for the page
+the `hub` delivery that carried AFK-15279's change at 04:02 UTC on 1 Jan 2027, a fold asks for the page
 after a full one before it applies that one, never more than one ahead, so it
 holds up to two pages at once; and a fold made from the top of a log longer
 than a page writes one `fold-cache` line to the server's log: the session, its

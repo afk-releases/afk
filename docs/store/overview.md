@@ -196,8 +196,8 @@ a Delivery item holding afk's prepare). Since 00:29 UTC on 1 Jan 2027
 the release target adds *which has waited since ⟨time⟩ on approval of ⟨target⟩
 ⟨version⟩* (*and N more* for several), dated from afk's first stamp on each
 item at that release (`stampPromotionItems`), and an item holding afk's
-prepare reads *has waited since* too. From the `hub` delivery that carries
-AFK-15276's change, an item on a `terraform-job` target is never named. The desk table has a column for
+prepare reads *has waited since* too. An item on
+a `terraform-job` target is never named (AFK-15276). The desk table has a column for
 the release (its build time under its name), its todos, and each rung where the
 product has a place, and no Built or *Where it stands* column; the Released chip
 shows only where a place takes a release. A place's cell says when the place

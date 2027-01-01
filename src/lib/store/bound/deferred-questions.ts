@@ -35,6 +35,7 @@ export const {
   openDeferredQuestionsFor,
   openDeferredQuestionsForTodos,
   untoldDeferredAnswersFor,
+  deferredAnswersToldTo,
   questionsOutFor,
   openDeferredQuestionsOfSession,
   untoldDeferredAnswersOfSession,

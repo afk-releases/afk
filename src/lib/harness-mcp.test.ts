@@ -18,7 +18,7 @@ import { upsertExpiry } from "@/lib/store/bound/expiries";
 import { addTodoNeed, needsOf } from "@/lib/store/bound/needs";
 import { listOpenHolds, setTodoHold, createProduct, createProductRepo, sendBackAsk, getProduct, getTodo, setProductRole, setTodoIced, setTodoOnActivity, setTodoSurfacesOn, listTodosForProduct, setTodoAcceptance, listOpenWork, setTodoRest, setTodoWait, todoWaitOf, restoreTodoWait } from "@/lib/store/bound/products";
 import { listPlacements, placeRow, roadmapPositions, setMilestone, setRowIced } from "@/lib/store/bound/roadmap";
-import { createSession, getSession, mintSessionRef, productManagerActivity, listSessionsFor } from "@/lib/store/bound/sessions";
+import { appendSessionEvent, createSession, getSession, mintSessionRef, productManagerActivity, listSessionsFor } from "@/lib/store/bound/sessions";
 import { fileHold, createTodo, setTodoState, updateTodo } from "@/lib/store/bound/todo-writes";
 import { putDeclaredTool, getDeclaredTool, listToolCalls } from "@/lib/store/bound/tools";
 import { columnFor } from "@/lib/activity";
@@ -28,6 +28,8 @@ import { BY_HUMAN } from "@/lib/domain/todos";
 import { grantedTools, productSurface, productTools } from "@/lib/harness-mcp";
 import { closeScreen, notePodPages } from "@/lib/screens";
 import { KEPT_RUNNING_LINE } from "@/lib/tools/rest";
+import { ANSWERS_READ, NOTHING_STORED_WAITS } from "@/lib/tools/wait-inputs";
+import { takenFrame } from "@/lib/engine-taken";
 import { JOB_PROFILE } from "@/lib/job-profiles";
 import type { VerifyKind } from "@/lib/verify-rounds";
 import { AGENDA_ANSWER_MAX, AGENDA_DECISION_MAX } from "@/lib/tools/agenda";
@@ -391,7 +393,7 @@ describe("rest_until's purpose", () => {
     it("says a wait is already met before it says the wait holds anyone", async () => {
       const { wait } = await held();
       await expect(Promise.resolve().then(() => wait.run({ sitting: true, why: "the user's answer" } as never))).rejects.toThrow(
-        /^nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work$/,
+        new RegExp(`^${NOTHING_STORED_WAITS}$`),
       );
     });
 
@@ -405,10 +407,11 @@ describe("rest_until's purpose", () => {
 
   /* AFK-1013: the user's answer is held out of the Do's running turn, so it
      is no longer open; it is still to come, and the wait parks on it. */
-  it("parks on the user's answer held out of this turn, and is refused once it has been told", async () => {
+  it("parks on the user's answer held out of this turn, and writes no wait once it has been told", async () => {
     const { todo, hooks } = await onTodo();
-    const wait = tool(await productTools(todo.productId, "some-session-id", todo.id, { hooks }), "wait_for")!;
     const row = await createSession("todo", todo.id, "Do", "do");
+    const wait = tool(await productTools(todo.productId, row.id, todo.id, { hooks }), "wait_for")!;
+    const sitting = async () => await wait.run({ sitting: true, why: "the user's answer" } as never);
     const q = await deferQuestion({
       productId: todo.productId,
       todoId: todo.id,
@@ -417,14 +420,17 @@ describe("rest_until's purpose", () => {
       options: [{ label: "Yes" }, { label: "No" }],
     });
     await answerDeferredQuestion(q.id, ["Yes"], null);
-    await wait.run({ sitting: true, why: "the user's answer" } as never);
+    await sitting();
     expect((await todoWaitOf(todo.id))?.waitOn).toEqual({ kind: "card" });
     expect(hooks.finish).toHaveBeenCalled();
+    await setTodoRest(BY_PLATFORM, todo.id, null);
 
-    await markDeferredTold(q.id, row.id);
-    await expect(Promise.resolve().then(() => wait.run({ sitting: true, why: "the user's answer" } as never))).rejects.toThrow(
-      /^nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work$/,
-    );
+    // AFK-15345: told in a message its engine has yet to take, then read.
+    await markDeferredTold(q.id, row.id, "the-message");
+    await expect(sitting()).rejects.toThrow(/^the user has answered what you stored \("Run the prune\?"\), and you have not read the answer yet: .*End your turn now, with no wait\./);
+    expect((await todoWaitOf(todo.id))?.waitOn ?? null).toBeNull();
+    await appendSessionEvent(row.id, "sdk", takenFrame("the-message"));
+    await expect(sitting()).rejects.toThrow(new RegExp(`^${ANSWERS_READ}$`));
   });
 
   /* AFK-10488: a park would end the pod and its browser with it. */

@@ -304,6 +304,12 @@ export function makeDeferredQuestions(db: PgDb) {
       AND held_for IS NULL AND ${BATCH_SETTLED}
       ORDER BY answered_at, rowid`,
   );
+  const toldToStmt = db.prepare(
+    `SELECT ${COLUMNS} FROM deferred_questions
+      WHERE todo_id = ? AND told_to = ? AND answered_at IS NOT NULL AND told_at IS NOT NULL
+      AND held_for IS NULL
+      ORDER BY answered_at, rowid`,
+  );
   const openForSessionStmt = db.prepare(
     `SELECT ${COLUMNS} FROM deferred_questions
       WHERE session_id = ? AND answered_at IS NULL AND withdrawn_at IS NULL
@@ -714,6 +720,16 @@ export function makeDeferredQuestions(db: PgDb) {
   /** This todo's answered questions its Do has not yet been handed, oldest first. */
   async function untoldDeferredAnswersFor(todoId: string): Promise<DeferredQuestion[]> {
     return ((await untoldForTodoStmt.all(todoId)) as QuestionRow[]).map(questionOf);
+  }
+
+  /**
+   * This todo's answered questions told to the session `to`, oldest first
+   * (AFK-15345): one with no `heardAt` is in a message that session has not
+   * read yet. One settled without telling (`markDeferredSpent`), or told to
+   * an earlier Do on the todo, is left out.
+   */
+  async function deferredAnswersToldTo(todoId: string, to: string): Promise<DeferredQuestion[]> {
+    return ((await toldToStmt.all(todoId, to)) as QuestionRow[]).map(questionOf);
   }
 
   /** This session's questions still waiting for the user, oldest first (AFK-530). */
@@ -1274,6 +1290,7 @@ export function makeDeferredQuestions(db: PgDb) {
     openDeferredQuestionsFor,
     openDeferredQuestionsForTodos,
     untoldDeferredAnswersFor,
+    deferredAnswersToldTo,
     questionsOutFor,
     openDeferredQuestionsOfSession,
     untoldDeferredAnswersOfSession,

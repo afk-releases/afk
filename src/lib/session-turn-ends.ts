@@ -26,7 +26,7 @@ import { type BackgroundTask, PEER_RUBRIC, type PeerMessage, REST_MODEL, REST_RU
 import type { OneTurnFor } from "./one-turn";
 import { type FactsNeeded, SessionAtRest } from "./session-at-rest";
 import { currentDeckForProduct, listSlidesForDeck, settleAssemblyOnRest } from "./store/bound/decks";
-import { openDeferredQuestionsFor, openDeferredQuestionsOfSession } from "./store/bound/deferred-questions";
+import { deferredAnswersToldTo, openDeferredQuestionsFor, openDeferredQuestionsOfSession } from "./store/bound/deferred-questions";
 import { unheardDoMessagesOf } from "./store/bound/do-messages";
 import { getProduct, getTodo, setTodoRest, setTodoWait } from "./store/bound/products";
 import { BY_PLATFORM } from "./domain/todos";
@@ -337,6 +337,16 @@ const restsWordless = (record: SessionIdentity | null): boolean => idlesOn(recor
  */
 export const LOSS_TURN_WAIT = { ms: CLOSE_GRACE_MS };
 
+/**
+ * How long a Do with other questions out is kept from parking on them while
+ * an answer told to it waits to be read (AFK-15345): `LOSS_TURN_WAIT`'s
+ * bound, for the same reason, since that message too is already in its input.
+ */
+export const ANSWER_TURN_WAIT = { ms: CLOSE_GRACE_MS };
+
+/** What may end or rest a session as its turn ends, and what it is to the gate on compacting before a rest (AFK-5687). */
+type TurnEndCheck = [RestCause["kind"], () => Promise<unknown>];
+
 export class SessionTurnEnds {
   constructor(private readonly session: LiveSessionFace) {}
 
@@ -600,6 +610,50 @@ export class SessionTurnEnds {
       if (this.session.turnsBegun === from && !this.session.inputQueue.isClosed) this.session.closeInputToFinish();
     }, LOSS_TURN_WAIT.ms).unref?.();
     return true;
+  }
+
+  /**
+   * Whether this Do's turn ended with an answer of the user's told to it and
+   * not yet read (AFK-15345), so neither floor parks it on what else it has
+   * out: its input stays open for the turn that reads the answer, and that
+   * turn's end parks it. Where no turn begins within {@link ANSWER_TURN_WAIT},
+   * the floors park it then, and its revive tells the answer again.
+   */
+  private async holdsForAnswer(): Promise<boolean> {
+    const record = await this.session.identity();
+    if (!doOnTodo(record)) return false;
+    if (!(await deferredAnswersToldTo(record!.attachId, this.id)).some((q) => !q.heardAt)) return false;
+    const from = this.session.turnsBegun;
+    // Read now: once this turn's end is over, a person in it no longer counts.
+    const present = this.session.addresseePresent;
+    setTimeout(() => {
+      void this.parkUnread(from, present).catch((e) => log.error("session-manager", `could not park ${this.id}, whose answer started no turn`, e));
+    }, ANSWER_TURN_WAIT.ms).unref?.();
+    return true;
+  }
+
+  /** The floors `holdsForAnswer` kept back, where this session is still idle on the turn `from`. */
+  private async parkUnread(from: number, present: boolean): Promise<void> {
+    if (!this.idleOn(from)) return;
+    const spec = this.session.spec;
+    const parked = !present && (await spec?.parkOnSitting?.());
+    if (parked || (await spec?.parkOnHeld?.())) this.session.endAfterTurn();
+  }
+
+  /** The floors that park a Do whose turn ends with questions out and no wait of its own, as `turnEnded` runs them. */
+  private parkFloors(): TurnEndCheck[] {
+    const session = this.session;
+    let unread = false;
+    return [
+      // An answer in a message it has yet to read keeps both from parking it (AFK-15345).
+      ["other", async () => (unread = await this.holdsForAnswer())],
+      // The floor under a deferral (AFK-528): a Do that ends its turn with
+      // questions out with the sitting, and no wait of its own, is parked on
+      // them — its process ends, and their answer revives it.
+      ["sitting", async () => !unread && (await session.spec?.parkOnSitting?.()) && session.endAfterTurn()],
+      // And under a hold (AFK-555): questions held for a role park it the same way.
+      ["held", async () => !unread && (await session.spec?.parkOnHeld?.()) && session.endAfterTurn()],
+    ];
   }
 
   /** Whether this is a Verify, of any kind, whose round has ended (AFK-1746, AFK-2008): it recorded its verdict, or lapsed. */
@@ -1149,7 +1203,7 @@ export class SessionTurnEnds {
     // What ends or rests a session as its turn ends, in order, each only
     // while nothing before it has set the session finishing.
     // Each says what it is to the gate on compacting before a rest (AFK-5687).
-    const atTurnEnd: [RestCause["kind"], () => Promise<unknown>][] = [
+    const atTurnEnd: TurnEndCheck[] = [
       // Its cell gateway refused its own token (AFK-4197): every call from
       // its pod would meet the same refusal, so it ends now, parked, and a
       // message or Revive boots a fresh pod with a new token. Before the
@@ -1159,12 +1213,7 @@ export class SessionTurnEnds {
         await this.recordParked("refused");
         this.session.endAfterTurn();
       }],
-      // The floor under a deferral (AFK-528): a Do that ends its turn with
-      // questions out with the sitting, and no wait of its own, is parked on
-      // them — its process ends, and their answer revives it.
-      ["sitting", async () => (await this.session.spec?.parkOnSitting?.()) && this.session.endAfterTurn()],
-      // And under a hold (AFK-555): questions held for a role park it the same way.
-      ["held", async () => (await this.session.spec?.parkOnHeld?.()) && this.session.endAfterTurn()],
+      ...this.parkFloors(),
       // And under a new owner its subscription doesn't serve (AFK-1053).
       ["other", async () => this.session.ownerMoved && (await this.session.waitsAfterOwnerChange())],
       // And a pause of its cell (AFK-1188), once its turns run out: the turn

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { openDeferredQuestionsFor, untoldDeferredAnswersFor } from "../store/bound/deferred-questions";
+import { deferredAnswersToldTo, openDeferredQuestionsFor, untoldDeferredAnswersFor } from "../store/bound/deferred-questions";
 import { newestLandingOf } from "../store/bound/landings";
 import { getProduct, getTodo } from "../store/bound/products";
 import { guardrailWaitFor } from "../guardrails/hold";
@@ -14,6 +14,7 @@ import { codeHealthOfBranch, secretsOfBranch } from "../lander";
 import { testTimesOfBranch } from "../test-times-run";
 import { ownBranch, OWN_BRANCH_FIELD } from "../own-branch";
 import { landingEnd, landingMoved, landingSaid } from "../landing-wait";
+import type { DeferredQuestion } from "../domain/cards";
 import { COPY_WAIT_NAMES, type Todo, type TodoWait } from "../domain/todos";
 import { CREDENTIAL_SCOPES } from "../domain/credentials";
 import { MAX_WRITTEN_CONDITION, readDoAwait, type DoAwaitInput } from "../awaits";
@@ -101,6 +102,30 @@ function readTodoWait(raw: DoAwaitInput, ctx: WaitCtx): TodoWait {
   return read.wait;
 }
 
+/** What `sitting` refuses with where this Do has read every answer told to it (AFK-15345). */
+export const ANSWERS_READ =
+  "nothing you stored for the user still waits on them: you have read each answer they gave you, and anything else you stored was withdrawn or settled with nothing to tell you — carry on now with your work";
+
+/** And where no answer was ever told to this Do: none of it says one was handed over. */
+export const NOTHING_STORED_WAITS =
+  "nothing you stored for the user still waits on them, and no answer is on its way to you: you stored nothing, or each question was withdrawn, settled with nothing to tell you, or answered to an earlier session on this todo — carry on now with your work";
+
+/**
+ * Refuses a wait on the user while an answer of theirs told to this Do is in
+ * a message it has not read (AFK-15345): an engine takes a message sent
+ * mid-turn when it next can, which for Kiro is the next turn. No wait is
+ * written, since that message starts the turn that reads it.
+ */
+function refuseUnread(told: readonly DeferredQuestion[], othersOpen: boolean): void {
+  const unread = told.filter((q) => !q.heardAt);
+  if (unread.length === 0) return;
+  const named = unread.map((q) => JSON.stringify(q.header ?? q.question)).join(", ");
+  const rest = othersOpen ? " What else you stored still waits on them: once you have read this, wait for it then." : "";
+  throw new Error(
+    `the user has answered what you stored (${named}), and you have not read the answer yet: it is on its way to you as a message, which reaches you once this turn ends, if not before. End your turn now, with no wait. Don't go on with a pick of your own, and don't say nobody answered. If the answer is already above in this conversation, carry on with it.${rest}`,
+  );
+}
+
 export const WAIT_INPUTS = {
   todo: input({
     field: z.string().optional().describe("A todo ref, e.g. SHOP-12 — written as a need of this todo; revived once your needs close as done, or one closes as won't do"),
@@ -154,14 +179,20 @@ export const WAIT_INPUTS = {
     writes: ["card", "guardrail"],
     recheck: false,
     met: false,
-    read: async (_, { todoId }) => {
+    read: async (_, { todoId, sessionId }) => {
+      // AFK-15345: an answer in a message this Do has yet to read comes first, whatever else is out.
+      const open = await openDeferredQuestionsFor(todoId);
+      refuseUnread(await deferredAnswersToldTo(todoId, sessionId), open.length > 0);
       // AFK-528: the answer revives it, so a wait with nothing out is no wait.
       // An answer held out of a session finishing is still to come, and opens the next.
-      if ((await openDeferredQuestionsFor(todoId)).length === 0 && (await untoldDeferredAnswersFor(todoId)).length === 0) {
+      if (open.length === 0 && (await untoldDeferredAnswersFor(todoId)).length === 0) {
         // Before AFK-2863 a held change was waited on here: it still is, by name.
         const held = await guardrailWaitFor(todoId);
         if (held) return { on: held };
-        throw new Error("nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work");
+        // Read again: an answer told since the first read is in neither read between.
+        const told = await deferredAnswersToldTo(todoId, sessionId);
+        refuseUnread(told, false);
+        throw new Error(told.length > 0 ? ANSWERS_READ : NOTHING_STORED_WAITS);
       }
       // The stored card's own wait (AFK-588), on every product since a Do's question left the sitting (AFK-687).
       return { on: { kind: "card" } };

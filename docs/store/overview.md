@@ -191,8 +191,8 @@ open, leading with why), and its Staging cell *Not yet* over what holds staging,
 worded from `next.hold` (free; a delivery under way; a release held until
 ⟨the next rung⟩ takes or staging refuses it, with a re-soak's start; the ops
 manager's release hold; since 13:07 UTC on 23 Dec 2026 (AFK-14846),
-a Delivery item holding afk's prepare). From the `hub` delivery that carries
-AFK-15253's change, a held release that stored Delivery items alone keep from
+a Delivery item holding afk's prepare). Since 00:29 UTC on 1 Jan 2027
+(AFK-15253), a held release that stored Delivery items alone keep from
 the release target adds *which has waited since ⟨time⟩ on approval of ⟨target⟩
 ⟨version⟩* (*and N more* for several), dated from afk's first stamp on each
 item at that release (`stampPromotionItems`), and an item holding afk's

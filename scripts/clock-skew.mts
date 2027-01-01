@@ -35,13 +35,27 @@
  * named as one this check doesn't read.
  * Each run has `AFK_CLOCK_SHIFT_MS` set, so `src/test-moved-clock.ts` moves
  * every worker's `Date` ahead (AFK-8074), first at `AHEAD`'s 36 hours, then
- * at 400 days, in the pod's zone. A test that fails ahead is run again at the
- * same move, at the same move back, and at an hour ahead, and fails the
- * check only where it fails ahead both times and passes both back and at an
- * hour: a clock the move can't reach (a child process's, a file's mtime,
- * V8's profiler, OpenSSL's) reads the real time, so a test that sets the
- * moved `Date` against one fails at an hour ahead or either way too, and is
- * named rather than failed (AFK-3207's 20 Nov line).
+ * at 400 days, in the pod's zone. A test that fails ahead is run again at an
+ * hour ahead and, where it passes there, at the same move, and fails the
+ * check where it fails ahead both times and passes at an hour (AFK-15330).
+ * A clock the move can't reach (a child process's, a file's mtime, V8's
+ * profiler, OpenSSL's) reads the real time, so a test that sets the moved
+ * `Date` against one fails at an hour ahead too, and is named rather than
+ * failed (AFK-3207's 20 Nov line).
+ *
+ * A test that fails the check runs once more at the same move back, which
+ * only words the verdict: one that passes there holds a fixed instant that
+ * the clock passes, and one that fails there too passes only around the
+ * present, as a test tied to this year, week or day does. Until AFK-15330
+ * the run moved back came first and a test that failed it was only named, so
+ * a test tied to the year passed seven runs of this check and turned main red
+ * at 00:00 UTC on 1 Jan 2027.
+ *
+ * What that misreads. A test tied to this day, week or year, run in the last
+ * hour of it, fails an hour ahead too, so is only named. And a test that lets
+ * a clock the move can't reach differ by more than an hour, but by less than
+ * the move, passes at an hour and fails the check, though it is no bomb: the
+ * known list below is for those.
  *
  * The zones (AFK-10668). Once the moves and the known run have ended, each
  * file runs again with the clock unmoved and the zone alone moved, to
@@ -325,45 +339,51 @@ export function knownKey(k: Known): string {
   return `${k.file} > ${k.test}`;
 }
 
-/** What the runs found: the bombs, which fail the check, and what is named but passes. */
+/** What the runs found: the bombs, which fail the check, each `present` where it fails moved back too, and what is named but passes. */
 export type Verdict = {
-  bombs: { key: string; at: string; zone?: true }[];
+  bombs: { key: string; at: string; zone?: true; present?: true }[];
   named: { key: string; why: string }[];
   stale: { key: string; why: string }[];
 };
 
 /**
- * One move's runs: every chosen file ahead, then the tests that failed there,
- * back, an hour ahead and ahead again. A zone's (`zone` set) run every file
- * in the zone, then in the pod's zone, then in the zone again, with no `near`.
+ * One move's runs: every chosen file ahead, then the tests that failed there
+ * an hour ahead (`near`), those that passed that ahead again, and those that
+ * failed again moved back. A zone's (`zone` set) run every file in the zone,
+ * then those that failed in the pod's zone (`back`), then those that passed
+ * there in the zone again, with no `near`.
  */
 export type MoveRuns = { words: string; ahead: Outcomes; back: Outcomes; near?: Outcomes; again: Outcomes; zone?: true };
 
+/** Why a test that failed in a run's first step is no bomb there, or null where it is one. */
+function whyNamed(run: MoveRuns, key: string): string | null {
+  if (run.zone && run.back.get(key) !== "passed") return `fails ${run.words} and in the pod's zone, ${POD_ZONE}, too, so it fails in every zone rather than in one`;
+  if (!run.zone && run.near?.get(key) !== "passed") return `fails ${run.words} and ${NEAR.words} too, so it reads a clock the move can't reach (a child process, a file's mtime) rather than a fixed instant`;
+  if (run.again.get(key) !== "failed") return `failed ${run.words} once and passed when run again there, so a flake rather than the ${run.zone ? "zone" : "clock"}`;
+  return null;
+}
+
 /**
  * The verdict from every move's runs and the known tests' run. A test that
- * failed ahead is a bomb only where it passed moved back, passed an hour
- * ahead and failed ahead again; each step runs only what passed the one
- * before, so a test missing from a step's outcomes stopped short of it. A
- * test is a bomb where any move finds it one, and named otherwise. A
+ * failed ahead is a bomb where it passed an hour ahead and failed ahead
+ * again, whether or not it passed moved back, which only says what kind it
+ * is (`present`); one that failed in a zone is a bomb where it passed in the
+ * pod's zone and failed in the zone again. Each step runs only what the one
+ * before left, so a test missing from a step's outcomes stopped short of it.
+ * A test is a bomb where any move finds it one, and named otherwise. A
  * known test that failed is named; one whose file ran that passed, or that
  * no run found, makes its entry stale.
  */
 export function judge(runs: MoveRuns[], knownRan: Outcomes, known: Known[], ranFiles: Set<string>, knownZones: Map<string, Outcomes> = new Map()): Verdict {
   const verdict: Verdict = { bombs: [], named: [], stale: [] };
   const named = new Map<string, string>();
-  const bombs = new Map<string, { at: string; zone?: true }>();
+  const bombs = new Map<string, Omit<Verdict["bombs"][number], "key">>();
   for (const run of runs) {
-    for (const [key, outcome] of run.ahead) {
-      if (outcome !== "failed" || bombs.has(key)) continue;
-      let why: string | null = null;
-      if (run.back.get(key) !== "passed")
-        why = run.zone
-          ? `fails ${run.words} and in the pod's zone, ${POD_ZONE}, too, so it fails in every zone rather than in one`
-          : `fails ${run.words} and the same move back too, so it reads a clock the move can't reach rather than a fixed instant`;
-      else if (run.near && run.near.get(key) !== "passed") why = `fails ${NEAR.words} too, so it reads a clock the move can't reach (a child process, a file's mtime) rather than a fixed instant`;
-      else if (run.again.get(key) !== "failed") why = `failed ${run.words} once and passed when run again there, so a flake rather than the ${run.zone ? "zone" : "clock"}`;
+    for (const key of failedOf(run.ahead)) {
+      if (bombs.has(key)) continue;
+      const why = whyNamed(run, key);
       if (why === null) {
-        bombs.set(key, run.zone ? { at: run.words, zone: true } : { at: run.words });
+        bombs.set(key, { at: run.words, ...(run.zone ? { zone: true } : run.back.get(key) === "passed" ? {} : { present: true }) });
         named.delete(key);
       } else if (!named.has(key)) named.set(key, why);
     }
@@ -481,31 +501,33 @@ function runIn(at: Where, place: Place, ask: Ask): Promise<Outcomes> {
   });
 }
 
+/** What runs an ask: `runAt` at a place, or a test's stand-in. */
+type Run = (ask: Ask) => Promise<Outcomes>;
+
 /** Run the tests `keys` name: their files whole where one names a file alone, else only those tests. */
-function runKeys(at: Where, keys: string[], step: Step): Promise<Outcomes> {
+function runKeys(run: Run, keys: string[], step: Step): Promise<Outcomes> {
   if (keys.length === 0) return Promise.resolve(new Map());
-  return runAt(at, { ...step, files: filesOf(keys), pattern: keys.some((k) => !k.includes(" > ")) ? null : namePattern(keys) });
+  return run({ ...step, files: filesOf(keys), pattern: keys.some((k) => !k.includes(" > ")) ? null : namePattern(keys) });
 }
 
 /** The keys that failed in `outcomes`. */
 const failedOf = (outcomes: Outcomes) => [...outcomes].filter(([, o]) => o === "failed").map(([k]) => k);
 
 /**
- * One move's runs: every chosen file ahead but its known tests, then the
- * tests that failed there, moved back; those that passed back, an hour ahead;
- * and those that passed there, ahead again. Each step runs only what the last
- * left, so a test that reads a clock the move can't reach stops at its first
- * two, which are quick, rather than timing out a third time ahead.
+ * One move's runs, one after another: every chosen file ahead but its known
+ * tests; then the tests that failed there, an hour ahead; those that passed
+ * there, ahead again; and those that failed again, moved back. Each step runs
+ * only what the last left, so a test that reads a clock the move can't reach
+ * stops at its second run rather than timing out a third time ahead.
  */
-async function move(at: Where, run: string[], a: Move, known: Known[]): Promise<MoveRuns> {
+export async function move(run: Run, files: string[], a: Move, known: Known[]): Promise<MoveRuns> {
   const here = known.filter((k) => k.at.includes(a.id)).map(knownKey);
-  const ahead = await runAt(at, { files: run, pattern: here.length > 0 ? allBut(here) : null, ms: a.ms, name: a.words });
+  const ahead = await run({ files, pattern: here.length > 0 ? allBut(here) : null, ms: a.ms, name: a.words });
   const failing = failedOf(ahead);
-  const back = await runKeys(at, failing, { ms: -a.ms, name: `${a.words}, moved back` });
-  const passedBack = failing.filter((k) => back.get(k) === "passed");
-  const near = await runKeys(at, passedBack, { ms: NEAR.ms, name: `${a.words}'s candidates, ${NEAR.words}` });
-  const passedNear = passedBack.filter((k) => near.get(k) === "passed");
-  const again = await runKeys(at, passedNear, { ms: a.ms, name: `${a.words}'s candidates, again` });
+  const near = await runKeys(run, failing, { ms: NEAR.ms, name: `${a.words}'s candidates, ${NEAR.words}` });
+  const passedNear = failing.filter((k) => near.get(k) === "passed");
+  const again = await runKeys(run, passedNear, { ms: a.ms, name: `${a.words}'s candidates, again` });
+  const back = await runKeys(run, passedNear.filter((k) => again.get(k) === "failed"), { ms: -a.ms, name: `${a.words}'s candidates, moved back` });
   return { words: a.words, ahead, back, near, again };
 }
 
@@ -518,9 +540,9 @@ async function inZone(at: Where, run: string[], z: Zone, known: Known[]): Promis
   const here = known.filter((k) => k.at.includes(z.id)).map(knownKey);
   const ahead = await runAt(at, { files: run, pattern: here.length > 0 ? allBut(here) : null, ms: 0, name: z.words, tz: z.tz });
   const failing = failedOf(ahead);
-  const back = await runKeys(at, failing, { ms: 0, name: `${z.words}'s candidates, in ${POD_ZONE}`, tz: POD_ZONE });
+  const back = await runKeys((ask) => runAt(at, ask), failing, { ms: 0, name: `${z.words}'s candidates, in ${POD_ZONE}`, tz: POD_ZONE });
   const passedBack = failing.filter((k) => back.get(k) === "passed");
-  const again = await runKeys(at, passedBack, { ms: 0, name: `${z.words}'s candidates, again`, tz: z.tz });
+  const again = await runKeys((ask) => runAt(at, ask), passedBack, { ms: 0, name: `${z.words}'s candidates, again`, tz: z.tz });
   return { words: z.words, ahead, back, again, zone: true };
 }
 
@@ -597,7 +619,7 @@ type Phase = { runs: MoveRuns[]; knownRan: Outcomes; knownZones: Map<string, Out
  */
 async function phase(at: Where, files: string[], known: Known[]): Promise<Phase> {
   // The two moves run side by side: a test that times out against a clock the move can't reach waits rather than works.
-  const moves = await Promise.all(AHEAD.map((a) => move(at, files, a, known)));
+  const moves = await Promise.all(AHEAD.map((a) => move((ask) => runAt(at, ask), files, a, known)));
   const knownRan = await knownRun(at, known);
   // Then the zones, side by side, once the moves have ended: the check is bound by its CPU.
   const [zones, knownZoned] = await Promise.all([
@@ -639,16 +661,20 @@ async function readAll(at: Where, run: string[], known: Known[]): Promise<Phase>
   };
 }
 
+/** A bomb in words: what it passes at, where it fails, and what that says of it. */
+export function bombSaid(b: Verdict["bombs"][number]): string {
+  if (b.zone) return `a zone-bound test: ${b.key} passes in ${POD_ZONE}, and fails ${b.at} twice with the clock unmoved, so it reads a day or a time in the pod's zone`;
+  const told = `a clock bomb: ${b.key} passes ${NEAR.words}, and fails ${b.at} twice`;
+  return b.present
+    ? `${told} and the same move back, so it passes only around now, as a test tied to this year, week or day does: set the clock it needs, or, where it allows a clock the move can't reach more than an hour, name it in ${KNOWN_FILE} with why`
+    : `${told}, and passes the same move back, so it holds a fixed instant against the real clock`;
+}
+
 /** Say the verdict, and hand back the check's exit. */
 function sayVerdict(verdict: Verdict, ran: number): number {
   for (const n of verdict.named) console.log(`[afk] clock-skew: named, not failed: ${n.key}: ${n.why}`);
   for (const s of verdict.stale) console.log(`[afk] clock-skew: stale entry: ${s.key}: ${s.why}`);
-  for (const b of verdict.bombs)
-    console.log(
-      b.zone
-        ? `[afk] clock-skew: a zone-bound test: ${b.key} passes in ${POD_ZONE}, and fails ${b.at} twice with the clock unmoved, so it reads a day or a time in the pod's zone (Verification standard 2.2)`
-        : `[afk] clock-skew: a clock bomb: ${b.key} passes moved back and an hour ahead, and fails ${b.at} twice (Verification standard 2.2)`,
-    );
+  for (const b of verdict.bombs) console.log(`[afk] clock-skew: ${bombSaid(b)} (Verification standard 2.2)`);
   if (verdict.bombs.length > 0 || verdict.stale.length > 0) {
     const zoned = verdict.bombs.filter((b) => b.zone).length;
     console.log(`[afk] clock-skew: failed: ${verdict.bombs.length - zoned} test(s) fail with the clock moved ahead, ${zoned} with the zone moved, ${verdict.stale.length} stale known entr${verdict.stale.length === 1 ? "y" : "ies"}`);

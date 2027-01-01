@@ -1138,10 +1138,11 @@ checks:
   # The clock moved ahead (AFK-3207, Verification standard 2.2): the
   # landing's changed tests, and the tests that import a changed fixture or
   # helper, run again at 36 hours and 400 days ahead through
-  # src/test-moved-clock.ts, and a test that fails there twice yet passes the
-  # same move back and an hour ahead fails the landing as a clock bomb, as
-  # three turned main red after green landings on 25 Oct, 28 Oct and 20 Nov
-  # 2026. Once those runs end, the same files run with the clock unmoved and
+  # src/test-moved-clock.ts, and a test that fails there twice yet passes an
+  # hour ahead fails the landing as a clock bomb, as three turned main red
+  # after green landings on 25 Oct, 28 Oct and 20 Nov 2026, and, since
+  # AFK-15330, whether or not it passes the same move back, as a test tied to
+  # 2026 did on 1 Jan 2027. Once those runs end, the same files run with the clock unmoved and
   # the zone alone moved to Pacific/Chatham and Pacific/Honolulu, side by
   # side, and a test that fails in a zone twice yet passes with TZ=UTC fails
   # the landing, naming the zone, as two landings' tests did on 24 and 25 Nov

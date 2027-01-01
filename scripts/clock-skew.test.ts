@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseShardTimes } from "../src/test-shards.mts";
 import { describe, expect, it, vi } from "vitest";
-import { AHEAD, allBut, choose, fetchTools, knownGroups, GUARDRAILS_CONFIG, leftOutWhy, NETWORK_EXIT, inTurn, needsHelm, OTHER_TIMES_FILE, placeOf, placeRun, PROJECTS, unreadOf, nearestOf, ZONES, zonesOf, splitInto, importersOf, isHelper, judge, KNOWN_FILE, knownKey, namePattern, outcomesOf, parseChanged, parseKnown, testKey, type Outcomes } from "./clock-skew.mts";
+import { AHEAD, allBut, bombSaid, choose, fetchTools, knownGroups, GUARDRAILS_CONFIG, leftOutWhy, NETWORK_EXIT, inTurn, needsHelm, OTHER_TIMES_FILE, placeOf, placeRun, PROJECTS, unreadOf, nearestOf, ZONES, zonesOf, splitInto, importersOf, isHelper, judge, KNOWN_FILE, knownKey, move as runMove, namePattern, NEAR, outcomesOf, parseChanged, parseKnown, testKey, type Outcomes } from "./clock-skew.mts";
 
 const outcomes = (entries: [string, "passed" | "failed"][]): Outcomes => new Map(entries);
 
@@ -94,29 +94,36 @@ describe("clock-skew's verdict (AFK-3207)", () => {
     ]);
   });
 
-  it("fails a test that fails ahead twice and passes moved back and an hour ahead, naming the move", () => {
+  it("fails a test that fails ahead twice and passes an hour ahead and moved back, naming the move and the fixed instant", () => {
     const v = judge([move(failed, passed, passed, failed)], new Map(), [], new Set(["src/lib/x.test.ts"]));
     expect(v.bombs).toEqual([{ key, at: "36 hours ahead" }]);
     expect(v.named).toEqual([]);
+    expect(bombSaid(v.bombs[0])).toContain("a fixed instant");
+  });
+
+  it("fails a test that fails 400 days ahead and back and passes an hour ahead, saying it passes only around now (AFK-15330)", () => {
+    const v = judge([{ ...move(failed, failed, passed, failed), words: AHEAD[1].words }], new Map(), [], new Set(["src/lib/x.test.ts"]));
+    expect(v.bombs).toEqual([{ key, at: "400 days ahead", present: true }]);
+    expect(v.named).toEqual([]);
+    expect(bombSaid(v.bombs[0])).toContain("passes only around now");
   });
 
   it("names rather than fails a test that passed when run again ahead, a flake", () => {
-    const v = judge([move(failed, passed, passed, passed)], new Map(), [], new Set());
+    const v = judge([move(failed, new Map(), passed, passed)], new Map(), [], new Set());
     expect(v.bombs).toEqual([]);
     expect(v.named[0].why).toContain("flake");
   });
 
-  it("names rather than fails a test that fails moved back too, or an hour ahead, as a clock the move can't reach", () => {
-    const both = judge([move(failed, failed, new Map(), new Map())], new Map(), [], new Set());
-    expect(both.bombs).toEqual([]);
-    expect(both.named[0].why).toContain("same move back");
-    const near = judge([move(failed, passed, failed, new Map())], new Map(), [], new Set());
-    expect(near.bombs).toEqual([]);
-    expect(near.named[0].why).toContain("an hour ahead");
+  it("names rather than fails a test that fails an hour ahead too, whichever way it fails moved back, as a clock the move can't reach", () => {
+    for (const back of [failed, passed, new Map()]) {
+      const v = judge([move(failed, back, failed, failed)], new Map(), [], new Set());
+      expect(v.bombs).toEqual([]);
+      expect(v.named[0].why).toContain("an hour ahead too");
+    }
   });
 
   it("fails a test that one move finds a bomb though the other names it", () => {
-    const v = judge([move(failed, failed, new Map(), new Map()), { ...move(failed, passed, passed, failed), words: AHEAD[1].words }], new Map(), [], new Set());
+    const v = judge([move(failed, new Map(), failed, new Map()), { ...move(failed, passed, passed, failed), words: AHEAD[1].words }], new Map(), [], new Set());
     expect(v.bombs).toEqual([{ key, at: "400 days ahead" }]);
     expect(v.named).toEqual([]);
   });
@@ -177,6 +184,46 @@ describe("clock-skew's verdict (AFK-3207)", () => {
     const half = judge([], failed, [both], new Set(["src/lib/x.test.ts"]), new Map([["chatham", passed]]));
     expect(half.stale).toEqual([{ key, why: expect.stringContaining('take "chatham" out') }]);
     expect(half.named).toHaveLength(1);
+  });
+
+  // AFK-15330: each test by the clock it passes at, run through the check's own steps over a stand-in for vitest.
+  it("runs a move's steps an hour ahead, ahead again and moved back, each over what the last left, so a test tied to this year is failed and one on a child's clock named", async () => {
+    const file = "src/lib/x.test.ts";
+    const DAY = 86_400_000;
+    const passesAt: Record<string, (ms: number) => boolean> = {
+      holds: () => true,
+      "this year": (ms) => Math.abs(ms) < 300 * DAY,
+      "a fuse": (ms) => ms < 300 * DAY,
+      "a child's clock": (ms) => ms === 0,
+    };
+    const asks: { ms: number; ran: string[] }[] = [];
+    const ran = await runMove(
+      async (ask) => {
+        const titles = Object.keys(passesAt).filter((t) => !ask.pattern || new RegExp(ask.pattern).test(t));
+        asks.push({ ms: ask.ms, ran: titles });
+        return new Map(titles.map((t) => [testKey(file, [], t), passesAt[t](ask.ms) ? "passed" : "failed"]));
+      },
+      [file],
+      AHEAD[1],
+      [],
+    );
+    expect(asks).toEqual([
+      { ms: 400 * DAY, ran: ["holds", "this year", "a fuse", "a child's clock"] },
+      { ms: NEAR.ms, ran: ["this year", "a fuse", "a child's clock"] },
+      { ms: 400 * DAY, ran: ["this year", "a fuse"] },
+      { ms: -400 * DAY, ran: ["this year", "a fuse"] },
+    ]);
+    const v = judge([ran], new Map(), [], new Set([file]));
+    expect(v.bombs).toEqual([{ key: `${file} > this year`, at: "400 days ahead", present: true }, { key: `${file} > a fuse`, at: "400 days ahead" }]);
+    expect(v.named.map((n) => n.key)).toEqual([`${file} > a child's clock`]);
+  });
+
+  it("runs nothing moved back for a flake, which passes when run again ahead", async () => {
+    const key = testKey("src/lib/x.test.ts", [], "flakes");
+    const asked: number[] = [];
+    const ran = await runMove(async (ask) => (asked.push(ask.ms), new Map([[key, asked.length === 1 ? "failed" : "passed"]])), ["src/lib/x.test.ts"], AHEAD[0], []);
+    expect(asked).toEqual([AHEAD[0].ms, NEAR.ms, AHEAD[0].ms]);
+    expect(judge([ran], new Map(), [], new Set()).named[0].why).toContain("flake");
   });
 
   it("deals the known tests into at most three runs of near equal size, in order", () => {
